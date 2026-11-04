@@ -1,0 +1,1346 @@
+//! Site building, checking, and loading.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use insular_core::{Diagnostic, Slots, Template, TemplateError, Value};
+
+use crate::site::config::{PropCheck, SiteConfig, UrlStyle};
+use crate::site::index::{PageEntry, SiteIndex};
+use crate::site::props::{self as prop_ops, PropError};
+
+/// Errors that can occur while loading, checking, or building a site.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SiteError {
+    /// Configuration error.
+    Config(crate::site::config::ConfigError),
+
+    /// Site indexing error.
+    Index(crate::site::index::IndexError),
+
+    /// Page prop preparation error.
+    Props(PropError),
+
+    /// Template parse or analysis error.
+    Template(TemplateError),
+
+    /// One or more diagnostics from site-level checks.
+    Diagnostics(Vec<Diagnostic>),
+
+    /// I/O error.
+    Io(String),
+}
+
+impl std::fmt::Display for SiteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SiteError::Config(err) => write!(f, "{err}"),
+            SiteError::Index(err) => write!(f, "{err}"),
+            SiteError::Props(err) => write!(f, "{err}"),
+            SiteError::Template(err) => write!(f, "{err}"),
+            SiteError::Diagnostics(diagnostics) => {
+                for diagnostic in diagnostics {
+                    writeln!(
+                        f,
+                        "{}:{}:{}: {}",
+                        diagnostic.path.display(),
+                        diagnostic.line,
+                        diagnostic.column,
+                        diagnostic.message
+                    )?;
+                }
+                Ok(())
+            }
+            SiteError::Io(msg) => write!(f, "I/O error: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for SiteError {}
+
+impl From<crate::site::config::ConfigError> for SiteError {
+    fn from(err: crate::site::config::ConfigError) -> Self {
+        SiteError::Config(err)
+    }
+}
+
+impl From<crate::site::index::IndexError> for SiteError {
+    fn from(err: crate::site::index::IndexError) -> Self {
+        SiteError::Index(err)
+    }
+}
+
+impl From<PropError> for SiteError {
+    fn from(err: PropError) -> Self {
+        SiteError::Props(err)
+    }
+}
+
+impl From<TemplateError> for SiteError {
+    fn from(err: TemplateError) -> Self {
+        SiteError::Template(err)
+    }
+}
+
+/// A loaded site ready to check or build.
+pub struct Site {
+    root: PathBuf,
+    config: SiteConfig,
+    index: SiteIndex,
+}
+
+impl Site {
+    /// Load a site from a root directory.
+    pub fn load(root: &Path) -> Result<Self, SiteError> {
+        let config = crate::site::config::load(root)?;
+        let index = crate::site::index::index(root)?;
+
+        Ok(Self {
+            root: root.to_path_buf(),
+            config,
+            index,
+        })
+    }
+
+    /// The site configuration.
+    pub fn config(&self) -> &SiteConfig {
+        &self.config
+    }
+
+    /// Check the site and return any diagnostics.
+    pub fn check(&self) -> Vec<Diagnostic> {
+        let mut diagnostics = Vec::new();
+
+        for (page_path, entry) in &self.index.pages {
+            self.check_page(page_path, entry, &mut diagnostics);
+        }
+
+        diagnostics
+    }
+
+    fn check_page(&self, page_path: &Path, entry: &PageEntry, diagnostics: &mut Vec<Diagnostic>) {
+        let sidecar_value = match self.parse_sidecar_layout(page_path, entry) {
+            Ok(value) => value,
+            Err(err) => {
+                diagnostics.push(err);
+                return;
+            }
+        };
+
+        let props = match self.page_props(page_path, entry, &sidecar_value) {
+            Ok(props) => props,
+            Err(err) => {
+                diagnostics.push(self.prop_error_diagnostic(page_path, err));
+                return;
+            }
+        };
+
+        let page_source = match self.read_file(&self.root.join(page_path)) {
+            Ok(source) => source,
+            Err(err) => {
+                diagnostics.push(err);
+                return;
+            }
+        };
+
+        let page_origin = self.root.join(page_path);
+        let page_analysis = match Template::parse_page(&page_source, &page_origin) {
+            Ok(analysis) => analysis,
+            Err(err) => {
+                diagnostics.extend(
+                    err.diagnostics
+                        .into_iter()
+                        .map(|d| self.strip_root_diagnostic(d)),
+                );
+                return;
+            }
+        };
+
+        if self.config.prop_check == PropCheck::Strict {
+            diagnostics.extend(prop_ops::check(&page_analysis.template, &props, page_path));
+        }
+
+        let layout_name: Option<&String> = match sidecar_value.layout.as_ref() {
+            Some(Some(name)) => Some(name),
+            Some(None) => None,
+            None => self.config.layout.as_ref(),
+        };
+
+        if layout_name.is_none() && !page_analysis.named_slots.is_empty() {
+            diagnostics.push(Diagnostic::new(
+                page_path,
+                1,
+                1,
+                "page has top-level `<template slot=\"...\">` but no layout is selected",
+            ));
+            return;
+        }
+
+        if let Some(name) = layout_name {
+            if is_full_document(&page_analysis.template) {
+                diagnostics.push(Diagnostic::new(
+                    page_path,
+                    1,
+                    1,
+                    "full-document pages cannot use a layout",
+                ));
+                return;
+            }
+
+            let layout_path = self.root.join("layouts").join(format!("{name}.html"));
+            let layout_relative = self.strip_root(&layout_path);
+            match Template::parse_file(&layout_path) {
+                Ok(layout) => {
+                    if self.config.prop_check == PropCheck::Strict {
+                        diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
+                    }
+                }
+                Err(err) => {
+                    diagnostics.push(Diagnostic::new(
+                        page_path,
+                        1,
+                        1,
+                        format!(
+                            "missing layout `{}` at `{}`",
+                            name,
+                            layout_relative.display()
+                        ),
+                    ));
+                    diagnostics.extend(
+                        err.diagnostics
+                            .into_iter()
+                            .map(|d| self.strip_root_diagnostic(d)),
+                    );
+                }
+            }
+        }
+    }
+
+    /// Build the site to the configured output directory.
+    pub fn build(&self, options: &BuildOptions) -> Result<BuildReport, SiteError> {
+        let out = options.out.as_ref().unwrap_or(&self.config.out);
+
+        validate_out(&self.root, out)?;
+
+        let out = self.root.join(out);
+
+        let mut diagnostics = Vec::new();
+        let mut render_queue: Vec<(PathBuf, String)> = Vec::new();
+        let mut static_queue: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let mut output_paths: BTreeSet<PathBuf> = BTreeSet::new();
+
+        for (page_path, entry) in &self.index.pages {
+            let sidecar_value = match self.parse_sidecar_layout(page_path, entry) {
+                Ok(value) => value,
+                Err(err) => {
+                    diagnostics.push(err);
+                    continue;
+                }
+            };
+
+            let props = match self.page_props(page_path, entry, &sidecar_value) {
+                Ok(props) => props,
+                Err(err) => {
+                    diagnostics.push(self.prop_error_diagnostic(page_path, err));
+                    continue;
+                }
+            };
+
+            let page_source = match self.read_file(&self.root.join(page_path)) {
+                Ok(source) => source,
+                Err(err) => {
+                    diagnostics.push(err);
+                    continue;
+                }
+            };
+
+            let page_origin = self.root.join(page_path);
+            let page_analysis = match Template::parse_page(&page_source, &page_origin) {
+                Ok(analysis) => analysis,
+                Err(err) => {
+                    diagnostics.extend(
+                        err.diagnostics
+                            .into_iter()
+                            .map(|d| self.strip_root_diagnostic(d)),
+                    );
+                    continue;
+                }
+            };
+
+            if self.config.prop_check == PropCheck::Strict {
+                diagnostics.extend(prop_ops::check(&page_analysis.template, &props, page_path));
+            }
+
+            let layout_name: Option<&String> = match sidecar_value.layout.as_ref() {
+                Some(Some(name)) => Some(name),
+                Some(None) => None,
+                None => self.config.layout.as_ref(),
+            };
+
+            if layout_name.is_none() && !page_analysis.named_slots.is_empty() {
+                diagnostics.push(Diagnostic::new(
+                    page_path,
+                    1,
+                    1,
+                    "page has top-level `<template slot=\"...\">` but no layout is selected",
+                ));
+                continue;
+            }
+
+            let output = if let Some(name) = layout_name {
+                if is_full_document(&page_analysis.template) {
+                    diagnostics.push(Diagnostic::new(
+                        page_path,
+                        1,
+                        1,
+                        "full-document pages cannot use a layout",
+                    ));
+                    continue;
+                }
+
+                let layout_path = self.root.join("layouts").join(format!("{name}.html"));
+                let layout_relative = self.strip_root(&layout_path);
+                let layout = match Template::parse_file(&layout_path) {
+                    Ok(layout) => layout,
+                    Err(err) => {
+                        diagnostics.push(Diagnostic::new(
+                            page_path,
+                            1,
+                            1,
+                            format!(
+                                "missing layout `{}` at `{}`",
+                                name,
+                                layout_relative.display()
+                            ),
+                        ));
+                        diagnostics.extend(
+                            err.diagnostics
+                                .into_iter()
+                                .map(|d| self.strip_root_diagnostic(d)),
+                        );
+                        continue;
+                    }
+                };
+
+                if self.config.prop_check == PropCheck::Strict {
+                    diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
+                }
+
+                let body = page_analysis.template.nodes(&props, &Slots::default());
+                let mut named = BTreeMap::new();
+
+                for name in page_analysis.named_slots.keys() {
+                    named.insert(name.clone(), page_analysis.named_slot_nodes(name, &props));
+                }
+
+                let slots = Slots {
+                    default: body,
+                    named,
+                };
+                layout.render(&props, &slots)
+            } else {
+                page_analysis.template.render(&props, &Slots::default())
+            };
+
+            let output_path = out.join(output_path_for_page(page_path, self.config.url_style));
+
+            if !insert_output_path(&mut output_paths, &output_path) {
+                diagnostics.push(Diagnostic::new(
+                    page_path,
+                    1,
+                    1,
+                    format!("output collision at `{}`", output_path.display()),
+                ));
+                continue;
+            }
+
+            render_queue.push((output_path, output));
+        }
+
+        for (relative, source) in &self.index.static_files {
+            let output_path = out.join(static_output_path(relative));
+
+            if !insert_output_path(&mut output_paths, &output_path) {
+                diagnostics.push(Diagnostic::new(
+                    relative,
+                    1,
+                    1,
+                    format!("output collision at `{}`", output_path.display()),
+                ));
+                continue;
+            }
+
+            static_queue.push((output_path, source.clone()));
+        }
+
+        if !diagnostics.is_empty() {
+            return Err(SiteError::Diagnostics(diagnostics));
+        }
+
+        if options.clean && out.exists() {
+            std::fs::remove_dir_all(&out)
+                .map_err(|err| SiteError::Io(format!("cannot clean out: {err}")))?;
+        }
+
+        std::fs::create_dir_all(&out)
+            .map_err(|err| SiteError::Io(format!("cannot create out: {err}")))?;
+
+        for (path, content) in render_queue {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
+            }
+
+            std::fs::write(&path, content)
+                .map_err(|err| SiteError::Io(format!("cannot write page: {err}")))?;
+        }
+
+        for (path, source) in static_queue {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
+            }
+
+            std::fs::copy(&source, &path)
+                .map_err(|err| SiteError::Io(format!("cannot copy static file: {err}")))?;
+        }
+
+        Ok(BuildReport {
+            pages: self.index.pages.len(),
+            assets: self.index.static_files.len(),
+            out,
+        })
+    }
+
+    fn parse_sidecar_layout(
+        &self,
+        page_path: &Path,
+        entry: &PageEntry,
+    ) -> Result<SidecarValue, Diagnostic> {
+        let mut value = SidecarValue {
+            layout: None,
+            object: Value::Map(BTreeMap::new()),
+        };
+
+        if let Some(source) = &entry.sidecar {
+            let parsed = insular_core::json::decode(source).map_err(|err| {
+                Diagnostic::new(page_path, 1, 1, format!("sidecar JSON error: {err}"))
+            })?;
+
+            let Value::Map(map) = parsed else {
+                return Err(Diagnostic::new(
+                    page_path,
+                    1,
+                    1,
+                    "sidecar must be a JSON object",
+                ));
+            };
+
+            if let Some(layout) = map.get("layout") {
+                value.layout = match layout {
+                    Value::Null => Some(None),
+                    Value::Str(name) => Some(Some(name.to_string())),
+                    _ => {
+                        return Err(Diagnostic::new(
+                            page_path,
+                            1,
+                            1,
+                            "sidecar `layout` must be a string or null",
+                        ));
+                    }
+                };
+            }
+
+            value.object = Value::Map(map);
+        }
+
+        Ok(value)
+    }
+
+    fn page_props(
+        &self,
+        page_path: &Path,
+        entry: &PageEntry,
+        sidecar_value: &SidecarValue,
+    ) -> Result<insular_core::Props, PropError> {
+        let _ = sidecar_value;
+        let url = page_url(page_path, self.config.url_style, &self.config.site);
+        let mut page_map = BTreeMap::new();
+        page_map.insert("path".to_string(), Value::from(posix_path(page_path)));
+        page_map.insert("url".to_string(), Value::from(url));
+        let page = Value::Map(page_map);
+
+        let sidecar_source = entry.sidecar.as_deref();
+        prop_ops::merge(
+            &self.config.site,
+            &self.index.data,
+            sidecar_source,
+            page,
+            page_path,
+        )
+    }
+
+    fn read_file(&self, path: &Path) -> Result<String, Diagnostic> {
+        std::fs::read_to_string(path).map_err(|err| {
+            Diagnostic::new(
+                path.strip_prefix(&self.root).unwrap_or(path),
+                1,
+                1,
+                format!("cannot read file: {err}"),
+            )
+        })
+    }
+
+    fn prop_error_diagnostic(&self, page_path: &Path, err: PropError) -> Diagnostic {
+        Diagnostic::new(page_path, 1, 1, err.to_string())
+    }
+
+    fn strip_root(&self, path: &Path) -> PathBuf {
+        path.strip_prefix(&self.root).unwrap_or(path).to_path_buf()
+    }
+
+    fn strip_root_diagnostic(&self, diagnostic: Diagnostic) -> Diagnostic {
+        Diagnostic::new(
+            self.strip_root(&diagnostic.path),
+            diagnostic.line,
+            diagnostic.column,
+            diagnostic.message,
+        )
+    }
+}
+
+struct SidecarValue {
+    layout: Option<Option<String>>,
+    object: Value,
+}
+
+/// Options controlling a site build.
+pub struct BuildOptions {
+    /// Output directory override, relative to the site root.
+    pub out: Option<PathBuf>,
+
+    /// Whether to clean the output directory before writing.
+    pub clean: bool,
+}
+
+impl Default for BuildOptions {
+    fn default() -> Self {
+        Self {
+            out: None,
+            clean: true,
+        }
+    }
+}
+
+/// Report produced by a successful build.
+#[derive(Debug)]
+pub struct BuildReport {
+    /// Number of pages written.
+    pub pages: usize,
+
+    /// Number of static assets copied.
+    pub assets: usize,
+
+    /// Absolute output directory.
+    pub out: PathBuf,
+}
+
+fn is_full_document(template: &Template) -> bool {
+    for root in template.nodes(&BTreeMap::new(), &Slots::default()) {
+        match root {
+            mrk::Node::Raw(text) => {
+                let lower = text.to_ascii_lowercase();
+                if lower.starts_with("<!doctype") {
+                    return true;
+                }
+            }
+            mrk::Node::Element(el) if el.name == "html" => return true,
+            _ => {}
+        }
+    }
+
+    false
+}
+
+fn page_url(page_path: &Path, url_style: UrlStyle, site: &Value) -> String {
+    let base_url = match site.get("base_url") {
+        Some(Value::Str(url)) => url.trim_end_matches('/').to_string(),
+        _ => String::new(),
+    };
+
+    let url_path = url_for_page(page_path, url_style);
+
+    if base_url.is_empty() {
+        url_path
+    } else {
+        format!("{base_url}{url_path}")
+    }
+}
+
+fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
+    let relative = page_path.strip_prefix("pages").unwrap_or(page_path);
+    let relative_str = posix_path(relative).trim_start_matches('/').to_string();
+    let file_name = Path::new(&relative_str)
+        .file_name()
+        .and_then(|s| s.to_str());
+
+    if relative_str == "404.html" {
+        return "/404.html".to_string();
+    }
+
+    match url_style {
+        UrlStyle::Pretty => {
+            if file_name == Some("index.html") {
+                format!("/{}", relative_str.strip_suffix("index.html").unwrap_or(""))
+            } else if let Some(stem) = relative_str.strip_suffix(".html") {
+                format!("/{stem}/")
+            } else {
+                format!("/{relative_str}/")
+            }
+        }
+        UrlStyle::File => {
+            if relative_str == "index.html" {
+                "/".to_string()
+            } else {
+                format!("/{relative_str}")
+            }
+        }
+    }
+}
+
+fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> PathBuf {
+    let relative = page_path.strip_prefix("pages").unwrap_or(page_path);
+    let relative_str = posix_path(relative);
+    let relative_str = relative_str.trim_start_matches('/');
+    let file_name = Path::new(relative_str).file_name().and_then(|s| s.to_str());
+
+    if relative_str == "404.html" {
+        return PathBuf::from("404.html");
+    }
+
+    match url_style {
+        UrlStyle::Pretty => {
+            if file_name == Some("index.html") {
+                PathBuf::from(relative_str)
+            } else if let Some(stem) = relative_str.strip_suffix(".html") {
+                PathBuf::from(stem).join("index.html")
+            } else {
+                PathBuf::from(relative_str).join("index.html")
+            }
+        }
+        UrlStyle::File => {
+            if relative_str == "index.html" {
+                PathBuf::from("index.html")
+            } else {
+                PathBuf::from(relative_str)
+            }
+        }
+    }
+}
+
+fn static_output_path(relative: &Path) -> PathBuf {
+    relative
+        .strip_prefix("static")
+        .unwrap_or(relative)
+        .to_path_buf()
+}
+
+fn insert_output_path(paths: &mut BTreeSet<PathBuf>, path: &Path) -> bool {
+    let normalized = normalize_path(path);
+    paths.insert(normalized)
+}
+
+fn validate_out(root: &Path, out: &Path) -> Result<(), SiteError> {
+    let absolute_root = normalize_path(
+        &root
+            .canonicalize()
+            .map_err(|err| SiteError::Io(format!("cannot canonicalize root: {err}")))?,
+    );
+
+    let absolute_out = if out.is_absolute() {
+        out.canonicalize().unwrap_or_else(|_| normalize_path(out))
+    } else {
+        normalize_path(&absolute_root.join(out))
+    };
+
+    if !absolute_out.starts_with(&absolute_root) {
+        return Err(SiteError::Io(format!(
+            "out `{}` resolves outside the site root",
+            out.display()
+        )));
+    }
+
+    if absolute_out == absolute_root {
+        return Err(SiteError::Io(format!(
+            "out `{}` resolves to the site root",
+            out.display()
+        )));
+    }
+
+    if absolute_out.join(".git").is_dir() {
+        return Err(SiteError::Io(format!(
+            "out `{}` contains a `.git` directory",
+            out.display()
+        )));
+    }
+
+    if absolute_out == Path::new("/") {
+        return Err(SiteError::Io(
+            "out resolves to the filesystem root".to_string(),
+        ));
+    }
+
+    if let Some(home) = std::env::var_os("HOME") {
+        if absolute_out == Path::new(&home) {
+            return Err(SiteError::Io(
+                "out resolves to the home directory".to_string(),
+            ));
+        }
+    }
+
+    Ok(())
+}
+
+fn normalize_path(path: &Path) -> PathBuf {
+    let mut stack: Vec<std::ffi::OsString> = Vec::new();
+
+    for component in path.components() {
+        match component {
+            std::path::Component::Normal(part) => stack.push(part.to_os_string()),
+            std::path::Component::ParentDir => {
+                if !stack.is_empty() {
+                    stack.pop();
+                }
+            }
+            std::path::Component::RootDir => {
+                stack.clear();
+                stack.push(std::ffi::OsString::from("/"));
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::Prefix(prefix) => {
+                stack.clear();
+                stack.push(prefix.as_os_str().to_os_string());
+            }
+        }
+    }
+
+    let mut result = PathBuf::new();
+    for part in stack {
+        result.push(part);
+    }
+
+    result
+}
+
+fn posix_path(path: &Path) -> String {
+    path.components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    fn make_temp() -> PathBuf {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let pid = std::process::id();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+
+        for _ in 0..1000 {
+            let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir =
+                std::env::temp_dir().join(format!("insular-build-test-{pid}-{nanos}-{counter}"));
+            if std::fs::create_dir(&dir).is_ok() {
+                return dir;
+            }
+        }
+
+        panic!("cannot create a unique temporary directory")
+    }
+
+    fn write_file(dir: &Path, name: &str, content: &str) {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut file = std::fs::File::create(&path).unwrap();
+        file.write_all(content.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn builds_page_with_sidecar_props() {
+        let dir = make_temp();
+        write_file(&dir, "pages/about.html", "<h1>{{ title }}</h1>");
+        write_file(&dir, "pages/about.json", r#"{"title":"About"}"#);
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("about/index.html")).unwrap();
+        assert_eq!(output, "<h1>About</h1>");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn layout_wraps_page_content() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+        write_file(
+            &dir,
+            "layouts/base.html",
+            "<html><body><slot></slot></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert_eq!(output, "<html><body><p>Home</p></body></html>");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn named_slot_fills_layout_slot() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<template slot=\"aside\"><p>Aside</p></template><p>Home</p>",
+        );
+        write_file(
+            &dir,
+            "layouts/base.html",
+            "<html><body><slot></slot><slot name=\"aside\"></slot></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert_eq!(output, "<html><body><p>Home</p><p>Aside</p></body></html>");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn full_document_rejects_layout() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<!DOCTYPE html><html><body><p>Home</p></body></html>",
+        );
+        write_file(
+            &dir,
+            "layouts/base.html",
+            "<html><body><slot></slot></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn static_files_are_copied() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+        write_file(&dir, "static/style.css", "body{}");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("style.css").exists());
+        let content = std::fs::read_to_string(report.out.join("style.css")).unwrap();
+        assert_eq!(content, "body{}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pretty_url_mapping() {
+        assert_eq!(
+            output_path_for_page(Path::new("pages/about.html"), UrlStyle::Pretty),
+            PathBuf::from("about/index.html")
+        );
+        assert_eq!(
+            output_path_for_page(Path::new("pages/index.html"), UrlStyle::Pretty),
+            PathBuf::from("index.html")
+        );
+        assert_eq!(
+            output_path_for_page(Path::new("pages/404.html"), UrlStyle::Pretty),
+            PathBuf::from("404.html")
+        );
+    }
+
+    #[test]
+    fn file_url_mapping() {
+        assert_eq!(
+            output_path_for_page(Path::new("pages/about.html"), UrlStyle::File),
+            PathBuf::from("about.html")
+        );
+    }
+
+    #[test]
+    fn refuses_outside_out() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let options = BuildOptions {
+            out: Some(PathBuf::from("..")),
+            ..Default::default()
+        };
+
+        let err = site.build(&options).unwrap_err();
+        assert!(matches!(err, SiteError::Io(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn strict_prop_check_reports_missing_prop() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.html", "<h1>{{ title }}</h1>");
+
+        let site = Site::load(&dir).unwrap();
+        let diagnostics = site.check();
+
+        assert_eq!(diagnostics.len(), 1);
+        assert!(diagnostics[0].message.contains("missing prop `title`"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn strict_null_prop_is_supplied() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<h1 :if=\"title\">{{ title }}</h1>",
+        );
+        write_file(&dir, "pages/index.json", r#"{"title":null}"#);
+
+        let site = Site::load(&dir).unwrap();
+        let diagnostics = site.check();
+
+        assert!(diagnostics.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn layout_override_via_sidecar() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+        write_file(&dir, "pages/index.json", r#"{"layout":"wide"}"#);
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+        write_file(
+            &dir,
+            "layouts/base.html",
+            "<html><body><slot></slot></body></html>",
+        );
+        write_file(&dir, "layouts/wide.html", "<div><slot></slot></div>");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert_eq!(output, "<div><p>Home</p></div>");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidecar_layout_null_opts_out() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+        write_file(&dir, "pages/index.json", r#"{"layout":null}"#);
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+        write_file(
+            &dir,
+            "layouts/base.html",
+            "<html><body><slot></slot></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert_eq!(output, "<p>Home</p>");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn base_url_includes_path() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "insular.json",
+            r#"{"site":{"base_url":"https://example.com/blog"}}"#,
+        );
+        write_file(
+            &dir,
+            "pages/about.html",
+            "<a href=\"{{ page.url }}\">link</a>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("about/index.html")).unwrap();
+        assert_eq!(
+            output,
+            "<a href=\"https://example.com/blog/about/\">link</a>"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn page_url_without_base_is_root_relative() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "pages/about.html",
+            "<a href=\"{{ page.url }}\">link</a>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("about/index.html")).unwrap();
+        assert_eq!(output, "<a href=\"/about/\">link</a>");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn four_oh_four_keeps_filename() {
+        let dir = make_temp();
+        write_file(&dir, "pages/404.html", "<h1>Not found</h1>");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("404.html").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_layout_is_a_build_error() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn page_with_slot_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.html", "<slot></slot>");
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_analysis_writes_nothing() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.html", "<p>{{ missing }}</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+        assert!(!dir.join("dist").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_clean_leaves_existing_files() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+        write_file(&dir, "dist/old.txt", "old");
+
+        let site = Site::load(&dir).unwrap();
+        let options = BuildOptions {
+            clean: false,
+            ..Default::default()
+        };
+        site.build(&options).unwrap();
+
+        assert!(dir.join("dist/old.txt").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_builds_are_byte_identical() {
+        let dir = make_temp();
+        write_file(&dir, "pages/about.html", "<h1>{{ title }}</h1>");
+        write_file(&dir, "pages/about.json", r#"{"title":"About"}"#);
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        site.build(&BuildOptions::default()).unwrap();
+
+        let first_index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+        let first_about = std::fs::read_to_string(dir.join("dist/about/index.html")).unwrap();
+
+        site.build(&BuildOptions::default()).unwrap();
+
+        let second_index = std::fs::read_to_string(dir.join("dist/index.html")).unwrap();
+        let second_about = std::fs::read_to_string(dir.join("dist/about/index.html")).unwrap();
+
+        assert_eq!(first_index, second_index);
+        assert_eq!(first_about, second_about);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refuses_out_with_git_directory() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+        std::fs::create_dir_all(dir.join("dist/.git")).unwrap();
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Io(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn check_clean_site_returns_empty() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        assert!(site.check().is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lenient_prop_check_allows_missing_props() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"prop_check":"lenient"}"#);
+        write_file(&dir, "pages/index.html", "<p>{{ missing }}</p>");
+
+        let site = Site::load(&dir).unwrap();
+        assert!(site.check().is_empty());
+        site.build(&BuildOptions::default()).unwrap();
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn component_unknown_prop_is_lenient() {
+        let dir = make_temp();
+        write_file(&dir, "components/card.html", "<span>{{ unknown }}</span>");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/card.html\"><card></card>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let diagnostics = site.check();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidecar_not_object_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+        write_file(&dir, "pages/index.json", "[]");
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn layout_slot_fallback_renders() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+        write_file(
+            &dir,
+            "layouts/base.html",
+            "<html><body><slot></slot><slot name=\"aside\"><p>Default</p></slot></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert_eq!(
+            output,
+            "<html><body><p>Home</p><p>Default</p></body></html>"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pretty_page_collision_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "pages/about.html", "<p>A</p>");
+        write_file(&dir, "pages/about/index.html", "<p>B</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scaffold_site_builds() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "insular.json",
+            r#"{"site": {"title": "New Site"}, "layout": "base", "url_style": "pretty", "prop_check": "strict"}"#,
+        );
+        write_file(&dir, "pages/index.json", r#"{"title": "Home"}"#);
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<h1>{{ title }}</h1>\n<p>Welcome.</p>\n",
+        );
+        write_file(
+            &dir,
+            "layouts/base.html",
+            "<!DOCTYPE html>\n<html lang=\"en\">\n<head><title>{{ title }} · {{ site.title }}</title></head>\n<body><slot></slot></body>\n</html>\n",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let diagnostics = site.check();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+        let report = site.build(&BuildOptions::default()).unwrap();
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains("Home · New Site"), "{output}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn static_page_collision_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "pages/about.html", "<p>A</p>");
+        write_file(&dir, "static/about/index.html", "B");
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidecar_wins_over_data_prop() {
+        let dir = make_temp();
+        write_file(&dir, "data/nav.json", r#"{"from":"data"}"#);
+        write_file(&dir, "pages/index.json", r#"{"nav":{"from":"sidecar"}}"#);
+        write_file(&dir, "pages/index.html", "<p>{{ nav.from }}</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert_eq!(output, "<p>sidecar</p>");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reserved_site_name_in_sidecar_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.json", r#"{"site":{}}"#);
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn each_binding_is_not_a_missing_page_prop() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.json", r#"{"items":["a","b"]}"#);
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<p :each=\"item in items\">{{ item }}</p>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        assert!(site.check().is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn out_set_to_dot_is_refused() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"out":"."}"#);
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Io(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn out_absolute_outside_root_is_refused() {
+        let dir = make_temp();
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let options = BuildOptions {
+            out: Some(std::env::temp_dir()),
+            ..Default::default()
+        };
+
+        let err = site.build(&options).unwrap_err();
+        assert!(matches!(err, SiteError::Io(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

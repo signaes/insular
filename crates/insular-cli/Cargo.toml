@@ -1,0 +1,26 @@
+[package]
+name = "insular-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "CLI for the insular static-site generator"
+publish = false
+
+[[bin]]
+name = "insular"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+insular = { workspace = true }
+insular-core = { workspace = true }
+clap = { workspace = true }
+tokio = { workspace = true }
+axum = { workspace = true }
+notify = { workspace = true }
+tokio-stream = { workspace = true }
+futures-util = { workspace = true }

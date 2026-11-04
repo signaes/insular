@@ -1,0 +1,1053 @@
+//! Interpreter: renders an analyzed template to `mrk::Node` trees.
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+
+use mrk::Renderable;
+
+use crate::Value;
+use crate::expr::eval as eval_expr;
+use crate::template::ast::{
+    AnalyzedSlots, AttrChunk, Attribute, ComponentCall, Directive, Element, Node, Template,
+    TextChunk,
+};
+
+/// Render a template to a string.
+pub fn render(
+    template: &Template,
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+) -> String {
+    let nodes = render_nodes(&template.roots, props, slots);
+    nodes.iter().map(mrk::Node::render).collect()
+}
+
+/// Render a sequence of analyzed nodes.
+pub fn render_nodes(
+    nodes: &[Node],
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+) -> Vec<mrk::Node> {
+    render_node_list(nodes, props, slots, &BTreeMap::new())
+}
+
+fn render_node_list(
+    nodes: &[Node],
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+) -> Vec<mrk::Node> {
+    let mut out = Vec::new();
+    let mut i = 0;
+
+    while i < nodes.len() {
+        let consumed = render_node_at(&mut out, nodes, i, props, slots, locals);
+        i += consumed.unwrap_or(1);
+    }
+
+    out
+}
+
+fn render_node_at(
+    out: &mut Vec<mrk::Node>,
+    nodes: &[Node],
+    i: usize,
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+) -> Option<usize> {
+    let node = &nodes[i];
+
+    match node {
+        Node::Raw(raw) => out.push(raw.clone()),
+        Node::Doctype(decl) => out.push(mrk::Node::Raw(decl.clone().into())),
+        Node::Comment(content) => {
+            out.push(mrk::Node::Raw(format!("<!--{content}-->").into()));
+        }
+        Node::Text(chunks) => {
+            if let Some(text) = render_text_with_locals(chunks, props, locals) {
+                out.push(text);
+            }
+        }
+        Node::Element(el) => {
+            if el.name == "slot" {
+                out.extend(render_slot(el, props, slots, locals));
+            } else if el.has_directive("if") {
+                render_branch(out, nodes, i, props, slots, locals);
+                return Some(branch_len(nodes, i));
+            } else if el.has_directive("else-if") || el.has_directive("else") {
+                // These are consumed by the leading `:if`; skip silently.
+                return Some(1);
+            } else if let Some(Directive::Each {
+                binding,
+                index,
+                expr,
+            }) = el
+                .directives
+                .iter()
+                .find(|d| matches!(d, Directive::Each { .. }))
+            {
+                out.extend(render_each(
+                    el,
+                    binding,
+                    index.as_deref(),
+                    expr,
+                    props,
+                    slots,
+                ));
+            } else if let Some(node) = render_element(el, props, slots, locals) {
+                out.push(node);
+            }
+        }
+        Node::Component(call) => {
+            if call
+                .directives
+                .iter()
+                .any(|d| matches!(d, Directive::If(_)))
+            {
+                render_branch(out, nodes, i, props, slots, locals);
+                return Some(branch_len(nodes, i));
+            } else if call
+                .directives
+                .iter()
+                .any(|d| matches!(d, Directive::ElseIf(_) | Directive::Else))
+            {
+                return Some(1);
+            } else if let Some(Directive::Each {
+                binding,
+                index,
+                expr,
+            }) = call
+                .directives
+                .iter()
+                .find(|d| matches!(d, Directive::Each { .. }))
+            {
+                out.extend(render_component_each(
+                    call,
+                    binding,
+                    index.as_deref(),
+                    expr,
+                    props,
+                    slots,
+                    locals,
+                ));
+            } else {
+                out.extend(render_component(call, props, slots, locals));
+            }
+        }
+    }
+
+    Some(1)
+}
+
+fn branch_len(nodes: &[Node], start: usize) -> usize {
+    let mut len = 1;
+
+    while start + len < nodes.len() {
+        match &nodes[start + len] {
+            Node::Element(el) if el.has_directive("else-if") || el.has_directive("else") => {
+                len += 1;
+                if el.has_directive("else") {
+                    break;
+                }
+                continue;
+            }
+            Node::Component(call)
+                if call
+                    .directives
+                    .iter()
+                    .any(|d| matches!(d, Directive::ElseIf(_) | Directive::Else)) =>
+            {
+                len += 1;
+                if call.directives.iter().any(|d| matches!(d, Directive::Else)) {
+                    break;
+                }
+                continue;
+            }
+            _ => break,
+        }
+    }
+
+    len
+}
+
+fn render_branch(
+    out: &mut Vec<mrk::Node>,
+    nodes: &[Node],
+    start: usize,
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+) {
+    let len = branch_len(nodes, start);
+
+    for node in nodes.iter().skip(start).take(len) {
+        let condition = match node {
+            Node::Element(el) if el.has_directive("else") => Some(true),
+            Node::Component(call)
+                if call.directives.iter().any(|d| matches!(d, Directive::Else)) =>
+            {
+                Some(true)
+            }
+            Node::Element(el) => el
+                .directives
+                .iter()
+                .find_map(|d| match d {
+                    Directive::If(expr) => Some(expr),
+                    Directive::ElseIf(expr) => Some(expr),
+                    _ => None,
+                })
+                .map(|expr| eval_expr(expr, props, locals).is_truthy()),
+            Node::Component(call) => call
+                .directives
+                .iter()
+                .find_map(|d| match d {
+                    Directive::If(expr) => Some(expr),
+                    Directive::ElseIf(expr) => Some(expr),
+                    _ => None,
+                })
+                .map(|expr| eval_expr(expr, props, locals).is_truthy()),
+            _ => None,
+        };
+
+        if condition == Some(true) {
+            match node {
+                Node::Element(el) => {
+                    if let Some(rendered) = render_element(el, props, slots, locals) {
+                        out.push(rendered);
+                    }
+                }
+                Node::Component(call) => {
+                    out.extend(render_component(call, props, slots, locals));
+                }
+                _ => {}
+            }
+            break;
+        }
+    }
+}
+
+fn render_element(
+    el: &Element,
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+) -> Option<mrk::Node> {
+    if el.name == "template" {
+        return Some(mrk::Node::Element(mrk::Element {
+            name: Cow::Owned(el.name.clone()),
+            attributes: Vec::new(),
+            children: render_nodes_with_locals(&el.children, props, slots, locals),
+        }));
+    }
+
+    if let Some(Directive::If(expr)) = el.directives.iter().find(|d| matches!(d, Directive::If(_)))
+    {
+        if !eval_expr(expr, props, locals).is_truthy() {
+            return None;
+        }
+    }
+
+    if let Some(Directive::Text(expr)) = el
+        .directives
+        .iter()
+        .find(|d| matches!(d, Directive::Text(_)))
+    {
+        let mut element = build_element_with_locals(el, props, slots, locals);
+        element.children = vec![mrk::Node::Text(
+            eval_expr(expr, props, locals).to_text().into(),
+        )];
+        return Some(mrk::Node::Element(element));
+    }
+
+    if let Some(Directive::Html(expr)) = el
+        .directives
+        .iter()
+        .find(|d| matches!(d, Directive::Html(_)))
+    {
+        let mut element = build_element_with_locals(el, props, slots, locals);
+        element.children = vec![mrk::Node::Raw(
+            eval_expr(expr, props, locals).to_text().into(),
+        )];
+        return Some(mrk::Node::Element(element));
+    }
+
+    Some(mrk::Node::Element(build_element_with_locals(
+        el, props, slots, locals,
+    )))
+}
+
+fn build_attribute_with_locals(
+    attr: &Attribute,
+    props: &BTreeMap<String, Value>,
+    locals: &BTreeMap<String, Value>,
+) -> Option<mrk::Attribute> {
+    match render_attribute_value(&attr.value, props, locals) {
+        AttributeValue::Omit => None,
+        AttributeValue::Bare => Some(mrk::Attribute::new(Cow::Owned(attr.name.clone()))),
+        AttributeValue::String(text) => {
+            Some(mrk::Attribute::new(Cow::Owned(attr.name.clone())).value(text))
+        }
+    }
+}
+
+enum AttributeValue {
+    Omit,
+    Bare,
+    String(String),
+}
+
+fn render_attribute_value(
+    chunks: &[AttrChunk],
+    props: &BTreeMap<String, Value>,
+    locals: &BTreeMap<String, Value>,
+) -> AttributeValue {
+    if chunks.is_empty() {
+        return AttributeValue::Omit;
+    }
+
+    if chunks.len() == 1 {
+        match &chunks[0] {
+            AttrChunk::Static(s) if s.is_empty() => return AttributeValue::Bare,
+            AttrChunk::Static(s) => return AttributeValue::String(s.clone()),
+            AttrChunk::Expr(expr) => {
+                let value = eval_expr(expr, props, locals);
+                return value_to_attribute(&value);
+            }
+        }
+    }
+
+    let mut text = String::new();
+
+    for chunk in chunks {
+        match chunk {
+            AttrChunk::Static(s) => text.push_str(s),
+            AttrChunk::Expr(expr) => text.push_str(&eval_expr(expr, props, locals).to_text()),
+        }
+    }
+
+    AttributeValue::String(text)
+}
+
+fn value_to_attribute(value: &Value) -> AttributeValue {
+    match value {
+        Value::Null => AttributeValue::Omit,
+        Value::Bool(false) => AttributeValue::Omit,
+        Value::Bool(true) => AttributeValue::Bare,
+        Value::Int(n) => AttributeValue::String(n.to_string()),
+        Value::Float(f) => AttributeValue::String(f.to_string()),
+        Value::Str(s) => AttributeValue::String(s.to_string()),
+        Value::List(_) | Value::Map(_) => AttributeValue::String(value.to_json()),
+    }
+}
+
+fn render_each(
+    el: &Element,
+    binding: &str,
+    index: Option<&str>,
+    expr: &crate::expr::Expr,
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+) -> Vec<mrk::Node> {
+    let list = eval_expr(expr, props, &BTreeMap::new());
+    let Value::List(items) = list else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::new();
+
+    for (i, item) in items.into_iter().enumerate() {
+        let mut locals = BTreeMap::new();
+        locals.insert(binding.to_string(), item);
+        if let Some(name) = index {
+            locals.insert(name.to_string(), Value::Int(i as i64));
+        }
+
+        if let Some(node) = render_each_item(el, props, slots, &locals) {
+            out.push(node);
+        }
+    }
+
+    out
+}
+
+fn render_component_each(
+    call: &ComponentCall,
+    binding: &str,
+    index: Option<&str>,
+    expr: &crate::expr::Expr,
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+) -> Vec<mrk::Node> {
+    let list = eval_expr(expr, props, locals);
+    let Value::List(items) = list else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::new();
+
+    for (i, item) in items.into_iter().enumerate() {
+        let mut iteration_locals = locals.clone();
+        iteration_locals.insert(binding.to_string(), item);
+        if let Some(name) = index {
+            iteration_locals.insert(name.to_string(), Value::Int(i as i64));
+        }
+        out.extend(render_component(call, props, slots, &iteration_locals));
+    }
+
+    out
+}
+
+fn render_each_item(
+    el: &Element,
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+) -> Option<mrk::Node> {
+    if el.name == "template" {
+        return Some(mrk::Node::Element(mrk::Element {
+            name: Cow::Owned(el.name.clone()),
+            attributes: Vec::new(),
+            children: render_nodes_with_locals(&el.children, props, slots, locals),
+        }));
+    }
+
+    if let Some(Directive::If(expr)) = el.directives.iter().find(|d| matches!(d, Directive::If(_)))
+    {
+        if !eval_expr(expr, props, locals).is_truthy() {
+            return None;
+        }
+    }
+
+    if let Some(Directive::Text(expr)) = el
+        .directives
+        .iter()
+        .find(|d| matches!(d, Directive::Text(_)))
+    {
+        let mut element = build_element_with_locals(el, props, slots, locals);
+        element.children = vec![mrk::Node::Text(
+            eval_expr(expr, props, locals).to_text().into(),
+        )];
+        return Some(mrk::Node::Element(element));
+    }
+
+    if let Some(Directive::Html(expr)) = el
+        .directives
+        .iter()
+        .find(|d| matches!(d, Directive::Html(_)))
+    {
+        let mut element = build_element_with_locals(el, props, slots, locals);
+        element.children = vec![mrk::Node::Raw(
+            eval_expr(expr, props, locals).to_text().into(),
+        )];
+        return Some(mrk::Node::Element(element));
+    }
+
+    Some(mrk::Node::Element(build_element_with_locals(
+        el, props, slots, locals,
+    )))
+}
+
+fn build_element_with_locals(
+    el: &Element,
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+) -> mrk::Element {
+    let mut attributes = Vec::new();
+
+    for attr in &el.attributes {
+        if let Some(mrk_attr) = build_attribute_with_locals(attr, props, locals) {
+            attributes.push(mrk_attr);
+        }
+    }
+
+    mrk::Element {
+        name: Cow::Owned(el.name.clone()),
+        attributes,
+        children: render_nodes_with_locals(&el.children, props, slots, locals),
+    }
+}
+
+fn render_nodes_with_locals(
+    nodes: &[Node],
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+) -> Vec<mrk::Node> {
+    render_node_list(nodes, props, slots, locals)
+}
+
+fn render_text_with_locals(
+    chunks: &[TextChunk],
+    props: &BTreeMap<String, Value>,
+    locals: &BTreeMap<String, Value>,
+) -> Option<mrk::Node> {
+    let mut text = String::new();
+
+    for chunk in chunks {
+        match chunk {
+            TextChunk::Static(s) => text.push_str(s),
+            TextChunk::Expr(expr) => text.push_str(&eval_expr(expr, props, locals).to_text()),
+        }
+    }
+
+    if text.is_empty() && chunks.iter().all(|c| matches!(c, TextChunk::Static(_))) {
+        None
+    } else {
+        Some(mrk::Node::Text(text.into()))
+    }
+}
+
+fn render_slot(
+    el: &Element,
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+) -> Vec<mrk::Node> {
+    let name = el
+        .attributes
+        .iter()
+        .find(|attr| attr.name == "name")
+        .and_then(|attr| attr.value.first())
+        .map(|chunk| match chunk {
+            AttrChunk::Static(s) => s.clone(),
+            AttrChunk::Expr(expr) => eval_expr(expr, props, locals).to_text(),
+        });
+
+    let content = match name {
+        Some(name) => slots.named.get(&name).cloned(),
+        None => {
+            if slots.default.is_empty() {
+                None
+            } else {
+                Some(slots.default.clone())
+            }
+        }
+    };
+
+    let fallback = content.unwrap_or_else(|| el.children.clone());
+    render_nodes_with_locals(&fallback, props, slots, locals)
+}
+
+fn render_slot_content(
+    nodes: &[Node],
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+) -> Vec<Node> {
+    render_nodes_with_locals(nodes, props, slots, locals)
+        .into_iter()
+        .map(Node::Raw)
+        .collect()
+}
+
+fn render_component(
+    call: &ComponentCall,
+    props: &BTreeMap<String, Value>,
+    outer_slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+) -> Vec<mrk::Node> {
+    let mut component_props = BTreeMap::new();
+
+    for (name, chunks) in &call.props {
+        if let Some(value) = prop_value(chunks, props, locals) {
+            component_props.insert(name.clone(), value);
+        }
+    }
+
+    let component_slots = AnalyzedSlots {
+        default: render_slot_content(&call.default_slot, props, outer_slots, locals),
+        named: call
+            .named_slots
+            .iter()
+            .map(|(name, nodes)| {
+                (
+                    name.clone(),
+                    render_slot_content(nodes, props, outer_slots, locals),
+                )
+            })
+            .collect(),
+    };
+
+    let mut rendered = render_nodes(&call.def.template.roots, &component_props, &component_slots);
+
+    apply_forwarded(&mut rendered, &call.forwarded, props, locals);
+
+    if let Some(island) = &call.island {
+        apply_island(&mut rendered, island, &component_props);
+    }
+
+    rendered
+}
+
+fn prop_value(
+    chunks: &[AttrChunk],
+    props: &BTreeMap<String, Value>,
+    locals: &BTreeMap<String, Value>,
+) -> Option<Value> {
+    if chunks.len() == 1 {
+        match &chunks[0] {
+            AttrChunk::Static(s) if s.is_empty() => return Some(Value::Bool(true)),
+            AttrChunk::Static(s) => return Some(Value::from(s.clone())),
+            AttrChunk::Expr(expr) => return Some(eval_expr(expr, props, locals)),
+        }
+    }
+
+    let mut text = String::new();
+
+    for chunk in chunks {
+        match chunk {
+            AttrChunk::Static(s) => text.push_str(s),
+            AttrChunk::Expr(expr) => text.push_str(&eval_expr(expr, props, locals).to_text()),
+        }
+    }
+
+    Some(Value::from(text))
+}
+
+fn apply_forwarded(
+    nodes: &mut [mrk::Node],
+    forwarded: &[Attribute],
+    props: &BTreeMap<String, Value>,
+    locals: &BTreeMap<String, Value>,
+) {
+    for node in nodes {
+        if let mrk::Node::Element(el) = node {
+            for attr in forwarded {
+                let value = render_attribute_value(&attr.value, props, locals);
+                apply_forwarded_value(el, &attr.name, value);
+            }
+        }
+    }
+}
+
+fn apply_forwarded_value(el: &mut mrk::Element, name: &str, value: AttributeValue) {
+    match value {
+        AttributeValue::Omit => {
+            remove_attribute(el, name);
+        }
+        AttributeValue::Bare => {
+            set_attribute(el, name, None);
+        }
+        AttributeValue::String(value) => match name {
+            "class" => {
+                let merged = match get_attribute_value(el, "class") {
+                    Some(existing) if !existing.is_empty() => format!("{existing} {value}"),
+                    _ => value,
+                };
+                set_attribute(el, "class", Some(merged));
+            }
+            "style" => {
+                let merged = match get_attribute_value(el, "style") {
+                    Some(existing) if !existing.is_empty() => format!("{existing}; {value}"),
+                    _ => value,
+                };
+                set_attribute(el, "style", Some(merged));
+            }
+            _ => {
+                set_attribute(el, name, Some(value));
+            }
+        },
+    }
+}
+
+fn get_attribute_value(el: &mrk::Element, name: &str) -> Option<String> {
+    el.attributes
+        .iter()
+        .find(|a| a.key == name)
+        .map(|a| match &a.attr {
+            mrk::AttributeType::KeyValue(_, value) => value.to_string(),
+            mrk::AttributeType::Bool => String::new(),
+        })
+}
+
+fn set_attribute(el: &mut mrk::Element, name: &str, value: Option<String>) {
+    remove_attribute(el, name);
+
+    let attr = match value {
+        Some(value) => mrk::Attribute::new(Cow::Owned(name.to_string())).value(value),
+        None => mrk::Attribute::new(Cow::Owned(name.to_string())),
+    };
+
+    el.attributes.push(attr);
+}
+
+fn remove_attribute(el: &mut mrk::Element, name: &str) {
+    el.attributes.retain(|a| a.key != name);
+}
+
+fn apply_island(nodes: &mut [mrk::Node], name: &str, props: &BTreeMap<String, Value>) {
+    let json = Value::Map(props.clone()).to_json();
+
+    for node in nodes {
+        if let mrk::Node::Element(el) = node {
+            set_attribute(el, "data-island", Some(name.to_string()));
+            set_attribute(el, "data-props", Some(json.clone()));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::value;
+    use std::io::Write;
+
+    fn render_string(source: &str) -> String {
+        let template =
+            crate::template::analyze::analyze(source, std::path::Path::new("page.html")).unwrap();
+        render(&template, &BTreeMap::new(), &AnalyzedSlots::default())
+    }
+
+    fn render_with_props(source: &str, props: BTreeMap<String, Value>) -> String {
+        let template =
+            crate::template::analyze::analyze(source, std::path::Path::new("page.html")).unwrap();
+        render(&template, &props, &AnalyzedSlots::default())
+    }
+
+    #[test]
+    fn renders_static_html_unchanged() {
+        assert_eq!(render_string("<p>hi</p>"), "<p>hi</p>");
+    }
+
+    #[test]
+    fn escapes_text_interpolation() {
+        let mut props = BTreeMap::new();
+        props.insert("x".to_string(), Value::from("a < b & c"));
+        assert_eq!(
+            render_with_props("<p>{{ x }}</p>", props),
+            "<p>a &lt; b &amp; c</p>"
+        );
+    }
+
+    #[test]
+    fn escapes_attribute_interpolation() {
+        let mut props = BTreeMap::new();
+        props.insert("x".to_string(), Value::from("\"quoted\""));
+        assert_eq!(
+            render_with_props("<p class=\"{{ x }}\"></p>", props),
+            "<p class=\"&quot;quoted&quot;\"></p>"
+        );
+    }
+
+    #[test]
+    fn html_directive_emits_raw() {
+        let mut props = BTreeMap::new();
+        props.insert("fragment".to_string(), Value::from("<b>x</b>"));
+        assert_eq!(
+            render_with_props("<div :html=\"fragment\"></div>", props),
+            "<div><b>x</b></div>"
+        );
+    }
+
+    #[test]
+    fn text_directive_escapes_its_value() {
+        let mut props = BTreeMap::new();
+        props.insert("name".to_string(), Value::from("<b>"));
+        assert_eq!(
+            render_with_props("<p :text=\"name\"></p>", props),
+            "<p>&lt;b&gt;</p>"
+        );
+    }
+
+    #[test]
+    fn null_attribute_is_omitted() {
+        let mut props = BTreeMap::new();
+        props.insert("x".to_string(), Value::Null);
+        assert_eq!(
+            render_with_props("<p class=\"{{ x }}\"></p>", props),
+            "<p></p>"
+        );
+    }
+
+    #[test]
+    fn false_boolean_attribute_is_omitted() {
+        let mut props = BTreeMap::new();
+        props.insert("disabled".to_string(), Value::Bool(false));
+        assert_eq!(
+            render_with_props("<button disabled=\"{{ disabled }}\"></button>", props),
+            "<button></button>"
+        );
+    }
+
+    #[test]
+    fn true_boolean_attribute_is_bare() {
+        let mut props = BTreeMap::new();
+        props.insert("disabled".to_string(), Value::Bool(true));
+        assert_eq!(
+            render_with_props("<button disabled=\"{{ disabled }}\"></button>", props),
+            "<button disabled></button>"
+        );
+    }
+
+    #[test]
+    fn each_on_component_call_passes_locals_to_slots() {
+        let page = r#"<link rel="insular-import" href="./card.html">
+<card :each="(user, i) in users" user="{{ user }}">
+  <p>Member #{{ i }} {{ user.name }}</p>
+  <template slot="footer"><a href="/users/{{ user.id }}">Profile</a></template>
+</card>"#;
+        let card = r#"<article class="card">
+  <div class="card__body"><slot></slot></div>
+  <footer><slot name="footer"></slot></footer>
+</article>"#;
+
+        let dir = std::env::temp_dir().join(format!("insular-each-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let page_path = dir.join("page.html");
+        let card_path = dir.join("card.html");
+        std::fs::write(&page_path, page).unwrap();
+        std::fs::write(&card_path, card).unwrap();
+
+        let mut props = BTreeMap::new();
+        props.insert(
+            "users".to_string(),
+            value![
+                [{ "id" => 7, "name" => "Ada" }, { "id" => 8, "name" => "Grace" }]
+            ],
+        );
+
+        let template = crate::template::analyze::analyze(
+            &std::fs::read_to_string(&page_path).unwrap(),
+            &page_path,
+        )
+        .unwrap();
+        let rendered = render(&template, &props, &AnalyzedSlots::default());
+        eprintln!("RENDERED:\n{rendered}");
+        assert!(
+            rendered.contains("Member #0 Ada"),
+            "missing first index/name: {rendered}"
+        );
+        assert!(
+            rendered.contains("/users/7"),
+            "missing first id link: {rendered}"
+        );
+        assert!(
+            rendered.contains("Member #1 Grace"),
+            "missing second index/name: {rendered}"
+        );
+        assert!(
+            rendered.contains("/users/8"),
+            "missing second id link: {rendered}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn each_repeats_element() {
+        let template = crate::template::analyze::analyze(
+            "<ul><li :each=\"item in items\">{{ item }}</li></ul>",
+            std::path::Path::new("page.html"),
+        )
+        .unwrap();
+        let props = value!({ "items" => ["a", "b", "c"] });
+        let props = if let Value::Map(map) = props {
+            map
+        } else {
+            BTreeMap::new()
+        };
+        let output = render(&template, &props, &AnalyzedSlots::default());
+        assert_eq!(output, "<ul><li>a</li><li>b</li><li>c</li></ul>");
+    }
+
+    #[test]
+    fn each_with_index() {
+        let template = crate::template::analyze::analyze(
+            "<p><span :each=\"(item, i) in items\">{{ i }}</span></p>",
+            std::path::Path::new("page.html"),
+        )
+        .unwrap();
+        let props = value!({ "items" => ["a", "b"] });
+        let props = if let Value::Map(map) = props {
+            map
+        } else {
+            BTreeMap::new()
+        };
+        let output = render(&template, &props, &AnalyzedSlots::default());
+        assert_eq!(output, "<p><span>0</span><span>1</span></p>");
+    }
+
+    fn make_temp() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "insular-render-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_file(dir: &std::path::Path, name: &str, content: &str) {
+        let path = dir.join(name);
+        let mut file = std::fs::File::create(&path).unwrap();
+        file.write_all(content.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn component_renders_imported_content() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<article>{{ title }}</article>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card title=\"Hi\"></card>",
+        );
+
+        let template = crate::template::analyze::analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert_eq!(output, "<article>Hi</article>");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unknown_tag_renders_literally() {
+        let template =
+            crate::template::analyze::analyze("<card></card>", std::path::Path::new("page.html"))
+                .unwrap();
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert_eq!(output, "<card></card>");
+    }
+
+    #[test]
+    fn default_slot_receives_caller_children() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<article><slot></slot></article>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card>Hello</card>",
+        );
+
+        let template = crate::template::analyze::analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert_eq!(output, "<article>Hello</article>");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn named_slot_receives_template_fill() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "card.html",
+            "<article><slot></slot><footer><slot name=\"footer\"></slot></footer></article>",
+        );
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card><template slot=\"footer\">Bye</template>Hello</card>",
+        );
+
+        let template = crate::template::analyze::analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert_eq!(output, "<article>Hello<footer>Bye</footer></article>");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn slot_fallback_renders_when_empty() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "card.html",
+            "<article><slot>Fallback</slot></article>",
+        );
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card></card>",
+        );
+
+        let template = crate::template::analyze::analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert_eq!(output, "<article>Fallback</article>");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn forwarded_class_merges_component_first() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<article class=\"base\"></article>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card class=\"extra\"></card>",
+        );
+
+        let template = crate::template::analyze::analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert_eq!(output, "<article class=\"base extra\"></article>");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn island_stamps_root_elements() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<article class=\"c\"></article>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card :island=\"user-card\" title=\"Hi\"></card>",
+        );
+
+        let template = crate::template::analyze::analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        eprintln!("{output}");
+        assert!(output.contains("data-island=\"user-card\""));
+        assert!(output.contains("data-props="));
+        assert!(output.contains("title"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn if_else_chain_renders_correct_branch() {
+        let template = crate::template::analyze::analyze(
+            "<div><p :if=\"ok\">yes</p><p :else-if=\"maybe\">maybe</p><p :else>no</p></div>",
+            std::path::Path::new("page.html"),
+        )
+        .unwrap();
+        let props = value!({ "ok" => false, "maybe" => true });
+        let props = if let Value::Map(map) = props {
+            map
+        } else {
+            BTreeMap::new()
+        };
+        let output = render(&template, &props, &AnalyzedSlots::default());
+        assert_eq!(output, "<div><p>maybe</p></div>");
+    }
+}

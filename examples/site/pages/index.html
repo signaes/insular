@@ -1,0 +1,13 @@
+<link rel="insular-import" href="../components/card.html">
+
+<template slot="aside">
+  <aside class="rail">Built with insular.</aside>
+</template>
+
+<h1>{{ title }}</h1>
+<card :each="(user, i) in users" :island="user-card" user="{{ user }}">
+  <p>Member #{{ i }}</p>
+  <template slot="footer">
+    <a href="/users/{{ user.id }}">Profile</a>
+  </template>
+</card>

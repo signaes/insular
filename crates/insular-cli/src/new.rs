@@ -1,0 +1,79 @@
+//! The `insular new` command.
+
+use std::path::Path;
+use std::process::ExitCode;
+
+const INSULAR_JSON: &str = r#"{
+  "site": { "title": "New Insular Site" },
+  "layout": "base",
+  "url_style": "pretty",
+  "prop_check": "strict"
+}
+"#;
+
+const PAGE_INDEX_JSON: &str = r#"{
+  "title": "Home"
+}
+"#;
+
+const PAGE_INDEX_HTML: &str = "<h1>{{ title }}</h1>\n<p>Welcome to your new Insular site.</p>\n";
+
+const LAYOUT_BASE_HTML: &str = r#"<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>{{ title }} · {{ site.title }}</title>
+    <link rel="stylesheet" href="/style.css">
+  </head>
+  <body>
+    <slot></slot>
+  </body>
+</html>
+"#;
+
+const COMPONENT_GREETING_HTML: &str = "<p>Hello from a component!</p>\n";
+
+const STATIC_STYLE_CSS: &str = "body { font-family: system-ui, sans-serif; }\n";
+
+const GITIGNORE: &str = "dist/\n";
+
+const README_MD: &str = "# New Insular Site\n\n- Build: `insular build`\n- Check: `insular check`\n- Dev server: `insular dev`\n";
+
+/// Run `insular new <dir>`.
+pub fn run(dir: &Path) -> ExitCode {
+    if dir.exists() {
+        eprintln!("error: directory `{}` already exists", dir.display());
+        return ExitCode::FAILURE;
+    }
+
+    if let Err(err) = create_scaffold(dir) {
+        eprintln!("error: cannot create site: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    println!("Created new Insular site in `{}`", dir.display());
+    ExitCode::SUCCESS
+}
+
+fn create_scaffold(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+
+    write_file(dir, "insular.json", INSULAR_JSON)?;
+    write_file(dir, "pages/index.json", PAGE_INDEX_JSON)?;
+    write_file(dir, "pages/index.html", PAGE_INDEX_HTML)?;
+    write_file(dir, "layouts/base.html", LAYOUT_BASE_HTML)?;
+    write_file(dir, "components/greeting.html", COMPONENT_GREETING_HTML)?;
+    write_file(dir, "static/style.css", STATIC_STYLE_CSS)?;
+    write_file(dir, ".gitignore", GITIGNORE)?;
+    write_file(dir, "README.md", README_MD)?;
+
+    Ok(())
+}
+
+fn write_file(dir: &Path, name: &str, content: &str) -> std::io::Result<()> {
+    let path = dir.join(name);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, content)
+}

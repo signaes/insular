@@ -1,0 +1,16 @@
+[package]
+name = "insular-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Core model, analyzer, and interpreter for insular templates"
+keywords = ["html", "template", "components"]
+categories = ["template-engine"]
+
+[dependencies]
+mrk = { workspace = true }
+mrk-html = { workspace = true }

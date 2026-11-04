@@ -1,0 +1,7 @@
+{
+  "site": { "title": "Acme", "base_url": "https://example.com" },
+  "out": "dist",
+  "layout": "base",
+  "url_style": "pretty",
+  "prop_check": "strict"
+}

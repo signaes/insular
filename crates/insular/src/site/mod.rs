@@ -1,0 +1,11 @@
+//! Static-site model: loads a directory of pages, layouts, data, and static
+//! assets, then checks or builds the site.
+
+pub mod build;
+pub mod config;
+pub mod index;
+pub mod props;
+
+pub use crate::site::build::{BuildOptions, BuildReport, Site, SiteError};
+pub use crate::site::config::{ConfigError, PropCheck, SiteConfig, UrlStyle};
+pub use crate::site::index::{IndexError, SiteIndex};

@@ -1,0 +1,7 @@
+{
+  "title": "Home",
+  "users": [
+    { "id": 7, "name": "Ada", "avatar_url": "/a.png" },
+    { "id": 8, "name": "Grace", "avatar_url": "/g.png" }
+  ]
+}

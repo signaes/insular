@@ -1,0 +1,1225 @@
+//! Template analyzer: turns an `mrk-html` parse tree into an analyzed template
+//! with resolved imports, validated directives, and classified tags.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use crate::Diagnostic;
+use crate::error::TemplateError;
+use crate::expr::{Expr, parse as parse_expr};
+use crate::template::ast::{
+    AnalyzedSlots, AttrChunk, Attribute, ComponentCall, ComponentDef, Directive, Element, Node,
+    Template, TextChunk,
+};
+use crate::template::render;
+
+/// Default and named slot content extracted from a component invocation.
+type SlotContents = (Vec<Node>, BTreeMap<String, Vec<Node>>);
+
+/// Analyzed page template, separating the page body from top-level named
+/// slot fillers intended for a layout.
+#[derive(Debug, Clone)]
+pub struct PageAnalysis {
+    /// The page body template, with top-level `<template slot="...">` fillers
+    /// removed.
+    pub template: crate::Template,
+
+    /// Named slot content extracted from top-level `<template slot="name">`
+    /// elements, keyed by slot name.
+    pub named_slots: BTreeMap<String, Vec<Node>>,
+}
+
+impl PageAnalysis {
+    /// Render a named slot filler to `mrk` nodes using the page's props.
+    pub fn named_slot_nodes(&self, name: &str, props: &crate::Props) -> Vec<mrk::Node> {
+        self.named_slots
+            .get(name)
+            .map(|nodes| render::render_nodes(nodes, props, &AnalyzedSlots::default()))
+            .unwrap_or_default()
+    }
+}
+
+/// Analyze a template source string.
+pub fn analyze(source: &str, origin: &Path) -> Result<Template, TemplateError> {
+    analyze_with_stack(source, origin, &mut ImportStack::new())
+}
+
+/// Analyze a page source string.
+///
+/// Pages may contain top-level `<template slot="name">` elements that fill a
+/// layout's named slots. These are extracted into [`PageAnalysis::named_slots`]
+/// and are not part of the page body.
+pub fn analyze_page(source: &str, origin: &Path) -> Result<PageAnalysis, TemplateError> {
+    analyze_page_with_stack(source, origin, &mut ImportStack::new())
+}
+
+fn analyze_page_with_stack(
+    source: &str,
+    origin: &Path,
+    stack: &mut ImportStack,
+) -> Result<PageAnalysis, TemplateError> {
+    let source_map = mrk_html::SourceMap::new(source);
+    let document = mrk_html::parse_document(source).map_err(|err| {
+        let span = err.span;
+        let (line, column) = source_map.line_column(span.start);
+        TemplateError::new(Diagnostic::new(origin, line, column, err.to_string()))
+    })?;
+
+    let mut analyzer = Analyzer::new(source, origin);
+
+    let (imports, content): (Vec<_>, Vec<_>) = document.nodes.iter().cloned().partition(|node| {
+        matches!(
+            node,
+            mrk_html::Node::Element(el) if analyzer.is_import_element(el)
+        )
+    });
+
+    for import in imports {
+        if let mrk_html::Node::Element(el) = import {
+            analyzer.register_import(&el, stack)?;
+        }
+    }
+
+    let mut named_slots: BTreeMap<String, Vec<Node>> = BTreeMap::new();
+    let mut body_content: Vec<mrk_html::Node> = Vec::new();
+
+    for node in content {
+        if let mrk_html::Node::Element(el) = &node {
+            if el.name == "template" {
+                if let Some(slot_attr) = el.attributes.iter().find(|a| a.name == "slot") {
+                    let name = slot_attr.value.clone().unwrap_or_default();
+                    let children = analyzer.analyze_children(&el.children)?;
+                    named_slots.insert(name, children);
+                    continue;
+                }
+            }
+        }
+
+        body_content.push(node);
+    }
+
+    analyzer.roots = analyzer.analyze_children(&body_content)?;
+    analyzer.named_slots = named_slots.clone();
+
+    if page_contains_slot(&analyzer.roots)
+        || named_slots.values().any(|nodes| page_contains_slot(nodes))
+    {
+        analyzer.diagnostics.push(Diagnostic::new(
+            origin,
+            1,
+            1,
+            "pages cannot contain `<slot>`",
+        ));
+    }
+
+    if analyzer.diagnostics.is_empty() {
+        Ok(PageAnalysis {
+            template: crate::Template::from(analyzer.finish()),
+            named_slots,
+        })
+    } else {
+        Err(TemplateError {
+            diagnostics: analyzer.diagnostics,
+        })
+    }
+}
+
+fn page_contains_slot(nodes: &[Node]) -> bool {
+    for node in nodes {
+        match node {
+            Node::Element(el) if el.name == "slot" => return true,
+            Node::Element(el) => {
+                if page_contains_slot(&el.children) {
+                    return true;
+                }
+            }
+            Node::Component(call) => {
+                // Slot definitions inside a component definition are allowed;
+                // do not recurse into the component body. Slot content passed
+                // to a component is in the page scope, so check it.
+                if page_contains_slot(&call.default_slot)
+                    || call
+                        .named_slots
+                        .values()
+                        .any(|nodes| page_contains_slot(nodes))
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    false
+}
+
+fn analyze_with_stack(
+    source: &str,
+    origin: &Path,
+    stack: &mut ImportStack,
+) -> Result<Template, TemplateError> {
+    let source_map = mrk_html::SourceMap::new(source);
+    let document = mrk_html::parse_document(source).map_err(|err| {
+        let span = err.span;
+        let (line, column) = source_map.line_column(span.start);
+        TemplateError::new(Diagnostic::new(origin, line, column, err.to_string()))
+    })?;
+
+    let mut analyzer = Analyzer::new(source, origin);
+    analyzer.analyze_document(&document.nodes, stack)?;
+
+    if analyzer.diagnostics.is_empty() {
+        Ok(analyzer.finish())
+    } else {
+        Err(TemplateError {
+            diagnostics: analyzer.diagnostics,
+        })
+    }
+}
+
+/// Tracks the import chain to detect cycles.
+#[derive(Debug, Default)]
+struct ImportStack {
+    paths: Vec<PathBuf>,
+}
+
+impl ImportStack {
+    fn new() -> Self {
+        Self { paths: Vec::new() }
+    }
+
+    fn contains(&self, path: &Path) -> bool {
+        self.paths.iter().any(|p| p == path)
+    }
+
+    fn push(&mut self, path: &Path) {
+        self.paths.push(path.to_path_buf());
+    }
+
+    fn pop(&mut self) {
+        self.paths.pop();
+    }
+}
+
+struct Analyzer<'a> {
+    origin: PathBuf,
+    source_map: mrk_html::SourceMap<'a>,
+    imports: BTreeMap<String, Rc<ComponentDef>>,
+    roots: Vec<Node>,
+    diagnostics: Vec<Diagnostic>,
+    prop_names: Vec<String>,
+    named_slots: BTreeMap<String, Vec<Node>>,
+}
+
+/// Tracks whether the current sibling element is part of an `:if`/`:else-if`/`:else` chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BranchState {
+    /// No conditional branch is open.
+    None,
+    /// The previous sibling opened an `:if` branch.
+    If,
+    /// The previous sibling opened an `:else-if` branch.
+    ElseIf,
+    /// The previous sibling opened an `:else` branch, which must end the chain.
+    Else,
+}
+
+impl<'a> Analyzer<'a> {
+    fn new(source: &'a str, origin: &Path) -> Self {
+        Self {
+            origin: origin.to_path_buf(),
+            source_map: mrk_html::SourceMap::new(source),
+            imports: BTreeMap::new(),
+            roots: Vec::new(),
+            diagnostics: Vec::new(),
+            prop_names: Vec::new(),
+            named_slots: BTreeMap::new(),
+        }
+    }
+
+    fn finish(mut self) -> Template {
+        self.collect_prop_names();
+
+        Template {
+            origin: self.origin,
+            roots: self.roots,
+            imports: self.imports,
+            props: self.prop_names,
+        }
+    }
+
+    fn validate_branch_state(&mut self, node: &Node, state: BranchState) -> BranchState {
+        let Node::Element(el) = node else {
+            return BranchState::None;
+        };
+
+        if el.has_directive("else") {
+            if !matches!(state, BranchState::If | BranchState::ElseIf) {
+                self.diagnostics
+                    .push(self.diagnostic_at_node(node, "`:else` must follow `:if` or `:else-if`"));
+            }
+            return BranchState::Else;
+        }
+
+        if el.has_directive("else-if") {
+            if !matches!(state, BranchState::If | BranchState::ElseIf) {
+                self.diagnostics.push(
+                    self.diagnostic_at_node(node, "`:else-if` must follow `:if` or `:else-if`"),
+                );
+            }
+            return BranchState::ElseIf;
+        }
+
+        if el.has_directive("if") {
+            return BranchState::If;
+        }
+
+        BranchState::None
+    }
+
+    fn diagnostic_at_node(&self, node: &Node, message: &str) -> Diagnostic {
+        let span = node_span(node);
+        let (line, column) = self.source_map.line_column(span.start);
+        Diagnostic::new(&self.origin, line, column, message)
+    }
+
+    fn collect_prop_names(&mut self) {
+        let mut seen = BTreeSet::new();
+        let mut names = Vec::new();
+
+        self.collect_prop_names_in_nodes(
+            &self.roots.clone(),
+            &mut seen,
+            &mut names,
+            &BTreeSet::new(),
+        );
+
+        for nodes in self.named_slots.values() {
+            self.collect_prop_names_in_nodes(nodes, &mut seen, &mut names, &BTreeSet::new());
+        }
+
+        self.prop_names = names;
+    }
+
+    fn collect_prop_names_in_nodes(
+        &self,
+        nodes: &[Node],
+        seen: &mut BTreeSet<String>,
+        names: &mut Vec<String>,
+        locals: &BTreeSet<String>,
+    ) {
+        for node in nodes {
+            self.collect_prop_names_in_node(node, seen, names, locals);
+        }
+    }
+
+    fn collect_prop_names_in_node(
+        &self,
+        node: &Node,
+        seen: &mut BTreeSet<String>,
+        names: &mut Vec<String>,
+        locals: &BTreeSet<String>,
+    ) {
+        match node {
+            Node::Text(chunks) => {
+                for chunk in chunks {
+                    if let TextChunk::Expr(expr) = chunk {
+                        self.collect_expr_roots(expr, seen, names, locals);
+                    }
+                }
+            }
+            Node::Element(el) => {
+                let mut scoped_locals: Option<BTreeSet<String>> = None;
+
+                for directive in &el.directives {
+                    match directive {
+                        Directive::If(expr)
+                        | Directive::ElseIf(expr)
+                        | Directive::Text(expr)
+                        | Directive::Html(expr) => {
+                            self.collect_expr_roots(expr, seen, names, locals);
+                        }
+                        Directive::Each {
+                            binding,
+                            index,
+                            expr,
+                        } => {
+                            self.collect_expr_roots(expr, seen, names, locals);
+                            let mut scoped = locals.clone();
+                            scoped.insert(binding.clone());
+                            if let Some(name) = index {
+                                scoped.insert(name.clone());
+                            }
+                            scoped_locals = Some(scoped);
+                        }
+                        Directive::Else | Directive::Island(_) => {}
+                    }
+                }
+
+                let locals = scoped_locals.as_ref().unwrap_or(locals);
+
+                for attr in &el.attributes {
+                    for chunk in &attr.value {
+                        if let AttrChunk::Expr(expr) = chunk {
+                            self.collect_expr_roots(expr, seen, names, locals);
+                        }
+                    }
+                }
+
+                self.collect_prop_names_in_nodes(&el.children, seen, names, locals);
+            }
+            Node::Component(call) => {
+                let mut scoped_locals: Option<BTreeSet<String>> = None;
+
+                for directive in &call.directives {
+                    match directive {
+                        Directive::If(expr)
+                        | Directive::ElseIf(expr)
+                        | Directive::Text(expr)
+                        | Directive::Html(expr) => {
+                            self.collect_expr_roots(expr, seen, names, locals);
+                        }
+                        Directive::Each {
+                            binding,
+                            index,
+                            expr,
+                        } => {
+                            self.collect_expr_roots(expr, seen, names, locals);
+                            let mut scoped = locals.clone();
+                            scoped.insert(binding.clone());
+                            if let Some(name) = index {
+                                scoped.insert(name.clone());
+                            }
+                            scoped_locals = Some(scoped);
+                        }
+                        Directive::Else | Directive::Island(_) => {}
+                    }
+                }
+
+                let locals = scoped_locals.as_ref().unwrap_or(locals);
+
+                for chunks in call.props.values() {
+                    for chunk in chunks {
+                        if let AttrChunk::Expr(expr) = chunk {
+                            self.collect_expr_roots(expr, seen, names, locals);
+                        }
+                    }
+                }
+
+                for attr in &call.forwarded {
+                    for chunk in &attr.value {
+                        if let AttrChunk::Expr(expr) = chunk {
+                            self.collect_expr_roots(expr, seen, names, locals);
+                        }
+                    }
+                }
+
+                self.collect_prop_names_in_nodes(&call.default_slot, seen, names, locals);
+                for slot in call.named_slots.values() {
+                    self.collect_prop_names_in_nodes(slot, seen, names, locals);
+                }
+            }
+            Node::Raw(_) | Node::Doctype(_) | Node::Comment(_) => {}
+        }
+    }
+
+    fn collect_expr_roots(
+        &self,
+        expr: &Expr,
+        seen: &mut BTreeSet<String>,
+        names: &mut Vec<String>,
+        locals: &BTreeSet<String>,
+    ) {
+        for name in expr.root_identifiers() {
+            if !locals.contains(&name) && seen.insert(name.clone()) {
+                names.push(name);
+            }
+        }
+    }
+
+    fn analyze_document(
+        &mut self,
+        nodes: &[mrk_html::Node],
+        stack: &mut ImportStack,
+    ) -> Result<(), TemplateError> {
+        let (imports, content): (Vec<_>, Vec<_>) = nodes.iter().cloned().partition(|node| {
+            matches!(
+                node,
+                mrk_html::Node::Element(el) if self.is_import_element(el)
+            )
+        });
+
+        for import in imports {
+            if let mrk_html::Node::Element(el) = import {
+                if !el.children.is_empty() {
+                    self.diagnostics.push(self.diagnostic(
+                        &el.span,
+                        "imports are void elements and must not have children",
+                    ));
+                    continue;
+                }
+
+                if let Some(rel) = el.attributes.iter().find(|attr| attr.name == "rel") {
+                    if let Some(value) = &rel.value {
+                        let lower = value.to_ascii_lowercase();
+                        if lower.starts_with("insular-import") && !lower.eq("insular-import") {
+                            self.diagnostics.push(self.diagnostic(
+                                &rel.span,
+                                "import `rel` must be exactly `insular-import`",
+                            ));
+                            continue;
+                        }
+                    }
+                }
+
+                self.register_import(&el, stack)?;
+            }
+        }
+
+        let analyzed = self.analyze_children(&content)?;
+        self.roots = analyzed;
+
+        Ok(())
+    }
+
+    fn is_import_element(&self, el: &mrk_html::Element) -> bool {
+        el.name == "link"
+            && el.attributes.iter().any(|attr| {
+                attr.name == "rel"
+                    && attr
+                        .value
+                        .as_ref()
+                        .map(|v| v.to_ascii_lowercase().starts_with("insular-import"))
+                        .unwrap_or(false)
+            })
+    }
+
+    fn register_import(
+        &mut self,
+        el: &mrk_html::Element,
+        stack: &mut ImportStack,
+    ) -> Result<(), TemplateError> {
+        let Some(href) = el.attributes.iter().find(|attr| attr.name == "href") else {
+            self.diagnostics.push(
+                self.diagnostic(&el.name_span, "import is missing required `href` attribute"),
+            );
+            return Ok(());
+        };
+
+        let Some(href) = &href.value else {
+            self.diagnostics
+                .push(self.diagnostic(&href.name_span, "import `href` must have a value"));
+            return Ok(());
+        };
+
+        let resolved = self.origin.parent().unwrap_or(Path::new("")).join(href);
+        let stem = resolved
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+
+        if self.imports.contains_key(&stem) {
+            self.diagnostics
+                .push(self.diagnostic(&el.span, &format!("duplicate import for tag `{stem}`")));
+            return Ok(());
+        }
+
+        if stack.contains(&resolved) {
+            self.diagnostics
+                .push(self.diagnostic(&el.span, &format!("cyclic import `{href}`")));
+            return Ok(());
+        }
+
+        let source = match std::fs::read_to_string(&resolved) {
+            Ok(source) => source,
+            Err(err) => {
+                self.diagnostics.push(
+                    self.diagnostic(&el.span, &format!("cannot read import `{href}`: {err}")),
+                );
+                return Ok(());
+            }
+        };
+
+        stack.push(&resolved);
+        let template = analyze_with_stack(&source, &resolved, stack)?;
+        stack.pop();
+
+        let def = Rc::new(ComponentDef {
+            path: resolved,
+            tag: stem.clone(),
+            template,
+        });
+
+        self.imports.insert(stem, def);
+        Ok(())
+    }
+
+    fn analyze_children(&mut self, nodes: &[mrk_html::Node]) -> Result<Vec<Node>, TemplateError> {
+        let mut result = Vec::new();
+        let mut branch_state = BranchState::None;
+
+        for node in nodes {
+            if let Some(analyzed) = self.analyze_node(node)? {
+                branch_state = self.validate_branch_state(&analyzed, branch_state);
+                result.push(analyzed);
+            }
+        }
+
+        Ok(result)
+    }
+
+    fn analyze_node(&mut self, node: &mrk_html::Node) -> Result<Option<Node>, TemplateError> {
+        match node {
+            mrk_html::Node::Doctype(dt) => Ok(Some(Node::Doctype(dt.value.clone()))),
+            mrk_html::Node::Comment(c) => Ok(Some(Node::Comment(c.value.clone()))),
+            mrk_html::Node::Text(t) => Ok(self.analyze_text(&t.value)),
+            mrk_html::Node::Element(el) => self.analyze_element(el),
+        }
+    }
+
+    fn analyze_text(&mut self, text: &str) -> Option<Node> {
+        let chunks = parse_text(text);
+        if chunks.is_empty() {
+            None
+        } else {
+            Some(Node::Text(chunks))
+        }
+    }
+
+    fn analyze_element(&mut self, el: &mrk_html::Element) -> Result<Option<Node>, TemplateError> {
+        if self.is_import_element(el) {
+            return Ok(None);
+        }
+
+        if el.name == "template" {
+            return self.analyze_template_element(el);
+        }
+
+        if let Some(def) = self.imports.get(&el.name).cloned() {
+            return self.analyze_component_call(el, &def);
+        }
+
+        let (directives, attributes) = self.extract_directives(el)?;
+
+        if directives.iter().any(|d| matches!(d, Directive::Island(_))) {
+            self.diagnostics.push(self.diagnostic(
+                &el.span,
+                "`:island` is only allowed on component invocations",
+            ));
+        }
+
+        if let Some(Directive::Text(_)) =
+            directives.iter().find(|d| matches!(d, Directive::Text(_)))
+        {
+            if !el.children.is_empty() {
+                self.diagnostics
+                    .push(self.diagnostic(&el.span, "`:text` element must not have child nodes"));
+            }
+        }
+
+        let children = self.analyze_children(&el.children)?;
+
+        Ok(Some(Node::Element(Element {
+            name: el.name.clone(),
+            directives,
+            attributes,
+            children,
+        })))
+    }
+
+    fn analyze_template_element(
+        &mut self,
+        el: &mrk_html::Element,
+    ) -> Result<Option<Node>, TemplateError> {
+        if el.attributes.iter().any(|attr| attr.name == "slot") {
+            self.diagnostics.push(self.diagnostic(
+                &el.span,
+                "<template slot=...> may only appear inside a component invocation",
+            ));
+            return Ok(None);
+        }
+
+        let (directives, _) = self.extract_directives(el)?;
+        let children = self.analyze_children(&el.children)?;
+
+        Ok(Some(Node::Element(Element {
+            name: "template".to_string(),
+            directives,
+            attributes: Vec::new(),
+            children,
+        })))
+    }
+
+    fn analyze_component_call(
+        &mut self,
+        el: &mrk_html::Element,
+        def: &Rc<ComponentDef>,
+    ) -> Result<Option<Node>, TemplateError> {
+        let (directives, attributes) = self.extract_directives(el)?;
+        let mut island = None;
+        let mut other_directives = Vec::new();
+
+        for directive in directives {
+            match directive {
+                Directive::Island(name) => island = Some(name),
+                _ => other_directives.push(directive),
+            }
+        }
+
+        let mut props = BTreeMap::new();
+        let mut forwarded = Vec::new();
+        let mut prop_names_seen = BTreeSet::new();
+
+        for attr in attributes {
+            if is_forwarded_attribute(&attr.name) {
+                forwarded.push(attr);
+            } else {
+                let prop_name = attr.name.replace('-', "_");
+                if !prop_names_seen.insert(prop_name.clone()) {
+                    self.diagnostics.push(self.diagnostic(
+                        &el.span,
+                        &format!("prop `{prop_name}` is set more than once"),
+                    ));
+                }
+                props.insert(prop_name, attr.value);
+            }
+        }
+
+        let (default_slot, named_slots) = self.extract_slots(&el.children)?;
+        self.validate_slots(&default_slot, &named_slots, def);
+
+        Ok(Some(Node::Component(ComponentCall {
+            def: Rc::clone(def),
+            props,
+            forwarded,
+            directives: other_directives,
+            island,
+            default_slot,
+            named_slots,
+        })))
+    }
+
+    fn validate_slots(
+        &mut self,
+        default_slot: &[Node],
+        named_slots: &BTreeMap<String, Vec<Node>>,
+        def: &ComponentDef,
+    ) {
+        let available = collect_slot_names(&def.template.roots);
+
+        if !default_slot.is_empty() && !available.contains("default") {
+            self.diagnostics.push(self.diagnostic(
+                &mrk_html::Span::new(0, 0),
+                &format!("component `<{}>` has no default `<slot>`", def.tag),
+            ));
+        }
+
+        for name in named_slots.keys() {
+            if !available.contains(name.as_str()) {
+                self.diagnostics.push(self.diagnostic(
+                    &mrk_html::Span::new(0, 0),
+                    &format!("component `<{}>` has no `<slot name=\"{name}\">`", def.tag),
+                ));
+            }
+        }
+    }
+
+    fn extract_slots(
+        &mut self,
+        children: &[mrk_html::Node],
+    ) -> Result<SlotContents, TemplateError> {
+        let mut default_slot = Vec::new();
+        let mut named_slots: BTreeMap<String, Vec<Node>> = BTreeMap::new();
+
+        let mut i = 0;
+        while i < children.len() {
+            if let mrk_html::Node::Element(template_el) = &children[i] {
+                if template_el.name == "template" {
+                    if let Some(slot_attr) =
+                        template_el.attributes.iter().find(|a| a.name == "slot")
+                    {
+                        let slot_name = slot_attr.value.clone().unwrap_or_default();
+                        let mut slot_content = Vec::new();
+
+                        for grandchild in &template_el.children {
+                            if let Some(node) = self.analyze_node(grandchild)? {
+                                slot_content.push(node);
+                            }
+                        }
+
+                        named_slots.insert(slot_name, slot_content);
+                        i += 1;
+                        continue;
+                    }
+                }
+            }
+
+            if let Some(node) = self.analyze_node(&children[i])? {
+                default_slot.push(node);
+            }
+            i += 1;
+        }
+
+        Ok((default_slot, named_slots))
+    }
+
+    fn extract_directives(
+        &mut self,
+        el: &mrk_html::Element,
+    ) -> Result<(Vec<Directive>, Vec<Attribute>), TemplateError> {
+        let mut directives = Vec::new();
+        let mut attributes = Vec::new();
+
+        for attr in &el.attributes {
+            if let Some(stripped) = attr.name.strip_prefix(':') {
+                let directive = self.parse_directive(stripped, attr)?;
+                directives.push(directive);
+            } else {
+                attributes.push(self.analyze_attribute(attr)?);
+            }
+        }
+
+        Ok((directives, attributes))
+    }
+
+    fn parse_directive(
+        &mut self,
+        name: &str,
+        attr: &mrk_html::Attribute,
+    ) -> Result<Directive, TemplateError> {
+        let value = attr.value.as_deref().unwrap_or("");
+
+        match name {
+            "each" => self.parse_each(value, &attr.value_span),
+            "if" => self.parse_expr_directive(value, &attr.value_span, Directive::If),
+            "else-if" => self.parse_expr_directive(value, &attr.value_span, Directive::ElseIf),
+            "else" => Ok(Directive::Else),
+            "text" => self.parse_expr_directive(value, &attr.value_span, Directive::Text),
+            "html" => self.parse_expr_directive(value, &attr.value_span, Directive::Html),
+            "island" => Ok(Directive::Island(value.to_string())),
+            _ => {
+                let message = format!("unknown directive `:{name}`");
+                self.diagnostics
+                    .push(self.diagnostic(&attr.name_span, &message));
+                Ok(Directive::Island(String::new()))
+            }
+        }
+    }
+
+    fn parse_each(
+        &mut self,
+        value: &str,
+        span: &Option<mrk_html::Span>,
+    ) -> Result<Directive, TemplateError> {
+        let parts: Vec<&str> = value.splitn(2, " in ").collect();
+
+        if parts.len() != 2 {
+            self.diagnostics.push(self.diagnostic(
+                &span.unwrap_or_default(),
+                "`:each` requires `binding in expression`",
+            ));
+            return Ok(Directive::Each {
+                binding: String::new(),
+                index: None,
+                expr: Expr::Literal(crate::Value::Null),
+            });
+        }
+
+        let binding_part = parts[0].trim();
+        let stripped = binding_part
+            .strip_prefix('(')
+            .and_then(|s| s.strip_suffix(')'))
+            .unwrap_or(binding_part);
+        let mut bindings = stripped.split(',').map(str::trim).filter(|s| !s.is_empty());
+        let binding = bindings.next().unwrap_or("").to_string();
+        let index = bindings.next().map(ToString::to_string);
+
+        let expr = parse_expr(parts[1].trim()).map_err(|err| {
+            TemplateError::new(self.diagnostic(&span.unwrap_or_default(), &err.to_string()))
+        })?;
+
+        Ok(Directive::Each {
+            binding,
+            index,
+            expr,
+        })
+    }
+
+    fn parse_expr_directive<F>(
+        &mut self,
+        value: &str,
+        span: &Option<mrk_html::Span>,
+        ctor: F,
+    ) -> Result<Directive, TemplateError>
+    where
+        F: FnOnce(Expr) -> Directive,
+    {
+        let expr = parse_expr(value).map_err(|err| {
+            TemplateError::new(self.diagnostic(&span.unwrap_or_default(), &err.to_string()))
+        })?;
+
+        Ok(ctor(expr))
+    }
+
+    fn analyze_attribute(
+        &mut self,
+        attr: &mrk_html::Attribute,
+    ) -> Result<Attribute, TemplateError> {
+        let value = match &attr.value {
+            Some(value) => parse_attr_value(value),
+            None => vec![AttrChunk::Static(String::new())],
+        };
+
+        Ok(Attribute {
+            name: attr.name.clone(),
+            value,
+        })
+    }
+
+    fn diagnostic(&self, span: &mrk_html::Span, message: &str) -> Diagnostic {
+        let (line, column) = self.source_map.line_column(span.start);
+        Diagnostic::new(&self.origin, line, column, message)
+    }
+}
+
+fn is_forwarded_attribute(name: &str) -> bool {
+    name == "class"
+        || name == "id"
+        || name == "style"
+        || name.starts_with("data-")
+        || name.starts_with("aria-")
+}
+
+fn parse_text(text: &str) -> Vec<TextChunk> {
+    let mut chunks = Vec::new();
+    let mut current = String::new();
+    let mut chars = text.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        if ch == '{' && chars.peek() == Some(&'{') {
+            chars.next();
+
+            if !current.is_empty() {
+                chunks.push(TextChunk::Static(current.clone()));
+                current.clear();
+            }
+
+            let mut expr = String::new();
+            let mut depth = 0;
+            let mut closed = false;
+
+            while let Some(ch) = chars.next() {
+                if ch == '{' {
+                    depth += 1;
+                    expr.push(ch);
+                } else if ch == '}' {
+                    if depth == 0 {
+                        if chars.peek() == Some(&'}') {
+                            chars.next();
+                            closed = true;
+                            break;
+                        }
+                    } else {
+                        depth -= 1;
+                        expr.push(ch);
+                    }
+                } else {
+                    expr.push(ch);
+                }
+            }
+
+            if closed {
+                if let Ok(parsed) = parse_expr(&expr) {
+                    chunks.push(TextChunk::Expr(parsed));
+                } else {
+                    chunks.push(TextChunk::Static(format!("{{{{{expr}}}}}")));
+                }
+            } else {
+                chunks.push(TextChunk::Static(format!("{{{{{expr}}}")));
+            }
+        } else {
+            current.push(ch);
+        }
+    }
+
+    if !current.is_empty() {
+        chunks.push(TextChunk::Static(current));
+    }
+
+    chunks
+}
+
+fn parse_attr_value(value: &str) -> Vec<AttrChunk> {
+    parse_text(value)
+        .into_iter()
+        .map(|chunk| match chunk {
+            TextChunk::Static(s) => AttrChunk::Static(s),
+            TextChunk::Expr(e) => AttrChunk::Expr(e),
+        })
+        .collect()
+}
+
+fn collect_slot_names(nodes: &[Node]) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+
+    for node in nodes {
+        if let Node::Element(el) = node {
+            if el.name == "slot" {
+                let name = el
+                    .attributes
+                    .iter()
+                    .find(|attr| attr.name == "name")
+                    .and_then(|attr| attr.value.first())
+                    .and_then(|chunk| match chunk {
+                        AttrChunk::Static(s) => Some(s.clone()),
+                        AttrChunk::Expr(_) => None,
+                    });
+                names.insert(name.unwrap_or_else(|| "default".to_string()));
+            }
+            names.extend(collect_slot_names(&el.children));
+        }
+    }
+
+    names
+}
+
+fn node_span(_node: &Node) -> mrk_html::Span {
+    // The analyzed AST does not carry source spans, so we return an empty span.
+    // Diagnostic line/column therefore falls back to (1, 1) for these checks.
+    mrk_html::Span::new(0, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn make_temp() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "insular-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_file(dir: &std::path::Path, name: &str, content: &str) {
+        let path = dir.join(name);
+        let mut file = std::fs::File::create(&path).unwrap();
+        file.write_all(content.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn infers_prop_names_from_text_and_attributes() {
+        let template = analyze(
+            "<p>{{ user.name }}</p><span class=\"{{ mode }}\"></span>",
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        assert_eq!(template.props, vec!["user".to_string(), "mode".to_string()]);
+    }
+
+    #[test]
+    fn excludes_each_binding_from_prop_names() {
+        let template = analyze(
+            "<ul><li :each=\"item in items\">{{ item.label }}</li></ul>",
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        assert_eq!(template.props, vec!["items".to_string()]);
+    }
+
+    #[test]
+    fn unknown_directive_is_an_error() {
+        let err = analyze("<p :nope=\"x\"></p>", Path::new("page.html")).unwrap_err();
+        assert!(err.to_string().contains("unknown directive `:nope`"));
+    }
+
+    #[test]
+    fn else_without_if_is_an_error() {
+        let err = analyze("<p :else></p>", Path::new("page.html")).unwrap_err();
+        assert!(err.to_string().contains(":else"));
+    }
+
+    #[test]
+    fn imports_resolve_component_tags() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<article>{{ title }}</article>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card title=\"Hi\"></card>",
+        );
+
+        let template = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        assert!(template.imports.contains_key("card"));
+        assert!(template.props.is_empty());
+        assert_eq!(
+            template.imports["card"].template.props,
+            vec!["title".to_string()]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn duplicate_import_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<span></span>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><link rel=\"insular-import\" href=\"./card.html\">",
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+
+        assert!(err.to_string().contains("duplicate import"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unknown_tag_without_import_renders_literally() {
+        let template = analyze("<card></card>", Path::new("page.html")).unwrap();
+        assert!(template.imports.is_empty());
+        assert_eq!(template.roots.len(), 1);
+    }
+
+    #[test]
+    fn island_on_literal_is_an_error() {
+        let err = analyze("<div :island=\"x\"></div>", Path::new("page.html")).unwrap_err();
+        assert!(err.to_string().contains(":island"));
+    }
+
+    #[test]
+    fn text_with_children_is_an_error() {
+        let err = analyze("<p :text=\"x\">child</p>", Path::new("page.html")).unwrap_err();
+        assert!(err.to_string().contains(":text"));
+    }
+
+    #[test]
+    fn duplicate_prop_kebab_and_snake_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<span></span>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card user-name=\"a\" user_name=\"b\"></card>",
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+
+        assert!(err.to_string().contains("user_name"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn malformed_rel_is_an_error() {
+        let err = analyze(
+            "<link rel=\"insular-import preload\" href=\"./x.html\">",
+            Path::new("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("rel"));
+    }
+
+    #[test]
+    fn cyclic_import_is_an_error() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "a.html",
+            "<link rel=\"insular-import\" href=\"./b.html\"><b></b>",
+        );
+        write_file(
+            &dir,
+            "b.html",
+            "<link rel=\"insular-import\" href=\"./a.html\"><a></a>",
+        );
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./a.html\"><a></a>",
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+
+        assert!(err.to_string().contains("cyclic"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn slot_without_matching_component_slot_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<article></article>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card>Hi</card>",
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+
+        assert!(err.to_string().contains("default `<slot>`"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn page_mode_extracts_top_level_named_slots() {
+        let page = analyze_page(
+            "<template slot=\"aside\"><p>Aside</p></template><h1>Home</h1>",
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        assert!(page.named_slots.contains_key("aside"));
+        assert_eq!(page.named_slots["aside"].len(), 1);
+        assert_eq!(page.template.props(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn page_mode_rejects_top_level_slot() {
+        let err = analyze_page("<slot></slot>", Path::new("page.html")).unwrap_err();
+        assert!(err.to_string().contains("pages cannot contain `<slot>`"));
+    }
+
+    #[test]
+    fn page_mode_keeps_fragment_templates() {
+        let page = analyze_page(
+            "<template><p>One</p><p>Two</p></template>",
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        assert!(page.named_slots.is_empty());
+        assert_eq!(page.template.props().len(), 0);
+    }
+}
