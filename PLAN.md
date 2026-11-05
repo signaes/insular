@@ -1458,6 +1458,21 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 68 | Runtime JS toolchain (2026-11-05) | `cargo build` regenerates `js/runtime/dist/` from `js/runtime/src/` using `oxc_transformer` in `crates/insular/build.rs`; runtime tests run under Vitest with a custom `oxc-transform` Vite plugin; `js/runtime/deno.json` is removed | Replaces the Deno transpile and test runner with VoidZero tools (oxc + Vitest) while keeping the checked-in `dist/` fallback and the no-runtime-JS-dependency guarantee for CLI users |
 | 69 | Whitespace in `:if`/`:else` chains (2026-11-05) | Whitespace-only text nodes between `:if`, `:else-if`, and `:else` siblings do not reset the branch chain | The server renderer already treats `:if`/`:else` as adjacent branches regardless of formatting whitespace; the analyzer now matches that behavior so real-world formatted templates validate |
 | 70 | `:if` on `:each` elements (2026-11-05) | When `:if` and `:each` appear on the same element, the condition is evaluated per iteration inside the loop scope, matching the server renderer | The previous whole-loop guard produced wrong output for conditions referencing the loop local (e.g. `active == tab.id` in shadcn tabs); JS view codegen now mirrors `render_each_item` |
+| 71 | Salt name and role (2026-11-05) | Lightweight client-only interactivity layer alongside islands; named "salt" | User-requested architecture round |
+| 72 | Salt runtime packaging (2026-11-05) | Standalone `salt.js`; does not import the island runtime; only loaded on pages that use salt | Keeps salt-only pages lean and avoids coupling |
+| 73 | Salt attribute namespace (2026-11-05) | All insular-emitted data attributes use `data-insular-*` prefix: `data-insular-island`, `data-insular-props`, `data-insular-salt-*` | Inspectability and future devtools |
+| 74 | Island attribute rename (2026-11-05) | `data-island` → `data-insular-island`, `data-props` → `data-insular-props` | Namespace consistency with salt |
+| 75 | Salt syntax (2026-11-05) | `@event.modifier[filter1, filter2]="action(arg)"`; modifiers after event, filters always arrays, brackets optional, function-call actions | Familiar, compact, single parser |
+| 76 | Salt built-in actions v1 (2026-11-05) | `toggle`, `show`, `hide`, `add-class`, `remove-class`, `send` | Enough for common interactions without scope creep |
+| 77 | Salt modifiers v1 (2026-11-05) | `.prevent-default`, `.stop-propagation`, `.stop-immediate-propagation` | Common event control |
+| 78 | Salt filters v1 (2026-11-05) | Keys: esc/enter/space/tab/arrows/backspace/del/a-z/0-9; modifiers: ctrl/alt/shift/meta; matched case-insensitively and AND-ed | Minimal useful vocabulary |
+| 79 | Salt send payload (2026-11-05) | `{ kind, payload: [...] }`; first argument may be a string selector or array of selectors; targets deduplicated | Uniform message envelope, broadcast support |
+| 80 | Salt show/hide semantics (2026-11-05) | `show` removes `hidden` attribute; `hide` sets it | Standard HTML; classes handled by add-class/remove-class |
+| 81 | Salt event model (2026-11-05) | Direct per-element listeners; `salt.mount(scope)` scans and binds; island runtime calls it after render | Simple semantics, supports stop-immediate-propagation |
+| 82 | Salt module tree (2026-11-05) | Per-feature ESM modules (`actions/*`, `modifiers/*`, `filters/*`) plus `core`; build emits one `out/salt.js` with only used features | Size budget and clear separation |
+| 83 | Salt-island bridge (2026-11-05) | Salt `send` dispatches `CustomEvent('insular:message', { detail: { kind, payload }, bubbles: true })`; islands subscribe via their own `Listen.on` | Native browser events, no runtime coupling |
+| 84 | Remove `:text` directive (2026-11-05) | `:text` removed; interpolation (`{{ }}`) covers the same case | Lean-ness audit; reduces directive surface |
+| 85 | Salt inside island templates (2026-11-05) | Deferred to a later version | Avoid coupling salt and JS view codegen in v1 |
 
 ---
 
@@ -1912,6 +1927,11 @@ v0.1 excludes these. 0.2 is codegen and parity, not this list; revisit it only a
 - HTML5 spec error recovery.
 - Streaming rendering.
 - Web Components / Shadow DOM output.
+- Salt bindings inside island templates.
+- Salt `scope()` helper for selector scoping.
+- Custom user-defined salt actions.
+- Salt click modifiers (`@click[shift]`).
+- Per-page salt bundles.
 
 ---
 
@@ -1976,3 +1996,170 @@ error: pages/card.html:12:9: unknown directive `:nope`
 - Hints are optional; the message is mandatory.
 - `insular check` prints every diagnostic and exits `1`; a clean tree exits `0`.
 - In 0.2 the macro emits the same body prefixed with `insular: ` at the macro call site, because stable Rust cannot point a span into the `.html` file.
+
+---
+
+## 19. Salt — lightweight client-only interactivity
+
+Salt is a small client-only layer for adding interactions to regular HTML elements. It sits alongside the Elm-style islands rather than replacing them.
+
+### 19.1 Principles
+
+- Salt bindings are written directly on HTML elements in `.html` templates.
+- Salt is **standalone**: it does not import the island runtime.
+- Salt **only ships on pages that use it**; salt-only pages load no island code.
+- Salt and islands communicate through native browser `CustomEvent`s.
+- The HTML template remains the source of truth; salt attributes are transformed at build time.
+
+### 19.2 Scope for v1
+
+| In v1 | Deferred |
+|---|---|
+| `@event[filter]` bindings on regular HTML elements | Bindings on component invocations (`<card @click=…>`) |
+| Built-in actions: `toggle`, `show`, `hide`, `add-class`, `remove-class`, `send` | Custom user-defined actions |
+| Modifiers: `.prevent-default`, `.stop-propagation`, `.stop-immediate-propagation` | `.once`, `.passive`, `.capture`, click modifiers |
+| Keyboard/modifier filters | `scope()` helper, navigation keys |
+| One `out/salt.js` per site, tree-shaken to used features | Per-page bundles |
+| Salt outside islands and inside non-island components | Salt inside island templates |
+
+### 19.3 Attribute namespace
+
+All insular-emitted data attributes use the `data-insular-*` prefix:
+
+- `:island` emits `data-insular-island` and `data-insular-props`.
+- Salt emits `data-insular-salt-<event>`.
+
+This replaces the earlier `data-island` / `data-props` names.
+
+### 19.4 Syntax
+
+```text
+@event.modifier1.modifier2[filter1, filter2]="action(arg1, arg2)"
+```
+
+Rules:
+
+- `event` is any DOM event name.
+- Modifiers are dot-separated and come after the event name.
+- Filters are comma-separated and are **always arrays**, even for one item.
+- Brackets are optional when there are no filters.
+- Actions use function-call syntax with positional arguments.
+- A binding must have at least one modifier or one action.
+
+Examples:
+
+```html
+<button @click="toggle('.menu', 'open')">Menu</button>
+<a href="/" @click.prevent-default>Home</a>
+<form @submit.prevent-default="send('.form', 'save')">…</form>
+<input @keydown.prevent-default[ctrl, s]="send('.editor', 'save')">
+```
+
+### 19.5 Emitted HTML
+
+The analyzer transforms each `@event` attribute into a `data-insular-salt-<event>` attribute containing compact JSON:
+
+```text
+data-insular-salt-click='{"m":[],"f":[],"a":["toggle",".menu","open"]}'
+```
+
+Keys:
+
+- `m` — modifiers array
+- `f` — filters array
+- `a` — action array: `[name, ...args]`
+
+### 19.6 Built-in actions
+
+| Action | Signature | Behavior |
+|---|---|---|
+| `toggle` | `toggle(selector, className)` | Toggle `className` on every matching element. |
+| `show` | `show(selector)` | Remove the `hidden` attribute. |
+| `hide` | `hide(selector)` | Set the `hidden` attribute. |
+| `add-class` | `add-class(selector, className)` | Add `className`. |
+| `remove-class` | `remove-class(selector, className)` | Remove `className`. |
+| `send` | `send(selector, kind, ...payload)` | Dispatch `CustomEvent('insular:message', { detail: { kind, payload }, bubbles: true })` on every matching element. |
+
+`selector` may be a string or an array of strings. Targets are deduplicated across selectors. Selectors resolve against the whole document by default; a `scope()` helper is deferred.
+
+`send` examples:
+
+- `send('.form', 'save')` → `{ kind: 'save', payload: [] }`
+- `send('.tabs', 'select', 'tab-1')` → `{ kind: 'select', payload: ['tab-1'] }`
+- `send(['.menu', '.overlay'], 'close')` → `{ kind: 'close', payload: [] }` to both, deduped
+
+### 19.7 Modifiers
+
+Modifiers run after filters match and before the action.
+
+| Modifier | Effect |
+|---|---|
+| `.prevent-default` | `event.preventDefault()` |
+| `.stop-propagation` | `event.stopPropagation()` |
+| `.stop-immediate-propagation` | `event.stopImmediatePropagation()` |
+
+Modifiers may appear alone (`@click.stop-propagation`).
+
+### 19.8 Filters
+
+Filter vocabulary for v1:
+
+- **Keys:** `esc`, `enter`, `space`, `tab`, `up`, `down`, `left`, `right`, `backspace`, `del`, plus any single character `a`–`z`, `0`–`9`.
+- **Modifiers:** `ctrl`, `alt`, `shift`, `meta`.
+
+Rules:
+
+- Filters are always arrays.
+- Named keys map to DOM `event.key` values.
+- Character keys are matched case-insensitively.
+- Modifiers match DOM modifier flags.
+- All filters in one binding are AND-ed.
+
+Examples:
+
+```html
+<input @keydown[esc]="send('.modal', 'close')">
+<input @keydown[ctrl, s]="send('.editor', 'save')">
+```
+
+### 19.9 Event listener model
+
+- Salt attaches one listener per element per event.
+- The runtime scans `data-insular-salt-*` attributes and binds handlers at `salt.mount(scope)`.
+- `salt.mount(document)` runs on page load.
+- The island runtime calls `salt.mount(root)` after each render so bindings are re-attached.
+- Old handlers are tracked per element and removed before re-binding.
+
+### 19.10 Module structure
+
+```
+js/salt/
+├── src/
+│   ├── core.ts          # scan, bind, unbind
+│   ├── actions/
+│   │   ├── toggle.ts
+│   │   ├── show.ts
+│   │   ├── hide.ts
+│   │   ├── add-class.ts
+│   │   ├── remove-class.ts
+│   │   └── send.ts
+│   ├── modifiers/
+│   │   ├── prevent-default.ts
+│   │   ├── stop-propagation.ts
+│   │   └── stop-immediate-propagation.ts
+│   └── filters/
+│       └── keyboard.ts
+```
+
+The build scans rendered pages, collects the used actions and modifiers, and emits one `out/salt.js` containing `core` plus only the used feature modules. Pages with no salt emit no salt script.
+
+### 19.11 Salt ↔ islands
+
+- Salt `send` dispatches `CustomEvent('insular:message', { detail: { kind, payload }, bubbles: true })`.
+- Islands receive it through their own `Listen.on('insular:message', …)`.
+- Islands can emit arbitrary `CustomEvent`s; salt does not listen to them in v1.
+
+### 19.12 Directives
+
+- **Remove `:text`.** Interpolation (`{{ }}`) covers the same use case.
+- **Keep `:html`** as the explicit raw escape hatch.
