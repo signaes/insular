@@ -15,6 +15,13 @@ cargo test -p insular-cli --features server
 cargo build -p insular-cli
 cargo build -p insular-cli --features server
 
+# Validate the TypeScript runtime: types, tests, and bundle-size budget.
+cd "$repo_root/js/runtime"
+npm run typecheck
+npm test
+npm run check-size
+cd "$repo_root"
+
 # Validate the CLI against a freshly scaffolded site so the workspace root
 # (which is not a site) does not confuse the commands.
 tmp_base=$(mktemp -d)
