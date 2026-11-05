@@ -42,10 +42,10 @@ fn check_site(dir: &Path) -> ExitCode {
 }
 
 fn check_component_tree(dir: &Path) -> ExitCode {
-    let files = collect_html_files(dir);
-    if files.is_empty() {
+    let entries = crate::components::discover(dir);
+    if entries.is_empty() {
         eprintln!(
-            "error: no site detected and no `.html` files found in `{}`",
+            "error: no site detected and no components found in `{}`",
             dir.display()
         );
         return ExitCode::FAILURE;
@@ -54,9 +54,12 @@ fn check_component_tree(dir: &Path) -> ExitCode {
     let mut diagnostics = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
-    for path in files {
-        let relative = path.strip_prefix(dir).unwrap_or(&path);
-        match Template::parse_file(&path) {
+    for entry in entries {
+        let relative = entry
+            .html_path
+            .strip_prefix(dir)
+            .unwrap_or(&entry.html_path);
+        match Template::parse_file(&entry.html_path) {
             Ok(_) => {}
             Err(TemplateError { diagnostics: errs }) => {
                 for mut diagnostic in errs {
@@ -78,24 +81,6 @@ fn check_component_tree(dir: &Path) -> ExitCode {
         }
         ExitCode::FAILURE
     }
-}
-
-fn collect_html_files(dir: &Path) -> Vec<std::path::PathBuf> {
-    let mut files = Vec::new();
-
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                files.extend(collect_html_files(&path));
-            } else if path.extension().and_then(|s| s.to_str()) == Some("html") {
-                files.push(path);
-            }
-        }
-    }
-
-    files.sort();
-    files
 }
 
 fn diagnostic_key(diagnostic: &insular_core::Diagnostic) -> String {

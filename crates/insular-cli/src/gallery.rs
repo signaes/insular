@@ -1,8 +1,9 @@
 //! The `insular gallery` command.
 //!
-//! Serves a storybook-like browser UI for a directory of `.html` components.
-//! Each component is rendered with props from sibling `.preview.json` files,
-//! and the browser reloads automatically when any file changes.
+//! Serves a storybook-like browser UI for a directory of components. Components
+//! may be flat `.html` files or directories (`<name>/<name>.html`). Each
+//! component is rendered with props from sibling `.preview.json` files, and
+//! the browser reloads automatically when any file changes.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -30,23 +31,7 @@ enum GalleryEvent {
     Reload,
 }
 
-/// A discovered component ready to be shown in the gallery.
-#[derive(Debug, Clone)]
-pub(crate) struct Component {
-    /// Path of the component relative to the gallery root, using `/` separators.
-    pub(crate) relative: String,
-    /// Directory group used to group the index, e.g. `"feedback"` or `""`.
-    pub(crate) group: String,
-}
-
-/// A single preview variation of a component.
-#[derive(Debug, Clone)]
-pub(crate) struct Variant {
-    /// `None` for the default `<stem>.preview.json`; otherwise the name suffix.
-    pub(crate) name: Option<String>,
-    /// Props deserialized from the preview JSON file.
-    pub(crate) props: Props,
-}
+type ComponentEntry = crate::components::ComponentEntry;
 
 /// Run `insular gallery` against a components directory.
 pub fn run(dir: &Path, port: u16, open: bool) -> ExitCode {
@@ -75,6 +60,7 @@ async fn run_async(dir: &Path, port: u16, open: bool) -> ExitCode {
         .route("/__gallery_events__", get(sse_handler))
         .route("/__gallery_overlay__", get(overlay_script_handler))
         .route("/", get(index_handler))
+        .route("/css/{*path}", get(css_handler))
         .route("/raw/{*path}", get(raw_handler))
         .route("/component/{*path}", get(component_handler))
         .layer(Extension(event_tx.clone()))
@@ -164,8 +150,8 @@ async fn sse_handler(
 
 /// Render the gallery index page listing all components grouped by directory.
 async fn index_handler(State(dir): State<Arc<PathBuf>>) -> Response<Body> {
-    let components = collect_components(&dir);
-    let grouped = group_components(&components);
+    let components = crate::components::discover(&dir);
+    let grouped = group_components(&dir, &components);
 
     let mut html = String::from(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
@@ -183,16 +169,18 @@ async fn index_handler(State(dir): State<Arc<PathBuf>>) -> Response<Body> {
                 html_escape(&group)
             ));
             for component in items {
-                let url = format!("/component/{}", component.relative);
-                let raw_url = format!("/raw/{}", component.relative);
+                let relative = crate::components::relative_path(&dir, &component.html_path)
+                    .unwrap_or_default();
+                let url = format!("/component/{relative}");
+                let raw_url = format!("/raw/{relative}");
                 html.push_str(&format!(
                     "<li><a class=\"component-link\" href=\"{url}\">{}</a> \
                      <a class=\"raw-link\" href=\"{raw_url}\">raw</a></li>\n",
-                    html_escape(&component.relative)
+                    html_escape(&relative)
                 ));
             }
-            html.push_str("</ul></section>\n");
         }
+        html.push_str("</ul></section>\n");
     }
 
     html.push_str("</main><script src=\"/__gallery_overlay__\"></script></body></html>");
@@ -217,16 +205,28 @@ async fn component_handler(
         return not_found_response();
     }
 
-    let variants = list_variants(&file_path);
+    let variants = crate::components::list_preview_variants(&file_path);
     let relative = path.replace('\\', "/");
-    let group = component_group(&relative);
+    let group = crate::components::component_group(&relative);
+
+    let css_path = file_path.with_extension("css");
+    let css_link = if css_path.is_file() {
+        format!(
+            "<link rel=\"stylesheet\" href=\"/css/{relative}\">\n",
+            relative = crate::components::relative_path(&dir, &css_path).unwrap_or_default()
+        )
+    } else {
+        String::new()
+    };
 
     let mut html = String::from(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
          <title>Component Gallery</title><style>",
     );
     html.push_str(GALLERY_CSS);
-    html.push_str("</style></head><body><header>");
+    html.push_str("</style>");
+    html.push_str(&css_link);
+    html.push_str("</head><body><header>");
     html.push_str(&format!(
         "<nav><a href=\"/\">Gallery</a> / <span>{}</span></nav>\n",
         html_escape(&relative)
@@ -296,6 +296,25 @@ async fn raw_handler(
     }
 }
 
+/// Serve a component's optional CSS file.
+async fn css_handler(
+    State(dir): State<Arc<PathBuf>>,
+    AxumPath(path): AxumPath<String>,
+) -> Response<Body> {
+    let file_path = dir.join(&path);
+    if !file_path.starts_with(dir.as_path()) {
+        return forbidden_response();
+    }
+
+    match tokio::fs::read_to_string(&file_path).await {
+        Ok(source) => Response::builder()
+            .header(header::CONTENT_TYPE, "text/css")
+            .body(Body::from(source))
+            .unwrap(),
+        Err(_) => not_found_response(),
+    }
+}
+
 /// Serve the live-reload overlay script used by the gallery.
 async fn overlay_script_handler() -> Response<Body> {
     Response::builder()
@@ -329,116 +348,19 @@ fn render_variant_section(template: &Template, name: Option<String>, props: &Pro
     section
 }
 
-/// Collect all `.html` components under `dir` and sort them by relative path.
-pub(crate) fn collect_components(dir: &Path) -> Vec<Component> {
-    let mut components = Vec::new();
-    collect_components_recursive(dir, dir, &mut components);
-    components.sort_by(|a, b| a.relative.cmp(&b.relative));
-    components
-}
-
-fn collect_components_recursive(root: &Path, current: &Path, out: &mut Vec<Component>) {
-    let Ok(entries) = std::fs::read_dir(current) else {
-        return;
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_components_recursive(root, &path, out);
-        } else if path.extension().and_then(|s| s.to_str()) == Some("html") {
-            let relative = path.strip_prefix(root).unwrap_or(&path);
-            let relative_str = relative
-                .components()
-                .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                .collect::<Vec<_>>()
-                .join("/");
-            let group = component_group(&relative_str);
-            out.push(Component {
-                relative: relative_str,
-                group,
-            });
-        }
-    }
-}
-
 /// Group components by their directory path for the index page.
-pub(crate) fn group_components(components: &[Component]) -> BTreeMap<String, Vec<Component>> {
-    let mut grouped: BTreeMap<String, Vec<Component>> = BTreeMap::new();
+pub(crate) fn group_components(
+    root: &Path,
+    components: &[ComponentEntry],
+) -> BTreeMap<String, Vec<ComponentEntry>> {
+    let mut grouped: BTreeMap<String, Vec<ComponentEntry>> = BTreeMap::new();
     for component in components {
-        grouped
-            .entry(component.group.clone())
-            .or_default()
-            .push(component.clone());
+        let relative =
+            crate::components::relative_path(root, &component.html_path).unwrap_or_default();
+        let group = crate::components::component_group(&relative);
+        grouped.entry(group).or_default().push(component.clone());
     }
     grouped
-}
-
-/// Return the directory group for a relative component path.
-pub(crate) fn component_group(relative: &str) -> String {
-    match relative.rfind('/') {
-        Some(idx) => relative[..idx].to_string(),
-        None => String::new(),
-    }
-}
-
-/// Discover all preview prop variants for a component.
-///
-/// `<stem>.preview.json` becomes the default variant; `<stem>.preview.<name>.json`
-/// becomes a named variant. Variants are sorted so the default variant is first.
-pub(crate) fn list_variants(path: &Path) -> Vec<Variant> {
-    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-        return Vec::new();
-    };
-    let Some(parent) = path.parent() else {
-        return Vec::new();
-    };
-
-    let mut variants = Vec::new();
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return variants;
-    };
-
-    let prefix = format!("{stem}.preview.");
-    let default_name = format!("{stem}.preview.json");
-
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if !name.ends_with(".json") {
-            continue;
-        }
-
-        if name == default_name {
-            let props = load_props(&entry.path());
-            variants.push(Variant { name: None, props });
-        } else if let Some(suffix) = name.strip_prefix(&prefix) {
-            let variant_name = suffix.strip_suffix(".json").unwrap_or(suffix);
-            let props = load_props(&entry.path());
-            variants.push(Variant {
-                name: Some(variant_name.to_string()),
-                props,
-            });
-        }
-    }
-
-    variants.sort_by(|a, b| match (&a.name, &b.name) {
-        (None, _) => std::cmp::Ordering::Less,
-        (_, None) => std::cmp::Ordering::Greater,
-        (Some(a), Some(b)) => a.cmp(b),
-    });
-    variants
-}
-
-/// Load props from a preview JSON file, returning empty props on any error.
-pub(crate) fn load_props(path: &Path) -> Props {
-    match std::fs::read_to_string(path) {
-        Ok(source) => match insular_core::json::decode(&source) {
-            Ok(Value::Map(map)) => map,
-            _ => BTreeMap::new(),
-        },
-        Err(_) => BTreeMap::new(),
-    }
 }
 
 fn forbidden_response() -> Response<Body> {
@@ -543,12 +465,12 @@ mod tests {
     use axum::body::to_bytes;
 
     fn temp_dir() -> PathBuf {
-        let base = std::env::temp_dir().join("insular-gallery-tests");
-        let id = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        base.join(id.to_string())
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("insular-gallery-tests-{n}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
     }
 
     fn write_file(path: &Path, content: &str) {
@@ -565,10 +487,10 @@ mod tests {
         write_file(&dir.join("b.html"), "<p>b</p>");
         write_file(&dir.join("feedback/alert.html"), "<p>alert</p>");
 
-        let components = collect_components(&dir);
+        let components = crate::components::discover(&dir);
         assert_eq!(components.len(), 3);
 
-        let grouped = group_components(&components);
+        let grouped = group_components(&dir, &components);
         assert_eq!(grouped.get("").unwrap().len(), 2);
         assert_eq!(grouped.get("feedback").unwrap().len(), 1);
 
@@ -577,9 +499,12 @@ mod tests {
 
     #[test]
     fn component_group_extracts_directory() {
-        assert_eq!(component_group("card.html"), "");
-        assert_eq!(component_group("feedback/alert.html"), "feedback");
-        assert_eq!(component_group("a/b/c.html"), "a/b");
+        assert_eq!(crate::components::component_group("card.html"), "");
+        assert_eq!(
+            crate::components::component_group("feedback/alert.html"),
+            "feedback"
+        );
+        assert_eq!(crate::components::component_group("a/b/c.html"), "a/b");
     }
 
     #[test]
@@ -597,24 +522,11 @@ mod tests {
             r#"{"label":"disabled"}"#,
         );
 
-        let variants = list_variants(&component);
+        let variants = crate::components::list_preview_variants(&component);
         assert_eq!(variants.len(), 3);
         assert!(variants[0].name.is_none());
         assert_eq!(variants[1].name.as_deref(), Some("disabled"));
         assert_eq!(variants[2].name.as_deref(), Some("primary"));
-
-        std::fs::remove_dir_all(&dir).ok();
-    }
-
-    #[test]
-    fn load_props_parses_json_map() {
-        let dir = temp_dir();
-        let path = dir.join("props.json");
-        write_file(&path, r#"{"a":1,"b":"x"}"#);
-
-        let props = load_props(&path);
-        assert_eq!(props.get("a"), Some(&Value::Int(1)));
-        assert_eq!(props.get("b"), Some(&Value::Str("x".into())));
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -688,6 +600,46 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let text = String::from_utf8(body.to_vec()).unwrap();
         assert_eq!(text, "<p>source</p>");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn css_handler_serves_component_styles() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>Hi</button>");
+        write_file(&dir.join("button.css"), "button { color: red; }");
+
+        let response = css_handler(
+            State(Arc::new(dir.clone())),
+            AxumPath("button.css".to_string()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert_eq!(text, "button { color: red; }");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn component_handler_links_css() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>Hi</button>");
+        write_file(&dir.join("button.css"), "button { color: red; }");
+
+        let response = component_handler(
+            State(Arc::new(dir.clone())),
+            AxumPath("button.html".to_string()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(text.contains("<link rel=\"stylesheet\" href=\"/css/button.css\">"));
 
         std::fs::remove_dir_all(&dir).ok();
     }

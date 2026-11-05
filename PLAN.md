@@ -1001,7 +1001,46 @@ Preview file format:
 
 Preview props are parsed with `insular_core::json`, the same zero-dependency parser used for site data and islands. There is one JSON implementation in the project, and it lives in the core (§7.4).
 
-### 7.12 Pre-commit / CI recipe
+#### Directory components
+
+A component may be a single `.html` file or a directory with the same name:
+
+```
+components/
+├── button.html                 # flat component
+├── button.preview.json
+├── card/
+│   ├── card.html               # directory component
+│   ├── card.css                # optional component styles
+│   ├── card.js                 # optional island module
+│   └── card.preview.json
+```
+
+Rules:
+
+- A directory component is recognized when `<name>/<name>.html` exists.
+- Flat `<name>.html` takes precedence if both exist.
+- Preview props live next to the template: `<name>.preview.json` or `<name>/<name>.preview.json`.
+- `<name>.css` (flat or inside the directory) is served by `insular gallery` and copied to `out/islands/<name>.css` during a site build.
+- `<name>.js` (flat or inside the directory) is copied to `out/islands/<name>.js`; it is the user-written island module.
+
+### 7.12 Island client assets
+
+For components marked with `:island="<name>"`, the build emits client-side assets under `out/islands/`:
+
+- `out/islands/<name>.view.js` — generated from the component HTML by the JS view codegen.
+- `out/islands/<name>.js` — the user-written island module, if present.
+- `out/islands/<name>.css` — the user-written component styles, if present.
+
+Pages that use the island receive:
+
+- `<link rel="stylesheet" href="/islands/<name>.css">` in the `<head>`, if the CSS exists.
+- `<script type="module" src="/islands/<name>.js"></script>` before `</body>`, if the JS exists.
+- A small bootstrap script that imports `@insular/runtime` and calls `mountAll()`.
+
+The generated `view.js` is not checked into source; the HTML is the single source of truth for markup.
+
+### 7.13 Pre-commit / CI recipe
 
 ```sh
 cargo fmt --all --check
@@ -1216,6 +1255,23 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | the island exports `listen` with `Listen.on('click', ...)` | the island mounts | the listener is attached and sends messages on matching events |
 | two island roots exist on the same page | the runtime mounts all | each island has its own model and update loop |
 
+### 9.12 Directory components (T3.8)
+
+| Given | When | Then |
+|---|---|---|
+| `components/button/button.html` exists | `insular gallery` indexes components | `button` appears and renders using `button/button.preview.json` |
+| `components/button/button.html` and `components/button/button.css` exist | the gallery previews `button` | the preview page loads `button.css` |
+| `components/button.html` and `components/button/button.html` both exist | `insular check` runs | only the flat `button.html` is checked (flat wins) |
+| `components/card/card.html` has a parse error | `insular check` runs | the diagnostic points to `card/card.html` |
+
+### 9.13 Island asset pipeline (M8.4)
+
+| Given | When | Then |
+|---|---|---|
+| a page uses `<cart :island="cart">` and `components/cart/cart.{html,js,css}` exist | `insular build` runs | `out/islands/cart.{view.js,js,css}` exist and the page links to the CSS and JS |
+| a page uses a non-island component | `insular build` runs | no `out/islands/` files are created for that component |
+| an island template contains unsupported JS codegen features | `insular build` runs | the build reports a diagnostic and writes nothing |
+
 ### 9.10 JS view codegen (M8.2)
 
 | Given | When | Then |
@@ -1285,6 +1341,7 @@ Status: **done** (2026-11-04).
 | T3.5 | `insular gallery [components-dir]`: gallery, raw source, `*.preview.json`, named variants, SSE | Routes and preview-prop tests pass | Done |
 | T3.6 | `scripts/check.sh`, pre-commit hook, CI | The script passes on a clean tree and fails on a broken one | Done |
 | T3.7 | `insular gallery [components-dir]`: enhanced gallery, variants, grouped index, SSE | Unit tests and `examples/gallery` render correctly | Done |
+| T3.8 | Directory components: `components/<name>/<name>.html` layout, CSS served by gallery, `insular check` walks directory components | Flat and directory components both render in gallery; CSS appears in preview; check covers directory templates | Not started |
 
 ### M4 — Docs and release
 
@@ -1305,6 +1362,7 @@ Status: **done** (2026-11-04).
 | M8.1 — JS runtime | `@insular/runtime` package: mount, update, view, events, tasks, listeners | Done |
 | M8.2 — Static-shell view codegen | Rust codegen that emits a static `view(model, send)` ESM module from a component template | Done |
 | M8.3 — Directive-aware view codegen | `:if`, `:else-if`/`:else`, `:each`, `:text`, `:html`, `{{ }}` in generated views | Done |
+| M8.4 — Island asset pipeline | Build emits `out/islands/<name>.{view.js,js,css}` and injects `<link>`/`<script>` tags for pages that use `:island="<name>"` | Not started |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
@@ -1377,6 +1435,9 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 59 | M5/M6 codegen strategy (2026-11-05) | Generated builders embed source via `include_str!` and parse/render through the interpreter at runtime; prop names are still inferred at macro expansion time for typed setters | Guarantees byte-identical parity for all interpreter features immediately while keeping the macro dependency-free of `syn`; full static codegen can be introduced later without changing the public API |
 | 60 | `insular gallery` command (2026-11-05) | `insular gallery` replaces `insular preview`; it renders multiple preview variants per component and groups the index by directory | User-requested storybook-style test drive for the whole system; `preview` is removed to avoid two overlapping commands |
 | 61 | Remove `insular preview` (2026-11-05) | Delete the `preview` command and its module; keep only `gallery` | User decision: the two commands overlap and `gallery` is the richer, storybook-style viewer |
+| 62 | Directory components (2026-11-05) | Components may be `components/<name>.html` or `components/<name>/<name>.html`; flat files take precedence | Co-locate HTML, CSS, and JS behavior per component without breaking existing flat components |
+| 63 | Generated island view (2026-11-05) | The HTML template is the source of truth; the build generates `out/islands/<name>.view.js` from it | Avoid checking generated view code into source; match the server render exactly |
+| 64 | Island asset layout (2026-11-05) | User-written island module and styles live next to the component as `<name>.js` and `<name>.css`; build copies them to `out/islands/` | Clear, predictable convention for island behavior and styles |
 
 ---
 

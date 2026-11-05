@@ -14,6 +14,7 @@ use clap::{Parser, Subcommand};
 
 mod build_cmd;
 mod check;
+mod components;
 #[cfg(feature = "server")]
 mod dev;
 mod diagnostic;
