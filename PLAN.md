@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M4 in progress; T4.1–T4.3 done, T4.4 remaining.
-**Date:** 2026-11-04 (revision 2 — v0.1 ships a static-site generator; Rust builders move to 0.2).
-**Current milestone:** M4 — Docs and release.
+**Status:** M4 T4.4 paused; M5 in progress.
+**Date:** 2026-11-05 (revision 3 — 0.2 codegen and parity before publishing v0.1).
+**Current milestone:** M5 — Codegen.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1261,15 +1261,15 @@ Status: **done** (2026-11-04).
 | T4.1 | README with the worked site and the five commands | Reader can go from zero to `insular dev` | Done |
 | T4.2 | `examples/site` checked into the repo | Builds to the expected tree; used by integration tests | Done |
 | T4.3 | Rustdoc, doctests, `#![deny(missing_docs)]` across all crates | `cargo doc --workspace --no-deps` with `-D warnings` | Done |
-| T4.4 | Publish `mrk-html` 0.1.0, then `insular-core`, then `insular`; `insular-cli` stays unpublished; MSRV CI | `cargo publish --dry-run` clean for each published crate; MSRV job green |
+| T4.4 | Publish `mrk-html` 0.1.0, then `insular-core`, then `insular`; `insular-cli` stays unpublished; MSRV CI | `cargo publish --dry-run` clean for each published crate; MSRV job green | Paused |
 
-### 0.2 roadmap (do not start before v0.1 ships)
+### 0.2 roadmap
 
-| Milestone | Scope |
-|---|---|
-| M5 — Codegen | `insular-macros` crate, `components!` macro, builder types, inferred setters, slots, forwarding, `include_str!` tracking |
-| M6 — Parity | `from_parts` harness, interpreter/codegen parity across every fixture, `examples/app` |
-| M7 — Release | `insular` 0.2 with optional `macros` feature; publish `insular-macros` |
+| Milestone | Scope | Status |
+|---|---|---|
+| M5 — Codegen | `insular-macros` crate, `components!` macro, builder types, inferred setters, slots, forwarding, `include_str!` tracking | In progress |
+| M6 — Parity | `from_parts` harness, interpreter/codegen parity across every fixture, `examples/app` | Not started |
+| M7 — Release | `insular` 0.2 with optional `macros` feature; publish `insular-macros` | Not started |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
@@ -1338,6 +1338,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 55 | Raw-text end tags (2026-11-04) | `<script>`/`<style>` close on an ASCII case-insensitive name followed by whitespace, `/`, or `>` | Matches browser behavior closely enough for embedded JS/CSS |
 | 56 | End-of-input recovery (2026-11-04) | Both entry points auto-close elements still open at EOF; they never panic or invent tags | Truncated files still render; every other malformed shape is an error |
 | 57 | CLI server deps (2026-11-04) | `insular-cli` `dev`/`preview` commands are gated behind a `server` feature; workspace `default-members` is the two library crates | Keeps `cargo build --release` light for contributors and consumers who only need the library; full CLI is opt-in via `--features server` |
+| 58 | Milestone sequencing (2026-11-05) | M4 T4.4 (publishing) is paused; M5/M6 (0.2 codegen and parity) start now before crates are published | User decision: build the 0.2 typed-builder layer before shipping v0.1 so both render paths ship together |
 
 ---
 
@@ -1711,18 +1712,20 @@ fn main() {
 
 Current status:
 
-- [x] Specification complete (revision 2, 2026-11-04).
+- [x] Specification complete (revision 3, 2026-11-05).
 - [x] M0 — shared parser (`mrk-html`, migrate `mrk-pdf`).
 - [x] M1 — core model and interpreter.
 - [x] M2 — site model.
 - [x] M3 — CLI.
-- [ ] M4 — docs and release (next).
-- [ ] 0.2 — codegen, parity, `insular-macros`.
+- [x] M4 — docs (T4.1–T4.3); T4.4 publishing paused.
+- [ ] M5 — Codegen (next).
+- [ ] M6 — Parity.
+- [ ] M7 — 0.2 release.
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 is next.
+2. **Check the current milestone** in section 10 and `git log`. M4 T4.4 is paused; M5 is next.
 3. **Run the checks** that apply:
 
    ```sh
