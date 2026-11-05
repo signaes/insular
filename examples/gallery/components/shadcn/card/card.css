@@ -1,0 +1,35 @@
+.shadcn-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+}
+
+.shadcn-card__header {
+  padding: 1.5rem 1.5rem 0;
+}
+
+.shadcn-card__title {
+  margin: 0 0 0.25rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+}
+
+.shadcn-card__description {
+  margin: 0;
+  font-size: 0.875rem;
+  color: #64748b;
+}
+
+.shadcn-card__content {
+  padding: 1.5rem;
+  font-size: 0.875rem;
+}
+
+.shadcn-card__footer {
+  padding: 0 1.5rem 1.5rem;
+  font-size: 0.875rem;
+  color: #64748b;
+}

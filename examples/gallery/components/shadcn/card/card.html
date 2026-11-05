@@ -1,0 +1,12 @@
+<article class="shadcn-card">
+  <header class="shadcn-card__header">
+    <h3 class="shadcn-card__title">{{ title }}</h3>
+    <p class="shadcn-card__description">{{ description }}</p>
+  </header>
+  <div class="shadcn-card__content">
+    <slot>Card content goes here.</slot>
+  </div>
+  <footer class="shadcn-card__footer">
+    <slot name="footer"></slot>
+  </footer>
+</article>

@@ -5,7 +5,7 @@
 //! component is rendered with props from sibling `.preview.json` files, and
 //! the browser reloads automatically when any file changes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -21,14 +21,63 @@ use axum::{
 use futures_util::stream::StreamExt as _;
 use insular_core::{Props, Slots, Template, TemplateError, Value};
 use notify::{EventKind, RecursiveMode, Watcher};
-use tokio::sync::broadcast;
+use tokio::sync::{RwLock, broadcast};
 use tokio::time::{Duration, Instant};
+
+use insular::site::island_assets;
 
 /// Events broadcast to connected browsers.
 #[derive(Clone)]
 enum GalleryEvent {
     /// Instruct the browser to reload the page.
     Reload,
+}
+
+/// Shared state for the gallery server.
+#[derive(Clone)]
+struct GalleryState {
+    /// Root components directory being served.
+    dir: Arc<PathBuf>,
+
+    /// Cached island assets generated for the current component preview.
+    assets: Arc<RwLock<BTreeMap<String, IslandAsset>>>,
+}
+
+impl GalleryState {
+    fn new(dir: &Path) -> Self {
+        Self {
+            dir: Arc::new(dir.to_path_buf()),
+            assets: Arc::new(RwLock::new(BTreeMap::new())),
+        }
+    }
+}
+
+/// A cached island asset served from `/__gallery_islands/`.
+struct IslandAsset {
+    /// Asset bytes.
+    content: Vec<u8>,
+
+    /// HTTP `Content-Type` for the asset.
+    content_type: &'static str,
+}
+
+/// Rendered preview for a single component, produced synchronously so that the
+/// async handler never holds non-`Send` template analyzer state across await.
+struct ComponentPreview {
+    /// Full HTML document for the component preview page.
+    html: String,
+
+    /// Island names found in the rendered preview.
+    names: BTreeSet<String>,
+
+    /// Generated `<name>.view.js` modules ready to cache.
+    generated_assets: Vec<(String, Vec<u8>, &'static str)>,
+
+    /// Sibling `.css` / `.js` files that still need to be read.
+    sibling_reads: Vec<(String, PathBuf, &'static str)>,
+
+    /// Diagnostic messages from asset generation.
+    asset_diagnostics: Vec<String>,
 }
 
 use insular::site::components::ComponentEntry;
@@ -54,11 +103,12 @@ async fn run_async(dir: &Path, port: u16, open: bool) -> ExitCode {
         watch_loop(&watcher_dir, watcher_tx).await;
     });
 
-    let state = Arc::new(dir.to_path_buf());
+    let state = GalleryState::new(dir);
 
     let app = Router::new()
         .route("/__gallery_events__", get(sse_handler))
         .route("/__gallery_overlay__", get(overlay_script_handler))
+        .route("/__gallery_islands/{*path}", get(island_asset_handler))
         .route("/", get(index_handler))
         .route("/css/{*path}", get(css_handler))
         .route("/raw/{*path}", get(raw_handler))
@@ -149,9 +199,9 @@ async fn sse_handler(
 }
 
 /// Render the gallery index page listing all components grouped by directory.
-async fn index_handler(State(dir): State<Arc<PathBuf>>) -> Response<Body> {
-    let components = insular::site::components::discover(&dir);
-    let grouped = group_components(&dir, &components);
+async fn index_handler(State(state): State<GalleryState>) -> Response<Body> {
+    let components = insular::site::components::discover(&state.dir);
+    let grouped = group_components(&state.dir, &components);
 
     let mut html = String::from(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
@@ -169,8 +219,9 @@ async fn index_handler(State(dir): State<Arc<PathBuf>>) -> Response<Body> {
                 html_escape(&group)
             ));
             for component in items {
-                let relative = insular::site::components::relative_path(&dir, &component.html_path)
-                    .unwrap_or_default();
+                let relative =
+                    insular::site::components::relative_path(&state.dir, &component.html_path)
+                        .unwrap_or_default();
                 let url = format!("/component/{relative}");
                 let raw_url = format!("/raw/{relative}");
                 html.push_str(&format!(
@@ -193,11 +244,11 @@ async fn index_handler(State(dir): State<Arc<PathBuf>>) -> Response<Body> {
 
 /// Render a single component with all of its preview variants.
 async fn component_handler(
-    State(dir): State<Arc<PathBuf>>,
+    State(state): State<GalleryState>,
     AxumPath(path): AxumPath<String>,
 ) -> Response<Body> {
-    let file_path = dir.join(&path);
-    if !file_path.starts_with(dir.as_path()) {
+    let file_path = state.dir.join(&path);
+    if !file_path.starts_with(state.dir.as_path()) {
         return forbidden_response();
     }
 
@@ -205,72 +256,92 @@ async fn component_handler(
         return not_found_response();
     }
 
-    let variants = insular::site::components::list_preview_variants(&file_path);
-    let relative = path.replace('\\', "/");
-    let group = insular::site::components::component_group(&relative);
+    let preview = render_component_preview(&state.dir, &file_path, &path);
+    let mut html = preview.html;
+    let mut generated_assets = preview.generated_assets;
+    let sibling_reads = preview.sibling_reads;
+    let mut asset_diagnostics = preview.asset_diagnostics;
 
-    let css_path = file_path.with_extension("css");
-    let css_link = if css_path.is_file() {
-        format!(
-            "<link rel=\"stylesheet\" href=\"/css/{relative}\">\n",
-            relative =
-                insular::site::components::relative_path(&dir, &css_path).unwrap_or_default()
-        )
-    } else {
-        String::new()
-    };
+    if !preview.names.is_empty() {
+        let mut with_css: BTreeSet<String> = BTreeSet::new();
+        let mut with_js: BTreeSet<String> = BTreeSet::new();
 
-    let mut html = String::from(
-        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-         <title>Component Gallery</title><style>",
-    );
-    html.push_str(GALLERY_CSS);
-    html.push_str("</style>");
-    html.push_str(&css_link);
-    html.push_str("</head><body><header>");
-    html.push_str(&format!(
-        "<nav><a href=\"/\">Gallery</a> / <span>{}</span></nav>\n",
-        html_escape(&relative)
-    ));
-    html.push_str(&format!("<h1>{}</h1>", html_escape(&relative)));
-    html.push_str(&format!(
-        "<p class=\"meta\">group: {} · <a href=\"/raw/{relative}\">raw source</a></p>\n",
-        html_escape(&group)
-    ));
-    html.push_str("</header><main>\n");
-
-    match Template::parse_file(&file_path) {
-        Ok(template) => {
-            if variants.is_empty() {
-                html.push_str(render_variant_section(&template, None, &BTreeMap::new()).as_str());
-            } else {
-                for variant in variants {
-                    html.push_str(&render_variant_section(
-                        &template,
-                        variant.name,
-                        &variant.props,
+        for (name, path, content_type) in sibling_reads {
+            match tokio::fs::read(&path).await {
+                Ok(bytes) => {
+                    if content_type == "text/css" {
+                        with_css.insert(name.clone());
+                    } else {
+                        with_js.insert(name.clone());
+                    }
+                    generated_assets.push((
+                        format!(
+                            "{name}.{}",
+                            if content_type == "text/css" {
+                                "css"
+                            } else {
+                                "js"
+                            }
+                        ),
+                        bytes,
+                        content_type,
+                    ));
+                }
+                Err(err) => {
+                    asset_diagnostics.push(format!(
+                        "cannot read island asset `{}`: {err}",
+                        path.display()
                     ));
                 }
             }
         }
-        Err(TemplateError { diagnostics }) => {
-            html.push_str(
-                "<section class=\"variant\"><h2>Diagnostics</h2><pre class=\"diagnostic\">",
-            );
-            for diagnostic in diagnostics {
-                html.push_str(&html_escape(&format!(
-                    "{}:{}:{}: {}\n",
-                    diagnostic.path.display(),
-                    diagnostic.line,
-                    diagnostic.column,
-                    diagnostic.message
-                )));
-            }
-            html.push_str("</pre></section>");
-        }
-    }
 
-    html.push_str("</main><script src=\"/__gallery_overlay__\"></script></body></html>");
+        for (file, bytes) in island_assets::RUNTIME_MODULES {
+            generated_assets.push((
+                (*file).to_string(),
+                bytes.to_vec(),
+                "application/javascript",
+            ));
+        }
+
+        {
+            let assets = state.assets.clone();
+            let mut guard = assets.write().await;
+            for (asset_path, content, content_type) in generated_assets {
+                guard.insert(
+                    asset_path,
+                    IslandAsset {
+                        content,
+                        content_type,
+                    },
+                );
+            }
+        }
+
+        if !asset_diagnostics.is_empty() {
+            let mut diagnostic_section = String::from(
+                "<section class=\"variant\"><h2>Island Diagnostics</h2><pre class=\"diagnostic\">",
+            );
+            for message in asset_diagnostics {
+                diagnostic_section.push_str(&html_escape(&format!("{message}\n")));
+            }
+            diagnostic_section.push_str("</pre></section>");
+
+            let insert_pos = html
+                .to_ascii_lowercase()
+                .find("</main>")
+                .unwrap_or(html.len());
+            html.insert_str(insert_pos, &diagnostic_section);
+        }
+
+        html = island_assets::inject_island_assets(
+            &html,
+            &preview.names,
+            &with_css,
+            &with_js,
+            "/__gallery_islands/",
+        );
+    }
 
     Response::builder()
         .header(header::CONTENT_TYPE, "text/html")
@@ -280,11 +351,11 @@ async fn component_handler(
 
 /// Serve the raw source of a component.
 async fn raw_handler(
-    State(dir): State<Arc<PathBuf>>,
+    State(state): State<GalleryState>,
     AxumPath(path): AxumPath<String>,
 ) -> Response<Body> {
-    let file_path = dir.join(&path);
-    if !file_path.starts_with(dir.as_path()) {
+    let file_path = state.dir.join(&path);
+    if !file_path.starts_with(state.dir.as_path()) {
         return forbidden_response();
     }
 
@@ -299,11 +370,11 @@ async fn raw_handler(
 
 /// Serve a component's optional CSS file.
 async fn css_handler(
-    State(dir): State<Arc<PathBuf>>,
+    State(state): State<GalleryState>,
     AxumPath(path): AxumPath<String>,
 ) -> Response<Body> {
-    let file_path = dir.join(&path);
-    if !file_path.starts_with(dir.as_path()) {
+    let file_path = state.dir.join(&path);
+    if !file_path.starts_with(state.dir.as_path()) {
         return forbidden_response();
     }
 
@@ -324,8 +395,33 @@ async fn overlay_script_handler() -> Response<Body> {
         .unwrap()
 }
 
+/// Serve a generated island asset from the in-memory cache.
+async fn island_asset_handler(
+    State(state): State<GalleryState>,
+    AxumPath(path): AxumPath<String>,
+) -> Response<Body> {
+    let assets = state.assets.read().await;
+
+    let Some(asset) = assets.get(&path) else {
+        return not_found_response();
+    };
+
+    Response::builder()
+        .header(header::CONTENT_TYPE, asset.content_type)
+        .body(Body::from(asset.content.clone()))
+        .unwrap()
+}
+
 /// Render one variant section, including its name, props summary, and output.
-fn render_variant_section(template: &Template, name: Option<String>, props: &Props) -> String {
+///
+/// When `self_island` is provided, the rendered preview is wrapped in a
+/// `data-island` container so the client-side runtime can hydrate it.
+fn render_variant_section(
+    template: &Template,
+    name: Option<String>,
+    props: &Props,
+    self_island: Option<&str>,
+) -> String {
     let title = match &name {
         Some(n) => format!("Variant: {n}"),
         None => "Default variant".to_string(),
@@ -335,8 +431,16 @@ fn render_variant_section(template: &Template, name: Option<String>, props: &Pro
     section.push_str(&format!("<h2>{}</h2>\n", html_escape(&title)));
 
     let rendered = template.render(props, &Slots::default());
+    let preview = match self_island {
+        Some(island) => {
+            let props_json = insular_core::json::encode(&Value::Map(props.clone()));
+            format!("<div data-island=\"{island}\" data-props='{props_json}'>{rendered}</div>")
+        }
+        None => rendered,
+    };
+
     section.push_str("<div class=\"preview\">");
-    section.push_str(&rendered);
+    section.push_str(&preview);
     section.push_str("</div>\n");
 
     section.push_str("<details><summary>Props</summary><pre class=\"props\">");
@@ -347,6 +451,199 @@ fn render_variant_section(template: &Template, name: Option<String>, props: &Pro
 
     section.push_str("</section>\n");
     section
+}
+
+/// A cached asset: file name, bytes, and HTTP content type.
+type CachedAsset = (String, Vec<u8>, &'static str);
+
+/// A sibling asset to read from disk: island name, path, and content type.
+type SiblingAsset = (String, PathBuf, &'static str);
+
+/// Synchronously plan the island assets needed for a rendered preview page.
+///
+/// The returned tuple contains:
+/// 1. generated view modules (`<name>.view.js`) ready to cache;
+/// 2. sibling asset paths to read asynchronously (`<name>.css`/`<name>.js`);
+/// 3. diagnostic messages for problems that do not prevent rendering.
+///
+/// This work is intentionally synchronous so that the `Rc<ComponentDef>`
+/// references inside the analyzed template never cross an await point in the
+/// async handler, keeping the handler future `Send`.
+fn plan_island_assets(
+    template: &Template,
+    names: &BTreeSet<String>,
+) -> (Vec<CachedAsset>, Vec<SiblingAsset>, Vec<String>) {
+    let defs = island_assets::collect_island_defs(template.analyzed());
+    let mut generated = Vec::new();
+    let mut sibling_reads = Vec::new();
+    let mut diagnostics = Vec::new();
+
+    for name in names {
+        let Some(def) = defs.get(name) else {
+            continue;
+        };
+
+        match island_assets::generate_view(&def.template) {
+            Ok(js) => {
+                generated.push((
+                    format!("{name}.view.js"),
+                    js.into_bytes(),
+                    "application/javascript",
+                ));
+            }
+            Err(err) => {
+                diagnostics.push(format!(
+                    "cannot generate JS view for island `{name}`: {err}"
+                ));
+                continue;
+            }
+        }
+
+        let (css, js) = island_assets::island_sibling_assets(&def.path);
+        if let Some(css_path) = css {
+            sibling_reads.push((name.clone(), css_path, "text/css"));
+        }
+        if let Some(js_path) = js {
+            sibling_reads.push((name.clone(), js_path, "application/javascript"));
+        }
+    }
+
+    (generated, sibling_reads, diagnostics)
+}
+
+/// Render a component preview document and plan the island assets it needs.
+///
+/// This is a synchronous helper so that `insular::Template` (which contains
+/// `Rc<ComponentDef>`) never lives inside the async handler future.
+fn render_component_preview(dir: &Path, file_path: &Path, path: &str) -> ComponentPreview {
+    let variants = insular::site::components::list_preview_variants(file_path);
+    let relative = path.replace('\\', "/");
+    let group = insular::site::components::component_group(&relative);
+
+    let css_path = file_path.with_extension("css");
+    let css_link = if css_path.is_file() {
+        format!(
+            "<link rel=\"stylesheet\" href=\"/css/{relative}\">\n",
+            relative = insular::site::components::relative_path(dir, &css_path).unwrap_or_default()
+        )
+    } else {
+        String::new()
+    };
+
+    let self_island = island_assets::island_name_for(file_path)
+        .filter(|_| file_path.with_extension("js").is_file());
+
+    let mut body = String::new();
+    let mut diagnostics_html = String::new();
+
+    let template = match Template::parse_file(file_path) {
+        Ok(template) => Some(template),
+        Err(TemplateError { diagnostics }) => {
+            diagnostics_html.push_str(
+                "<section class=\"variant\"><h2>Diagnostics</h2><pre class=\"diagnostic\">",
+            );
+            for diagnostic in diagnostics {
+                diagnostics_html.push_str(&html_escape(&format!(
+                    "{}:{}:{}: {}\n",
+                    diagnostic.path.display(),
+                    diagnostic.line,
+                    diagnostic.column,
+                    diagnostic.message
+                )));
+            }
+            diagnostics_html.push_str("</pre></section>");
+            None
+        }
+    };
+
+    if let Some(template) = &template {
+        if variants.is_empty() {
+            body.push_str(&render_variant_section(
+                template,
+                None,
+                &BTreeMap::new(),
+                self_island.as_deref(),
+            ));
+        } else {
+            for variant in variants {
+                body.push_str(&render_variant_section(
+                    template,
+                    variant.name,
+                    &variant.props,
+                    self_island.as_deref(),
+                ));
+            }
+        }
+    }
+
+    body.push_str(&diagnostics_html);
+
+    let mut html = String::from(
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <title>Component Gallery</title><style>",
+    );
+    html.push_str(GALLERY_CSS);
+    html.push_str("</style>");
+    html.push_str(&css_link);
+    html.push_str("</head><body><header>");
+    html.push_str(&format!(
+        "<nav><a href=\"/\">Gallery</a> / <span>{}</span></nav>\n",
+        html_escape(&relative)
+    ));
+    html.push_str(&format!("<h1>{}</h1>", html_escape(&relative)));
+    html.push_str(&format!(
+        "<p class=\"meta\">group: {} · <a href=\"/raw/{relative}\">raw source</a></p>\n",
+        html_escape(&group)
+    ));
+    html.push_str("</header><main>\n");
+    html.push_str(&body);
+    html.push_str("</main><script src=\"/__gallery_overlay__\"></script></body></html>");
+
+    let names = island_assets::collect_island_names(&html);
+    let (mut generated_assets, mut sibling_reads, mut asset_diagnostics) =
+        (Vec::new(), Vec::new(), Vec::new());
+
+    if let Some(ref template) = template {
+        let (generated, reads, diagnostics) = plan_island_assets(template, &names);
+        generated_assets.extend(generated);
+        sibling_reads.extend(reads);
+        asset_diagnostics.extend(diagnostics);
+    }
+
+    if let Some(template) = template {
+        if let Some(ref name) = self_island {
+            match island_assets::generate_view(template.analyzed()) {
+                Ok(js) => {
+                    generated_assets.push((
+                        format!("{name}.view.js"),
+                        js.into_bytes(),
+                        "application/javascript",
+                    ));
+                }
+                Err(err) => {
+                    asset_diagnostics.push(format!(
+                        "cannot generate JS view for self-island `{name}`: {err}"
+                    ));
+                }
+            }
+
+            let (css, js) = island_assets::island_sibling_assets(file_path);
+            if let Some(css_path) = css {
+                sibling_reads.push((name.clone(), css_path, "text/css"));
+            }
+            if let Some(js_path) = js {
+                sibling_reads.push((name.clone(), js_path, "application/javascript"));
+            }
+        }
+    }
+
+    ComponentPreview {
+        html,
+        names,
+        generated_assets,
+        sibling_reads,
+        asset_diagnostics,
+    }
 }
 
 /// Group components by their directory path for the index page.
@@ -541,7 +838,7 @@ mod tests {
         write_file(&dir.join("card.html"), "<p>card</p>");
         write_file(&dir.join("feedback/alert.html"), "<p>alert</p>");
 
-        let response = index_handler(State(Arc::new(dir.clone()))).await;
+        let response = index_handler(State(GalleryState::new(&dir))).await;
         assert_eq!(response.status(), StatusCode::OK);
 
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
@@ -561,7 +858,7 @@ mod tests {
         write_file(&dir.join("button.preview.json"), r#"{"label":"hello"}"#);
 
         let response = component_handler(
-            State(Arc::new(dir.clone())),
+            State(GalleryState::new(&dir)),
             AxumPath("button.html".to_string()),
         )
         .await;
@@ -580,7 +877,7 @@ mod tests {
         let dir = temp_dir();
 
         let response = component_handler(
-            State(Arc::new(dir.clone())),
+            State(GalleryState::new(&dir)),
             AxumPath("missing.html".to_string()),
         )
         .await;
@@ -595,7 +892,7 @@ mod tests {
         write_file(&dir.join("source.html"), "<p>source</p>");
 
         let response = raw_handler(
-            State(Arc::new(dir.clone())),
+            State(GalleryState::new(&dir)),
             AxumPath("source.html".to_string()),
         )
         .await;
@@ -615,7 +912,7 @@ mod tests {
         write_file(&dir.join("button.css"), "button { color: red; }");
 
         let response = css_handler(
-            State(Arc::new(dir.clone())),
+            State(GalleryState::new(&dir)),
             AxumPath("button.css".to_string()),
         )
         .await;
@@ -635,7 +932,7 @@ mod tests {
         write_file(&dir.join("button.css"), "button { color: red; }");
 
         let response = component_handler(
-            State(Arc::new(dir.clone())),
+            State(GalleryState::new(&dir)),
             AxumPath("button.html".to_string()),
         )
         .await;
@@ -665,7 +962,7 @@ mod tests {
         );
 
         let response = component_handler(
-            State(Arc::new(dir.clone())),
+            State(GalleryState::new(&dir)),
             AxumPath("button/button.html".to_string()),
         )
         .await;
@@ -688,7 +985,7 @@ mod tests {
         write_file(&dir.join("button/button.css"), "button { color: red; }");
 
         let response = component_handler(
-            State(Arc::new(dir.clone())),
+            State(GalleryState::new(&dir)),
             AxumPath("button/button.html".to_string()),
         )
         .await;
@@ -697,6 +994,109 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let text = String::from_utf8(body.to_vec()).unwrap();
         assert!(text.contains("<link rel=\"stylesheet\" href=\"/css/button/button.css\">"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn component_handler_wraps_self_island_preview() {
+        let dir = temp_dir();
+        write_file(
+            &dir.join("button/button.html"),
+            "<button>{{ label }}</button>",
+        );
+        write_file(
+            &dir.join("button/button.js"),
+            "export default { init: () => [{}, { tag: 'none' }] };\n",
+        );
+        write_file(
+            &dir.join("button/button.preview.json"),
+            r#"{"label":"click"}"#,
+        );
+
+        let state = GalleryState::new(&dir);
+        let response = component_handler(
+            State(state.clone()),
+            AxumPath("button/button.html".to_string()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+
+        assert!(text.contains(r#"<div data-island="button""#));
+        assert!(text.contains(r#"data-props='{"label":"click"}'"#));
+        assert!(text.contains(r#"src="/__gallery_islands/button.js""#));
+        assert!(text.contains(r#"mountAll(document, document, "/__gallery_islands/")"#));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn island_asset_handler_serves_generated_assets() {
+        let dir = temp_dir();
+        write_file(
+            &dir.join("button/button.html"),
+            "<button>{{ label }}</button>",
+        );
+        write_file(
+            &dir.join("button/button.js"),
+            "export default { init: () => [{}, { tag: 'none' }] };\n",
+        );
+        write_file(
+            &dir.join("button/button.preview.json"),
+            r#"{"label":"click"}"#,
+        );
+
+        let state = GalleryState::new(&dir);
+        let _ = component_handler(
+            State(state.clone()),
+            AxumPath("button/button.html".to_string()),
+        )
+        .await;
+
+        let runtime =
+            island_asset_handler(State(state.clone()), AxumPath("runtime.js".to_string())).await;
+        assert_eq!(runtime.status(), StatusCode::OK);
+        let runtime_body = to_bytes(runtime.into_body(), usize::MAX).await.unwrap();
+        let runtime_text = String::from_utf8(runtime_body.to_vec()).unwrap();
+        assert!(runtime_text.contains("export") || runtime_text.contains("mountAll"));
+
+        let island =
+            island_asset_handler(State(state.clone()), AxumPath("island.js".to_string())).await;
+        assert_eq!(island.status(), StatusCode::OK);
+        let island_body = to_bytes(island.into_body(), usize::MAX).await.unwrap();
+        assert!(
+            String::from_utf8(island_body.to_vec())
+                .unwrap()
+                .contains("mountAll")
+        );
+
+        let view =
+            island_asset_handler(State(state.clone()), AxumPath("button.view.js".to_string()))
+                .await;
+        assert_eq!(view.status(), StatusCode::OK);
+        let view_body = to_bytes(view.into_body(), usize::MAX).await.unwrap();
+        assert!(
+            String::from_utf8(view_body.to_vec())
+                .unwrap()
+                .contains("export default function view")
+        );
+
+        let module = island_asset_handler(State(state), AxumPath("button.js".to_string())).await;
+        assert_eq!(module.status(), StatusCode::OK);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn island_asset_handler_returns_404_for_unknown() {
+        let dir = temp_dir();
+        let state = GalleryState::new(&dir);
+
+        let response = island_asset_handler(State(state), AxumPath("missing.js".to_string())).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
         std::fs::remove_dir_all(&dir).ok();
     }

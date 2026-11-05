@@ -1,0 +1,15 @@
+<div class="shadcn-tabs">
+  <div class="shadcn-tabs__list" role="tablist">
+    <button :each="tab in tabs" :if="active == tab.id" class="shadcn-tabs__trigger active" data-id="{{ tab.id }}">
+      {{ tab.label }}
+    </button>
+    <button :each="tab in tabs" :if="active != tab.id" class="shadcn-tabs__trigger" data-id="{{ tab.id }}">
+      {{ tab.label }}
+    </button>
+  </div>
+  <div class="shadcn-tabs__content">
+    <div :each="tab in tabs" :if="active == tab.id" class="shadcn-tabs__panel">
+      {{ tab.content }}
+    </div>
+  </div>
+</div>

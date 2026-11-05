@@ -1,0 +1,32 @@
+.shadcn-accordion {
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.shadcn-accordion__item + .shadcn-accordion__item {
+  border-top: 1px solid #e2e8f0;
+}
+
+.shadcn-accordion__trigger {
+  width: 100%;
+  padding: 1rem;
+  border: none;
+  background: transparent;
+  color: #0f172a;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shadcn-accordion__trigger:hover {
+  background: #f8fafc;
+}
+
+.shadcn-accordion__content {
+  padding: 0 1rem 1rem;
+  font-size: 0.875rem;
+  color: #64748b;
+}

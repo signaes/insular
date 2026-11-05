@@ -229,16 +229,25 @@ fn write_element(
 
     if let Some((binding, index, expr)) = each {
         let index_name = index.as_deref().unwrap_or("_i");
-        body = format!(
-            "toList({}).map(({}, {}) => {})",
-            expr_to_js(&expr, scope),
-            binding,
-            index_name,
-            body
-        );
-    }
-
-    if let Some(expr) = if_expr {
+        body = if let Some(if_expr) = if_expr {
+            format!(
+                "toList({}).map(({}, {}) => truthy({}) ? {} : null)",
+                expr_to_js(&expr, scope),
+                binding,
+                index_name,
+                expr_to_js(&if_expr, &body_scope),
+                body
+            )
+        } else {
+            format!(
+                "toList({}).map(({}, {}) => {})",
+                expr_to_js(&expr, scope),
+                binding,
+                index_name,
+                body
+            )
+        };
+    } else if let Some(expr) = if_expr {
         body = format!("truthy({}) ? {} : null", expr_to_js(&expr, scope), body);
     }
 
@@ -569,14 +578,15 @@ fn value_to_js(value: &Value) -> String {
 fn is_if_node(node: &Node) -> bool {
     matches!(
         node,
-        Node::Element(el) if el.has_directive("if")
+        Node::Element(el) if el.has_directive("if") && !el.has_directive("each")
     )
 }
 
 fn is_else_node(node: &Node) -> bool {
     matches!(
         node,
-        Node::Element(el) if el.has_directive("else-if") || el.has_directive("else")
+        Node::Element(el) if (el.has_directive("else-if") || el.has_directive("else"))
+            && !el.has_directive("each")
     )
 }
 
@@ -845,8 +855,11 @@ mod tests {
         let template =
             analyze_component("<ul><li :if=\"show\" :each=\"item in items\">{{ item }}</li></ul>");
         let js = generate_view(&template).unwrap();
+        eprintln!("{js}");
 
-        assert!(js.contains("truthy(get(model, \"show\")) ? toList(get(model, \"items\")).map((item, _i) => h(\"li\", {}, concat(item))) : null"));
+        assert!(js.contains(
+            "toList(get(model, \"items\")).map((item, _i) => truthy(get(model, \"show\")) ? h(\"li\", {}, concat(item)) : null)"
+        ));
     }
 
     #[test]

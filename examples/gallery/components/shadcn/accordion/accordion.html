@@ -1,0 +1,10 @@
+<div class="shadcn-accordion">
+  <div :each="item in items" class="shadcn-accordion__item">
+    <button class="shadcn-accordion__trigger" data-id="{{ item.id }}">
+      {{ item.title }}
+    </button>
+    <div :if="open == item.id" class="shadcn-accordion__content">
+      {{ item.content }}
+    </div>
+  </div>
+</div>

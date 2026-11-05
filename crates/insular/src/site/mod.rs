@@ -5,6 +5,7 @@ pub mod build;
 pub mod components;
 pub mod config;
 pub mod index;
+pub mod island_assets;
 pub mod js_view_codegen;
 pub mod props;
 pub mod test_runner;

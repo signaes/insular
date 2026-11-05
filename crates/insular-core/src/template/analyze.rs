@@ -562,7 +562,12 @@ impl<'a> Analyzer<'a> {
 
         for node in nodes {
             if let Some(analyzed) = self.analyze_node(node)? {
-                branch_state = self.validate_branch_state(&analyzed, branch_state);
+                let new_state = self.validate_branch_state(&analyzed, branch_state);
+                if new_state != BranchState::None {
+                    branch_state = new_state;
+                } else if !is_whitespace_text(&analyzed) {
+                    branch_state = BranchState::None;
+                }
                 result.push(analyzed);
             }
         }
@@ -890,6 +895,13 @@ fn is_forwarded_attribute(name: &str) -> bool {
         || name == "style"
         || name.starts_with("data-")
         || name.starts_with("aria-")
+}
+
+fn is_whitespace_text(node: &Node) -> bool {
+    matches!(
+        node,
+        Node::Text(chunks) if chunks.iter().all(|c| matches!(c, TextChunk::Static(s) if s.trim().is_empty()))
+    )
 }
 
 fn parse_text(text: &str) -> Vec<TextChunk> {

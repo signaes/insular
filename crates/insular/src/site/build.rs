@@ -4,23 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use insular_core::template::ast::{ComponentDef, Node};
+use insular_core::template::ast::ComponentDef;
 use insular_core::{Diagnostic, Slots, Template, TemplateError, Value};
 
 use crate::site::config::{PropCheck, SiteConfig, UrlStyle};
 use crate::site::index::{PageEntry, SiteIndex};
-use crate::site::js_view_codegen::{self as codegen};
+use crate::site::island_assets;
 use crate::site::props::{self as prop_ops, PropError};
-
-/// Embedded island runtime modules copied to `out/islands/` when a page uses
-/// an island. These are generated from `js/runtime/src/` and checked in under
-/// `js/runtime/dist/` so that `insular build` has no runtime dependency on
-/// Deno or Node.
-const RUNTIME_JS: &str = include_str!("../../../../js/runtime/dist/runtime.js");
-const VDOM_JS: &str = include_str!("../../../../js/runtime/dist/vdom.js");
-const EXPR_JS: &str = include_str!("../../../../js/runtime/dist/expr.js");
-const DIFFPATCH_JS: &str = include_str!("../../../../js/runtime/dist/diffpatch.js");
-const ISLAND_JS: &str = include_str!("../../../../js/runtime/dist/island.js");
 
 /// Errors that can occur while loading, checking, or building a site.
 #[derive(Debug, Clone, PartialEq)]
@@ -285,7 +275,9 @@ impl Site {
                 diagnostics.extend(prop_ops::check(&page_analysis.template, &props, page_path));
             }
 
-            collect_island_defs_from_template(page_analysis.template.analyzed(), &mut island_defs);
+            island_defs.extend(island_assets::collect_island_defs(
+                page_analysis.template.analyzed(),
+            ));
 
             let layout_name: Option<&String> = match sidecar_value.layout.as_ref() {
                 Some(Some(name)) => Some(name),
@@ -318,7 +310,7 @@ impl Site {
                 let layout_relative = self.strip_root(&layout_path);
                 let layout = match Template::parse_file(&layout_path) {
                     Ok(layout) => {
-                        collect_island_defs_from_template(layout.analyzed(), &mut island_defs);
+                        island_defs.extend(island_assets::collect_island_defs(layout.analyzed()));
                         layout
                     }
                     Err(err) => {
@@ -395,7 +387,7 @@ impl Site {
         let mut page_islands: Vec<BTreeSet<String>> = Vec::with_capacity(render_queue.len());
         let mut all_islands: BTreeSet<String> = BTreeSet::new();
         for (_, html) in &render_queue {
-            let names = collect_island_names(html);
+            let names = island_assets::collect_island_names(html);
             for name in &names {
                 all_islands.insert(name.clone());
             }
@@ -403,6 +395,16 @@ impl Site {
         }
 
         let islands_dir = out.join("islands");
+
+        /// Either a UTF-8 string or raw bytes for an island asset.
+        enum IslandAsset {
+            /// Text content, used for generated view modules.
+            Content(String),
+
+            /// Raw bytes, used for copied CSS/JS/runtime files.
+            Bytes(Vec<u8>),
+        }
+
         let mut island_queue: Vec<(PathBuf, IslandAsset)> = Vec::new();
         let mut islands_with_css: BTreeSet<String> = BTreeSet::new();
         let mut islands_with_js: BTreeSet<String> = BTreeSet::new();
@@ -429,7 +431,7 @@ impl Site {
                 continue;
             }
 
-            match codegen::generate_view(&def.template) {
+            match island_assets::generate_view(&def.template) {
                 Ok(js) => island_queue.push((view_path, IslandAsset::Content(js))),
                 Err(err) => {
                     diagnostics.push(Diagnostic::new(
@@ -499,14 +501,7 @@ impl Site {
         }
 
         if !all_islands.is_empty() {
-            let runtime_assets = [
-                ("runtime.js", RUNTIME_JS.as_bytes()),
-                ("vdom.js", VDOM_JS.as_bytes()),
-                ("expr.js", EXPR_JS.as_bytes()),
-                ("diffpatch.js", DIFFPATCH_JS.as_bytes()),
-                ("island.js", ISLAND_JS.as_bytes()),
-            ];
-            for (file, bytes) in runtime_assets {
+            for (file, bytes) in island_assets::RUNTIME_MODULES {
                 let path = islands_dir.join(file);
                 if !insert_output_path(&mut output_paths, &path) {
                     diagnostics.push(Diagnostic::new(
@@ -542,7 +537,13 @@ impl Site {
             let html = if names.is_empty() {
                 html
             } else {
-                inject_island_assets(&html, &names, &islands_with_css, &islands_with_js)
+                island_assets::inject_island_assets(
+                    &html,
+                    &names,
+                    &islands_with_css,
+                    &islands_with_js,
+                    "/islands/",
+                )
             };
 
             std::fs::write(&path, html)
@@ -909,130 +910,6 @@ fn posix_path(path: &Path) -> String {
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>()
         .join("/")
-}
-
-/// Either a UTF-8 string or raw bytes for an island asset.
-enum IslandAsset {
-    /// Text content, used for generated view modules.
-    Content(String),
-
-    /// Raw bytes, used for copied CSS/JS/runtime files.
-    Bytes(Vec<u8>),
-}
-
-/// Scan rendered HTML for `data-island="name"` attributes.
-fn collect_island_names(html: &str) -> BTreeSet<String> {
-    let mut names = BTreeSet::new();
-    let prefix = "data-island=\"";
-    let mut start = 0;
-
-    while let Some(pos) = html[start..].find(prefix) {
-        let value_start = start + pos + prefix.len();
-        if let Some(end) = html[value_start..].find('"') {
-            let name = &html[value_start..value_start + end];
-            names.insert(name.to_string());
-            start = value_start + end + 1;
-        } else {
-            start = value_start;
-        }
-    }
-
-    names
-}
-
-/// Recursively collect island component invocations from a template.
-fn collect_island_defs_from_template(
-    template: &insular_core::template::ast::Template,
-    out: &mut BTreeMap<String, Rc<ComponentDef>>,
-) {
-    for root in &template.roots {
-        collect_island_defs_from_node(root, out);
-    }
-}
-
-fn collect_island_defs_from_node(
-    node: &insular_core::template::ast::Node,
-    out: &mut BTreeMap<String, Rc<ComponentDef>>,
-) {
-    match node {
-        Node::Element(el) => {
-            for child in &el.children {
-                collect_island_defs_from_node(child, out);
-            }
-        }
-        Node::Component(call) => {
-            if let Some(name) = &call.island {
-                out.insert(name.clone(), call.def.clone());
-            }
-            collect_island_defs_from_template(&call.def.template, out);
-            for child in &call.default_slot {
-                collect_island_defs_from_node(child, out);
-            }
-            for children in call.named_slots.values() {
-                for child in children {
-                    collect_island_defs_from_node(child, out);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-/// Inject island `<link>` and `<script>` tags into a rendered page.
-fn inject_island_assets(
-    html: &str,
-    names: &BTreeSet<String>,
-    with_css: &BTreeSet<String>,
-    with_js: &BTreeSet<String>,
-) -> String {
-    let mut css_links = String::new();
-    for name in names {
-        if with_css.contains(name) {
-            css_links.push_str(&format!(
-                "<link rel=\"stylesheet\" href=\"/islands/{name}.css\">\n"
-            ));
-        }
-    }
-
-    let mut js_tags = String::new();
-    for name in names {
-        if with_js.contains(name) {
-            js_tags.push_str(&format!(
-                "<script type=\"module\" src=\"/islands/{name}.js\"></script>\n"
-            ));
-        }
-    }
-    js_tags.push_str("<script type=\"module\">\n");
-    js_tags.push_str("  import { mountAll } from \"@insular/runtime\";\n");
-    js_tags.push_str("  mountAll();\n");
-    js_tags.push_str("</script>\n");
-
-    let import_map = r#"<script type="importmap">
-{
-  "imports": {
-    "@insular/runtime": "/islands/runtime.js"
-  }
-}
-</script>
-"#;
-
-    let mut result = html.to_string();
-
-    let head_insertion = format!("{import_map}{css_links}");
-    if let Some(pos) = result.to_ascii_lowercase().find("</head>") {
-        result.insert_str(pos, &head_insertion);
-    } else {
-        result.insert_str(0, &head_insertion);
-    }
-
-    let body_lower = result.to_ascii_lowercase();
-    if let Some(pos) = body_lower.find("</body>") {
-        result.insert_str(pos, &js_tags);
-    } else {
-        result.push_str(&js_tags);
-    }
-
-    result
 }
 
 #[cfg(test)]
@@ -1678,7 +1555,7 @@ mod tests {
         assert!(output.contains(r#"<link rel="stylesheet" href="/islands/cart.css">"#));
         assert!(output.contains(r#"<script type="module" src="/islands/cart.js"></script>"#));
         assert!(output.contains(r#""@insular/runtime": "/islands/runtime.js""#));
-        assert!(output.contains("mountAll()"));
+        assert!(output.contains("mountAll(document, document"));
 
         let view = std::fs::read_to_string(report.out.join("islands/cart.view.js")).unwrap();
         assert!(view.contains("export default function view(model, send)"));

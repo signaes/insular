@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 T3.8 done; T3.9 in progress; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` and `insular test` added.
-**Date:** 2026-11-05 (revision 9 — component snapshot testing in progress).
-**Current milestone:** T3.9 — `insular test` component snapshot harness.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added.
+**Date:** 2026-11-05 (revision 10 — gallery POC with hydrated islands complete).
+**Current milestone:** M7 — release prep (not started).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1456,6 +1456,8 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 66 | Embedded JS runtime (2026-11-05) | The TypeScript runtime is transpiled into `js/runtime/dist/`, checked in, and embedded into `insular` with `include_str!` so `insular build` has no runtime dependency on Deno/Node | Reproducible builds and no install-time dependency for CLI users; `deno task build` regenerates `dist/` when the TypeScript source changes (superseded by #68) |
 | 67 | Component snapshot testing (2026-11-05) | `insular test [components-dir]` discovers `<name>.test.json` fixtures under `components/<name>/tests/` (directory components) or `components/tests/<name>/` (flat components), renders HTML and optional JS view snapshots, and compares them to `<name>.snapshot.{html,js}`; `--update` regenerates baselines | Gives components a built-in regression test that can cover interpreter, generated builders (later), and JS views with the same fixture props; fixtures live in a `tests/` subdir so they don't clutter the component root |
 | 68 | Runtime JS toolchain (2026-11-05) | `cargo build` regenerates `js/runtime/dist/` from `js/runtime/src/` using `oxc_transformer` in `crates/insular/build.rs`; runtime tests run under Vitest with a custom `oxc-transform` Vite plugin; `js/runtime/deno.json` is removed | Replaces the Deno transpile and test runner with VoidZero tools (oxc + Vitest) while keeping the checked-in `dist/` fallback and the no-runtime-JS-dependency guarantee for CLI users |
+| 69 | Whitespace in `:if`/`:else` chains (2026-11-05) | Whitespace-only text nodes between `:if`, `:else-if`, and `:else` siblings do not reset the branch chain | The server renderer already treats `:if`/`:else` as adjacent branches regardless of formatting whitespace; the analyzer now matches that behavior so real-world formatted templates validate |
+| 70 | `:if` on `:each` elements (2026-11-05) | When `:if` and `:each` appear on the same element, the condition is evaluated per iteration inside the loop scope, matching the server renderer | The previous whole-loop guard produced wrong output for conditions referencing the loop local (e.g. `active == tab.id` in shadcn tabs); JS view codegen now mirrors `render_each_item` |
 
 ---
 

@@ -279,10 +279,12 @@ function runIslandEvent<Msg>(
  *
  * @param scope - Parent node to scan.
  * @param doc - Document to use for queries.
+ * @param base - URL prefix for island module assets, ending with `/`.
  */
 export async function mountAll(
   scope: ParentNode = document,
   doc: Document = document,
+  base: string = "/islands/",
 ): Promise<void> {
   for (const root of scope.querySelectorAll("[data-island]")) {
     const name = root.getAttribute("data-island");
@@ -294,7 +296,7 @@ export async function mountAll(
     const propsJson = root.getAttribute("data-props");
     const props = propsJson ? JSON.parse(propsJson) : {};
 
-    const mod = await import(/* @vite-ignore */ `/islands/${name}.js`);
+    const mod = await import(/* @vite-ignore */ `${base}${name}.js`);
 
     createIsland(mod.default, root as Element, props, doc);
   }

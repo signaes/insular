@@ -1,0 +1,44 @@
+.shadcn-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.375rem;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  cursor: pointer;
+}
+
+.shadcn-button.primary {
+  background: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
+}
+
+.shadcn-button.destructive {
+  background: #ef4444;
+  color: #ffffff;
+  border-color: #ef4444;
+}
+
+.shadcn-button.outline {
+  background: transparent;
+  border-color: #e2e8f0;
+}
+
+.shadcn-button.ghost {
+  background: transparent;
+  border-color: transparent;
+}
+
+.shadcn-button.link {
+  background: transparent;
+  border-color: transparent;
+  color: #0f172a;
+  text-decoration: underline;
+}
