@@ -20,6 +20,11 @@ cd "$repo_root/js/runtime"
 npm run typecheck
 npm test
 npm run check-size
+
+# Validate the salt interactivity layer.
+cd "$repo_root/js/salt"
+npm run typecheck
+npm test
 cd "$repo_root"
 
 # Validate the CLI against a freshly scaffolded site so the workspace root

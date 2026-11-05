@@ -1,0 +1,61 @@
+/**
+ * Insular salt — lightweight client-only interactivity.
+ *
+ * @module
+ */
+
+export * from "./core.ts";
+export { matches } from "./filters/keyboard.ts";
+export { toggle } from "./actions/toggle.ts";
+export { show } from "./actions/show.ts";
+export { hide } from "./actions/hide.ts";
+export { addClass } from "./actions/add-class.ts";
+export { removeClass } from "./actions/remove-class.ts";
+export { send } from "./actions/send.ts";
+export { preventDefault } from "./modifiers/prevent-default.ts";
+export { stopPropagation } from "./modifiers/stop-propagation.ts";
+export { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.ts";
+
+import { type Registry, type Scope, mount } from "./core.ts";
+import { matches } from "./filters/keyboard.ts";
+import { toggle } from "./actions/toggle.ts";
+import { show } from "./actions/show.ts";
+import { hide } from "./actions/hide.ts";
+import { addClass } from "./actions/add-class.ts";
+import { removeClass } from "./actions/remove-class.ts";
+import { send } from "./actions/send.ts";
+import { preventDefault } from "./modifiers/prevent-default.ts";
+import { stopPropagation } from "./modifiers/stop-propagation.ts";
+import { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.ts";
+
+/**
+ * A registry containing every built-in salt action and modifier.
+ *
+ * Page bundles should import only the features they need so unused actions can
+ * be tree-shaken; this registry is convenient for tests and manual use.
+ */
+export const registry: Registry = {
+  actions: {
+    toggle,
+    show,
+    hide,
+    "add-class": addClass,
+    "remove-class": removeClass,
+    send,
+  },
+  modifiers: {
+    "prevent-default": preventDefault,
+    "stop-propagation": stopPropagation,
+    "stop-immediate-propagation": stopImmediatePropagation,
+  },
+  matches,
+};
+
+/**
+ * Mount salt using the full built-in registry.
+ *
+ * Equivalent to `mount(scope, registry)`.
+ */
+export function mountAll(scope: Scope = document): void {
+  mount(scope, registry);
+}

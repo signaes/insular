@@ -415,6 +415,17 @@ export class MockElement extends MockNode {
     return this._attributes.has(name.toLowerCase());
   }
 
+  getAttributeNames(): string[] {
+    return Array.from(this._attributes.keys());
+  }
+
+  get attributes(): NamedNodeMap {
+    const items = Array.from(this._attributes.entries()).map(([name, value]) =>
+      ({ name, value })
+    );
+    return items as unknown as NamedNodeMap;
+  }
+
   addEventListener(
     type: string,
     listener: EventListenerOrEventListenerObject | null,
@@ -498,7 +509,20 @@ export class MockElement extends MockNode {
 
   querySelectorAll(selector: string): MockElement[] {
     const result: MockElement[] = [];
-    const parts = selector.trim().split(/\s+/);
+    const trimmed = selector.trim();
+
+    if (trimmed === "*") {
+      for (const child of this.childNodes) {
+        if (child instanceof MockElement) {
+          result.push(child);
+          result.push(...child.querySelectorAll("*"));
+        }
+      }
+
+      return result;
+    }
+
+    const parts = trimmed.split(/\s+/);
 
     for (const child of this.childNodes) {
       if (child instanceof MockElement) {
@@ -598,6 +622,10 @@ export class MockDocument {
 }
 
 function matchesSelector(element: MockElement, selector: string): boolean {
+  if (selector === "*") {
+    return true;
+  }
+
   if (selector.startsWith(".")) {
     const classValue = element.getAttribute("class") ?? "";
     const classes = String(classValue).split(/\s+/).filter(Boolean);
