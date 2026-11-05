@@ -1,7 +1,7 @@
 # insular — Plan
 
-**Status:** M4 T4.4 paused; M5/M6 done; M8.1–M8.3 done.
-**Date:** 2026-11-05 (revision 6 — directive-aware view codegen complete).
+**Status:** M4 T4.4 paused; M5/M6 done; M8.1–M8.3 done; `insular gallery` added.
+**Date:** 2026-11-05 (revision 6 — directive-aware view codegen complete; gallery command added).
 **Current milestone:** M8 complete — JS runtime, static-shell codegen, and directive-aware view codegen are done.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
@@ -1000,6 +1000,17 @@ Preview file format:
 
 Preview props are parsed with `insular_core::json`, the same zero-dependency parser used for site data and islands. There is one JSON implementation in the project, and it lives in the core (§7.4).
 
+#### `insular gallery [components-dir]`
+
+A dedicated, enhanced component gallery command:
+
+- Defaults to `./components` if it exists, otherwise the current directory.
+- Serves an index grouped by directory, plus a detail page per component.
+- Renders every preview variant: `<stem>.preview.json` is the default, and `<stem>.preview.<name>.json` renders additional named variants.
+- Shows raw source and diagnostics in the UI.
+- Watches `.html` and `*.preview.json`; reloads the browser via SSE.
+- Does not execute arbitrary Rust or application logic.
+
 ### 7.12 Pre-commit / CI recipe
 
 ```sh
@@ -1283,6 +1294,7 @@ Status: **done** (2026-11-04).
 | T3.4 | `insular dev`: build + serve + watch + SSE reload + error overlay | Editing a page rebuilds and reloads; error overlay keeps the last good page | Done |
 | T3.5 | `insular preview <components-dir>`: gallery, raw source, `*.preview.json`, SSE | Routes and preview-prop tests pass | Done |
 | T3.6 | `scripts/check.sh`, pre-commit hook, CI | The script passes on a clean tree and fails on a broken one | Done |
+| T3.7 | `insular gallery [components-dir]`: enhanced gallery, variants, grouped index, SSE | Unit tests and `examples/gallery` render correctly | Done |
 
 ### M4 — Docs and release
 
@@ -1373,6 +1385,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 57 | CLI server deps (2026-11-04) | `insular-cli` `dev`/`preview` commands are gated behind a `server` feature; workspace `default-members` is the two library crates | Keeps `cargo build --release` light for contributors and consumers who only need the library; full CLI is opt-in via `--features server` |
 | 58 | Milestone sequencing (2026-11-05) | M4 T4.4 (publishing) is paused; M5/M6 (0.2 codegen and parity) start now before crates are published | User decision: build the 0.2 typed-builder layer before shipping v0.1 so both render paths ship together |
 | 59 | M5/M6 codegen strategy (2026-11-05) | Generated builders embed source via `include_str!` and parse/render through the interpreter at runtime; prop names are still inferred at macro expansion time for typed setters | Guarantees byte-identical parity for all interpreter features immediately while keeping the macro dependency-free of `syn`; full static codegen can be introduced later without changing the public API |
+| 60 | `insular gallery` command (2026-11-05) | Add a dedicated `insular gallery` command alongside `insular preview`; it renders multiple preview variants per component and groups the index by directory | User-requested storybook-style test drive for the whole system; keeps `preview` unchanged for backward compatibility |
 
 ---
 
@@ -1758,11 +1771,12 @@ Current status:
 - [x] M8.1 — JS runtime.
 - [x] M8.2 — static-shell JS view codegen.
 - [x] M8.3 — directive-aware JS view codegen.
+- [x] `insular gallery` command and `examples/gallery`.
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M4 T4.4 is paused; M8.3 is current.
+2. **Check the current milestone** in section 10 and `git log`. M4 T4.4 is paused; M8 is done; `insular gallery` is complete.
 3. **Run the checks** that apply:
 
    ```sh
@@ -1813,10 +1827,6 @@ v0.1 excludes these. 0.2 is codegen and parity, not this list; revisit it only a
 - Component vendoring: an `insular add <url>` command that downloads remote
   components into the local project once, so builds stay reproducible and
   offline. URL imports at build time are out of scope.
-- Component gallery / storybook: a preview surface (likely `insular preview`
-  or a dedicated `insular gallery` command) that lists every `.html` component
-  and renders variations by supplying different props and slots, so reusable
-  components can be documented and reviewed without embedding them in a page.
 - Component testing / snapshotting: a built-in tool (e.g. `insular test` or a
   test harness crate) that renders components with fixture props and compares
   the output to golden snapshots, catching rendering regressions across the

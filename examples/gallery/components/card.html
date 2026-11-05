@@ -1,0 +1,18 @@
+<link rel="insular-import" href="./avatar.html">
+
+<article class="card">
+  <header class="card__header">
+    <avatar user="{{ user }}" size="40"></avatar>
+    <h2 class="card__title">{{ user.name }}</h2>
+  </header>
+
+  <div class="card__body">
+    <slot>No content provided.</slot>
+  </div>
+
+  <footer class="card__footer">
+    <slot name="footer">
+      <small>Default footer</small>
+    </slot>
+  </footer>
+</article>

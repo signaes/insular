@@ -9,6 +9,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 # Also exercise the server feature so dev/preview stay compilable.
 cargo clippy -p insular-cli --features server --all-targets -- -D warnings
 cargo test --workspace
+# Exercise server-only tests (gallery, dev, preview handlers).
+cargo test -p insular-cli --features server
 
 cargo build -p insular-cli
 cargo build -p insular-cli --features server

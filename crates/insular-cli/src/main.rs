@@ -17,6 +17,8 @@ mod check;
 #[cfg(feature = "server")]
 mod dev;
 mod diagnostic;
+#[cfg(feature = "server")]
+mod gallery;
 mod js_view_codegen;
 mod new;
 #[cfg(feature = "server")]
@@ -87,6 +89,21 @@ enum Command {
         #[arg(long)]
         open: bool,
     },
+
+    /// Serve an enhanced component gallery.
+    #[cfg(feature = "server")]
+    Gallery {
+        /// Directory containing components. Defaults to ./components or the current directory.
+        components_dir: Option<PathBuf>,
+
+        /// Port to listen on.
+        #[arg(long, default_value_t = 4002)]
+        port: u16,
+
+        /// Open the gallery in a browser.
+        #[arg(long)]
+        open: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -113,5 +130,20 @@ fn main() -> ExitCode {
             port,
             open,
         } => preview::run(&components_dir, port, open),
+        #[cfg(feature = "server")]
+        Command::Gallery {
+            components_dir,
+            port,
+            open,
+        } => {
+            let dir = components_dir.unwrap_or_else(|| {
+                if PathBuf::from("components").is_dir() {
+                    PathBuf::from("components")
+                } else {
+                    PathBuf::from(".")
+                }
+            });
+            gallery::run(&dir, port, open)
+        }
     }
 }
