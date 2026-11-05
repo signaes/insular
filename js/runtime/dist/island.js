@@ -1,34 +1,37 @@
 /**
- * Island runtime: mount, update, and render Elm-like programs on the client.
- *
- * @module
- */
+* Island runtime: mount, update, and render Elm-like programs on the client.
+*
+* @module
+*/
 import { create, patch } from "./diffpatch.js";
-/** No effect. */ export function none() {
-  return {
-    tag: "none"
-  };
+/** No effect. */
+export function none() {
+  return { tag: "none" };
 }
-/** Run several events in order. */ export function batch(events) {
+/** Run several events in order. */
+export function batch(events) {
   return {
     tag: "batch",
     events
   };
 }
-/** Run an async task that can send messages. */ export function task(run) {
+/** Run an async task that can send messages. */
+export function task(run) {
   return {
     tag: "task",
     run
   };
 }
-/** Emit a custom DOM event from the island root. */ export function emit(name, detail) {
+/** Emit a custom DOM event from the island root. */
+export function emit(name, detail) {
   return {
     tag: "emit",
     name,
     detail
   };
 }
-/** Focus an element inside the island root. */ export function focus(selector) {
+/** Focus an element inside the island root. */
+export function focus(selector) {
   return {
     tag: "focus",
     selector
@@ -49,27 +52,29 @@ export function on(event, selectorOrMsg, maybeMsg) {
     msg: maybeMsg
   };
 }
-/** Listen on an interval. */ export function interval(ms, msg) {
+/** Listen on an interval. */
+export function interval(ms, msg) {
   return {
     tag: "interval",
     ms,
     msg
   };
 }
-/** Listen on animation frames. */ export function animationFrame(msg) {
+/** Listen on animation frames. */
+export function animationFrame(msg) {
   return {
     tag: "animation-frame",
     msg
   };
 }
 /**
- * Mount an island onto a DOM root.
- *
- * @param module - Island module to mount.
- * @param root - DOM element with `data-island`.
- * @param props - Props deserialized from `data-props`.
- * @param doc - Document to use for DOM creation.
- */
+* Mount an island onto a DOM root.
+*
+* @param module - Island module to mount.
+* @param root - DOM element with `data-island`.
+* @param props - Props deserialized from `data-props`.
+* @param doc - Document to use for DOM creation.
+*/
 export function createIsland(module, root, props, doc = document) {
   const [model, initEvent] = module.init(props, root);
   const state = {
@@ -78,16 +83,14 @@ export function createIsland(module, root, props, doc = document) {
     listeners: [],
     handles: []
   };
-  const send = (msg)=>{
-    const [newModel, event] = module.update(msg, state.model, {
-      root
-    });
+  const send = (msg) => {
+    const [newModel, event] = module.update(msg, state.model, { root });
     state.model = newModel;
     render();
     runIslandEvent(event, send, root);
     refreshListeners();
   };
-  const render = ()=>{
+  const render = () => {
     const view = module.view(state.model, send);
     const node = root.firstChild;
     if (node) {
@@ -100,8 +103,8 @@ export function createIsland(module, root, props, doc = document) {
     }
     state.prevView = view;
   };
-  const refreshListeners = ()=>{
-    for (const handle of state.handles){
+  const refreshListeners = () => {
+    for (const handle of state.handles) {
       if (handle.tag === "interval") {
         clearInterval(handle.id);
       } else {
@@ -110,9 +113,9 @@ export function createIsland(module, root, props, doc = document) {
     }
     state.handles = [];
     state.listeners = module.listen?.(state.model) ?? [];
-    for (const listen of state.listeners){
+    for (const listen of state.listeners) {
       if (listen.tag === "on") {
-        const handler = (event)=>{
+        const handler = (event) => {
           if (listen.selector) {
             const target = event.target;
             if (!target || !target.matches(listen.selector)) {
@@ -124,12 +127,12 @@ export function createIsland(module, root, props, doc = document) {
         root.addEventListener(listen.event, handler);
         state.handles.push({
           tag: "cleanup",
-          fn: ()=>root.removeEventListener(listen.event, handler)
+          fn: () => root.removeEventListener(listen.event, handler)
         });
         continue;
       }
       if (listen.tag === "interval") {
-        const id = setInterval(()=>send(listen.msg), listen.ms);
+        const id = setInterval(() => send(listen.msg), listen.ms);
         state.handles.push({
           tag: "interval",
           id
@@ -138,7 +141,7 @@ export function createIsland(module, root, props, doc = document) {
       }
       if (listen.tag === "animation-frame") {
         let active = true;
-        const loop = ()=>{
+        const loop = () => {
           if (!active) {
             return;
           }
@@ -148,7 +151,7 @@ export function createIsland(module, root, props, doc = document) {
         requestAnimationFrame(loop);
         state.handles.push({
           tag: "cleanup",
-          fn: ()=>{
+          fn: () => {
             active = false;
           }
         });
@@ -160,44 +163,39 @@ export function createIsland(module, root, props, doc = document) {
   refreshListeners();
 }
 function runIslandEvent(event, send, root) {
-  switch(event.tag){
-    case "none":
-      break;
+  switch (event.tag) {
+    case "none": break;
     case "batch":
-      for (const child of event.events){
+      for (const child of event.events) {
         runIslandEvent(child, send, root);
       }
       break;
     case "task":
-      event.run(send).catch((error)=>{
+      event.run(send).catch((error) => {
         console.error("island task failed:", error);
       });
       break;
-    case "emit":
-      {
-        root.dispatchEvent(new CustomEvent(event.name, {
-          detail: event.detail
-        }));
-        break;
+    case "emit": {
+      root.dispatchEvent(new CustomEvent(event.name, { detail: event.detail }));
+      break;
+    }
+    case "focus": {
+      const target = root.querySelector(event.selector);
+      if (target instanceof HTMLElement) {
+        target.focus();
       }
-    case "focus":
-      {
-        const target = root.querySelector(event.selector);
-        if (target instanceof HTMLElement) {
-          target.focus();
-        }
-        break;
-      }
+      break;
+    }
   }
 }
 /**
- * Scan a document and mount every `[data-island]` root.
- *
- * @param scope - Parent node to scan.
- * @param doc - Document to use for queries.
- */
+* Scan a document and mount every `[data-island]` root.
+*
+* @param scope - Parent node to scan.
+* @param doc - Document to use for queries.
+*/
 export async function mountAll(scope = document, doc = document) {
-  for (const root of scope.querySelectorAll("[data-island]")){
+  for (const root of scope.querySelectorAll("[data-island]")) {
     const name = root.getAttribute("data-island");
     if (!name) {
       continue;

@@ -20,3 +20,11 @@ insular-core = { workspace = true }
 insular-macros = { workspace = true, optional = true }
 mrk = { workspace = true }
 mrk-html = { workspace = true }
+
+[build-dependencies]
+oxc_allocator = "=0.96.0"
+oxc_codegen = "=0.96.0"
+oxc_parser = "=0.96.0"
+oxc_semantic = "=0.96.0"
+oxc_span = "=0.96.0"
+oxc_transformer = "=0.96.0"

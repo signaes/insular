@@ -1,9 +1,4 @@
-/**
- * Virtual DOM types and constructors.
- *
- * @module
- */
-/** A virtual node: an element, a text node, raw HTML, or nothing. */ export function h(tag, props = {}, children = []) {
+export function h(tag, props = {}, children = []) {
   return {
     kind: "element",
     tag,
@@ -13,10 +8,10 @@
   };
 }
 /**
- * Create a text virtual node.
- *
- * @param value - Value to render as escaped text.
- */
+* Create a text virtual node.
+*
+* @param value - Value to render as escaped text.
+*/
 export function text(value) {
   return {
     kind: "text",
@@ -24,10 +19,10 @@ export function text(value) {
   };
 }
 /**
- * Create a raw-HTML virtual node.
- *
- * @param html - HTML string rendered without escaping.
- */
+* Create a raw-HTML virtual node.
+*
+* @param html - HTML string rendered without escaping.
+*/
 export function raw(html) {
   return {
     kind: "raw",
@@ -39,12 +34,10 @@ function normalizeChildren(children) {
     return [];
   }
   if (!Array.isArray(children)) {
-    return [
-      toVNode(children)
-    ];
+    return [toVNode(children)];
   }
   const result = [];
-  for (const child of children){
+  for (const child of children) {
     if (child == null) {
       continue;
     }
@@ -63,25 +56,25 @@ function toVNode(child) {
   return text(child);
 }
 /**
- * Concatenate any number of values into a single string, treating `null` and
- * `undefined` as empty strings. Used by generated views for text and attribute
- * interpolation.
- *
- * @param values - Values to concatenate.
- */
+* Concatenate any number of values into a single string, treating `null` and
+* `undefined` as empty strings. Used by generated views for text and attribute
+* interpolation.
+*
+* @param values - Values to concatenate.
+*/
 export function concat(...values) {
   return values.map(stringify).join("");
 }
 /**
- * Convert a value to an HTML attribute value matching the insular server-side
- * semantics.
- *
- * - `true` becomes a bare attribute.
- * - `false` and `null` are omitted (returned as `null`).
- * - Everything else is stringified.
- *
- * @param value - Value to convert.
- */
+* Convert a value to an HTML attribute value matching the insular server-side
+* semantics.
+*
+* - `true` becomes a bare attribute.
+* - `false` and `null` are omitted (returned as `null`).
+* - Everything else is stringified.
+*
+* @param value - Value to convert.
+*/
 export function attrValue(value) {
   if (value === true) {
     return true;

@@ -1,11 +1,11 @@
 /**
- * Insular island runtime.
- *
- * A small Elm-style runtime for hydrating and re-rendering islands of
- * interactivity on top of server-rendered HTML.
- *
- * @module
- */
+* Insular island runtime.
+*
+* A small Elm-style runtime for hydrating and re-rendering islands of
+* interactivity on top of server-rendered HTML.
+*
+* @module
+*/
 export * from "./vdom.js";
 export * from "./expr.js";
 export * from "./diffpatch.js";

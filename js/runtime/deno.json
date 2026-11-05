@@ -10,7 +10,6 @@
     "exclude": ["tests/fixtures/"]
   },
   "tasks": {
-    "test": "deno test --allow-all tests/",
-    "build": "rm -rf dist && deno transpile --outdir dist src/mod.ts src/vdom.ts src/expr.ts src/diffpatch.ts src/island.ts && mv dist/src/*.js dist/ && rmdir dist/src && mv dist/mod.js dist/runtime.js && sed -i.bak 's/\\.ts\"/.js\"/g' dist/*.js && rm dist/*.bak"
+    "test": "deno test --allow-all tests/"
   }
 }

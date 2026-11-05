@@ -1,14 +1,10 @@
 /**
- * Diff and patch a real DOM tree against a virtual tree.
- *
- * @module
- */
-/**
- * Create a real DOM node from a virtual node.
- *
- * @param vnode - Virtual node to materialize.
- * @param doc - Document to use for creation.
- */ export function create(vnode, doc = document) {
+* Create a real DOM node from a virtual node.
+*
+* @param vnode - Virtual node to materialize.
+* @param doc - Document to use for creation.
+*/
+export function create(vnode, doc = document) {
   if (vnode == null) {
     return null;
   }
@@ -22,7 +18,7 @@
   }
   const el = doc.createElement(vnode.tag);
   applyProps(el, vnode.props);
-  for (const child of vnode.children){
+  for (const child of vnode.children) {
     const node = create(child, doc);
     if (node) {
       el.appendChild(node);
@@ -31,13 +27,13 @@
   return el;
 }
 /**
- * Patch an existing DOM node so it matches a new virtual node.
- *
- * @param node - Existing DOM node.
- * @param newVNode - Desired virtual node.
- * @param oldVNode - Previous virtual node.
- * @param doc - Document to use for creation.
- */
+* Patch an existing DOM node so it matches a new virtual node.
+*
+* @param node - Existing DOM node.
+* @param newVNode - Desired virtual node.
+* @param oldVNode - Previous virtual node.
+* @param doc - Document to use for creation.
+*/
 export function patch(node, newVNode, oldVNode, doc = document) {
   if (newVNode == null) {
     removeNode(node);
@@ -94,17 +90,17 @@ function patchElement(el, newVNode, oldVNode, doc) {
   patchChildren(el, newVNode.children, oldVNode.children, doc);
 }
 function applyProps(el, props) {
-  for(const key in props){
+  for (const key in props) {
     setProp(el, key, props[key]);
   }
 }
 function patchProps(el, newProps, oldProps) {
-  for(const key in oldProps){
+  for (const key in oldProps) {
     if (!(key in newProps)) {
       unsetProp(el, key, oldProps[key]);
     }
   }
-  for(const key in newProps){
+  for (const key in newProps) {
     const newValue = newProps[key];
     const oldValue = oldProps[key];
     if (newValue !== oldValue) {
@@ -149,7 +145,7 @@ function patchChildren(parent, newChildren, oldChildren, doc) {
   const oldLen = oldChildren.length;
   const newLen = newChildren.length;
   const max = Math.max(oldLen, newLen);
-  for(let i = 0; i < max; i++){
+  for (let i = 0; i < max; i++) {
     const oldChildVNode = oldChildren[i];
     const newChildVNode = newChildren[i];
     const node = parent.childNodes[i];
