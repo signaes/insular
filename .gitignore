@@ -1,3 +1,4 @@
 /target
 /dist
 js/runtime/node_modules
+js/salt/node_modules
