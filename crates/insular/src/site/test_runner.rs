@@ -1,0 +1,453 @@
+//! Component snapshot testing for the `insular test` command.
+//!
+//! Fixtures live next to components:
+//!
+//! - Directory component `components/button/button.html`:
+//!   `components/button/tests/<name>.test.json` plus
+//!   `components/button/tests/<name>.snapshot.{html,js}`.
+//!
+//! - Flat component `components/card.html`:
+//!   `components/tests/card/<name>.test.json` plus
+//!   `components/tests/card/<name>.snapshot.{html,js}`.
+//!
+//! The fixture JSON contains `props` and optional `slots.default` /
+//! `slots.named` strings, which are parsed as templates and rendered with the
+//! fixture props before being passed to the component under test.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use insular_core::{Props, Slots, Template, Value};
+
+/// One discovered test fixture.
+#[derive(Debug, Clone)]
+pub struct Fixture {
+    /// File stem of the fixture, e.g. `default` or `primary`.
+    pub name: String,
+
+    /// Absolute path to the `.test.json` file.
+    pub test_path: PathBuf,
+
+    /// Absolute path to the expected HTML snapshot.
+    pub html_snapshot_path: PathBuf,
+
+    /// Absolute path to the expected JS view snapshot.
+    pub js_snapshot_path: PathBuf,
+
+    /// Props to pass to the component.
+    pub props: Props,
+
+    /// Slot contents to pass to the component, parsed as HTML fragments.
+    pub slots: Slots,
+
+    /// Whether to generate and compare a JS view snapshot.
+    pub js: bool,
+}
+
+/// The outcome of comparing one snapshot.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SnapshotOutcome {
+    /// Snapshot matched the actual output.
+    Match,
+
+    /// Snapshot file is missing.
+    Missing,
+
+    /// Snapshot file exists but differs from actual output.
+    Mismatch {
+        /// Expected content read from the snapshot file.
+        expected: String,
+        /// Actual content produced by the render path.
+        actual: String,
+    },
+
+    /// The render path itself failed (e.g. JS view codegen unsupported feature).
+    Error,
+}
+
+/// A single failing snapshot assertion.
+#[derive(Debug, Clone)]
+pub struct Failure {
+    /// Component name (tag stem).
+    pub component: String,
+
+    /// Fixture name.
+    pub fixture: String,
+
+    /// Kind of snapshot that failed: `html` or `js`.
+    pub kind: &'static str,
+
+    /// Absolute path to the snapshot file.
+    pub snapshot_path: PathBuf,
+
+    /// What went wrong.
+    pub outcome: SnapshotOutcome,
+
+    /// Human-readable message describing the failure.
+    pub message: String,
+}
+
+/// Run snapshot tests for every component under `root`.
+///
+/// When `update` is `true`, missing or mismatched snapshots are overwritten
+/// with the actual output and no failure is reported for them.
+pub fn run(root: &Path, update: bool) -> Result<Vec<Failure>, String> {
+    let mut failures = Vec::new();
+
+    for entry in super::components::discover(root) {
+        let fixtures = discover_fixtures(root, &entry)?;
+        for fixture in fixtures {
+            let template = match Template::parse_file(&entry.html_path) {
+                Ok(t) => t,
+                Err(err) => {
+                    return Err(format!(
+                        "cannot parse {}: {}",
+                        entry.html_path.display(),
+                        err.diagnostics
+                            .into_iter()
+                            .map(|d| d.message)
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    ));
+                }
+            };
+
+            let rendered_html = template.render(&fixture.props, &fixture.slots);
+            match check_snapshot(&fixture.html_snapshot_path, &rendered_html, update) {
+                SnapshotOutcome::Match => {}
+                outcome => failures.push(Failure {
+                    component: entry.name.clone(),
+                    fixture: fixture.name.clone(),
+                    kind: "html",
+                    snapshot_path: fixture.html_snapshot_path.clone(),
+                    outcome,
+                    message: format!(
+                        "HTML snapshot mismatch for {} / {}",
+                        entry.name, fixture.name
+                    ),
+                }),
+            }
+
+            // JS view snapshots are generated only when the fixture opts in.
+            // If a baseline exists we compare; in update mode we write one.
+            if fixture.js {
+                match super::js_view_codegen::generate_view(template.analyzed()) {
+                    Ok(js) => {
+                        if fixture.js_snapshot_path.is_file() || update {
+                            match check_snapshot(&fixture.js_snapshot_path, &js, update) {
+                                SnapshotOutcome::Match => {}
+                                outcome => failures.push(Failure {
+                                    component: entry.name.clone(),
+                                    fixture: fixture.name.clone(),
+                                    kind: "js",
+                                    snapshot_path: fixture.js_snapshot_path.clone(),
+                                    outcome,
+                                    message: format!(
+                                        "JS view snapshot mismatch for {} / {}",
+                                        entry.name, fixture.name
+                                    ),
+                                }),
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        if fixture.js_snapshot_path.is_file() || update {
+                            failures.push(Failure {
+                                component: entry.name.clone(),
+                                fixture: fixture.name.clone(),
+                                kind: "js",
+                                snapshot_path: fixture.js_snapshot_path.clone(),
+                                outcome: SnapshotOutcome::Error,
+                                message: format!(
+                                    "JS view codegen failed for {} / {}: {}",
+                                    entry.name, fixture.name, err
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(failures)
+}
+
+/// Discover all fixtures for a component entry.
+fn discover_fixtures(
+    root: &Path,
+    entry: &super::components::ComponentEntry,
+) -> Result<Vec<Fixture>, String> {
+    let tests_dir = tests_dir(root, entry);
+    let Ok(entries) = std::fs::read_dir(&tests_dir) else {
+        return Ok(Vec::new());
+    };
+
+    let mut fixtures = Vec::new();
+    for dir_entry in entries.flatten() {
+        let path = dir_entry.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()).map(String::from) else {
+            continue;
+        };
+        if !stem.ends_with(".test") {
+            continue;
+        }
+        let fixture_name = stem.strip_suffix(".test").unwrap_or(&stem).to_string();
+        let html_snapshot = tests_dir.join(format!("{fixture_name}.snapshot.html"));
+        let js_snapshot = tests_dir.join(format!("{fixture_name}.snapshot.js"));
+
+        let source = std::fs::read_to_string(&path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let spec = parse_fixture_spec(&source, &path)?;
+
+        fixtures.push(Fixture {
+            name: fixture_name,
+            test_path: path,
+            html_snapshot_path: html_snapshot,
+            js_snapshot_path: js_snapshot,
+            props: spec.props,
+            slots: spec.slots,
+            js: spec.js,
+        });
+    }
+
+    fixtures.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(fixtures)
+}
+
+/// Return the directory that holds a component's fixtures.
+fn tests_dir(root: &Path, entry: &super::components::ComponentEntry) -> PathBuf {
+    let relative = super::components::relative_path(root, &entry.html_path).unwrap_or_default();
+    let html_parent = entry.html_path.parent().expect("html path has a parent");
+
+    if relative.contains('/') {
+        // Directory component: tests live inside the component directory.
+        html_parent.join("tests")
+    } else {
+        // Flat component: tests live under components/tests/<name>/.
+        root.join("tests").join(&entry.name)
+    }
+}
+
+/// Parsed contents of a `.test.json` file.
+struct FixtureSpec {
+    props: Props,
+    slots: Slots,
+    js: bool,
+}
+
+/// Parse a fixture JSON file into props and rendered slot contents.
+fn parse_fixture_spec(source: &str, path: &Path) -> Result<FixtureSpec, String> {
+    let value = insular_core::json::decode(source)
+        .map_err(|e| format!("invalid JSON in {}: {e}", path.display()))?;
+    let mut map = match value {
+        Value::Map(m) => m,
+        _ => return Err(format!("fixture {} must be a JSON object", path.display())),
+    };
+
+    let props = match map.remove("props") {
+        Some(Value::Map(m)) => m,
+        Some(_) => return Err(format!("'props' in {} must be an object", path.display())),
+        None => BTreeMap::new(),
+    };
+
+    let mut slots = Slots::default();
+    if let Some(slot_value) = map.remove("slots") {
+        let slot_map = match slot_value {
+            Value::Map(m) => m,
+            _ => return Err(format!("'slots' in {} must be an object", path.display())),
+        };
+
+        if let Some(default) = slot_map.get("default") {
+            let nodes = parse_slot_nodes(default, path)?;
+            slots.default.extend(nodes);
+        }
+
+        if let Some(Value::Map(named)) = slot_map.get("named") {
+            for (name, value) in named {
+                let nodes = parse_slot_nodes(value, path)?;
+                slots.named.entry(name.clone()).or_default().extend(nodes);
+            }
+        }
+    }
+
+    let js = match map.remove("js") {
+        Some(Value::Bool(b)) => b,
+        Some(_) => return Err(format!("'js' in {} must be a boolean", path.display())),
+        None => true,
+    };
+
+    Ok(FixtureSpec { props, slots, js })
+}
+
+/// Parse a slot string from the fixture into a sequence of `mrk::Node`s.
+///
+/// Slot strings are treated as already-rendered HTML fragments: they are parsed
+/// but not re-rendered through the interpreter, so props inside them are not
+/// evaluated. This keeps fixtures simple and deterministic.
+fn parse_slot_nodes(value: &Value, path: &Path) -> Result<Vec<mrk::Node>, String> {
+    let html = match value {
+        Value::Str(s) => s.clone(),
+        _ => return Err(format!("slot value in {} must be a string", path.display())),
+    };
+    let nodes = mrk_html::parse_fragment(&html)
+        .map_err(|e| format!("cannot parse slot in {}: {e}", path.display()))?;
+    Ok(nodes.iter().map(mrk_html::to_mrk).collect())
+}
+
+/// Compare `actual` against the snapshot at `path`, updating it if requested.
+fn check_snapshot(path: &Path, actual: &str, update: bool) -> SnapshotOutcome {
+    match std::fs::read_to_string(path) {
+        Ok(expected) => {
+            if expected == actual {
+                SnapshotOutcome::Match
+            } else if update {
+                let _ = write_snapshot(path, actual);
+                SnapshotOutcome::Match
+            } else {
+                SnapshotOutcome::Mismatch {
+                    expected,
+                    actual: actual.to_string(),
+                }
+            }
+        }
+        Err(_) => {
+            if update {
+                let _ = write_snapshot(path, actual);
+                SnapshotOutcome::Match
+            } else {
+                SnapshotOutcome::Missing
+            }
+        }
+    }
+}
+
+/// Write a snapshot file, creating parent directories as needed.
+fn write_snapshot(path: &Path, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir() -> PathBuf {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("insular-test-runner-{n}"));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn write_file(path: &Path, content: &str) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, content).unwrap();
+    }
+
+    #[test]
+    fn run_matches_html_snapshot_for_flat_component() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>{{ label }}</button>");
+        write_file(
+            &dir.join("tests/button/default.test.json"),
+            r#"{"props":{"label":"Hi"}}"#,
+        );
+        write_file(
+            &dir.join("tests/button/default.snapshot.html"),
+            "<button>Hi</button>",
+        );
+
+        let failures = run(&dir, false).unwrap();
+        assert!(failures.is_empty());
+    }
+
+    #[test]
+    fn run_reports_html_mismatch() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>{{ label }}</button>");
+        write_file(
+            &dir.join("tests/button/default.test.json"),
+            r#"{"props":{"label":"Hi"}}"#,
+        );
+        write_file(
+            &dir.join("tests/button/default.snapshot.html"),
+            "<button>Bye</button>",
+        );
+
+        let failures = run(&dir, false).unwrap();
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].component, "button");
+        assert_eq!(failures[0].fixture, "default");
+        assert_eq!(failures[0].kind, "html");
+        assert!(
+            matches!(failures[0].outcome, SnapshotOutcome::Mismatch { .. }),
+            "expected mismatch, got {:?}",
+            failures[0].outcome
+        );
+    }
+
+    #[test]
+    fn run_updates_missing_snapshots() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>{{ label }}</button>");
+        write_file(
+            &dir.join("tests/button/default.test.json"),
+            r#"{"props":{"label":"Hi"}}"#,
+        );
+
+        let failures = run(&dir, true).unwrap();
+        assert!(failures.is_empty());
+        assert_eq!(
+            fs::read_to_string(dir.join("tests/button/default.snapshot.html")).unwrap(),
+            "<button>Hi</button>"
+        );
+    }
+
+    #[test]
+    fn run_matches_directory_component() {
+        let dir = temp_dir();
+        write_file(
+            &dir.join("card/card.html"),
+            "<article>{{ title }}</article>",
+        );
+        write_file(
+            &dir.join("card/tests/default.test.json"),
+            r#"{"props":{"title":"Hello"}}"#,
+        );
+        write_file(
+            &dir.join("card/tests/default.snapshot.html"),
+            "<article>Hello</article>",
+        );
+
+        let failures = run(&dir, false).unwrap();
+        assert!(failures.is_empty());
+    }
+
+    #[test]
+    fn run_renders_slot_content() {
+        let dir = temp_dir();
+        write_file(&dir.join("card.html"), "<article><slot></slot></article>");
+        write_file(
+            &dir.join("tests/card/default.test.json"),
+            r#"{"slots":{"default":"<span>icon</span>"}}"#,
+        );
+        write_file(
+            &dir.join("tests/card/default.snapshot.html"),
+            "<article><span>icon</span></article>",
+        );
+
+        let failures = run(&dir, false).unwrap();
+        assert!(failures.is_empty());
+    }
+}

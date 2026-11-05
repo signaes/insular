@@ -20,6 +20,7 @@ mod diagnostic;
 #[cfg(feature = "server")]
 mod gallery;
 mod new;
+mod test_cmd;
 
 /// The `insular` static-site generator.
 #[derive(Parser)]
@@ -41,6 +42,16 @@ enum Command {
     Check {
         /// Directory to check. Defaults to the current directory.
         dir: Option<PathBuf>,
+    },
+
+    /// Run snapshot tests for components.
+    Test {
+        /// Directory containing components. Defaults to ./components or the current directory.
+        components_dir: Option<PathBuf>,
+
+        /// Update snapshots to match current output.
+        #[arg(short, long)]
+        update: bool,
     },
 
     /// Build a static site.
@@ -96,6 +107,19 @@ fn main() -> ExitCode {
         Command::Check { dir } => {
             let dir = dir.unwrap_or_else(|| PathBuf::from("."));
             check::run(&dir)
+        }
+        Command::Test {
+            components_dir,
+            update,
+        } => {
+            let dir = components_dir.unwrap_or_else(|| {
+                if PathBuf::from("components").is_dir() {
+                    PathBuf::from("components")
+                } else {
+                    PathBuf::from(".")
+                }
+            });
+            test_cmd::run(&dir, update)
         }
         Command::Build { dir, out, no_clean } => {
             let dir = dir.unwrap_or_else(|| PathBuf::from("."));

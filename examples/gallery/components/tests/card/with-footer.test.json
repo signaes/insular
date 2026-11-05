@@ -1,0 +1,15 @@
+{
+  "props": {
+    "user": {
+      "name": "Grace Hopper",
+      "avatar": "/grace.png"
+    }
+  },
+  "slots": {
+    "default": "<p>Hello world</p>",
+    "named": {
+      "footer": "<a href=\"/about\">Read more</a>"
+    }
+  },
+  "js": false
+}

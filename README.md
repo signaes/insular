@@ -8,7 +8,8 @@ An HTML component library for Rust.
 ## Quick start
 
 Install the CLI from this repository. The `server` feature enables the
-`dev` and `gallery` commands; without it you get `new`, `check`, and `build`.
+`dev` and `gallery` commands; without it you get `new`, `check`, `build`, and
+`test`.
 
 ```sh
 # Full CLI with dev server and component gallery
@@ -29,7 +30,7 @@ insular dev
 Open `http://127.0.0.1:4000` in your browser. Edit `pages/index.html` and the
 page will reload automatically.
 
-## The four commands
+## The commands
 
 - `insular new <dir>` — scaffold a new site.
 - `insular check [dir]` — validate a site or a tree of components.
@@ -39,6 +40,9 @@ page will reload automatically.
 - `insular gallery [components-dir] [--port <port>] [--open]` — serve a gallery
   of standalone components with optional `.preview.json` props and named
   variants (requires the `server` feature).
+- `insular test [components-dir] [--update]` — run snapshot tests for
+  components, comparing rendered HTML and optional JS view output to committed
+  `.snapshot.{html,js}` files.
 
 ## Site structure
 

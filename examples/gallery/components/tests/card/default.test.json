@@ -1,0 +1,9 @@
+{
+  "props": {
+    "user": {
+      "name": "Ada Lovelace",
+      "avatar": "/ada.png"
+    }
+  },
+  "js": false
+}

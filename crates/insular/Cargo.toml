@@ -19,3 +19,4 @@ macros = ["dep:insular-macros"]
 insular-core = { workspace = true }
 insular-macros = { workspace = true, optional = true }
 mrk = { workspace = true }
+mrk-html = { workspace = true }

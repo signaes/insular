@@ -7,6 +7,7 @@ pub mod config;
 pub mod index;
 pub mod js_view_codegen;
 pub mod props;
+pub mod test_runner;
 
 pub use crate::site::build::{BuildOptions, BuildReport, Site, SiteError};
 pub use crate::site::config::{ConfigError, PropCheck, SiteConfig, UrlStyle};

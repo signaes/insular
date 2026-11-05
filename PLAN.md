@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 T3.8 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` added.
-**Date:** 2026-11-05 (revision 8 — directory components complete).
-**Current milestone:** M3 complete — directory components render in gallery and are covered by `insular check`.
+**Status:** M3 T3.8 done; T3.9 in progress; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` and `insular test` added.
+**Date:** 2026-11-05 (revision 9 — component snapshot testing in progress).
+**Current milestone:** T3.9 — `insular test` component snapshot harness.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -47,7 +47,7 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 | Output | A static site: HTML pages, pretty URLs, verbatim `static/` assets |
 | Safety | Escaped-by-default output; explicit `:html` raw escape hatch |
 | Checking | `prop_check: "strict"` page prop validation; `file:line:col` diagnostics |
-| Tooling | `insular new`, `insular check`, `insular build`, `insular dev`, `insular gallery` |
+| Tooling | `insular new`, `insular check`, `insular build`, `insular dev`, `insular gallery`, `insular test` |
 | Tests | Golden fixtures for the interpreter and for whole-site builds |
 | Islands | `:island="name"` stamps `data-island` + `data-props` JSON; no JS shipped |
 
@@ -1274,6 +1274,17 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | a page uses any island | `insular build` runs | `out/islands/` contains the embedded runtime modules (`runtime.js`, `vdom.js`, `expr.js`, `diffpatch.js`, `island.js`) |
 | an island template contains unsupported JS codegen features | `insular build` runs | the build reports a diagnostic and writes nothing |
 
+### 9.14 Component snapshot testing (T3.9)
+
+| Given | When | Then |
+|---|---|---|
+| `components/button/tests/default.test.json` exists with `props` | `insular test` runs | the component renders and compares to `default.snapshot.html` |
+| `components/button/tests/primary.test.json` exists with `props` and `"js": true` | `insular test` runs | both `primary.snapshot.html` and `primary.snapshot.js` are checked |
+| `components/card.tests/default.test.json` sets `"js": false` | `insular test --update` runs | only the HTML snapshot is generated; JS codegen errors are ignored |
+| a snapshot exists but the rendered output differs | `insular test` runs | a diagnostic shows the file path and a line-by-line diff |
+| a snapshot is missing | `insular test` runs | a diagnostic names the missing file and suggests `--update` |
+| snapshots are missing or stale | `insular test --update` runs | the snapshots are regenerated from current output |
+
 ### 9.10 JS view codegen (M8.2)
 
 | Given | When | Then |
@@ -1344,6 +1355,7 @@ Status: **done** (2026-11-04).
 | T3.6 | `scripts/check.sh`, pre-commit hook, CI | The script passes on a clean tree and fails on a broken one | Done |
 | T3.7 | `insular gallery [components-dir]`: enhanced gallery, variants, grouped index, SSE | Unit tests and `examples/gallery` render correctly | Done |
 | T3.8 | Directory components: `components/<name>/<name>.html` layout, CSS served by gallery, `insular check` walks directory components | Flat and directory components both render in gallery; CSS appears in preview; check covers directory templates | Done |
+| T3.9 | Component snapshot testing: `insular test [components-dir]` renders fixtures through the interpreter and JS view codegen, compares to `.snapshot.{html,js}` files, supports `--update` | Every fixture in `examples/gallery` passes; missing/mismatching snapshots report `file:line:col`-style diagnostics; `--update` regenerates baselines | Done |
 
 ### M4 — Docs and release
 
@@ -1442,6 +1454,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 64 | Island asset layout (2026-11-05) | User-written island module and styles live next to the component as `<name>.js` and `<name>.css`; build copies them to `out/islands/` | Clear, predictable convention for island behavior and styles |
 | 65 | Island name vs. component name (2026-11-05) | `:island="<name>"` is an arbitrary island label; `out/islands/<name>.{view.js,js,css}` are named after the island, but the JS/CSS source files are the invoked component's own siblings (e.g., `<card :island="user-card">` uses `components/card.{js,css}`) | Keeps the worked example from v0.1 (`<card :island="user-card">`) valid while still emitting a single set of assets per island boundary |
 | 66 | Embedded JS runtime (2026-11-05) | The TypeScript runtime is transpiled into `js/runtime/dist/`, checked in, and embedded into `insular` with `include_str!` so `insular build` has no runtime dependency on Deno/Node | Reproducible builds and no install-time dependency for CLI users; `deno task build` regenerates `dist/` when the TypeScript source changes |
+| 67 | Component snapshot testing (2026-11-05) | `insular test [components-dir]` discovers `<name>.test.json` fixtures under `components/<name>/tests/` (directory components) or `components/tests/<name>/` (flat components), renders HTML and optional JS view snapshots, and compares them to `<name>.snapshot.{html,js}`; `--update` regenerates baselines | Gives components a built-in regression test that can cover interpreter, generated builders (later), and JS views with the same fixture props; fixtures live in a `tests/` subdir so they don't clutter the component root |
 
 ---
 
@@ -1829,11 +1842,12 @@ Current status:
 - [x] M8.3 — directive-aware JS view codegen.
 - [x] M8.4 — island asset pipeline.
 - [x] `insular gallery` command and `examples/gallery`.
+- [x] T3.9 — `insular test` component snapshot harness.
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M3 T3.8 (directory components) is done; M4 T4.4 is paused; M8 (including M8.4 asset pipeline) is done; `insular gallery` is complete.
+2. **Check the current milestone** in section 10 and `git log`. M3 T3.8 (directory components) and T3.9 (`insular test`) are done; M4 T4.4 is paused; M8 (including M8.4 asset pipeline) is done; `insular gallery` is complete.
 3. **Run the checks** that apply:
 
    ```sh

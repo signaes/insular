@@ -388,6 +388,7 @@ dependencies = [
  "insular-core",
  "insular-macros",
  "mrk",
+ "mrk-html",
 ]
 
 [[package]]
