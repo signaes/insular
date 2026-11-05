@@ -647,4 +647,57 @@ mod tests {
 
         std::fs::remove_dir_all(&dir).ok();
     }
+
+    #[tokio::test]
+    async fn component_handler_renders_directory_component_variants() {
+        let dir = temp_dir();
+        write_file(
+            &dir.join("button/button.html"),
+            "<button>{{ label }}</button>",
+        );
+        write_file(
+            &dir.join("button/button.preview.json"),
+            r#"{"label":"hello"}"#,
+        );
+        write_file(
+            &dir.join("button/button.preview.primary.json"),
+            r#"{"label":"primary"}"#,
+        );
+
+        let response = component_handler(
+            State(Arc::new(dir.clone())),
+            AxumPath("button/button.html".to_string()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(text.contains("Default variant"));
+        assert!(text.contains("Variant: primary"));
+        assert!(text.contains("<button>hello</button>"));
+        assert!(text.contains("<button>primary</button>"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn component_handler_links_directory_component_css() {
+        let dir = temp_dir();
+        write_file(&dir.join("button/button.html"), "<button>Hi</button>");
+        write_file(&dir.join("button/button.css"), "button { color: red; }");
+
+        let response = component_handler(
+            State(Arc::new(dir.clone())),
+            AxumPath("button/button.html".to_string()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(text.contains("<link rel=\"stylesheet\" href=\"/css/button/button.css\">"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

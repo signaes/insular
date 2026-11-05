@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` added.
-**Date:** 2026-11-05 (revision 7 — island asset pipeline complete).
-**Current milestone:** M8 complete — JS runtime, view codegen, and build-time island asset pipeline are done.
+**Status:** M3 T3.8 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` added.
+**Date:** 2026-11-05 (revision 8 — directory components complete).
+**Current milestone:** M3 complete — directory components render in gallery and are covered by `insular check`.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1343,7 +1343,7 @@ Status: **done** (2026-11-04).
 | T3.5 | `insular gallery [components-dir]`: gallery, raw source, `*.preview.json`, named variants, SSE | Routes and preview-prop tests pass | Done |
 | T3.6 | `scripts/check.sh`, pre-commit hook, CI | The script passes on a clean tree and fails on a broken one | Done |
 | T3.7 | `insular gallery [components-dir]`: enhanced gallery, variants, grouped index, SSE | Unit tests and `examples/gallery` render correctly | Done |
-| T3.8 | Directory components: `components/<name>/<name>.html` layout, CSS served by gallery, `insular check` walks directory components | Flat and directory components both render in gallery; CSS appears in preview; check covers directory templates | Not started |
+| T3.8 | Directory components: `components/<name>/<name>.html` layout, CSS served by gallery, `insular check` walks directory components | Flat and directory components both render in gallery; CSS appears in preview; check covers directory templates | Done |
 
 ### M4 — Docs and release
 
@@ -1833,7 +1833,7 @@ Current status:
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M4 T4.4 is paused; M8 (including M8.4 asset pipeline) is done; `insular gallery` is complete.
+2. **Check the current milestone** in section 10 and `git log`. M3 T3.8 (directory components) is done; M4 T4.4 is paused; M8 (including M8.4 asset pipeline) is done; `insular gallery` is complete.
 3. **Run the checks** that apply:
 
    ```sh

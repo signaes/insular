@@ -311,4 +311,29 @@ mod tests {
         assert!(variants[0].name.is_none());
         assert_eq!(variants[1].name.as_deref(), Some("primary"));
     }
+
+    #[test]
+    fn list_preview_variants_finds_directory_component_variants() {
+        let dir = temp_dir();
+        let html = dir.join("card/card.html");
+        write_file(&html, "<article>{{ title }}</article>");
+        write_file(
+            &dir.join("card/card.preview.json"),
+            r#"{"title":"default"}"#,
+        );
+        write_file(
+            &dir.join("card/card.preview.featured.json"),
+            r#"{"title":"featured"}"#,
+        );
+
+        let variants = list_preview_variants(&html);
+        assert_eq!(variants.len(), 2);
+        assert!(variants[0].name.is_none());
+        assert_eq!(variants[0].props.get("title").unwrap().to_text(), "default");
+        assert_eq!(variants[1].name.as_deref(), Some("featured"));
+        assert_eq!(
+            variants[1].props.get("title").unwrap().to_text(),
+            "featured"
+        );
+    }
 }
