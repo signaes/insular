@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M4 T4.4 paused; M5/M6 done; M8.1 done.
-**Date:** 2026-11-05 (revision 5 — JS runtime foundation complete, static view codegen in progress).
-**Current milestone:** M8.2 — static-shell JS view codegen.
+**Status:** M4 T4.4 paused; M5/M6 done; M8.1–M8.2 done.
+**Date:** 2026-11-05 (revision 6 — directive-aware view codegen in progress).
+**Current milestone:** M8.3 — directive-aware JS view codegen.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1223,6 +1223,17 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | the generated view is mounted on a server-rendered `[data-island]` root | the initial model matches the server props | the hydrated DOM is byte-identical to the server render (no patches applied) |
 | a component contains directives, interpolation, child components, slots, fragments, or multiple roots | the static-shell generator sees it | it reports an unsupported-feature error instead of emitting incorrect JS |
 
+### 9.11 JS directive-aware codegen (M8.3)
+
+| Given | When | Then |
+|---|---|---|
+| a component uses `{{ expr }}` in text or attributes | the generator runs | the emitted JS evaluates the expression with `get(model, ...)` and escapes the result |
+| a component uses `:text="expr"` | the generator runs | the emitted JS emits `text(get(model, ...))` |
+| a component uses `:html="expr"` | the generator runs | the emitted JS emits `raw(get(model, ...))` |
+| a component uses `:if="expr"`, `:else-if="expr"`, `:else` chains | the generator runs | the emitted JS uses `truthy(get(model, ...))` ternary chains |
+| a component uses `:each="item in expr"` | the generator runs | the emitted JS maps over the list and scopes the binding |
+| the generated view is mounted on a server-rendered `[data-island]` root | the model matches the server props | the hydrated DOM matches the server-rendered bytes for every directive fixture |
+
 ---
 
 ## 10. Milestones and tickets
@@ -1290,7 +1301,8 @@ Status: **done** (2026-11-04).
 | M6 — Parity | `from_parts` harness, interpreter/codegen parity across every fixture, `examples/app` | Done |
 | M7 — Release | `insular` 0.2 with optional `macros` feature; publish `insular-macros` | Not started |
 | M8.1 — JS runtime | `@insular/runtime` package: mount, update, view, events, tasks, listeners | Done |
-| M8.2 — Static-shell view codegen | Rust codegen that emits a static `view(model, send)` ESM module from a component template | In progress |
+| M8.2 — Static-shell view codegen | Rust codegen that emits a static `view(model, send)` ESM module from a component template | Done |
+| M8.3 — Directive-aware view codegen | `:if`, `:else-if`/`:else`, `:each`, `:text`, `:html`, `{{ }}` in generated views | In progress |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
@@ -1744,12 +1756,13 @@ Current status:
 - [x] M6 — Parity.
 - [ ] M7 — 0.2 release.
 - [x] M8.1 — JS runtime.
-- [ ] M8.2 — static-shell JS view codegen (next).
+- [x] M8.2 — static-shell JS view codegen.
+- [ ] M8.3 — directive-aware JS view codegen (current).
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M4 T4.4 is paused; M8.2 is current.
+2. **Check the current milestone** in section 10 and `git log`. M4 T4.4 is paused; M8.3 is current.
 3. **Run the checks** that apply:
 
    ```sh
@@ -1804,6 +1817,10 @@ v0.1 excludes these. 0.2 is codegen and parity, not this list; revisit it only a
   or a dedicated `insular gallery` command) that lists every `.html` component
   and renders variations by supplying different props and slots, so reusable
   components can be documented and reviewed without embedding them in a page.
+- Component testing / snapshotting: a built-in tool (e.g. `insular test` or a
+  test harness crate) that renders components with fixture props and compares
+  the output to golden snapshots, catching rendering regressions across the
+  interpreter, generated builders, and JS views.
 - HTML5 spec error recovery.
 - Streaming rendering.
 - Web Components / Shadow DOM output.
