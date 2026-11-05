@@ -1215,6 +1215,14 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | the island exports `listen` with `Listen.on('click', ...)` | the island mounts | the listener is attached and sends messages on matching events |
 | two island roots exist on the same page | the runtime mounts all | each island has its own model and update loop |
 
+### 9.10 JS view codegen (M8.2)
+
+| Given | When | Then |
+|---|---|---|
+| a component HTML file with a single root element, no directives, no interpolation, no child components, and no slots | the static-shell generator runs | it emits a `view(model, send)` module importing `@insular/runtime` |
+| the generated view is mounted on a server-rendered `[data-island]` root | the initial model matches the server props | the hydrated DOM is byte-identical to the server render (no patches applied) |
+| a component contains directives, interpolation, child components, slots, fragments, or multiple roots | the static-shell generator sees it | it reports an unsupported-feature error instead of emitting incorrect JS |
+
 ---
 
 ## 10. Milestones and tickets
@@ -1741,7 +1749,7 @@ Current status:
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M4 T4.4 is paused; M5 is next.
+2. **Check the current milestone** in section 10 and `git log`. M4 T4.4 is paused; M8.2 is current.
 3. **Run the checks** that apply:
 
    ```sh

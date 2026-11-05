@@ -1,0 +1,12 @@
+{
+  "name": "@insular/runtime",
+  "version": "0.1.0",
+  "exports": "./src/mod.ts",
+  "compilerOptions": {
+    "lib": ["deno.ns", "dom", "dom.iterable", "esnext"],
+    "strict": true
+  },
+  "tasks": {
+    "test": "deno test --allow-all tests/"
+  }
+}

@@ -17,6 +17,7 @@ mod check;
 #[cfg(feature = "server")]
 mod dev;
 mod diagnostic;
+mod js_view_codegen;
 mod new;
 #[cfg(feature = "server")]
 mod preview;

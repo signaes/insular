@@ -1,0 +1,121 @@
+/**
+ * Virtual DOM types and constructors.
+ *
+ * @module
+ */
+
+/** A virtual node: an element, a text node, raw HTML, or nothing. */
+export type VNode = ElementNode | TextNode | RawNode | null;
+
+/** Virtual element node. */
+export interface ElementNode {
+  readonly kind: "element";
+  readonly tag: string;
+  readonly props: Record<string, unknown>;
+  readonly children: VNode[];
+  readonly key?: string | number;
+}
+
+/** Virtual text node. */
+export interface TextNode {
+  readonly kind: "text";
+  readonly value: string;
+}
+
+/** Virtual raw-HTML node. */
+export interface RawNode {
+  readonly kind: "raw";
+  readonly html: string;
+}
+
+/**
+ * Create an element virtual node.
+ *
+ * @param tag - HTML tag name.
+ * @param props - Attributes and event listeners.
+ * @param children - Child virtual nodes.
+ */
+/** A child value accepted by {@link h}. */
+export type Child = VNode | string | number | boolean | null | undefined | Child[];
+
+export function h(
+  tag: string,
+  props: Record<string, unknown> = {},
+  children: Child | Child[] = [],
+): ElementNode {
+  return {
+    kind: "element",
+    tag,
+    props,
+    children: normalizeChildren(children),
+    key: props.key as string | number | undefined,
+  };
+}
+
+/**
+ * Create a text virtual node.
+ *
+ * @param value - Value to render as escaped text.
+ */
+export function text(value: unknown): TextNode {
+  return { kind: "text", value: stringify(value) };
+}
+
+/**
+ * Create a raw-HTML virtual node.
+ *
+ * @param html - HTML string rendered without escaping.
+ */
+export function raw(html: unknown): RawNode {
+  return { kind: "raw", html: String(html ?? "") };
+}
+
+function normalizeChildren(children: Child | Child[]): VNode[] {
+  if (children == null) {
+    return [];
+  }
+
+  if (!Array.isArray(children)) {
+    return [toVNode(children)];
+  }
+
+  const result: VNode[] = [];
+
+  for (const child of children) {
+    if (child == null) {
+      continue;
+    }
+
+    if (Array.isArray(child)) {
+      result.push(...normalizeChildren(child));
+    } else {
+      result.push(toVNode(child));
+    }
+  }
+
+  return result;
+}
+
+function toVNode(child: Exclude<Child, null | undefined | Child[]>): VNode {
+  if (typeof child === "object" && child != null) {
+    return child;
+  }
+
+  return text(child);
+}
+
+function stringify(value: unknown): string {
+  if (value == null) {
+    return "";
+  }
+
+  if (typeof value === "string") {
+    return value;
+  }
+
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+
+  return JSON.stringify(value);
+}

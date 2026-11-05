@@ -871,13 +871,16 @@ mod tests {
     }
 
     fn make_temp() -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "insular-render-test-{}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let count = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+
+        let dir = std::env::temp_dir().join(format!("insular-render-test-{nanos}-{count}"));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
