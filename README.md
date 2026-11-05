@@ -7,9 +7,14 @@ An HTML component library for Rust.
 
 ## Quick start
 
-Install the CLI from this repository:
+Install the CLI from this repository. The `server` feature enables the
+`dev` and `preview` commands; without it you get `new`, `check`, and `build`.
 
 ```sh
+# Full CLI with dev server and preview gallery
+cargo install --path crates/insular-cli --features server
+
+# Lightweight CLI without server dependencies
 cargo install --path crates/insular-cli
 ```
 
@@ -30,9 +35,10 @@ page will reload automatically.
 - `insular check [dir]` — validate a site or a tree of components.
 - `insular build [dir] [--out <dir>] [--no-clean]` — build a static site.
 - `insular dev [dir] [--port <port>] [--open]` — build, serve, and watch for
-  changes with live reload.
+  changes with live reload (requires the `server` feature).
 - `insular preview <components-dir> [--port <port>] [--open]` — serve a gallery
-  of standalone components with optional `.preview.json` props.
+  of standalone components with optional `.preview.json` props (requires the
+  `server` feature).
 
 ## Worked example
 

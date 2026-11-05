@@ -1337,6 +1337,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 54 | Comment conversion (2026-11-04) | `to_mrk` maps a comment to an empty `Raw` node; the legacy `parse` drops it entirely | Preserves "no comments in output" without a competing node kind |
 | 55 | Raw-text end tags (2026-11-04) | `<script>`/`<style>` close on an ASCII case-insensitive name followed by whitespace, `/`, or `>` | Matches browser behavior closely enough for embedded JS/CSS |
 | 56 | End-of-input recovery (2026-11-04) | Both entry points auto-close elements still open at EOF; they never panic or invent tags | Truncated files still render; every other malformed shape is an error |
+| 57 | CLI server deps (2026-11-04) | `insular-cli` `dev`/`preview` commands are gated behind a `server` feature; workspace `default-members` is the two library crates | Keeps `cargo build --release` light for contributors and consumers who only need the library; full CLI is opt-in via `--features server` |
 
 ---
 

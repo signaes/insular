@@ -15,12 +15,16 @@ name = "insular"
 path = "src/main.rs"
 doc = false
 
+[features]
+default = []
+server = ["dep:axum", "dep:tokio", "dep:notify", "dep:tokio-stream", "dep:futures-util"]
+
 [dependencies]
 insular = { workspace = true }
 insular-core = { workspace = true }
 clap = { workspace = true }
-tokio = { workspace = true }
-axum = { workspace = true }
-notify = { workspace = true }
-tokio-stream = { workspace = true }
-futures-util = { workspace = true }
+axum = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+notify = { workspace = true, optional = true }
+tokio-stream = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }

@@ -1,6 +1,9 @@
 //! CLI entry point for the `insular` static-site generator.
 //!
 //! This crate is the only `insular` crate that takes third-party dependencies.
+//! The heavier server dependencies (`axum`, `tokio`, `notify`, …) are optional
+//! and only enabled by the `server` feature, which powers the `dev` and
+//! `preview` subcommands.
 
 #![deny(missing_docs)]
 
@@ -11,9 +14,11 @@ use clap::{Parser, Subcommand};
 
 mod build_cmd;
 mod check;
+#[cfg(feature = "server")]
 mod dev;
 mod diagnostic;
 mod new;
+#[cfg(feature = "server")]
 mod preview;
 
 /// The `insular` static-site generator.
@@ -53,6 +58,7 @@ enum Command {
     },
 
     /// Build, serve, and watch for changes.
+    #[cfg(feature = "server")]
     Dev {
         /// Directory to serve. Defaults to the current directory.
         dir: Option<PathBuf>,
@@ -67,6 +73,7 @@ enum Command {
     },
 
     /// Serve a component gallery.
+    #[cfg(feature = "server")]
     Preview {
         /// Directory containing components.
         components_dir: PathBuf,
@@ -81,8 +88,7 @@ enum Command {
     },
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
     let cli = Cli::parse();
 
     match cli.command {
@@ -95,14 +101,16 @@ async fn main() -> ExitCode {
             let dir = dir.unwrap_or_else(|| PathBuf::from("."));
             build_cmd::run(&dir, out, !no_clean)
         }
+        #[cfg(feature = "server")]
         Command::Dev { dir, port, open } => {
             let dir = dir.unwrap_or_else(|| PathBuf::from("."));
-            dev::run(&dir, port, open).await
+            dev::run(&dir, port, open)
         }
+        #[cfg(feature = "server")]
         Command::Preview {
             components_dir,
             port,
             open,
-        } => preview::run(&components_dir, port, open).await,
+        } => preview::run(&components_dir, port, open),
     }
 }

@@ -34,7 +34,18 @@ enum DevEvent {
 }
 
 /// Run `insular dev`.
-pub async fn run(dir: &Path, port: u16, open: bool) -> ExitCode {
+pub fn run(dir: &Path, port: u16, open: bool) -> ExitCode {
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(err) => {
+            eprintln!("error: cannot start async runtime: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    runtime.block_on(run_async(dir, port, open))
+}
+
+async fn run_async(dir: &Path, port: u16, open: bool) -> ExitCode {
     let out = dir.join("dist");
     let state = Arc::new(RwLock::new(DevState {
         dir: dir.to_path_buf(),

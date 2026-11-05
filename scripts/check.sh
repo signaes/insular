@@ -6,7 +6,12 @@ cd "$repo_root"
 
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+# Also exercise the server feature so dev/preview stay compilable.
+cargo clippy -p insular-cli --features server --all-targets -- -D warnings
 cargo test --workspace
+
+cargo build -p insular-cli
+cargo build -p insular-cli --features server
 
 # Validate the CLI against a freshly scaffolded site so the workspace root
 # (which is not a site) does not confuse the commands.
@@ -14,8 +19,8 @@ tmp_base=$(mktemp -d)
 tmp_site="$tmp_base/site"
 trap 'rm -rf "$tmp_base"' EXIT
 
-cargo run --quiet --manifest-path "$repo_root/Cargo.toml" --bin insular -- new "$tmp_site"
-cargo run --quiet --manifest-path "$repo_root/Cargo.toml" --bin insular -- check "$tmp_site"
+cargo run --quiet --manifest-path "$repo_root/Cargo.toml" -p insular-cli --bin insular -- new "$tmp_site"
+cargo run --quiet --manifest-path "$repo_root/Cargo.toml" -p insular-cli --bin insular -- check "$tmp_site"
 
 out_dir=$(mktemp -d "$tmp_site/out.XXXXXX")
-cargo run --quiet --manifest-path "$repo_root/Cargo.toml" --bin insular -- build "$tmp_site" --out "$(basename "$out_dir")"
+cargo run --quiet --manifest-path "$repo_root/Cargo.toml" -p insular-cli --bin insular -- build "$tmp_site" --out "$(basename "$out_dir")"
