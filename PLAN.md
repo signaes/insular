@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M4 T4.4 paused; M5 in progress.
-**Date:** 2026-11-05 (revision 3 — 0.2 codegen and parity before publishing v0.1).
-**Current milestone:** M5 — Codegen.
+**Status:** M4 T4.4 paused; M5/M6 done.
+**Date:** 2026-11-05 (revision 4 — 0.2 codegen and parity complete).
+**Current milestone:** M7 — 0.2 release.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1267,8 +1267,8 @@ Status: **done** (2026-11-04).
 
 | Milestone | Scope | Status |
 |---|---|---|
-| M5 — Codegen | `insular-macros` crate, `components!` macro, builder types, inferred setters, slots, forwarding, `include_str!` tracking | In progress |
-| M6 — Parity | `from_parts` harness, interpreter/codegen parity across every fixture, `examples/app` | Not started |
+| M5 — Codegen | `insular-macros` crate, `components!` macro, builder types, inferred setters, slots, forwarding, `include_str!` tracking | Done |
+| M6 — Parity | `from_parts` harness, interpreter/codegen parity across every fixture, `examples/app` | Done |
 | M7 — Release | `insular` 0.2 with optional `macros` feature; publish `insular-macros` | Not started |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
@@ -1339,6 +1339,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 56 | End-of-input recovery (2026-11-04) | Both entry points auto-close elements still open at EOF; they never panic or invent tags | Truncated files still render; every other malformed shape is an error |
 | 57 | CLI server deps (2026-11-04) | `insular-cli` `dev`/`preview` commands are gated behind a `server` feature; workspace `default-members` is the two library crates | Keeps `cargo build --release` light for contributors and consumers who only need the library; full CLI is opt-in via `--features server` |
 | 58 | Milestone sequencing (2026-11-05) | M4 T4.4 (publishing) is paused; M5/M6 (0.2 codegen and parity) start now before crates are published | User decision: build the 0.2 typed-builder layer before shipping v0.1 so both render paths ship together |
+| 59 | M5/M6 codegen strategy (2026-11-05) | Generated builders embed source via `include_str!` and parse/render through the interpreter at runtime; prop names are still inferred at macro expansion time for typed setters | Guarantees byte-identical parity for all interpreter features immediately while keeping the macro dependency-free of `syn`; full static codegen can be introduced later without changing the public API |
 
 ---
 
@@ -1718,9 +1719,9 @@ Current status:
 - [x] M2 — site model.
 - [x] M3 — CLI.
 - [x] M4 — docs (T4.1–T4.3); T4.4 publishing paused.
-- [ ] M5 — Codegen (next).
-- [ ] M6 — Parity.
-- [ ] M7 — 0.2 release.
+- [x] M5 — Codegen.
+- [x] M6 — Parity.
+- [ ] M7 — 0.2 release (next).
 
 Steps:
 

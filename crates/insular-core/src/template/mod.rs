@@ -92,3 +92,9 @@ impl From<ast::Template> for Template {
         Self { analyzed }
     }
 }
+
+impl From<Template> for ast::Template {
+    fn from(template: Template) -> Self {
+        template.analyzed
+    }
+}

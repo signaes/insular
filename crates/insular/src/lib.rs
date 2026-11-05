@@ -11,6 +11,34 @@ pub use crate::site::{BuildOptions, BuildReport, Site, SiteError};
 pub use insular_core::{
     Diagnostic, JsonError, PageAnalysis, Props, Slots, Template, TemplateError, Value, ValueError,
 };
-pub use mrk::{Element, Node, Renderable, nodes, render};
+#[cfg(feature = "macros")]
+pub use insular_macros::components;
+
+pub use insular_core::expr::ast::{Expr, PathSegment};
+pub use insular_core::expr::eval::eval as eval_expr;
+pub use mrk::{Attribute, Element, Node, Renderable, attr, el, nodes, render};
 
 pub mod site;
+
+/// Render a value to its escaped text representation.
+pub fn value_text(value: &Value) -> String {
+    value.to_text()
+}
+
+/// Evaluate an expression path against props and locals.
+pub fn eval_path(segments: &[&str], props: &Props, locals: &Props) -> Value {
+    let segments: Vec<PathSegment> = segments
+        .iter()
+        .map(|s| {
+            s.parse::<usize>()
+                .map(PathSegment::Index)
+                .unwrap_or_else(|_| PathSegment::Ident(s.to_string()))
+        })
+        .collect();
+    eval_expr(&Expr::Path(segments), props, locals)
+}
+
+/// Render a slice of `mrk` nodes to an HTML string.
+pub fn render_nodes(nodes: &[Node]) -> String {
+    nodes.iter().map(Renderable::render).collect::<String>()
+}
