@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M4 T4.4 paused; M5/M6 done.
-**Date:** 2026-11-05 (revision 4 — 0.2 codegen and parity complete).
-**Current milestone:** M7 — 0.2 release.
+**Status:** M4 T4.4 paused; M5/M6 done; M8.1 done.
+**Date:** 2026-11-05 (revision 5 — JS runtime foundation complete, static view codegen in progress).
+**Current milestone:** M8.2 — static-shell JS view codegen.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1204,6 +1204,17 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `insular check` on a clean site | run | exit 0 |
 | `insular check` on a site with one bad page | run | exit 1, one diagnostic |
 
+### 9.9 JS companion runtime (M8.1)
+
+| Given | When | Then |
+|---|---|---|
+| an island module with `init`/`update`/`view` | mounted on a `[data-island]` root | the initial view is rendered inside the root |
+| the island's view has a button with `onclick: () => send(msg)` | the button is clicked | `update` receives the message and the view re-renders |
+| `update` returns an `IslandEvent.task` | the task resolves | the task can call `send` with a follow-up message |
+| `update` returns an `IslandEvent.emit(name, detail)` | the event runs | a `CustomEvent` with `name` and `detail` is dispatched from the island root |
+| the island exports `listen` with `Listen.on('click', ...)` | the island mounts | the listener is attached and sends messages on matching events |
+| two island roots exist on the same page | the runtime mounts all | each island has its own model and update loop |
+
 ---
 
 ## 10. Milestones and tickets
@@ -1270,6 +1281,8 @@ Status: **done** (2026-11-04).
 | M5 — Codegen | `insular-macros` crate, `components!` macro, builder types, inferred setters, slots, forwarding, `include_str!` tracking | Done |
 | M6 — Parity | `from_parts` harness, interpreter/codegen parity across every fixture, `examples/app` | Done |
 | M7 — Release | `insular` 0.2 with optional `macros` feature; publish `insular-macros` | Not started |
+| M8.1 — JS runtime | `@insular/runtime` package: mount, update, view, events, tasks, listeners | Done |
+| M8.2 — Static-shell view codegen | Rust codegen that emits a static `view(model, send)` ESM module from a component template | In progress |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
@@ -1721,7 +1734,9 @@ Current status:
 - [x] M4 — docs (T4.1–T4.3); T4.4 publishing paused.
 - [x] M5 — Codegen.
 - [x] M6 — Parity.
-- [ ] M7 — 0.2 release (next).
+- [ ] M7 — 0.2 release.
+- [x] M8.1 — JS runtime.
+- [ ] M8.2 — static-shell JS view codegen (next).
 
 Steps:
 
@@ -1777,6 +1792,10 @@ v0.1 excludes these. 0.2 is codegen and parity, not this list; revisit it only a
 - Component vendoring: an `insular add <url>` command that downloads remote
   components into the local project once, so builds stay reproducible and
   offline. URL imports at build time are out of scope.
+- Component gallery / storybook: a preview surface (likely `insular preview`
+  or a dedicated `insular gallery` command) that lists every `.html` component
+  and renders variations by supplying different props and slots, so reusable
+  components can be documented and reviewed without embedding them in a page.
 - HTML5 spec error recovery.
 - Streaming rendering.
 - Web Components / Shadow DOM output.
