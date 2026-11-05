@@ -38,7 +38,7 @@ type Msg =
   | { type: "add"; name: string }
   | { type: "inc" };
 
-Deno.test("generated directive view renders and re-renders", () => {
+test("generated directive view renders and re-renders", () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
 

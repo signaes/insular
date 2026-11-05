@@ -29,10 +29,8 @@ export class MockEvent {
   currentTarget: EventTarget | null = null;
   srcElement: EventTarget | null = null;
 
-  // deno-lint-ignore no-explicit-any
-  returnValue: any = true;
-  // deno-lint-ignore no-explicit-any
-  cancelBubble: any = false;
+    returnValue: any = true;
+    cancelBubble: any = false;
   defaultPrevented = false;
   private _stopped = false;
   private _stoppedImmediate = false;

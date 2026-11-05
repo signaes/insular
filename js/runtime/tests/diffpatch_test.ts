@@ -21,7 +21,7 @@ function asMockElement(node: MockNode | Node): MockElement {
   return node as unknown as MockElement;
 }
 
-Deno.test("create builds an element tree", () => {
+test("create builds an element tree", () => {
   const doc = new MockDocument();
   const node = asMockElement(
     create(h("div", { class: "box" }, [h("span", {}, "hi")]), asDoc(doc))!,
@@ -34,7 +34,7 @@ Deno.test("create builds an element tree", () => {
   assertEquals(node.textContent, "hi");
 });
 
-Deno.test("create builds text and raw nodes", () => {
+test("create builds text and raw nodes", () => {
   const doc = new MockDocument();
 
   const textNode = create(text("plain"), asDoc(doc));
@@ -44,7 +44,7 @@ Deno.test("create builds text and raw nodes", () => {
   assertEquals(rawNode.innerHTML, "<b>bold</b>");
 });
 
-Deno.test("patch updates text", () => {
+test("patch updates text", () => {
   const doc = new MockDocument();
   const oldView = h("p", {}, "old");
   const node = create(oldView, asDoc(doc))!;
@@ -54,7 +54,7 @@ Deno.test("patch updates text", () => {
   assertEquals(node.textContent, "new");
 });
 
-Deno.test("patch swaps element for different tag", () => {
+test("patch swaps element for different tag", () => {
   const doc = new MockDocument();
   const oldView = h("span", {}, "x");
   const root = doc.createElement("div");
@@ -73,7 +73,7 @@ Deno.test("patch swaps element for different tag", () => {
   assertSame(root.childNodes[0], newNode as unknown as MockNode);
 });
 
-Deno.test("patch updates attributes", () => {
+test("patch updates attributes", () => {
   const doc = new MockDocument();
   const oldView = h("div", { id: "a", class: "x" });
   const node = asMockElement(create(oldView, asDoc(doc))!);
@@ -89,7 +89,7 @@ Deno.test("patch updates attributes", () => {
   assertEquals(node.getAttribute("class"), null);
 });
 
-Deno.test("patch updates children", () => {
+test("patch updates children", () => {
   const doc = new MockDocument();
   const oldView = h("ul", {}, [h("li", {}, "a")]);
   const node = asMockElement(create(oldView, asDoc(doc))!);
@@ -105,7 +105,7 @@ Deno.test("patch updates children", () => {
   assertEquals(node.textContent, "ab");
 });
 
-Deno.test("patch attaches and removes event listeners", () => {
+test("patch attaches and removes event listeners", () => {
   const doc = new MockDocument();
   let clicked = 0;
   const handler = () => {

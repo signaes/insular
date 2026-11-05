@@ -18,7 +18,7 @@ function asElement(el: MockElement): Element {
   return el as unknown as Element;
 }
 
-Deno.test("generated static-shell view renders matching markup", () => {
+test("generated static-shell view renders matching markup", () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
 

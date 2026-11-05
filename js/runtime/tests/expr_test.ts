@@ -20,7 +20,7 @@ import {
   truthy,
 } from "../src/expr.ts";
 
-Deno.test("get reads nested paths", () => {
+test("get reads nested paths", () => {
   const obj = { user: { name: "Ada", ids: [7, 8] } };
 
   assertEquals(get(obj, "user.name"), "Ada");
@@ -29,12 +29,12 @@ Deno.test("get reads nested paths", () => {
   assertEquals(get(obj, "user.name.extra"), null);
 });
 
-Deno.test("get returns null for non-objects", () => {
+test("get returns null for non-objects", () => {
   assertEquals(get("string", "length"), null);
   assertEquals(get(null, "anything"), null);
 });
 
-Deno.test("truthy matches insular semantics", () => {
+test("truthy matches insular semantics", () => {
   assertEquals(truthy(null), false);
   assertEquals(truthy(false), false);
   assertEquals(truthy(0), false);
@@ -47,14 +47,14 @@ Deno.test("truthy matches insular semantics", () => {
   assertEquals(truthy({ a: 1 }), true);
 });
 
-Deno.test("coalesce only replaces null", () => {
+test("coalesce only replaces null", () => {
   assertEquals(coalesce(null, "fallback"), "fallback");
   assertEquals(coalesce(undefined, "fallback"), undefined);
   assertEquals(coalesce(0, "fallback"), 0);
   assertEquals(coalesce("", "fallback"), "");
 });
 
-Deno.test("equal matches insular semantics", () => {
+test("equal matches insular semantics", () => {
   assertEquals(equal(1, 1), true);
   assertEquals(equal(1, 2), false);
   assertEquals(equal(1, 1.0), true);
@@ -67,7 +67,7 @@ Deno.test("equal matches insular semantics", () => {
   assertEquals(equal({ a: 1 }, { a: 1 }), true);
 });
 
-Deno.test("or returns the first truthy operand", () => {
+test("or returns the first truthy operand", () => {
   assertEquals(or(true, false), true);
   assertEquals(or(false, true), true);
   assertEquals(or(0, "fallback"), "fallback");
@@ -75,7 +75,7 @@ Deno.test("or returns the first truthy operand", () => {
   assertEquals(or([], "fallback"), "fallback");
 });
 
-Deno.test("and returns the first falsy operand", () => {
+test("and returns the first falsy operand", () => {
   assertEquals(and(true, false), false);
   assertEquals(and(false, true), false);
   assertEquals(and(1, "second"), "second");
@@ -83,7 +83,7 @@ Deno.test("and returns the first falsy operand", () => {
   assertEquals(and([1], "second"), "second");
 });
 
-Deno.test("not negates insular truthiness", () => {
+test("not negates insular truthiness", () => {
   assertEquals(not(true), false);
   assertEquals(not(false), true);
   assertEquals(not(null), true);
@@ -92,7 +92,7 @@ Deno.test("not negates insular truthiness", () => {
   assertEquals(not([]), true);
 });
 
-Deno.test("comparison helpers order numbers and strings", () => {
+test("comparison helpers order numbers and strings", () => {
   assertEquals(less(1, 2), true);
   assertEquals(less(2, 1), false);
   assertEquals(lessEqual(2, 2), true);
@@ -102,7 +102,7 @@ Deno.test("comparison helpers order numbers and strings", () => {
   assertEquals(less(1, "2"), false);
 });
 
-Deno.test("toList coerces non-arrays to empty arrays", () => {
+test("toList coerces non-arrays to empty arrays", () => {
   assertEquals(toList([1, 2]), [1, 2]);
   assertEquals(toList(null), []);
   assertEquals(toList(undefined), []);

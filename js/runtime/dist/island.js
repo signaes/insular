@@ -202,7 +202,10 @@ export async function mountAll(scope = document, doc = document) {
     }
     const propsJson = root.getAttribute("data-props");
     const props = propsJson ? JSON.parse(propsJson) : {};
-    const mod = await import(`/islands/${name}.js`);
+    const mod = await import(
+      /* @vite-ignore */
+      `/islands/${name}.js`
+);
     createIsland(mod.default, root, props, doc);
   }
 }

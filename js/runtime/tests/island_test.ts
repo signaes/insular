@@ -26,7 +26,7 @@ function asElement(el: MockElement): Element {
   return el as unknown as Element;
 }
 
-Deno.test("createIsland mounts initial view", () => {
+test("createIsland mounts initial view", () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
 
@@ -45,7 +45,7 @@ Deno.test("createIsland mounts initial view", () => {
   assertEquals(root.textContent, "hello island");
 });
 
-Deno.test("createIsland re-renders on send", () => {
+test("createIsland re-renders on send", () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
 
@@ -78,7 +78,7 @@ Deno.test("createIsland re-renders on send", () => {
   assertEquals(root.textContent, "2");
 });
 
-Deno.test("createIsland runs IslandEvent.task", async () => {
+test("createIsland runs IslandEvent.task", async () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
 
@@ -108,7 +108,7 @@ Deno.test("createIsland runs IslandEvent.task", async () => {
   assertEquals(root.textContent, "ready");
 });
 
-Deno.test("createIsland emits custom events", () => {
+test("createIsland emits custom events", () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
   let captured: unknown = null;
@@ -136,7 +136,7 @@ Deno.test("createIsland emits custom events", () => {
   assertEquals(captured, { value: 42 });
 });
 
-Deno.test("createIsland attaches Listen.on subscriptions", () => {
+test("createIsland attaches Listen.on subscriptions", () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
 
@@ -160,7 +160,7 @@ Deno.test("createIsland attaches Listen.on subscriptions", () => {
   assertEquals(root.textContent, "1");
 });
 
-Deno.test("createIsland attaches delegated Listen.on subscriptions", () => {
+test("createIsland attaches delegated Listen.on subscriptions", () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
 
@@ -185,7 +185,7 @@ Deno.test("createIsland attaches delegated Listen.on subscriptions", () => {
   assertEquals(root.textContent, "1");
 });
 
-Deno.test("createIsland attaches interval subscriptions", async () => {
+test("createIsland attaches interval subscriptions", async () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
 
@@ -211,11 +211,10 @@ Deno.test("createIsland attaches interval subscriptions", async () => {
   assert(count >= 2, `expected at least 2 ticks, got ${count}`);
 });
 
-Deno.test("animation frame subscription is scheduled", async () => {
-  // Deno does not provide requestAnimationFrame, so polyfill it for this test.
+test("animation frame subscription is scheduled", async () => {
+  // Node does not provide requestAnimationFrame, so polyfill it for this test.
   if (typeof requestAnimationFrame === "undefined") {
-    // deno-lint-ignore no-explicit-any
-    (globalThis as unknown as Record<string, unknown>).requestAnimationFrame = (
+        (globalThis as unknown as Record<string, unknown>).requestAnimationFrame = (
       callback: FrameRequestCallback,
     ) => setTimeout(callback, 16);
   }
@@ -243,7 +242,7 @@ Deno.test("animation frame subscription is scheduled", async () => {
   assertEquals(root.textContent, "1");
 });
 
-Deno.test("multiple islands mount independently", () => {
+test("multiple islands mount independently", () => {
   const doc = new MockDocument();
   const rootA = doc.createElement("div");
   const rootB = doc.createElement("div");
