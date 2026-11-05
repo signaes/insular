@@ -36,7 +36,14 @@ export interface RawNode {
  * @param children - Child virtual nodes.
  */
 /** A child value accepted by {@link h}. */
-export type Child = VNode | string | number | boolean | null | undefined | Child[];
+export type Child =
+  | VNode
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | Child[];
 
 export function h(
   tag: string,
@@ -102,6 +109,39 @@ function toVNode(child: Exclude<Child, null | undefined | Child[]>): VNode {
   }
 
   return text(child);
+}
+
+/**
+ * Concatenate any number of values into a single string, treating `null` and
+ * `undefined` as empty strings. Used by generated views for text and attribute
+ * interpolation.
+ *
+ * @param values - Values to concatenate.
+ */
+export function concat(...values: unknown[]): string {
+  return values.map(stringify).join("");
+}
+
+/**
+ * Convert a value to an HTML attribute value matching the insular server-side
+ * semantics.
+ *
+ * - `true` becomes a bare attribute.
+ * - `false` and `null` are omitted (returned as `null`).
+ * - Everything else is stringified.
+ *
+ * @param value - Value to convert.
+ */
+export function attrValue(value: unknown): string | boolean | null {
+  if (value === true) {
+    return true;
+  }
+
+  if (value === false || value == null) {
+    return null;
+  }
+
+  return stringify(value);
 }
 
 function stringify(value: unknown): string {

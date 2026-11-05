@@ -96,6 +96,114 @@ export function coalesce(left: unknown, right: unknown): unknown {
 }
 
 /**
+ * Insular logical OR: returns the first truthy operand, otherwise the second.
+ *
+ * @param left - Left operand.
+ * @param right - Right operand.
+ */
+export function or(left: unknown, right: unknown): unknown {
+  return truthy(left) ? left : right;
+}
+
+/**
+ * Insular logical AND: returns the first falsy operand, otherwise the second.
+ *
+ * @param left - Left operand.
+ * @param right - Right operand.
+ */
+export function and(left: unknown, right: unknown): unknown {
+  return truthy(left) ? right : left;
+}
+
+/**
+ * Insular logical NOT.
+ *
+ * @param value - Value to negate.
+ */
+export function not(value: unknown): boolean {
+  return !truthy(value);
+}
+
+/**
+ * Insular less-than comparison.
+ *
+ * Numbers compare numerically; strings compare lexicographically; everything
+ * else is unordered and returns `false`.
+ *
+ * @param a - Left operand.
+ * @param b - Right operand.
+ */
+export function less(a: unknown, b: unknown): boolean {
+  const ordering = compare(a, b);
+  return ordering !== null && ordering < 0;
+}
+
+/**
+ * Insular less-than-or-equal comparison.
+ *
+ * @param a - Left operand.
+ * @param b - Right operand.
+ */
+export function lessEqual(a: unknown, b: unknown): boolean {
+  const ordering = compare(a, b);
+  return ordering !== null && ordering <= 0;
+}
+
+/**
+ * Insular greater-than comparison.
+ *
+ * @param a - Left operand.
+ * @param b - Right operand.
+ */
+export function greater(a: unknown, b: unknown): boolean {
+  const ordering = compare(a, b);
+  return ordering !== null && ordering > 0;
+}
+
+/**
+ * Insular greater-than-or-equal comparison.
+ *
+ * @param a - Left operand.
+ * @param b - Right operand.
+ */
+export function greaterEqual(a: unknown, b: unknown): boolean {
+  const ordering = compare(a, b);
+  return ordering !== null && ordering >= 0;
+}
+
+/**
+ * Coerce a value to a list for `:each` iteration.
+ *
+ * Arrays are returned as-is; `null` and `undefined` become empty arrays;
+ * anything else becomes an empty array.
+ *
+ * @param value - Value to coerce.
+ */
+export function toList(value: unknown): unknown[] {
+  if (Array.isArray(value)) {
+    return value;
+  }
+
+  return [];
+}
+
+function compare(a: unknown, b: unknown): number | null {
+  if (typeof a === "number" && typeof b === "number") {
+    if (Number.isNaN(a) || Number.isNaN(b)) {
+      return null;
+    }
+
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  if (typeof a === "string" && typeof b === "string") {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  return null;
+}
+
+/**
  * Insular equality.
  *
  * Same-type values compare normally. `Int` and `Float` compare numerically.

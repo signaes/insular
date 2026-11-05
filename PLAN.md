@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M4 T4.4 paused; M5/M6 done; M8.1–M8.2 done.
-**Date:** 2026-11-05 (revision 6 — directive-aware view codegen in progress).
-**Current milestone:** M8.3 — directive-aware JS view codegen.
+**Status:** M4 T4.4 paused; M5/M6 done; M8.1–M8.3 done.
+**Date:** 2026-11-05 (revision 6 — directive-aware view codegen complete).
+**Current milestone:** M8 complete — JS runtime, static-shell codegen, and directive-aware view codegen are done.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1302,7 +1302,7 @@ Status: **done** (2026-11-04).
 | M7 — Release | `insular` 0.2 with optional `macros` feature; publish `insular-macros` | Not started |
 | M8.1 — JS runtime | `@insular/runtime` package: mount, update, view, events, tasks, listeners | Done |
 | M8.2 — Static-shell view codegen | Rust codegen that emits a static `view(model, send)` ESM module from a component template | Done |
-| M8.3 — Directive-aware view codegen | `:if`, `:else-if`/`:else`, `:each`, `:text`, `:html`, `{{ }}` in generated views | In progress |
+| M8.3 — Directive-aware view codegen | `:if`, `:else-if`/`:else`, `:each`, `:text`, `:html`, `{{ }}` in generated views | Done |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
@@ -1757,7 +1757,7 @@ Current status:
 - [ ] M7 — 0.2 release.
 - [x] M8.1 — JS runtime.
 - [x] M8.2 — static-shell JS view codegen.
-- [ ] M8.3 — directive-aware JS view codegen (current).
+- [x] M8.3 — directive-aware JS view codegen.
 
 Steps:
 

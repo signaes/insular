@@ -306,7 +306,9 @@ export class MockElement extends MockNode {
 
   get innerHTML(): string {
     return this.childNodes
-      .map((child) => child instanceof MockElement ? child.outerHTML : child.textContent)
+      .map((child) =>
+        child instanceof MockElement ? child.outerHTML : child.textContent
+      )
       .join("");
   }
 
@@ -340,7 +342,9 @@ export class MockElement extends MockNode {
   }
 
   get classList(): DOMTokenList {
-    const classes = (this._attributes.get("class") ?? "").split(/\s+/).filter(Boolean);
+    const classes = (this._attributes.get("class") ?? "").split(/\s+/).filter(
+      Boolean,
+    );
 
     return {
       length: classes.length,
@@ -380,8 +384,12 @@ export class MockElement extends MockNode {
           this._attributes.set("class", classes.join(" "));
         }
       },
-      forEach: (callback: (value: string, index: number, list: DOMTokenList) => void) => {
-        classes.forEach((value, index) => callback(value, index, this.classList));
+      forEach: (
+        callback: (value: string, index: number, list: DOMTokenList) => void,
+      ) => {
+        classes.forEach((value, index) =>
+          callback(value, index, this.classList)
+        );
       },
       item: (index: number) => classes[index] ?? null,
       supports: () => false,

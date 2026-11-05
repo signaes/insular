@@ -6,6 +6,9 @@
     "lib": ["deno.ns", "dom", "dom.iterable", "esnext"],
     "strict": true
   },
+  "fmt": {
+    "exclude": ["tests/fixtures/"]
+  },
   "tasks": {
     "test": "deno test --allow-all tests/"
   }

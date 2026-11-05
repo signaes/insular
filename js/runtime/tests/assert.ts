@@ -17,7 +17,11 @@ export function assert(condition: boolean, message = "assertion failed"): void {
   }
 }
 
-export function assertEquals<T>(actual: T, expected: T, message?: string): void {
+export function assertEquals<T>(
+  actual: T,
+  expected: T,
+  message?: string,
+): void {
   const actualJson = JSON.stringify(actual);
   const expectedJson = JSON.stringify(expected);
 

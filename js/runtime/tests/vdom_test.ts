@@ -5,7 +5,7 @@
  */
 
 import { assertEquals } from "./assert.ts";
-import { h, raw, text } from "../src/vdom.ts";
+import { attrValue, concat, h, raw, text } from "../src/vdom.ts";
 
 Deno.test("h creates an element node", () => {
   const node = h("div", { id: "main" }, ["hello"]);
@@ -46,4 +46,18 @@ Deno.test("h normalizes nested children", () => {
   assertEquals(node.children.length, 2);
   assertEquals((node.children[0] as { tag: string }).tag, "li");
   assertEquals((node.children[1] as { tag: string }).tag, "li");
+});
+
+Deno.test("concat joins values treating null as empty", () => {
+  assertEquals(concat("Hello ", "world"), "Hello world");
+  assertEquals(concat("Count: ", 5), "Count: 5");
+  assertEquals(concat("Prefix: ", null, " suffix"), "Prefix:  suffix");
+});
+
+Deno.test("attrValue matches insular attribute semantics", () => {
+  assertEquals(attrValue(true), true);
+  assertEquals(attrValue(false), null);
+  assertEquals(attrValue(null), null);
+  assertEquals(attrValue(0), "0");
+  assertEquals(attrValue("hi"), "hi");
 });

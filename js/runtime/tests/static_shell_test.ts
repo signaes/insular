@@ -6,7 +6,7 @@
  */
 
 import { assertEquals } from "./assert.ts";
-import { createIsland, none, type IslandModule } from "../src/island.ts";
+import { createIsland, type IslandModule, none } from "../src/island.ts";
 import { MockDocument, MockElement } from "./dom-mock.ts";
 import staticView from "./fixtures/static-shell-view.js";
 

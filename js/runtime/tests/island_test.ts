@@ -11,10 +11,10 @@ import {
   createIsland,
   emit,
   interval,
+  type IslandModule,
   none,
   on,
   task,
-  type IslandModule,
 } from "../src/island.ts";
 import { MockDocument, MockElement } from "./dom-mock.ts";
 
@@ -50,14 +50,20 @@ Deno.test("createIsland re-renders on send", () => {
   const root = doc.createElement("div");
 
   interface Props {}
-  interface Model { count: number; }
+  interface Model {
+    count: number;
+  }
   type Msg = { type: "inc" };
 
   const module: IslandModule<Props, Model, Msg> = {
     init: () => [{ count: 0 }, none()],
     update: (_msg, model) => [{ count: model.count + 1 }, none()],
     view: (model, send) =>
-      h("button", { onclick: () => send({ type: "inc" }) }, String(model.count)),
+      h(
+        "button",
+        { onclick: () => send({ type: "inc" }) },
+        String(model.count),
+      ),
   };
 
   createIsland(module, asElement(root), {}, asDoc(doc));
@@ -77,14 +83,19 @@ Deno.test("createIsland runs IslandEvent.task", async () => {
   const root = doc.createElement("div");
 
   interface Props {}
-  interface Model { ready: boolean; }
+  interface Model {
+    ready: boolean;
+  }
   type Msg = { type: "ready" };
 
   const module: IslandModule<Props, Model, Msg> = {
-    init: () => [{ ready: false }, task((send) => {
-      send({ type: "ready" });
-      return Promise.resolve();
-    })],
+    init: () => [
+      { ready: false },
+      task((send) => {
+        send({ type: "ready" });
+        return Promise.resolve();
+      }),
+    ],
     update: (_msg, model) => [{ ready: true }, none()],
     view: (model) => h("span", {}, model.ready ? "ready" : "waiting"),
   };
@@ -130,7 +141,9 @@ Deno.test("createIsland attaches Listen.on subscriptions", () => {
   const root = doc.createElement("div");
 
   interface Props {}
-  interface Model { count: number; }
+  interface Model {
+    count: number;
+  }
   type Msg = { type: "inc" };
 
   const module: IslandModule<Props, Model, Msg> = {
@@ -152,7 +165,9 @@ Deno.test("createIsland attaches delegated Listen.on subscriptions", () => {
   const root = doc.createElement("div");
 
   interface Props {}
-  interface Model { count: number; }
+  interface Model {
+    count: number;
+  }
   type Msg = { type: "inc" };
 
   const module: IslandModule<Props, Model, Msg> = {
@@ -175,7 +190,9 @@ Deno.test("createIsland attaches interval subscriptions", async () => {
   const root = doc.createElement("div");
 
   interface Props {}
-  interface Model { count: number; }
+  interface Model {
+    count: number;
+  }
   type Msg = { type: "tick" };
 
   const module: IslandModule<Props, Model, Msg> = {
@@ -207,7 +224,9 @@ Deno.test("animation frame subscription is scheduled", async () => {
   const root = doc.createElement("div");
 
   interface Props {}
-  interface Model { count: number; }
+  interface Model {
+    count: number;
+  }
   type Msg = { type: "frame" };
 
   const module: IslandModule<Props, Model, Msg> = {
@@ -230,7 +249,9 @@ Deno.test("multiple islands mount independently", () => {
   const rootB = doc.createElement("div");
 
   interface Props {}
-  interface Model { value: string; }
+  interface Model {
+    value: string;
+  }
   type Msg = never;
 
   const module: IslandModule<Props, Model, Msg> = {
