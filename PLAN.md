@@ -1895,6 +1895,10 @@ v0.1 excludes these. 0.2 is codegen and parity, not this list; revisit it only a
 - Framework adapters (`axum`, `actix-web`, `rocket`).
 - Incremental / watch mode inside a running Rust app.
 - A production `serve` command; `gallery` and `dev` are development tools only.
+- Component generator: `insular generate component <name>` scaffolds a
+  directory component (`components/<name>/<name>.html`, `.css`, `.js`,
+  `.preview.json`, and `tests/default.test.json`), with `--flat`, `--no-js`,
+  `--no-css`, and `--island` options.
 - Component vendoring: an `insular add <url>` command that downloads remote
   components into the local project once, so builds stay reproducible and
   offline. URL imports at build time are out of scope.
