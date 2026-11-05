@@ -1770,6 +1770,9 @@ v0.1 excludes these. 0.2 is codegen and parity, not this list; revisit it only a
 - Framework adapters (`axum`, `actix-web`, `rocket`).
 - Incremental / watch mode inside a running Rust app.
 - A production `serve` command; `preview` and `dev` are development tools only.
+- Component vendoring: an `insular add <url>` command that downloads remote
+  components into the local project once, so builds stay reproducible and
+  offline. URL imports at build time are out of scope.
 - HTML5 spec error recovery.
 - Streaming rendering.
 - Web Components / Shadow DOM output.
