@@ -47,7 +47,7 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 | Output | A static site: HTML pages, pretty URLs, verbatim `static/` assets |
 | Safety | Escaped-by-default output; explicit `:html` raw escape hatch |
 | Checking | `prop_check: "strict"` page prop validation; `file:line:col` diagnostics |
-| Tooling | `insular new`, `insular check`, `insular build`, `insular dev`, `insular preview` |
+| Tooling | `insular new`, `insular check`, `insular build`, `insular dev`, `insular gallery` |
 | Tests | Golden fixtures for the interpreter and for whole-site builds |
 | Islands | `:island="name"` stamps `data-island` + `data-props` JSON; no JS shipped |
 
@@ -108,7 +108,7 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 | **Directive** | A colon-prefixed attribute consumed at compile time (`:each`, `:if`, `:text`, `:html`, `:island`). |
 | **Interpolation** | `{{ expr }}` inside text or an attribute value. |
 | **Island** | A component boundary reserved for future JS/TS hydration. |
-| **Interpreter** | Runtime parser/renderer used by builds, dev, preview, and tests. In 0.2 it must match codegen output. |
+| **Interpreter** | Runtime parser/renderer used by builds, dev, gallery, and tests. In 0.2 it must match codegen output. |
 
 ---
 
@@ -568,7 +568,7 @@ pub mod ui {
 
 ### 5.4 Interpreter API
 
-The interpreter is a first-class public API. It backs `insular build`, `insular dev`, `insular preview`, the golden tests, and (in 0.2) the parity tests:
+The interpreter is a first-class public API. It backs `insular build`, `insular dev`, `insular gallery`, the golden tests, and (in 0.2) the parity tests:
 
 ```rust
 pub struct Template { /* parsed + analyzed */ }
@@ -645,7 +645,7 @@ insular (lib)                 # v0.1: facade, re-exports, site model
 ├── insular-core
 └── mrk
 
-insular-cli (bin)             # v0.1: new/check/build/dev/preview
+insular-cli (bin)             # v0.1: new/check/build/dev/gallery
 ├── insular                   # interpreter + site model
 ├── axum / tower-http
 └── notify
@@ -678,7 +678,7 @@ site files (pages/, layouts/, data/, static/)
    │                              islands marked, page props checked
    │
    ├─ interpreter (insular-core) ► Vec<mrk::Node> ─► String
-   │                              (v0.1: build, dev, preview, tests)
+   │                              (v0.1: build, dev, gallery, tests)
    │
    └─ codegen (insular-macros) ─► Rust source ─► Vec<mrk::Node> (0.2: apps)
 ```
@@ -952,14 +952,14 @@ insular new <dir>
 insular check [dir]
 insular build [dir] [--out <dir>] [--no-clean]
 insular dev [dir] [--port 4000] [--open]
-insular preview <components-dir> [--port 4001] [--open]
+insular gallery [components-dir] [--port 4002] [--open]
 ```
 
 - `dir` defaults to `.` for `check`, `build`, and `dev`.
 - `check`: a site when `insular.json` or `pages/` exists, otherwise a component tree. Exit `0` clean, `1` on diagnostics.
 - `build`: requires a site. Exit `0` on success, `1` on error.
 - `dev`: build, serve `out/` on the port, watch `pages/`, `layouts/`, `data/`, `components/`, `static/`, and `insular.json`; rebuild on change and reload the browser over SSE. A build error renders as an overlay while the last good page stays visible.
-- `preview`: the component gallery from §7.11. It does not need a site.
+- `gallery`: the component gallery from §7.11. It does not need a site.
 
 ### 7.10 `insular new`
 
@@ -979,11 +979,12 @@ README.md           # the three commands
 - The generated site builds and serves with `insular build` and `insular dev`. No Rust code involved.
 - No `build.rs` in v0.1; it arrives with the macro in 0.2.
 
-### 7.11 `insular preview`
+### 7.11 `insular gallery`
 
 - Component gallery: no site, no Rust build.
-- Serves an index of components grouped by directory.
-- Each component page renders with its preview props from a sibling `card.preview.json`. A missing file means empty props, so fallbacks and empty states are visible.
+- Defaults to `./components` if it exists, otherwise the current directory.
+- Serves an index of components grouped by directory, plus a detail page per component.
+- Renders every preview variant: `<stem>.preview.json` is the default, and `<stem>.preview.<name>.json` renders additional named variants.
 - Raw source view per component.
 - Watches `.html` and `*.preview.json`; reloads via SSE.
 - Shows diagnostics in the UI when a file fails to parse.
@@ -999,17 +1000,6 @@ Preview file format:
 ```
 
 Preview props are parsed with `insular_core::json`, the same zero-dependency parser used for site data and islands. There is one JSON implementation in the project, and it lives in the core (§7.4).
-
-#### `insular gallery [components-dir]`
-
-A dedicated, enhanced component gallery command:
-
-- Defaults to `./components` if it exists, otherwise the current directory.
-- Serves an index grouped by directory, plus a detail page per component.
-- Renders every preview variant: `<stem>.preview.json` is the default, and `<stem>.preview.<name>.json` renders additional named variants.
-- Shows raw source and diagnostics in the UI.
-- Watches `.html` and `*.preview.json`; reloads the browser via SSE.
-- Does not execute arbitrary Rust or application logic.
 
 ### 7.12 Pre-commit / CI recipe
 
@@ -1038,7 +1028,7 @@ Encode this as `scripts/check.sh` and a pre-commit hook, per the styleguide rule
 | Site | Config parsing, page/data merge, layout slot filling, URL mapping, clean safety | In-process `Site::build` into a tempdir; assert the file tree and file bytes |
 | Codegen (0.2) | Generated Rust compiles and renders identically to the interpreter | Integration fixtures + parity assertion |
 | Diagnostics | Every malformed fixture yields one diagnostic, no panic | Corpus test (§8.4) |
-| CLI | Exit codes, `new` scaffold, preview routes, dev reload | Integration tests + a small scripted smoke test |
+| CLI | Exit codes, `new` scaffold, gallery routes, dev reload | Integration tests + a small scripted smoke test |
 
 ### 8.2 Golden files
 
@@ -1076,7 +1066,7 @@ Known-bad inputs (one per error class) live under `tests/fixtures/errors/<case>/
 - [ ] Cleaning is refused for every unsafe `out` in §7.8; `--no-clean` leaves existing files alone.
 - [ ] A build that fails analysis writes nothing and leaves a previous good site intact; a mid-write I/O failure may leave a partial tree that the next clean build repairs.
 - [ ] `insular dev` rebuilds on change and reloads over SSE; a template error shows an overlay without losing the last good page.
-- [ ] `insular preview` serves components, applies `*.preview.json`, and reloads on change.
+- [ ] `insular gallery` serves components, applies `*.preview.json`, renders named variants, and reloads on change.
 - [ ] `insular new` scaffolds a site that builds and serves with no edits.
 - [ ] `cargo doc --workspace --no-deps` passes with `-D warnings`.
 - [ ] `insular-core`, `insular`, and `mrk-html` have zero third-party dependencies.
@@ -1292,7 +1282,7 @@ Status: **done** (2026-11-04).
 | T3.2 | `insular build [dir] [--out] [--no-clean]` | Builds `examples/site`; tempdir tests; exit codes | Done |
 | T3.3 | `insular new <dir>` site scaffold | Scaffold builds with no edits | Done |
 | T3.4 | `insular dev`: build + serve + watch + SSE reload + error overlay | Editing a page rebuilds and reloads; error overlay keeps the last good page | Done |
-| T3.5 | `insular preview <components-dir>`: gallery, raw source, `*.preview.json`, SSE | Routes and preview-prop tests pass | Done |
+| T3.5 | `insular gallery [components-dir]`: gallery, raw source, `*.preview.json`, named variants, SSE | Routes and preview-prop tests pass | Done |
 | T3.6 | `scripts/check.sh`, pre-commit hook, CI | The script passes on a clean tree and fails on a broken one | Done |
 | T3.7 | `insular gallery [components-dir]`: enhanced gallery, variants, grouped index, SSE | Unit tests and `examples/gallery` render correctly | Done |
 
@@ -1344,7 +1334,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 16 | Whitespace | Preserve source | Predictable snapshots |
 | 17 | Assets | `static/` copied verbatim; no bundling, hashing, or manifest | Ship a site without owning the asset pipeline |
 | 18 | Islands | `:island="name"` → `data-island` + JSON `data-props` | Phase-2 bridge without rewriting |
-| 19 | Dev server | `insular dev` for sites; `insular preview` for the component gallery | Two distinct jobs, one binary |
+| 19 | Dev server | `insular dev` for sites; `insular gallery` for the component gallery | Two distinct jobs, one binary |
 | 20 | Crate layout | ~~Workspace: `insular`, `insular-macros`, `insular-cli`~~ superseded by 34 | Clean boundaries |
 | 21 | Dependencies | No third-party deps in `insular-core`, `insular`, or `mrk-html` (`mrk-html` uses first-party `mrk` only); `proc-macro2`/`quote` in macros (0.2); free in CLI | Supply-chain discipline |
 | 22 | Parser source | Extract `mrk-html` from `mrk-pdf`, migrate `mrk-pdf` | One parser |
@@ -1370,7 +1360,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 42 | Prop checking (2026-11-04) | `strict` by default; `null` counts as supplied; components are always lenient | Catches page typos without breaking component reuse |
 | 43 | Clean safety (2026-11-04) | Clean `out` by default; refuse site root/parent, outside root, `.git`, filesystem root/home; `--no-clean` | Destructive defaults need guards |
 | 44 | Site model location (2026-11-04) | `insular::Site`; the CLI only parses args, prints, watches, and serves | Whole-site builds are testable in-process |
-| 45 | CLI defaults (2026-11-04) | `insular new` scaffolds a site; `dev` port 4000; `preview` port 4001 | One obvious path from zero to a served site |
+| 45 | CLI defaults (2026-11-04) | `insular new` scaffolds a site; `dev` port 4000; `gallery` port 4002 | One obvious path from zero to a served site |
 | 46 | Generation model (2026-11-04) | Pages/layouts/components are distinct modes: pages reject `<slot>`, full documents reject layouts | Each file has one clear contract |
 | 47 | Release order (2026-11-04) | `mrk-html` → `insular-core` → `insular`; `insular-cli` is unpublished; path deps carry `version` | crates.io resolves each dependency when published |
 | 48 | Deferred to 0.2 (2026-11-04) | `from_parts`, the parity harness, and `insular-macros` | Nothing to compare against in v0.1 |
@@ -1382,10 +1372,11 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 54 | Comment conversion (2026-11-04) | `to_mrk` maps a comment to an empty `Raw` node; the legacy `parse` drops it entirely | Preserves "no comments in output" without a competing node kind |
 | 55 | Raw-text end tags (2026-11-04) | `<script>`/`<style>` close on an ASCII case-insensitive name followed by whitespace, `/`, or `>` | Matches browser behavior closely enough for embedded JS/CSS |
 | 56 | End-of-input recovery (2026-11-04) | Both entry points auto-close elements still open at EOF; they never panic or invent tags | Truncated files still render; every other malformed shape is an error |
-| 57 | CLI server deps (2026-11-04) | `insular-cli` `dev`/`preview` commands are gated behind a `server` feature; workspace `default-members` is the two library crates | Keeps `cargo build --release` light for contributors and consumers who only need the library; full CLI is opt-in via `--features server` |
+| 57 | CLI server deps (2026-11-04) | `insular-cli` `dev`/`gallery` commands are gated behind a `server` feature; workspace `default-members` is the two library crates | Keeps `cargo build --release` light for contributors and consumers who only need the library; full CLI is opt-in via `--features server` |
 | 58 | Milestone sequencing (2026-11-05) | M4 T4.4 (publishing) is paused; M5/M6 (0.2 codegen and parity) start now before crates are published | User decision: build the 0.2 typed-builder layer before shipping v0.1 so both render paths ship together |
 | 59 | M5/M6 codegen strategy (2026-11-05) | Generated builders embed source via `include_str!` and parse/render through the interpreter at runtime; prop names are still inferred at macro expansion time for typed setters | Guarantees byte-identical parity for all interpreter features immediately while keeping the macro dependency-free of `syn`; full static codegen can be introduced later without changing the public API |
-| 60 | `insular gallery` command (2026-11-05) | Add a dedicated `insular gallery` command alongside `insular preview`; it renders multiple preview variants per component and groups the index by directory | User-requested storybook-style test drive for the whole system; keeps `preview` unchanged for backward compatibility |
+| 60 | `insular gallery` command (2026-11-05) | `insular gallery` replaces `insular preview`; it renders multiple preview variants per component and groups the index by directory | User-requested storybook-style test drive for the whole system; `preview` is removed to avoid two overlapping commands |
+| 61 | Remove `insular preview` (2026-11-05) | Delete the `preview` command and its module; keep only `gallery` | User decision: the two commands overlap and `gallery` is the richer, storybook-style viewer |
 
 ---
 
@@ -1419,13 +1410,13 @@ If a new question appears, add it here with a recommended default and the ticket
 | The site layer and the interpreter drift | Pages rendering differently from components | One analyzer and one interpreter; site tests assert on `Site::build`, never a second render path |
 | URL mapping collisions overwrite pages | Silent data loss | Two sources mapping to one output is a build error naming both |
 | Scope creep toward a full SSG | v0.1 never ships | §2 OFF list is explicit: no Markdown, no frontmatter, no collection routes; new ideas go to §18 |
-| The dev server grows into an app framework | Bloat and support burden | `dev` serves `out/` and reloads; `preview` never executes user logic |
+| The dev server grows into an app framework | Bloat and support burden | `dev` serves `out/` and reloads; `gallery` never executes user logic |
 | Untyped props hide mistakes | Blank spots in the built HTML | Strict page/layout prop checking, the `null`-means-supplied convention, and preview props |
 | Attribute namespace collisions | Surprising output | Colon directives; reserved-name errors; HTML-tag stem rejection |
 | Extracting `mrk-html` destabilizes `mrk-pdf` | Broken releases | Migrate in one PR with the full `mrk-pdf` suite green; keep a compatibility `parse()` |
 | HTML entity normalization changes bytes | Snapshot churn | Document normalization; golden tests assert the normalized output |
 | 0.2 codegen diverges from the interpreter | Silent bugs | Parity is a release gate for 0.2, not an optional test |
-| New component files do not trigger Rust rebuilds (0.2) | Confusing dev loop | Document `cargo:rerun-if-changed`; scaffold it in 0.2; `dev`/`preview` watch files in v0.1 |
+| New component files do not trigger Rust rebuilds (0.2) | Confusing dev loop | Document `cargo:rerun-if-changed`; scaffold it in 0.2; `dev`/`gallery` watch files in v0.1 |
 
 ---
 
@@ -1516,7 +1507,7 @@ insular/
 │   │       ├── build_cmd.rs
 │   │       ├── new.rs
 │   │       ├── dev.rs
-│   │       └── preview.rs
+│   │       └── gallery.rs
 │   └── insular-macros/        # 0.2 only; not created in v0.1
 ├── examples/
 │   └── site/                  # checked-in static site (worked example, §16)
@@ -1823,7 +1814,7 @@ v0.1 excludes these. 0.2 is codegen and parity, not this list; revisit it only a
 - Minification mode.
 - Framework adapters (`axum`, `actix-web`, `rocket`).
 - Incremental / watch mode inside a running Rust app.
-- A production `serve` command; `preview` and `dev` are development tools only.
+- A production `serve` command; `gallery` and `dev` are development tools only.
 - Component vendoring: an `insular add <url>` command that downloads remote
   components into the local project once, so builds stay reproducible and
   offline. URL imports at build time are out of scope.

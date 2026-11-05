@@ -3,7 +3,7 @@
 //! This crate is the only `insular` crate that takes third-party dependencies.
 //! The heavier server dependencies (`axum`, `tokio`, `notify`, …) are optional
 //! and only enabled by the `server` feature, which powers the `dev` and
-//! `preview` subcommands.
+//! `gallery` subcommands.
 
 #![deny(missing_docs)]
 
@@ -21,8 +21,6 @@ mod diagnostic;
 mod gallery;
 mod js_view_codegen;
 mod new;
-#[cfg(feature = "server")]
-mod preview;
 
 /// The `insular` static-site generator.
 #[derive(Parser)]
@@ -77,21 +75,6 @@ enum Command {
 
     /// Serve a component gallery.
     #[cfg(feature = "server")]
-    Preview {
-        /// Directory containing components.
-        components_dir: PathBuf,
-
-        /// Port to listen on.
-        #[arg(long, default_value_t = 4001)]
-        port: u16,
-
-        /// Open the gallery in a browser.
-        #[arg(long)]
-        open: bool,
-    },
-
-    /// Serve an enhanced component gallery.
-    #[cfg(feature = "server")]
     Gallery {
         /// Directory containing components. Defaults to ./components or the current directory.
         components_dir: Option<PathBuf>,
@@ -124,12 +107,6 @@ fn main() -> ExitCode {
             let dir = dir.unwrap_or_else(|| PathBuf::from("."));
             dev::run(&dir, port, open)
         }
-        #[cfg(feature = "server")]
-        Command::Preview {
-            components_dir,
-            port,
-            open,
-        } => preview::run(&components_dir, port, open),
         #[cfg(feature = "server")]
         Command::Gallery {
             components_dir,
