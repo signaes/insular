@@ -17,7 +17,7 @@ This file is the single source of truth for what `insular` is, what was decided,
 
 **v0.2 — typed Rust builders.** A proc macro compiles the same `.html` files into typed builders that emit `mrk::Node` trees, so the components can also be rendered from inside a Rust application (an axum server, a CLI, a PDF pipeline). The interpreter and the generated code must render byte-identical output.
 
-The name is deliberate: components are **islands** of markup. Phase 2 will attach JavaScript/TypeScript logic to those islands using an Elm-style architecture (`data-island` + serialized props). v0.1 stops at composition and only reserves the island boundary.
+The name is deliberate: components are **islands** of markup. Phase 2 will attach JavaScript/TypeScript logic to those islands using an Elm-style architecture (`data-insular-island` + serialized props). v0.1 stops at composition and only reserves the island boundary.
 
 ### One-sentence pitch
 
@@ -49,7 +49,7 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 | Checking | `prop_check: "strict"` page prop validation; `file:line:col` diagnostics |
 | Tooling | `insular new`, `insular check`, `insular build`, `insular dev`, `insular gallery`, `insular test` |
 | Tests | Golden fixtures for the interpreter and for whole-site builds |
-| Islands | `:island="name"` stamps `data-island` + `data-props` JSON; no JS shipped |
+| Islands | `:island="name"` stamps `data-insular-island` + `data-insular-props` JSON; no JS shipped |
 
 ### Scope ON for 0.2 (typed builders)
 
@@ -207,7 +207,7 @@ Directive attributes are consumed at compile time and never appear in output. Va
 | `:else` | sibling of `:if`/`:else-if` | none (bare) | Renders when the preceding chain did not. |
 | `:text` | element | expression | Replaces children with the escaped stringified value. Element must have no children. Mutually exclusive with `:html`. |
 | `:html` | element | expression | Replaces children with unescaped HTML. Explicit raw escape hatch. Element must have no children. |
-| `:island` | component invocation | island name literal | Stamps `data-island="name"` and `data-props="<json>"` on every component root. Stripped from component props. |
+| `:island` | component invocation | island name literal | Stamps `data-insular-island="name"` and `data-insular-props="<json>"` on every component root. Stripped from component props. |
 
 `:if` / `:else-if` / `:else` chain rules:
 
@@ -403,13 +403,13 @@ A component file may be a complete document:
 Output:
 
 ```html
-<article class="card" data-island="user-card" data-props="{&quot;user&quot;:{&quot;id&quot;:7,&quot;name&quot;:&quot;Ada&quot;}}">
+<article class="card" data-insular-island="user-card" data-insular-props="{&quot;user&quot;:{&quot;id&quot;:7,&quot;name&quot;:&quot;Ada&quot;}}">
   <p>Hello</p>
 </article>
 ```
 
-- `data-island` is the mount selector for the JS runtime.
-- `data-props` is the **whole props bag** of that invocation, serialized as compact deterministic JSON (`BTreeMap` order).
+- `data-insular-island` is the mount selector for the JS runtime.
+- `data-insular-props` is the **whole props bag** of that invocation, serialized as compact deterministic JSON (`BTreeMap` order).
 - `mrk` escapes the attribute value on render; browsers decode it back when reading `dataset.props`.
 - `:island` takes a name literal, not an expression.
 - Optional `:island-props="expr"` to override the serialized bag is deferred.
@@ -1189,8 +1189,8 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 
 | Given | When | Then |
 |---|---|---|
-| `<card :island="user-card" user="{{ user }}">` | rendered | each root has `data-island="user-card"` |
-| the same | rendered | `data-props` decodes to `{"user":{…}}` |
+| `<card :island="user-card" user="{{ user }}">` | rendered | each root has `data-insular-island="user-card"` |
+| the same | rendered | `data-insular-props` decodes to `{"user":{…}}` |
 | `:island` on a literal `<div>` | analyzed | compile error |
 | a component with two roots and `:island` | rendered | both roots carry the attributes |
 
@@ -1248,7 +1248,7 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 
 | Given | When | Then |
 |---|---|---|
-| an island module with `init`/`update`/`view` | mounted on a `[data-island]` root | the initial view is rendered inside the root |
+| an island module with `init`/`update`/`view` | mounted on a `[data-insular-island]` root | the initial view is rendered inside the root |
 | the island's view has a button with `onclick: () => send(msg)` | the button is clicked | `update` receives the message and the view re-renders |
 | `update` returns an `IslandEvent.task` | the task resolves | the task can call `send` with a follow-up message |
 | `update` returns an `IslandEvent.emit(name, detail)` | the event runs | a `CustomEvent` with `name` and `detail` is dispatched from the island root |
@@ -1290,7 +1290,7 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | Given | When | Then |
 |---|---|---|
 | a component HTML file with a single root element, no directives, no interpolation, no child components, and no slots | the static-shell generator runs | it emits a `view(model, send)` module importing `@insular/runtime` |
-| the generated view is mounted on a server-rendered `[data-island]` root | the initial model matches the server props | the hydrated DOM is byte-identical to the server render (no patches applied) |
+| the generated view is mounted on a server-rendered `[data-insular-island]` root | the initial model matches the server props | the hydrated DOM is byte-identical to the server render (no patches applied) |
 | a component contains directives, interpolation, child components, slots, fragments, or multiple roots | the static-shell generator sees it | it reports an unsupported-feature error instead of emitting incorrect JS |
 
 ### 9.11 JS directive-aware codegen (M8.3)
@@ -1302,7 +1302,7 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | a component uses `:html="expr"` | the generator runs | the emitted JS emits `raw(get(model, ...))` |
 | a component uses `:if="expr"`, `:else-if="expr"`, `:else` chains | the generator runs | the emitted JS uses `truthy(get(model, ...))` ternary chains |
 | a component uses `:each="item in expr"` | the generator runs | the emitted JS maps over the list and scopes the binding |
-| the generated view is mounted on a server-rendered `[data-island]` root | the model matches the server props | the hydrated DOM matches the server-rendered bytes for every directive fixture |
+| the generated view is mounted on a server-rendered `[data-insular-island]` root | the model matches the server props | the hydrated DOM matches the server-rendered bytes for every directive fixture |
 
 ---
 
@@ -1405,7 +1405,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 15 | Escaping | Escape by default; `:html` for raw | Safety |
 | 16 | Whitespace | Preserve source | Predictable snapshots |
 | 17 | Assets | `static/` copied verbatim; no bundling, hashing, or manifest | Ship a site without owning the asset pipeline |
-| 18 | Islands | `:island="name"` → `data-island` + JSON `data-props` | Phase-2 bridge without rewriting |
+| 18 | Islands | `:island="name"` → `data-insular-island` + JSON `data-insular-props` | Phase-2 bridge without rewriting |
 | 19 | Dev server | `insular dev` for sites; `insular gallery` for the component gallery | Two distinct jobs, one binary |
 | 20 | Crate layout | ~~Workspace: `insular`, `insular-macros`, `insular-cli`~~ superseded by 34 | Clean boundaries |
 | 21 | Dependencies | No third-party deps in `insular-core`, `insular`, or `mrk-html` (`mrk-html` uses first-party `mrk` only); `proc-macro2`/`quote` in macros (0.2); free in CLI | Supply-chain discipline |
@@ -1461,7 +1461,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 71 | Salt name and role (2026-11-05) | Lightweight client-only interactivity layer alongside islands; named "salt" | User-requested architecture round |
 | 72 | Salt runtime packaging (2026-11-05) | Standalone `salt.js`; does not import the island runtime; only loaded on pages that use salt | Keeps salt-only pages lean and avoids coupling |
 | 73 | Salt attribute namespace (2026-11-05) | All insular-emitted data attributes use `data-insular-*` prefix: `data-insular-island`, `data-insular-props`, `data-insular-salt-*` | Inspectability and future devtools |
-| 74 | Island attribute rename (2026-11-05) | `data-island` → `data-insular-island`, `data-props` → `data-insular-props` | Namespace consistency with salt |
+| 74 | Island attribute rename (2026-11-05) | `data-insular-island` → `data-insular-island`, `data-insular-props` → `data-insular-props` | Namespace consistency with salt |
 | 75 | Salt syntax (2026-11-05) | `@event.modifier[filter1, filter2]="action(arg)"`; modifiers after event, filters always arrays, brackets optional, function-call actions | Familiar, compact, single parser |
 | 76 | Salt built-in actions v1 (2026-11-05) | `toggle`, `show`, `hide`, `add-class`, `remove-class`, `send` | Enough for common interactions without scope creep |
 | 77 | Salt modifiers v1 (2026-11-05) | `.prevent-default`, `.stop-propagation`, `.stop-immediate-propagation` | Common event control |
@@ -2029,7 +2029,7 @@ All insular-emitted data attributes use the `data-insular-*` prefix:
 - `:island` emits `data-insular-island` and `data-insular-props`.
 - Salt emits `data-insular-salt-<event>`.
 
-This replaces the earlier `data-island` / `data-props` names.
+This replaces the earlier `data-insular-island` / `data-insular-props` names.
 
 ### 19.4 Syntax
 

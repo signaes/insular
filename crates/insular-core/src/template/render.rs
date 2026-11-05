@@ -683,8 +683,8 @@ fn apply_island(nodes: &mut [mrk::Node], name: &str, props: &BTreeMap<String, Va
 
     for node in nodes {
         if let mrk::Node::Element(el) = node {
-            set_attribute(el, "data-island", Some(name.to_string()));
-            set_attribute(el, "data-props", Some(json.clone()));
+            set_attribute(el, "data-insular-island", Some(name.to_string()));
+            set_attribute(el, "data-insular-props", Some(json.clone()));
         }
     }
 }
@@ -1031,8 +1031,8 @@ mod tests {
 
         let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
         eprintln!("{output}");
-        assert!(output.contains("data-island=\"user-card\""));
-        assert!(output.contains("data-props="));
+        assert!(output.contains("data-insular-island=\"user-card\""));
+        assert!(output.contains("data-insular-props="));
         assert!(output.contains("title"));
         let _ = std::fs::remove_dir_all(&dir);
     }

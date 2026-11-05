@@ -415,7 +415,7 @@ async fn island_asset_handler(
 /// Render one variant section, including its name, props summary, and output.
 ///
 /// When `self_island` is provided, the rendered preview is wrapped in a
-/// `data-island` container so the client-side runtime can hydrate it.
+/// `data-insular-island` container so the client-side runtime can hydrate it.
 fn render_variant_section(
     template: &Template,
     name: Option<String>,
@@ -434,7 +434,9 @@ fn render_variant_section(
     let preview = match self_island {
         Some(island) => {
             let props_json = insular_core::json::encode(&Value::Map(props.clone()));
-            format!("<div data-island=\"{island}\" data-props='{props_json}'>{rendered}</div>")
+            format!(
+                "<div data-insular-island=\"{island}\" data-insular-props='{props_json}'>{rendered}</div>"
+            )
         }
         None => rendered,
     };
@@ -1025,8 +1027,8 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let text = String::from_utf8(body.to_vec()).unwrap();
 
-        assert!(text.contains(r#"<div data-island="button""#));
-        assert!(text.contains(r#"data-props='{"label":"click"}'"#));
+        assert!(text.contains(r#"<div data-insular-island="button""#));
+        assert!(text.contains(r#"data-insular-props='{"label":"click"}'"#));
         assert!(text.contains(r#"src="/__gallery_islands/button.js""#));
         assert!(text.contains(r#"mountAll(document, document, "/__gallery_islands/")"#));
 

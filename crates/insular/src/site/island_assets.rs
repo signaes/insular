@@ -76,10 +76,10 @@ fn collect_island_defs_from_node(node: &Node, out: &mut BTreeMap<String, Rc<Comp
     }
 }
 
-/// Scan rendered HTML for `data-island="name"` attributes.
+/// Scan rendered HTML for `data-insular-island="name"` attributes.
 pub fn collect_island_names(html: &str) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    let prefix = "data-island=\"";
+    let prefix = "data-insular-island=\"";
     let mut start = 0;
 
     while let Some(pos) = html[start..].find(prefix) {
@@ -190,7 +190,8 @@ mod tests {
 
     #[test]
     fn collect_island_names_finds_attributes() {
-        let html = r#"<div data-island="cart"><span data-island="user"></span></div>"#;
+        let html =
+            r#"<div data-insular-island="cart"><span data-insular-island="user"></span></div>"#;
         let names = collect_island_names(html);
 
         assert_eq!(names.len(), 2);

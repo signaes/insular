@@ -123,8 +123,8 @@ interface IslandState<Model, Msg> {
  * Mount an island onto a DOM root.
  *
  * @param module - Island module to mount.
- * @param root - DOM element with `data-island`.
- * @param props - Props deserialized from `data-props`.
+ * @param root - DOM element with `data-insular-island`.
+ * @param props - Props deserialized from `data-insular-props`.
  * @param doc - Document to use for DOM creation.
  */
 export function createIsland<Props, Model, Msg>(
@@ -275,7 +275,7 @@ function runIslandEvent<Msg>(
 }
 
 /**
- * Scan a document and mount every `[data-island]` root.
+ * Scan a document and mount every `[data-insular-island]` root.
  *
  * @param scope - Parent node to scan.
  * @param doc - Document to use for queries.
@@ -286,14 +286,14 @@ export async function mountAll(
   doc: Document = document,
   base: string = "/islands/",
 ): Promise<void> {
-  for (const root of scope.querySelectorAll("[data-island]")) {
-    const name = root.getAttribute("data-island");
+  for (const root of scope.querySelectorAll("[data-insular-island]")) {
+    const name = root.getAttribute("data-insular-island");
 
     if (!name) {
       continue;
     }
 
-    const propsJson = root.getAttribute("data-props");
+    const propsJson = root.getAttribute("data-insular-props");
     const props = propsJson ? JSON.parse(propsJson) : {};
 
     const mod = await import(/* @vite-ignore */ `${base}${name}.js`);
