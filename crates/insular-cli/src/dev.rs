@@ -107,9 +107,10 @@ async fn initial_build(state: &Arc<RwLock<DevState>>) -> Result<(), String> {
     match build(&dir, &out).await {
         Ok(report) => {
             println!(
-                "Built {} page(s), {} asset(s) → {}",
+                "Built {} page(s), {} asset(s), {} island(s) → {}",
                 report.pages,
                 report.assets,
+                report.islands,
                 report.out.display()
             );
             Ok(())

@@ -7,8 +7,6 @@
 //! `<template>` fragments, and multiple roots remain unsupported and produce
 //! clear errors.
 
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 use std::fmt::Write;
 

@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M4 T4.4 paused; M5/M6 done; M8.1–M8.3 done; `insular gallery` added.
-**Date:** 2026-11-05 (revision 6 — directive-aware view codegen complete; gallery command added).
-**Current milestone:** M8 complete — JS runtime, static-shell codegen, and directive-aware view codegen are done.
+**Status:** M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` added.
+**Date:** 2026-11-05 (revision 7 — island asset pipeline complete).
+**Current milestone:** M8 complete — JS runtime, view codegen, and build-time island asset pipeline are done.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -392,7 +392,7 @@ A component file may be a complete document:
 - Imports may be direct children of `<head>`; the line is removed from output and the component resolves normally.
 - In a site, a page or layout may be a full document too. A full-document page cannot be wrapped in a layout (§7.5).
 
-### 4.11 Islands (stub only)
+### 4.11 Islands
 
 ```html
 <card :island="user-card" user="{{ user }}">
@@ -408,12 +408,12 @@ Output:
 </article>
 ```
 
-- `data-island` is the mount selector for phase 2.
+- `data-island` is the mount selector for the JS runtime.
 - `data-props` is the **whole props bag** of that invocation, serialized as compact deterministic JSON (`BTreeMap` order).
 - `mrk` escapes the attribute value on render; browsers decode it back when reading `dataset.props`.
-- No JavaScript is emitted or shipped in v0.1.
 - `:island` takes a name literal, not an expression.
 - Optional `:island-props="expr"` to override the serialized bag is deferred.
+- In M8.4, a site build emits `out/islands/<name>.view.js` from the invoked component's template and copies optional `<component>.js`/`css` siblings to `out/islands/<name>.js`/`css`.
 
 ### 4.12 Reserved names and escape hatches
 
@@ -1269,7 +1269,9 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | Given | When | Then |
 |---|---|---|
 | a page uses `<cart :island="cart">` and `components/cart/cart.{html,js,css}` exist | `insular build` runs | `out/islands/cart.{view.js,js,css}` exist and the page links to the CSS and JS |
+| a page uses `<card :island="user-card">` and `components/card.{html,js,css}` exist | `insular build` runs | `out/islands/user-card.{view.js,js,css}` are emitted from the `card` component |
 | a page uses a non-island component | `insular build` runs | no `out/islands/` files are created for that component |
+| a page uses any island | `insular build` runs | `out/islands/` contains the embedded runtime modules (`runtime.js`, `vdom.js`, `expr.js`, `diffpatch.js`, `island.js`) |
 | an island template contains unsupported JS codegen features | `insular build` runs | the build reports a diagnostic and writes nothing |
 
 ### 9.10 JS view codegen (M8.2)
@@ -1362,7 +1364,7 @@ Status: **done** (2026-11-04).
 | M8.1 — JS runtime | `@insular/runtime` package: mount, update, view, events, tasks, listeners | Done |
 | M8.2 — Static-shell view codegen | Rust codegen that emits a static `view(model, send)` ESM module from a component template | Done |
 | M8.3 — Directive-aware view codegen | `:if`, `:else-if`/`:else`, `:each`, `:text`, `:html`, `{{ }}` in generated views | Done |
-| M8.4 — Island asset pipeline | Build emits `out/islands/<name>.{view.js,js,css}` and injects `<link>`/`<script>` tags for pages that use `:island="<name>"` | Not started |
+| M8.4 — Island asset pipeline | Build emits `out/islands/<name>.{view.js,js,css}` and injects `<link>`/`<script>` tags for pages that use `:island="<name>"` | Done |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
@@ -1438,6 +1440,8 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 62 | Directory components (2026-11-05) | Components may be `components/<name>.html` or `components/<name>/<name>.html`; flat files take precedence | Co-locate HTML, CSS, and JS behavior per component without breaking existing flat components |
 | 63 | Generated island view (2026-11-05) | The HTML template is the source of truth; the build generates `out/islands/<name>.view.js` from it | Avoid checking generated view code into source; match the server render exactly |
 | 64 | Island asset layout (2026-11-05) | User-written island module and styles live next to the component as `<name>.js` and `<name>.css`; build copies them to `out/islands/` | Clear, predictable convention for island behavior and styles |
+| 65 | Island name vs. component name (2026-11-05) | `:island="<name>"` is an arbitrary island label; `out/islands/<name>.{view.js,js,css}` are named after the island, but the JS/CSS source files are the invoked component's own siblings (e.g., `<card :island="user-card">` uses `components/card.{js,css}`) | Keeps the worked example from v0.1 (`<card :island="user-card">`) valid while still emitting a single set of assets per island boundary |
+| 66 | Embedded JS runtime (2026-11-05) | The TypeScript runtime is transpiled into `js/runtime/dist/`, checked in, and embedded into `insular` with `include_str!` so `insular build` has no runtime dependency on Deno/Node | Reproducible builds and no install-time dependency for CLI users; `deno task build` regenerates `dist/` when the TypeScript source changes |
 
 ---
 
@@ -1643,7 +1647,7 @@ insular = { path = "crates/insular", version = "0.1.0" }
 </template>
 
 <h1>{{ title }}</h1>
-<card :each="(user, i) in users" :island="user-card" user="{{ user }}">
+<card :each="(user, i) in users" user="{{ user }}">
   <p>Member #{{ i }}</p>
   <template slot="footer">
     <a href="/users/{{ user.id }}">Profile</a>
@@ -1760,7 +1764,7 @@ examples/site/dist/
     </nav>
     <main>
       <h1>Home</h1>
-      <article class="card" data-island="user-card" data-props="{&quot;user&quot;:{&quot;avatar_url&quot;:&quot;/a.png&quot;,&quot;id&quot;:7,&quot;name&quot;:&quot;Ada&quot;}}">
+      <article class="card">
         <header class="card__header">
           <img class="avatar" src="/a.png" alt="Ada" width="32" height="32">
           <h2 class="card__title">Ada</h2>
@@ -1771,7 +1775,7 @@ examples/site/dist/
         <footer class="card__footer">
           <a href="/users/7">Profile</a>
         </footer>
-      </article><article class="card" data-island="user-card" data-props="{…Grace…}">
+      </article><article class="card">
         <!-- same shape for Grace -->
       </article>
     </main>
@@ -1823,12 +1827,13 @@ Current status:
 - [x] M8.1 — JS runtime.
 - [x] M8.2 — static-shell JS view codegen.
 - [x] M8.3 — directive-aware JS view codegen.
+- [x] M8.4 — island asset pipeline.
 - [x] `insular gallery` command and `examples/gallery`.
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M4 T4.4 is paused; M8 is done; `insular gallery` is complete.
+2. **Check the current milestone** in section 10 and `git log`. M4 T4.4 is paused; M8 (including M8.4 asset pipeline) is done; `insular gallery` is complete.
 3. **Run the checks** that apply:
 
    ```sh

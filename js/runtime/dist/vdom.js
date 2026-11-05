@@ -1,0 +1,105 @@
+/**
+ * Virtual DOM types and constructors.
+ *
+ * @module
+ */
+/** A virtual node: an element, a text node, raw HTML, or nothing. */ export function h(tag, props = {}, children = []) {
+  return {
+    kind: "element",
+    tag,
+    props,
+    children: normalizeChildren(children),
+    key: props.key
+  };
+}
+/**
+ * Create a text virtual node.
+ *
+ * @param value - Value to render as escaped text.
+ */
+export function text(value) {
+  return {
+    kind: "text",
+    value: stringify(value)
+  };
+}
+/**
+ * Create a raw-HTML virtual node.
+ *
+ * @param html - HTML string rendered without escaping.
+ */
+export function raw(html) {
+  return {
+    kind: "raw",
+    html: String(html ?? "")
+  };
+}
+function normalizeChildren(children) {
+  if (children == null) {
+    return [];
+  }
+  if (!Array.isArray(children)) {
+    return [
+      toVNode(children)
+    ];
+  }
+  const result = [];
+  for (const child of children){
+    if (child == null) {
+      continue;
+    }
+    if (Array.isArray(child)) {
+      result.push(...normalizeChildren(child));
+    } else {
+      result.push(toVNode(child));
+    }
+  }
+  return result;
+}
+function toVNode(child) {
+  if (typeof child === "object" && child != null) {
+    return child;
+  }
+  return text(child);
+}
+/**
+ * Concatenate any number of values into a single string, treating `null` and
+ * `undefined` as empty strings. Used by generated views for text and attribute
+ * interpolation.
+ *
+ * @param values - Values to concatenate.
+ */
+export function concat(...values) {
+  return values.map(stringify).join("");
+}
+/**
+ * Convert a value to an HTML attribute value matching the insular server-side
+ * semantics.
+ *
+ * - `true` becomes a bare attribute.
+ * - `false` and `null` are omitted (returned as `null`).
+ * - Everything else is stringified.
+ *
+ * @param value - Value to convert.
+ */
+export function attrValue(value) {
+  if (value === true) {
+    return true;
+  }
+  if (value === false || value == null) {
+    return null;
+  }
+  return stringify(value);
+}
+function stringify(value) {
+  if (value == null) {
+    return "";
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return JSON.stringify(value);
+}

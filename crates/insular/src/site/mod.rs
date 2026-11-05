@@ -2,8 +2,10 @@
 //! assets, then checks or builds the site.
 
 pub mod build;
+pub mod components;
 pub mod config;
 pub mod index;
+pub mod js_view_codegen;
 pub mod props;
 
 pub use crate::site::build::{BuildOptions, BuildReport, Site, SiteError};

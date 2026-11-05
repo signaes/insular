@@ -1,4 +1,4 @@
-//! Shared component discovery for CLI commands.
+//! Component discovery for site builds and the component gallery.
 //!
 //! Components may be flat files (`components/button.html`) or directories
 //! (`components/button/button.html`). Flat files take precedence when both
@@ -103,7 +103,6 @@ fn component_name(path: &Path) -> Option<String> {
 }
 
 /// Return the component path relative to `root`, using `/` separators.
-#[cfg(feature = "server")]
 pub fn relative_path(root: &Path, html_path: &Path) -> Option<String> {
     let relative = html_path.strip_prefix(root).unwrap_or(html_path);
     Some(
@@ -116,7 +115,6 @@ pub fn relative_path(root: &Path, html_path: &Path) -> Option<String> {
 }
 
 /// Return the directory group for a relative component path.
-#[cfg(feature = "server")]
 pub fn component_group(relative: &str) -> String {
     match relative.rfind('/') {
         Some(idx) => relative[..idx].to_string(),
@@ -128,7 +126,6 @@ pub fn component_group(relative: &str) -> String {
 ///
 /// `<stem>.preview.json` becomes the default variant; `<stem>.preview.<name>.json`
 /// becomes a named variant. Variants are sorted so the default variant is first.
-#[cfg(feature = "server")]
 pub fn list_preview_variants(html_path: &Path) -> Vec<Variant> {
     let Some(stem) = html_path.file_stem().and_then(|s| s.to_str()) else {
         return Vec::new();
@@ -174,7 +171,6 @@ pub fn list_preview_variants(html_path: &Path) -> Vec<Variant> {
 }
 
 /// Load props from a preview JSON file, returning empty props on any error.
-#[cfg(feature = "server")]
 fn load_props(path: &Path) -> insular_core::Props {
     match std::fs::read_to_string(path) {
         Ok(source) => match insular_core::json::decode(&source) {
@@ -187,7 +183,6 @@ fn load_props(path: &Path) -> insular_core::Props {
 
 /// A single preview variation of a component.
 #[derive(Debug, Clone)]
-#[cfg(feature = "server")]
 pub struct Variant {
     /// `None` for the default `<stem>.preview.json`; otherwise the name suffix.
     pub name: Option<String>,
@@ -289,7 +284,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "server")]
     fn groups_nested_components() {
         let dir = temp_dir();
         write_file(&dir.join("feedback/alert.html"), "<div>Alert</div>");
@@ -302,7 +296,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "server")]
     fn list_preview_variants_finds_default_and_named() {
         let dir = temp_dir();
         let html = dir.join("button.html");

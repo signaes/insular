@@ -14,13 +14,11 @@ use clap::{Parser, Subcommand};
 
 mod build_cmd;
 mod check;
-mod components;
 #[cfg(feature = "server")]
 mod dev;
 mod diagnostic;
 #[cfg(feature = "server")]
 mod gallery;
-mod js_view_codegen;
 mod new;
 
 /// The `insular` static-site generator.

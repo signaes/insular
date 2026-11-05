@@ -42,7 +42,7 @@ fn check_site(dir: &Path) -> ExitCode {
 }
 
 fn check_component_tree(dir: &Path) -> ExitCode {
-    let entries = crate::components::discover(dir);
+    let entries = insular::site::components::discover(dir);
     if entries.is_empty() {
         eprintln!(
             "error: no site detected and no components found in `{}`",

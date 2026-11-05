@@ -22,9 +22,10 @@ pub fn run(dir: &Path, out: Option<std::path::PathBuf>, clean: bool) -> ExitCode
     match site.build(&options) {
         Ok(report) => {
             println!(
-                "Built {} page(s), {} asset(s) → {}",
+                "Built {} page(s), {} asset(s), {} island(s) → {}",
                 report.pages,
                 report.assets,
+                report.islands,
                 report.out.display()
             );
             ExitCode::SUCCESS

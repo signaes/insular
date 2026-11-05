@@ -76,6 +76,11 @@ impl Template {
         render::render(&self.analyzed, props, &analyzed_slots)
     }
 
+    /// Access the analyzed AST.
+    pub fn analyzed(&self) -> &ast::Template {
+        &self.analyzed
+    }
+
     /// Inferred prop names, in first-appearance order.
     pub fn props(&self) -> &[String] {
         &self.analyzed.props

@@ -5,7 +5,7 @@
 </template>
 
 <h1>{{ title }}</h1>
-<card :each="(user, i) in users" :island="user-card" user="{{ user }}">
+<card :each="(user, i) in users" user="{{ user }}">
   <p>Member #{{ i }}</p>
   <template slot="footer">
     <a href="/users/{{ user.id }}">Profile</a>

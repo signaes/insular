@@ -31,7 +31,7 @@ enum GalleryEvent {
     Reload,
 }
 
-type ComponentEntry = crate::components::ComponentEntry;
+use insular::site::components::ComponentEntry;
 
 /// Run `insular gallery` against a components directory.
 pub fn run(dir: &Path, port: u16, open: bool) -> ExitCode {
@@ -150,7 +150,7 @@ async fn sse_handler(
 
 /// Render the gallery index page listing all components grouped by directory.
 async fn index_handler(State(dir): State<Arc<PathBuf>>) -> Response<Body> {
-    let components = crate::components::discover(&dir);
+    let components = insular::site::components::discover(&dir);
     let grouped = group_components(&dir, &components);
 
     let mut html = String::from(
@@ -169,7 +169,7 @@ async fn index_handler(State(dir): State<Arc<PathBuf>>) -> Response<Body> {
                 html_escape(&group)
             ));
             for component in items {
-                let relative = crate::components::relative_path(&dir, &component.html_path)
+                let relative = insular::site::components::relative_path(&dir, &component.html_path)
                     .unwrap_or_default();
                 let url = format!("/component/{relative}");
                 let raw_url = format!("/raw/{relative}");
@@ -205,15 +205,16 @@ async fn component_handler(
         return not_found_response();
     }
 
-    let variants = crate::components::list_preview_variants(&file_path);
+    let variants = insular::site::components::list_preview_variants(&file_path);
     let relative = path.replace('\\', "/");
-    let group = crate::components::component_group(&relative);
+    let group = insular::site::components::component_group(&relative);
 
     let css_path = file_path.with_extension("css");
     let css_link = if css_path.is_file() {
         format!(
             "<link rel=\"stylesheet\" href=\"/css/{relative}\">\n",
-            relative = crate::components::relative_path(&dir, &css_path).unwrap_or_default()
+            relative =
+                insular::site::components::relative_path(&dir, &css_path).unwrap_or_default()
         )
     } else {
         String::new()
@@ -355,9 +356,9 @@ pub(crate) fn group_components(
 ) -> BTreeMap<String, Vec<ComponentEntry>> {
     let mut grouped: BTreeMap<String, Vec<ComponentEntry>> = BTreeMap::new();
     for component in components {
-        let relative =
-            crate::components::relative_path(root, &component.html_path).unwrap_or_default();
-        let group = crate::components::component_group(&relative);
+        let relative = insular::site::components::relative_path(root, &component.html_path)
+            .unwrap_or_default();
+        let group = insular::site::components::component_group(&relative);
         grouped.entry(group).or_default().push(component.clone());
     }
     grouped
@@ -487,7 +488,7 @@ mod tests {
         write_file(&dir.join("b.html"), "<p>b</p>");
         write_file(&dir.join("feedback/alert.html"), "<p>alert</p>");
 
-        let components = crate::components::discover(&dir);
+        let components = insular::site::components::discover(&dir);
         assert_eq!(components.len(), 3);
 
         let grouped = group_components(&dir, &components);
@@ -499,12 +500,15 @@ mod tests {
 
     #[test]
     fn component_group_extracts_directory() {
-        assert_eq!(crate::components::component_group("card.html"), "");
+        assert_eq!(insular::site::components::component_group("card.html"), "");
         assert_eq!(
-            crate::components::component_group("feedback/alert.html"),
+            insular::site::components::component_group("feedback/alert.html"),
             "feedback"
         );
-        assert_eq!(crate::components::component_group("a/b/c.html"), "a/b");
+        assert_eq!(
+            insular::site::components::component_group("a/b/c.html"),
+            "a/b"
+        );
     }
 
     #[test]
@@ -522,7 +526,7 @@ mod tests {
             r#"{"label":"disabled"}"#,
         );
 
-        let variants = crate::components::list_preview_variants(&component);
+        let variants = insular::site::components::list_preview_variants(&component);
         assert_eq!(variants.len(), 3);
         assert!(variants[0].name.is_none());
         assert_eq!(variants[1].name.as_deref(), Some("disabled"));
