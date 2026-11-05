@@ -248,18 +248,6 @@ fn render_element(
         }
     }
 
-    if let Some(Directive::Text(expr)) = el
-        .directives
-        .iter()
-        .find(|d| matches!(d, Directive::Text(_)))
-    {
-        let mut element = build_element_with_locals(el, props, slots, locals);
-        element.children = vec![mrk::Node::Text(
-            eval_expr(expr, props, locals).to_text().into(),
-        )];
-        return Some(mrk::Node::Element(element));
-    }
-
     if let Some(Directive::Html(expr)) = el
         .directives
         .iter()
@@ -418,18 +406,6 @@ fn render_each_item(
         if !eval_expr(expr, props, locals).is_truthy() {
             return None;
         }
-    }
-
-    if let Some(Directive::Text(expr)) = el
-        .directives
-        .iter()
-        .find(|d| matches!(d, Directive::Text(_)))
-    {
-        let mut element = build_element_with_locals(el, props, slots, locals);
-        element.children = vec![mrk::Node::Text(
-            eval_expr(expr, props, locals).to_text().into(),
-        )];
-        return Some(mrk::Node::Element(element));
     }
 
     if let Some(Directive::Html(expr)) = el
@@ -739,16 +715,6 @@ mod tests {
         assert_eq!(
             render_with_props("<div :html=\"fragment\"></div>", props),
             "<div><b>x</b></div>"
-        );
-    }
-
-    #[test]
-    fn text_directive_escapes_its_value() {
-        let mut props = BTreeMap::new();
-        props.insert("name".to_string(), Value::from("<b>"));
-        assert_eq!(
-            render_with_props("<p :text=\"name\"></p>", props),
-            "<p>&lt;b&gt;</p>"
         );
     }
 

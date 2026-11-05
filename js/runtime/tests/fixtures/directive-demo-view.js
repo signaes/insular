@@ -21,7 +21,7 @@ import {
 export default function view(model, send) {
   return h("div", { class: "demo" }, [
       truthy(get(model, "show")) ? h("p", {}, "visible") : null,
-      h("ul", {}, toList(get(model, "items")).map((item, _i) => h("li", {}, text(get(item, "name"))))),
-      h("span", {}, text(get(model, "count"))),
+      h("ul", {}, toList(get(model, "items")).map((item, _i) => h("li", {}, concat(get(item, "name"))))),
+      h("span", {}, concat(get(model, "count"))),
     ]);
 }

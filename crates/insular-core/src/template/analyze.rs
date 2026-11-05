@@ -334,10 +334,7 @@ impl<'a> Analyzer<'a> {
 
                 for directive in &el.directives {
                     match directive {
-                        Directive::If(expr)
-                        | Directive::ElseIf(expr)
-                        | Directive::Text(expr)
-                        | Directive::Html(expr) => {
+                        Directive::If(expr) | Directive::ElseIf(expr) | Directive::Html(expr) => {
                             self.collect_expr_roots(expr, seen, names, locals);
                         }
                         Directive::Each {
@@ -374,10 +371,7 @@ impl<'a> Analyzer<'a> {
 
                 for directive in &call.directives {
                     match directive {
-                        Directive::If(expr)
-                        | Directive::ElseIf(expr)
-                        | Directive::Text(expr)
-                        | Directive::Html(expr) => {
+                        Directive::If(expr) | Directive::ElseIf(expr) | Directive::Html(expr) => {
                             self.collect_expr_roots(expr, seen, names, locals);
                         }
                         Directive::Each {
@@ -615,15 +609,6 @@ impl<'a> Analyzer<'a> {
             ));
         }
 
-        if let Some(Directive::Text(_)) =
-            directives.iter().find(|d| matches!(d, Directive::Text(_)))
-        {
-            if !el.children.is_empty() {
-                self.diagnostics
-                    .push(self.diagnostic(&el.span, "`:text` element must not have child nodes"));
-            }
-        }
-
         let children = self.analyze_children(&el.children)?;
 
         Ok(Some(Node::Element(Element {
@@ -801,7 +786,6 @@ impl<'a> Analyzer<'a> {
             "if" => self.parse_expr_directive(value, &attr.value_span, Directive::If),
             "else-if" => self.parse_expr_directive(value, &attr.value_span, Directive::ElseIf),
             "else" => Ok(Directive::Else),
-            "text" => self.parse_expr_directive(value, &attr.value_span, Directive::Text),
             "html" => self.parse_expr_directive(value, &attr.value_span, Directive::Html),
             "island" => Ok(Directive::Island(value.to_string())),
             _ => {
@@ -1120,8 +1104,8 @@ mod tests {
     }
 
     #[test]
-    fn text_with_children_is_an_error() {
-        let err = analyze("<p :text=\"x\">child</p>", Path::new("page.html")).unwrap_err();
+    fn text_directive_is_unknown() {
+        let err = analyze("<p :text=\"x\"></p>", Path::new("page.html")).unwrap_err();
         assert!(err.to_string().contains(":text"));
     }
 

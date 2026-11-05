@@ -65,19 +65,6 @@ fn html_directive() {
 }
 
 #[test]
-fn text_directive() {
-    let mut p = BTreeMap::new();
-    p.insert("name".to_string(), Value::from("<b>"));
-    let expected = interpreter_render("text-directive.html", p.clone(), &Slots::default());
-    assert_eq!(
-        ui::TextDirective::new()
-            .prop("name", Value::from("<b>"))
-            .render(),
-        expected
-    );
-}
-
-#[test]
 fn null_attr() {
     let mut p = BTreeMap::new();
     p.insert("x".to_string(), Value::Null);

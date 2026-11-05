@@ -194,7 +194,6 @@ Directive attributes are consumed at compile time and never appear in output.
 | `:else-if` | `<div :else-if="other">…</div>` | Continues an `:if` chain. |
 | `:else` | `<div :else>…</div>` | Renders when the chain did not. |
 | `:each` | `<li :each="item in items">{{ item }}</li>` | Repeats the element per list item. |
-| `:text` | `<span :text="user.name"></span>` | Replaces children with the escaped string. |
 | `:html` | `<div :html="trusted"></div>` | Replaces children with raw HTML. |
 | `:island` | `<card :island="user-card">` | Stamps `data-insular-island` and `data-insular-props` for future JS hydration. |
 

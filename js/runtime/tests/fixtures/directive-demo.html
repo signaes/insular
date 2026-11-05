@@ -1,7 +1,7 @@
 <div class="demo">
   <p :if="show">visible</p>
   <ul>
-    <li :each="item in items" :text="item.name"></li>
+    <li :each="item in items">{{ item.name }}</li>
   </ul>
-  <span :text="count"></span>
+  <span>{{ count }}</span>
 </div>

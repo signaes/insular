@@ -102,7 +102,7 @@ impl Value {
         }
     }
 
-    /// Stringify the value for text interpolation and `:text`.
+    /// Stringify the value for text interpolation.
     pub fn to_text(&self) -> String {
         match self {
             Value::Null => String::new(),

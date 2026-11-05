@@ -41,7 +41,7 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 | Authoring | `.html` pages, layouts, and components; relative imports; custom-element tags |
 | Composition | Default + named slots with fallback content, fragments, multiple roots |
 | Data | Page sidecars (`pages/about.json`), `data/*.json`, `site` config object, untyped `Value` tree |
-| Directives | `:each`, `:if`, `:else-if`, `:else`, `:text`, `:html`, `:island` |
+| Directives | `:each`, `:if`, `:else-if`, `:else`, `:html`, `:island` |
 | Interpolation | `{{ expr }}` in text and attribute values |
 | Layouts | `layouts/<name>.html` wrapping page content through slots |
 | Output | A static site: HTML pages, pretty URLs, verbatim `static/` assets |
@@ -105,7 +105,7 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 | **Invocation** | Using an imported component as a tag: `<card title="Hi">…</card>`. |
 | **Prop** | A named value passed to a component. Untyped `Value` at runtime. |
 | **Slot** | A hole in a component filled by the caller: `<slot>` (default) or `<slot name="footer">`. |
-| **Directive** | A colon-prefixed attribute consumed at compile time (`:each`, `:if`, `:text`, `:html`, `:island`). |
+| **Directive** | A colon-prefixed attribute consumed at compile time (`:each`, `:if`, `:html`, `:island`). |
 | **Interpolation** | `{{ expr }}` inside text or an attribute value. |
 | **Island** | A component boundary reserved for future JS/TS hydration. |
 | **Interpreter** | Runtime parser/renderer used by builds, dev, gallery, and tests. In 0.2 it must match codegen output. |
@@ -205,7 +205,6 @@ Directive attributes are consumed at compile time and never appear in output. Va
 | `:if` | element or `<template>` | expression | Renders the element only when the value is truthy. |
 | `:else-if` | sibling of `:if`/`:else-if` | expression | Continues an adjacency chain. |
 | `:else` | sibling of `:if`/`:else-if` | none (bare) | Renders when the preceding chain did not. |
-| `:text` | element | expression | Replaces children with the escaped stringified value. Element must have no children. Mutually exclusive with `:html`. |
 | `:html` | element | expression | Replaces children with unescaped HTML. Explicit raw escape hatch. Element must have no children. |
 | `:island` | component invocation | island name literal | Stamps `data-insular-island="name"` and `data-insular-props="<json>"` on every component root. Stripped from component props. |
 
@@ -220,9 +219,8 @@ Directive validation matrix (compile-time errors):
 
 | Situation | Result |
 |---|---|
-| `:text` and `:html` on the same element | error |
-| `:text`/`:html` with child nodes | error |
-| `:text`/`:html` on `<template>` | error |
+| `:html` with child nodes | error |
+| `:html` on `<template>` | error |
 | `:each` value missing `in` | error |
 | `:each` binding shadows an existing binding | allowed; inner scope wins |
 | `:island` on a literal HTML element | error |
@@ -268,7 +266,7 @@ Truthiness (used by `:if`):
 
 Equality: same-type values compare normally; `Int` and `Float` compare numerically when both are numbers; different types are never equal.
 
-Stringification (`:text`, `{{ }}` in text):
+Stringification (`{{ }}` in text):
 
 | Value | Output |
 |---|---|
@@ -1157,9 +1155,9 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `:if="false"` | rendered | the element is absent |
 | `:if` / `:else-if` / `:else` chain | the first condition is false and the second true | only the `:else-if` branch renders |
 | `:else` without a preceding `:if` | analyzed | compile error |
-| `:text="user.name"` | `user.name` is `<b>` | output is `&lt;b&gt;` |
+| `{{ user.name }}` in text | `user.name` is `<b>` | output is `&lt;b&gt;` |
 | `:html="fragment"` | `fragment` is `<b>x</b>` | output is `<b>x</b>` |
-| `:text` and child nodes | analyzed | compile error |
+| `:html` with child nodes | analyzed | compile error |
 | unknown `:nope` attribute | analyzed | compile error |
 
 ### 9.4 Props and forwarding
@@ -1298,7 +1296,6 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | Given | When | Then |
 |---|---|---|
 | a component uses `{{ expr }}` in text or attributes | the generator runs | the emitted JS evaluates the expression with `get(model, ...)` and escapes the result |
-| a component uses `:text="expr"` | the generator runs | the emitted JS emits `text(get(model, ...))` |
 | a component uses `:html="expr"` | the generator runs | the emitted JS emits `raw(get(model, ...))` |
 | a component uses `:if="expr"`, `:else-if="expr"`, `:else` chains | the generator runs | the emitted JS uses `truthy(get(model, ...))` ternary chains |
 | a component uses `:each="item in expr"` | the generator runs | the emitted JS maps over the list and scopes the binding |
@@ -1375,7 +1372,7 @@ Status: **done** (2026-11-04).
 | M7 — Release | `insular` 0.2 with optional `macros` feature; publish `insular-macros` | Not started |
 | M8.1 — JS runtime | `@insular/runtime` package: mount, update, view, events, tasks, listeners | Done |
 | M8.2 — Static-shell view codegen | Rust codegen that emits a static `view(model, send)` ESM module from a component template | Done |
-| M8.3 — Directive-aware view codegen | `:if`, `:else-if`/`:else`, `:each`, `:text`, `:html`, `{{ }}` in generated views | Done |
+| M8.3 — Directive-aware view codegen | `:if`, `:else-if`/`:else`, `:each`, `:html`, `{{ }}` in generated views | Done |
 | M8.4 — Island asset pipeline | Build emits `out/islands/<name>.{view.js,js,css}` and injects `<link>`/`<script>` tags for pages that use `:island="<name>"` | Done |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
@@ -1414,7 +1411,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 24 | MSRV | 1.88, edition 2024 | Matches ecosystem |
 | 25 | License | MIT | Matches ecosystem |
 | 26 | Public target | Published crates with docs and semver | Maintained library |
-| 27 | Directive namespace | Colon-prefixed (`:text`) | Unambiguous, greppable as template syntax |
+| 27 | Directive namespace | Colon-prefixed (`:html`) | Unambiguous, greppable as template syntax |
 | 28 | `:each` syntax | Vue-style `in`, optional `(item, index)` | User's choice |
 | 29 | Prop inference (0.2) | Scan expressions; emit setters; exclude `each` bindings | DX without declarations |
 | 30 | Missing attribute values | Null/false omit; true is bare | Correct HTML semantics |
@@ -1954,8 +1951,8 @@ v0.1 excludes these. 0.2 is codegen and parity, not this list; revisit it only a
 <li :each="item in items">{{ item }}</li>
 <li :each="(item, i) in items">{{ i }}: {{ item }}</li>
 
-<!-- text and raw html -->
-<span :text="user.name"></span>
+<!-- text interpolation and raw html -->
+<span>{{ user.name }}</span>
 <div :html="trusted_fragment"></div>
 
 <!-- component invocation -->
@@ -1988,7 +1985,7 @@ error: pages/card.html:12:9: unknown directive `:nope`
 12 |   <div :nope="x">…</div>
    |          ^^^^
    |
-   = hint: directives are `:each`, `:if`, `:else-if`, `:else`, `:text`, `:html`, `:island`
+   = hint: directives are `:each`, `:if`, `:else-if`, `:else`, `:html`, `:island`
 ```
 
 - The `file:line:col` is relative to the site root and always present.

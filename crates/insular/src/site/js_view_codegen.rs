@@ -3,9 +3,8 @@
 //!
 //! M8.3 supports a single root element with literal tags, static and
 //! interpolated attributes/text, and the directives `:if`, `:else-if`,
-//! `:else`, `:each`, `:text`, and `:html`. Child components, slots,
-//! `<template>` fragments, and multiple roots remain unsupported and produce
-//! clear errors.
+//! `:else`, `:each`, and `:html`. Child components, slots, `<template>`
+//! fragments, and multiple roots remain unsupported and produce clear errors.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -177,21 +176,10 @@ fn write_element(
         _ => None,
     });
 
-    let text_expr = el.directives.iter().find_map(|d| match d {
-        Directive::Text(expr) => Some(expr.clone()),
-        _ => None,
-    });
-
     let html_expr = el.directives.iter().find_map(|d| match d {
         Directive::Html(expr) => Some(expr.clone()),
         _ => None,
     });
-
-    if text_expr.is_some() && html_expr.is_some() {
-        return Err(JsCodegenError::UnsupportedNode {
-            what: ":text and :html on the same element",
-        });
-    }
 
     let body_scope = if let Some((binding, index, _)) = &each {
         let mut s = scope.with(binding, binding);
@@ -203,14 +191,7 @@ fn write_element(
         scope.clone()
     };
 
-    let mut body = if let Some(expr) = text_expr {
-        let mut inner = String::new();
-        write!(&mut inner, "h({}, ", js_string_literal(&el.name)).unwrap();
-        write_props(&mut inner, &el.attributes, &body_scope)?;
-        write!(&mut inner, ", text({})", expr_to_js(&expr, &body_scope)).unwrap();
-        write!(&mut inner, ")").unwrap();
-        inner
-    } else if let Some(expr) = html_expr {
+    let mut body = if let Some(expr) = html_expr {
         let mut inner = String::new();
         write!(&mut inner, "h({}, ", js_string_literal(&el.name)).unwrap();
         write_props(&mut inner, &el.attributes, &body_scope)?;
@@ -762,14 +743,6 @@ mod tests {
         let js = generate_view(&template).unwrap();
 
         assert!(js.contains("disabled: attrValue(get(model, \"active\"))"));
-    }
-
-    #[test]
-    fn text_directive() {
-        let template = analyze_component("<span :text=\"user.name\"></span>");
-        let js = generate_view(&template).unwrap();
-
-        assert!(js.contains("return h(\"span\", {}, text(get(model, \"user.name\")))"));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 /**
- * Tests that a generated view using :if, :each, and :text renders and
- * re-renders correctly through the island runtime.
+ * Tests that a generated view using :if, :each, and interpolation renders
+ * and re-renders correctly through the island runtime.
  *
  * The generated fixture view is wrapped with control buttons that call
  * `send` so the test can drive updates without event-listener directives,

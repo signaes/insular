@@ -174,9 +174,6 @@ pub enum Directive {
     /// `:else`.
     Else,
 
-    /// `:text="expr"`.
-    Text(Expr),
-
     /// `:html="expr"`.
     Html(Expr),
 
@@ -199,7 +196,6 @@ impl Directive {
             Directive::If(_) => "if",
             Directive::ElseIf(_) => "else-if",
             Directive::Else => "else",
-            Directive::Text(_) => "text",
             Directive::Html(_) => "html",
             Directive::Island(_) => "island",
         }
