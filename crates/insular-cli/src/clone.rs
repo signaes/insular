@@ -1,0 +1,192 @@
+//! The `insular component clone` command.
+//!
+//! Copies the root development files of a versioned component into the local
+//! `components/<name>/` directory as an editable fork. No hash verification is
+//! performed and no lock-file entry is written.
+
+use std::path::Path;
+use std::process::ExitCode;
+
+use crate::add::{Source, resolve_manifests};
+
+/// Run `insular component clone <url-or-path> [--dir <components-dir>]`.
+pub fn run(source: &str, components_dir: Option<&Path>) -> ExitCode {
+    let components_dir = components_dir.unwrap_or_else(|| Path::new("components"));
+
+    if let Err(err) = clone_component(source, components_dir) {
+        eprintln!("error: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    ExitCode::SUCCESS
+}
+
+fn clone_component(source: &str, components_dir: &Path) -> Result<(), String> {
+    let source = Source::parse(source)?;
+    let resolved = resolve_manifests(&source)?;
+    let name = resolved.name;
+    let version = resolved.version;
+
+    let target_dir = components_dir.join(&name);
+    if target_dir.exists() {
+        return Err(format!(
+            "component directory `{}` already exists; remove it before cloning",
+            target_dir.display()
+        ));
+    }
+
+    std::fs::create_dir_all(&target_dir)
+        .map_err(|err| format!("cannot create `{}`: {err}", target_dir.display()))?;
+
+    let html_name = format!("{name}.html");
+    let css_name = format!("{name}.css");
+    let ts_name = format!("{name}.ts");
+    let js_name = format!("{name}.js");
+
+    write_if_present(&source, &target_dir, &html_name)?;
+    write_if_present(&source, &target_dir, &css_name)?;
+
+    let ts_bytes = source.fetch_root_file(&ts_name)?;
+    let js_bytes = source.fetch_root_file(&js_name)?;
+
+    match (ts_bytes, js_bytes) {
+        (Some(ts), Some(_)) => {
+            eprintln!("warning: both `{ts_name}` and `{js_name}` exist; using `{ts_name}`");
+            write_file(&target_dir, &ts_name, &ts)?;
+        }
+        (Some(ts), None) => write_file(&target_dir, &ts_name, &ts)?,
+        (None, Some(js)) => write_file(&target_dir, &js_name, &js)?,
+        (None, None) => {}
+    }
+
+    println!(
+        "Cloned `{name}` version `{version}` into `{}`",
+        target_dir.display()
+    );
+
+    Ok(())
+}
+
+fn write_if_present(source: &Source, target_dir: &Path, file_name: &str) -> Result<(), String> {
+    if let Some(bytes) = source.fetch_root_file(file_name)? {
+        write_file(target_dir, file_name, &bytes)?;
+    }
+    Ok(())
+}
+
+fn write_file(target_dir: &Path, file_name: &str, bytes: &[u8]) -> Result<(), String> {
+    let path = target_dir.join(file_name);
+    std::fs::write(&path, bytes).map_err(|err| format!("cannot write `{}`: {err}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir() -> PathBuf {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("insular_clone_{n}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write_file_helper(dir: &Path, name: &str, content: &str) {
+        let path = dir.join(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(path, content).unwrap();
+    }
+
+    fn source_with_version_manifest(source_dir: &Path) {
+        write_file_helper(
+            source_dir,
+            "dist/v1.0.0/manifest.json",
+            r#"{"name":"button","version":"1.0.0","hash":"sha256:0000000000000000000000000000000000000000000000000000000000000000","files":{}}"#,
+        );
+    }
+
+    #[test]
+    fn clones_component_from_local_path() {
+        let source_dir = temp_dir();
+        let components_dir = temp_dir();
+
+        source_with_version_manifest(&source_dir);
+        write_file_helper(&source_dir, "button.html", "<button>Click me</button>");
+        write_file_helper(&source_dir, "button.css", "button { color: red; }");
+        write_file_helper(&source_dir, "button.ts", "export function init() {}");
+
+        clone_component(&format!("{}/v1.0.0", source_dir.display()), &components_dir).unwrap();
+
+        assert!(components_dir.join("button").is_dir());
+        assert_eq!(
+            std::fs::read_to_string(components_dir.join("button/button.html")).unwrap(),
+            "<button>Click me</button>"
+        );
+        assert_eq!(
+            std::fs::read_to_string(components_dir.join("button/button.css")).unwrap(),
+            "button { color: red; }"
+        );
+        assert_eq!(
+            std::fs::read_to_string(components_dir.join("button/button.ts")).unwrap(),
+            "export function init() {}"
+        );
+        assert!(!components_dir.join("button/manifest.json").exists());
+        assert!(!components_dir.join("button/insular.lock.json").exists());
+    }
+
+    #[test]
+    fn prefers_ts_over_js_and_warns() {
+        let source_dir = temp_dir();
+        let components_dir = temp_dir();
+
+        source_with_version_manifest(&source_dir);
+        write_file_helper(&source_dir, "button.html", "");
+        write_file_helper(&source_dir, "button.ts", "export const ts = true;");
+        write_file_helper(&source_dir, "button.js", "export const js = true;");
+
+        clone_component(&format!("{}/v1.0.0", source_dir.display()), &components_dir).unwrap();
+
+        assert!(components_dir.join("button/button.ts").is_file());
+        assert!(!components_dir.join("button/button.js").exists());
+        assert_eq!(
+            std::fs::read_to_string(components_dir.join("button/button.ts")).unwrap(),
+            "export const ts = true;"
+        );
+    }
+
+    #[test]
+    fn falls_back_to_js_when_ts_is_missing() {
+        let source_dir = temp_dir();
+        let components_dir = temp_dir();
+
+        source_with_version_manifest(&source_dir);
+        write_file_helper(&source_dir, "button.html", "");
+        write_file_helper(&source_dir, "button.js", "export const js = true;");
+
+        clone_component(&format!("{}/v1.0.0", source_dir.display()), &components_dir).unwrap();
+
+        assert!(components_dir.join("button/button.js").is_file());
+        assert!(!components_dir.join("button/button.ts").exists());
+    }
+
+    #[test]
+    fn errors_when_target_directory_already_exists() {
+        let source_dir = temp_dir();
+        let components_dir = temp_dir();
+
+        source_with_version_manifest(&source_dir);
+        write_file_helper(&source_dir, "button.html", "");
+        std::fs::create_dir_all(components_dir.join("button")).unwrap();
+
+        let err = clone_component(&format!("{}/v1.0.0", source_dir.display()), &components_dir)
+            .unwrap_err();
+
+        assert!(err.contains("already exists"));
+    }
+}

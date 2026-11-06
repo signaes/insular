@@ -15,6 +15,7 @@ use clap::{Parser, Subcommand};
 mod add;
 mod build_cmd;
 mod check;
+mod clone;
 #[cfg(feature = "server")]
 mod dev;
 mod diagnostic;
@@ -161,6 +162,16 @@ enum ComponentCommand {
         #[arg(long)]
         ts: bool,
     },
+
+    /// Clone a versioned component into an editable local fork.
+    Clone {
+        /// URL or local path to the component.
+        source: String,
+
+        /// Directory to clone the component into. Defaults to ./components.
+        #[arg(short, long)]
+        dir: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -182,6 +193,7 @@ fn main() -> ExitCode {
                 island,
                 ts,
             } => generate::run(&name, dir.as_deref(), flat, no_js, no_css, island, ts),
+            ComponentCommand::Clone { source, dir } => clone::run(&source, dir.as_deref()),
         },
         Command::Check { dir } => {
             let dir = dir.unwrap_or_else(|| PathBuf::from("."));

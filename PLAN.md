@@ -1495,11 +1495,11 @@ Status: **done** (2026-11-04).
 
 ### M9 — CLI improvements
 
-Status: **not started**.
+Status: **in progress**.
 
 | Ticket | Work | Acceptance |
 |---|---|---|
-| T9.1 | `insular component clone <url-or-path> [--dir <components-dir>]` — vendor a component and keep its TypeScript source (if any) instead of the compiled JavaScript | Cloned component is writable; `.ts` siblings are preserved when the source ships them; hashes verified if the source is versioned |
+| T9.1 | `insular component clone <url-or-path> [--dir <components-dir>]` — vendor a component and keep its TypeScript source (if any) instead of the compiled JavaScript | Cloned component is writable; `.ts` siblings are preserved when the source ships them; no hash verification; no lock-file entry; fails if `components/<name>/` already exists |
 | T9.2 | `insular test` polish — fixture discovery, snapshot auto-creation, diagnostics, and `--update` behavior documented and hardened | §9.14 acceptance rows pass; missing snapshots are created on first run; stale snapshots show a line-by-line diff |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
@@ -1623,6 +1623,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 107 | Generate component flags (2026-11-06) | `--flat` creates a flat component; `--no-js`/`--no-css` skip those files; `--island` emits a minimal island JS module | Covers the common scaffolding variants without over-engineering |
 | 108 | Component name validation (2026-11-06) | Generated names must not be empty, contain whitespace/path separators, start with `insular-`, or collide with standard HTML elements or reserved names (`slot`, `template`) | Prevents generating unimportable or invalid components |
 | 109 | Component command prefix (2026-11-06) | `add`, `package`, `generate`, and `clone` are nested under `insular component`; no flat aliases or deprecations | Groups component lifecycle commands in one namespace; no published users to break |
+| 110 | `insular component clone` semantics (2026-11-06) | Clone copies root development files (`<name>.html`, `.css`, `.ts`/`.js`) into `components/<name>/` as an editable fork; no hash verification; no `insular.lock.json` entry; fails if target directory exists | Clone is a writable fork, not a vendored dependency; verification and lock tracking belong to `add` |
 
 ---
 
@@ -2013,7 +2014,9 @@ Current status:
 - [x] T3.9 — `insular test` component snapshot harness.
 - [x] Versioned components, `:version` directive, `insular component package`, `insular component add`.
 - [x] `insular component generate` scaffold.
-- [ ] M9 — CLI improvements (`insular component clone`, `insular test` polish).
+- [x] T9.1 — `insular component clone`.
+- [ ] T9.2 — `insular test` polish.
+- [ ] M9 — CLI improvements (complete).
 
 Steps:
 

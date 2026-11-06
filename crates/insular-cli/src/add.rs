@@ -284,27 +284,27 @@ fn print_tree(resolution: &Resolution, prefix: &str) {
     }
 }
 
-struct ResolvedManifest {
-    name: String,
-    version: String,
-    component_hash: String,
-    files: BTreeMap<String, String>,
-    dependencies: Vec<String>,
+pub(crate) struct ResolvedManifest {
+    pub(crate) name: String,
+    pub(crate) version: String,
+    pub(crate) component_hash: String,
+    pub(crate) files: BTreeMap<String, String>,
+    pub(crate) dependencies: Vec<String>,
 }
 
-struct Source {
+pub(crate) struct Source {
     kind: SourceKind,
     base: String,
     version: Option<String>,
 }
 
-enum SourceKind {
+pub(crate) enum SourceKind {
     Url,
     Path,
 }
 
 impl Source {
-    fn parse(input: &str) -> Result<Self, String> {
+    pub(crate) fn parse(input: &str) -> Result<Self, String> {
         let (kind, raw) = if input.starts_with("http://") || input.starts_with("https://") {
             (SourceKind::Url, trim_trailing_slash(input).to_string())
         } else {
@@ -319,14 +319,14 @@ impl Source {
         })
     }
 
-    fn canonical(&self) -> String {
+    pub(crate) fn canonical(&self) -> String {
         match &self.version {
             Some(v) => format!("{}/v{v}", self.base),
             None => self.base.clone(),
         }
     }
 
-    fn fetch_file(&self, version: &str, file_name: &str) -> Result<Vec<u8>, String> {
+    pub(crate) fn fetch_file(&self, version: &str, file_name: &str) -> Result<Vec<u8>, String> {
         match self.kind {
             SourceKind::Url => {
                 let url = format!("{}/v{version}/{file_name}", self.base);
@@ -344,7 +344,38 @@ impl Source {
         }
     }
 
-    fn root_manifest(&self) -> Result<String, String> {
+    /// Fetch a root-level development file (`<name>.html`, `<name>.css`, …).
+    /// Returns `Ok(None)` when the file is missing (404 for URLs, not-found for
+    /// local paths) so callers can treat optional files as absent.
+    pub(crate) fn fetch_root_file(&self, file_name: &str) -> Result<Option<Vec<u8>>, String> {
+        match self.kind {
+            SourceKind::Url => {
+                let url = format!("{}/{file_name}", self.base);
+                match ureq::get(&url).call() {
+                    Ok(response) => {
+                        let mut bytes = Vec::new();
+                        response
+                            .into_reader()
+                            .read_to_end(&mut bytes)
+                            .map_err(|err| format!("cannot read response from `{url}`: {err}"))?;
+                        Ok(Some(bytes))
+                    }
+                    Err(ureq::Error::Status(404, _)) => Ok(None),
+                    Err(err) => Err(format!("cannot fetch `{url}`: {err}")),
+                }
+            }
+            SourceKind::Path => {
+                let path = PathBuf::from(&self.base).join(file_name);
+                match std::fs::read(&path) {
+                    Ok(bytes) => Ok(Some(bytes)),
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                    Err(err) => Err(format!("cannot read `{}`: {err}", path.display())),
+                }
+            }
+        }
+    }
+
+    pub(crate) fn root_manifest(&self) -> Result<String, String> {
         match self.kind {
             SourceKind::Url => fetch_text(&format!("{}/manifest.json", self.base)),
             SourceKind::Path => {
@@ -355,7 +386,7 @@ impl Source {
         }
     }
 
-    fn version_manifest(&self, version: &str) -> Result<String, String> {
+    pub(crate) fn version_manifest(&self, version: &str) -> Result<String, String> {
         match self.kind {
             SourceKind::Url => fetch_text(&format!("{}/v{version}/manifest.json", self.base)),
             SourceKind::Path => {
@@ -374,7 +405,7 @@ fn trim_trailing_slash(s: &str) -> &str {
     s.trim_end_matches('/')
 }
 
-fn split_version_path(raw: &str) -> Result<(String, Option<String>), String> {
+pub(crate) fn split_version_path(raw: &str) -> Result<(String, Option<String>), String> {
     let trimmed = trim_trailing_slash(raw);
     if let Some(prefix) = trimmed.strip_suffix("/dist") {
         return Ok((prefix.to_string(), None));
@@ -403,7 +434,7 @@ fn split_version_path(raw: &str) -> Result<(String, Option<String>), String> {
     Ok((trimmed.to_string(), None))
 }
 
-fn resolve_manifests(source: &Source) -> Result<ResolvedManifest, String> {
+pub(crate) fn resolve_manifests(source: &Source) -> Result<ResolvedManifest, String> {
     let version = match &source.version {
         Some(v) => v.clone(),
         None => {
