@@ -2127,6 +2127,7 @@ These are not currently scheduled. Ideas that have been implemented (e.g. `insul
 - Web Components / Shadow DOM output.
 - Custom user-defined salt actions.
 - Salt click modifiers (`@click[shift]`).
+- Visual screenshot regression testing (Chromatic-style) for gallery/component previews.
 
 ---
 
