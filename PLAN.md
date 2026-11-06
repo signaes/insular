@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11 done; M12 — deterministic CLI surface done.
-**Date:** 2026-11-06 (revision 15 — M12 deterministic CLI surface completed).
-**Current milestone:** M7 — release prep remains pending.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12 done; M13 — developer experience in progress.
+**Date:** 2026-11-06 (revision 16 — M13 developer experience started).
+**Current milestone:** M13 — developer experience; M7 release remains pending.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1519,6 +1519,7 @@ Status: **done** (2026-11-04).
 | M10 — Design-system theming | CSS-variable token convention, `theme` config, gallery theme switcher, white-label component workflow | Done |
 | M11 — Nested component directories and aliasing | `alias` attribute, `aliases` map in `insular.json`, path-preserving asset output, tag collision detection | Done |
 | M12 — Deterministic CLI surface | `--json` output, `--dry-run`, `insular status`, `--verify` for tests, consistent directory defaults | Done |
+| M13 — Developer experience | SSE live reload in `insular dev`; `insular health` project diagnostic command | In progress |
 
 ### M9 — CLI improvements
 
@@ -1563,6 +1564,15 @@ Status: **done**.
 | [x] T12.3 | `insular status [--json]` | Reports project root, components, aliases, themes, lock entries, and pending snapshot baselines |
 | [x] T12.4 | `--verify` for `insular test` | Fails if any snapshot is missing, preventing silent acceptance of new baselines in CI |
 | [x] T12.5 | Consistent directory argument defaults | All commands document their default directory; the default is printed/JSONed on every run |
+
+### M13 — Developer experience
+
+Status: **in progress**.
+
+| Ticket | Work | Acceptance |
+|---|---|---|
+| [x] T13.1 | SSE live reload in `insular dev` | File changes trigger a rebuild; browser receives a `reload` event over SSE and refreshes; only active in dev mode; no production build impact |
+| T13.2 | `insular health` project diagnostic command | Reports project structure, component parse/resolve status, snapshot status, lock consistency, and build readiness; exits non-zero on problems; supports `--json` |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
@@ -2084,11 +2094,12 @@ Current status:
 - [x] T9.2 — `insular test` polish.
 - [x] M9 — CLI improvements.
 - [x] M12 — Deterministic CLI surface (T12.1–T12.5).
+- [ ] M13 — Developer experience (T13.1–T13.2) **(active)**.
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8/M9/M11/M12 are done; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`/`generate`/`clone` are done; M7 release prep is pending.
+2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8/M9/M11/M12 are done; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`/`generate`/`clone` are done; M13 developer experience is active; M7 release remains pending.
 3. **Run the checks** that apply:
 
    ```sh

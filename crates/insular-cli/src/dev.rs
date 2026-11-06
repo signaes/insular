@@ -240,18 +240,21 @@ async fn sse_handler(
 
     Sse::new(stream.filter_map(|event| async move {
         let event = event.ok()?;
-        let event = match event {
-            DevEvent::Reload => Event::default().event("reload").data(""),
-            DevEvent::Error(html) => Event::default().event("error").data(html),
-            DevEvent::Clear => Event::default().event("clear").data(""),
-        };
-        Some(Ok::<_, std::convert::Infallible>(event))
+        Some(Ok::<_, std::convert::Infallible>(dev_event_to_sse(event)))
     }))
     .keep_alive(
         axum::response::sse::KeepAlive::new()
             .interval(Duration::from_secs(15))
             .text(""),
     )
+}
+
+fn dev_event_to_sse(event: DevEvent) -> Event {
+    match event {
+        DevEvent::Reload => Event::default().event("reload").data(""),
+        DevEvent::Error(html) => Event::default().event("error").data(html),
+        DevEvent::Clear => Event::default().event("clear").data(""),
+    }
 }
 
 async fn overlay_script_handler() -> Response<Body> {
@@ -356,4 +359,89 @@ pub(crate) fn open_browser(url: &str) -> Result<(), Box<dyn std::error::Error>> 
         .spawn()?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inject_overlay_script_inserts_before_closing_body() {
+        let mut html = "<html><body></body></html>".to_string();
+        inject_overlay_script(&mut html);
+        assert_eq!(
+            html,
+            "<html><body><script src=\"/__insular_overlay__\"></script></body></html>"
+        );
+    }
+
+    #[test]
+    fn inject_overlay_script_appends_when_body_missing() {
+        let mut html = "<html></html>".to_string();
+        inject_overlay_script(&mut html);
+        assert_eq!(
+            html,
+            "<html></html><script src=\"/__insular_overlay__\"></script>"
+        );
+    }
+
+    #[test]
+    fn inject_overlay_script_uses_last_body_tag() {
+        let mut html = "<body></body><body></body></html>".to_string();
+        inject_overlay_script(&mut html);
+        assert_eq!(
+            html,
+            "<body></body><body><script src=\"/__insular_overlay__\"></script></body></html>"
+        );
+    }
+
+    #[test]
+    fn guess_mime_maps_common_extensions() {
+        assert_eq!(guess_mime(Path::new("index.html")), "text/html");
+        assert_eq!(guess_mime(Path::new("page.htm")), "text/html");
+        assert_eq!(guess_mime(Path::new("style.css")), "text/css");
+        assert_eq!(guess_mime(Path::new("app.js")), "application/javascript");
+        assert_eq!(guess_mime(Path::new("data.json")), "application/json");
+        assert_eq!(guess_mime(Path::new("image.png")), "image/png");
+        assert_eq!(guess_mime(Path::new("image.jpg")), "image/jpeg");
+        assert_eq!(guess_mime(Path::new("image.jpeg")), "image/jpeg");
+        assert_eq!(guess_mime(Path::new("icon.svg")), "image/svg+xml");
+        assert_eq!(guess_mime(Path::new("favicon.ico")), "image/x-icon");
+        assert_eq!(
+            guess_mime(Path::new("archive.zip")),
+            "application/octet-stream"
+        );
+    }
+
+    #[tokio::test]
+    async fn dev_event_to_sse_serializes_reload_event() {
+        let text = serialize_event(dev_event_to_sse(DevEvent::Reload)).await;
+        assert!(text.contains("event: reload"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn dev_event_to_sse_serializes_error_event() {
+        let text =
+            serialize_event(dev_event_to_sse(DevEvent::Error("bad build".to_string()))).await;
+        assert!(text.contains("event: error"), "{text}");
+        assert!(text.contains("data: bad build"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn dev_event_to_sse_serializes_clear_event() {
+        let text = serialize_event(dev_event_to_sse(DevEvent::Clear)).await;
+        assert!(text.contains("event: clear"), "{text}");
+    }
+
+    async fn serialize_event(event: Event) -> String {
+        use axum::response::IntoResponse;
+        use futures_util::stream;
+
+        let sse = Sse::new(stream::iter(vec![Ok::<_, std::convert::Infallible>(event)]));
+        let response = sse.into_response();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
 }
