@@ -77,7 +77,7 @@ pub struct Failure {
     /// Fixture name.
     pub fixture: String,
 
-    /// Kind of snapshot that failed: `html` or `js`.
+    /// Kind of snapshot that failed: `html`, `js`, or `salt`.
     pub kind: &'static str,
 
     /// Absolute path to the snapshot file.
@@ -90,12 +90,58 @@ pub struct Failure {
     pub message: String,
 }
 
+/// A snapshot that was created during the run.
+#[derive(Debug, Clone)]
+pub struct Created {
+    /// Component name (tag stem).
+    pub component: String,
+
+    /// Fixture name.
+    pub fixture: String,
+
+    /// Kind of snapshot that was created: `html`, `js`, or `salt`.
+    pub kind: &'static str,
+
+    /// Absolute path to the snapshot file.
+    pub snapshot_path: PathBuf,
+}
+
+/// Result of running the snapshot test suite.
+#[derive(Debug, Clone)]
+pub struct RunResult {
+    /// Snapshots that were created because they were missing.
+    pub created: Vec<Created>,
+
+    /// Snapshots that failed to match or failed to render.
+    pub failures: Vec<Failure>,
+}
+
+/// Internal status returned by `check_snapshot`.
+enum SnapshotStatus {
+    /// Snapshot already existed and matched the actual output.
+    Matched,
+
+    /// Snapshot did not exist or was stale and has been written.
+    Created,
+
+    /// Snapshot exists but differs from the actual output.
+    Mismatch {
+        /// Expected content read from the snapshot file.
+        expected: String,
+        /// Actual content produced by the render path.
+        actual: String,
+    },
+}
+
 /// Run snapshot tests for every component under `root`.
 ///
-/// When `update` is `true`, missing or mismatched snapshots are overwritten
-/// with the actual output and no failure is reported for them.
-pub fn run(root: &Path, update: bool) -> Result<Vec<Failure>, String> {
-    let mut failures = Vec::new();
+/// Missing snapshots are created from the current output and reported in
+/// `created`. When `update` is `true`, stale snapshots are also overwritten.
+pub fn run(root: &Path, update: bool) -> Result<RunResult, String> {
+    let mut result = RunResult {
+        created: Vec::new(),
+        failures: Vec::new(),
+    };
 
     for entry in super::components::discover(root) {
         let fixtures = discover_fixtures(root, &entry)?;
@@ -117,56 +163,65 @@ pub fn run(root: &Path, update: bool) -> Result<Vec<Failure>, String> {
 
             let rendered_html = template.render(&fixture.props, &fixture.slots);
             match check_snapshot(&fixture.html_snapshot_path, &rendered_html, update) {
-                SnapshotOutcome::Match => {}
-                outcome => failures.push(Failure {
+                SnapshotStatus::Matched => {}
+                SnapshotStatus::Created => result.created.push(Created {
                     component: entry.name.clone(),
                     fixture: fixture.name.clone(),
                     kind: "html",
                     snapshot_path: fixture.html_snapshot_path.clone(),
-                    outcome,
-                    message: format!(
-                        "HTML snapshot mismatch for {} / {}",
-                        entry.name, fixture.name
-                    ),
                 }),
+                SnapshotStatus::Mismatch { expected, actual } => {
+                    result.failures.push(Failure {
+                        component: entry.name.clone(),
+                        fixture: fixture.name.clone(),
+                        kind: "html",
+                        snapshot_path: fixture.html_snapshot_path.clone(),
+                        outcome: SnapshotOutcome::Mismatch { expected, actual },
+                        message: format!(
+                            "HTML snapshot mismatch for {} / {}",
+                            entry.name, fixture.name
+                        ),
+                    });
+                }
             }
 
             // JS view snapshots are generated only when the fixture opts in.
-            // If a baseline exists we compare; in update mode we write one.
             if fixture.js {
                 match super::js_view_codegen::generate_view(template.analyzed()) {
-                    Ok(js) => {
-                        if fixture.js_snapshot_path.is_file() || update {
-                            match check_snapshot(&fixture.js_snapshot_path, &js, update) {
-                                SnapshotOutcome::Match => {}
-                                outcome => failures.push(Failure {
-                                    component: entry.name.clone(),
-                                    fixture: fixture.name.clone(),
-                                    kind: "js",
-                                    snapshot_path: fixture.js_snapshot_path.clone(),
-                                    outcome,
-                                    message: format!(
-                                        "JS view snapshot mismatch for {} / {}",
-                                        entry.name, fixture.name
-                                    ),
-                                }),
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        if fixture.js_snapshot_path.is_file() || update {
-                            failures.push(Failure {
+                    Ok(js) => match check_snapshot(&fixture.js_snapshot_path, &js, update) {
+                        SnapshotStatus::Matched => {}
+                        SnapshotStatus::Created => result.created.push(Created {
+                            component: entry.name.clone(),
+                            fixture: fixture.name.clone(),
+                            kind: "js",
+                            snapshot_path: fixture.js_snapshot_path.clone(),
+                        }),
+                        SnapshotStatus::Mismatch { expected, actual } => {
+                            result.failures.push(Failure {
                                 component: entry.name.clone(),
                                 fixture: fixture.name.clone(),
                                 kind: "js",
                                 snapshot_path: fixture.js_snapshot_path.clone(),
-                                outcome: SnapshotOutcome::Error,
+                                outcome: SnapshotOutcome::Mismatch { expected, actual },
                                 message: format!(
-                                    "JS view codegen failed for {} / {}: {}",
-                                    entry.name, fixture.name, err
+                                    "JS view snapshot mismatch for {} / {}",
+                                    entry.name, fixture.name
                                 ),
                             });
                         }
+                    },
+                    Err(err) => {
+                        result.failures.push(Failure {
+                            component: entry.name.clone(),
+                            fixture: fixture.name.clone(),
+                            kind: "js",
+                            snapshot_path: fixture.js_snapshot_path.clone(),
+                            outcome: SnapshotOutcome::Error,
+                            message: format!(
+                                "JS view codegen failed for {} / {}: {}",
+                                entry.name, fixture.name, err
+                            ),
+                        });
                     }
                 }
             }
@@ -177,27 +232,33 @@ pub fn run(root: &Path, update: bool) -> Result<Vec<Failure>, String> {
             let salt_usage = super::salt_assets::collect_usage(&rendered_html);
             if !salt_usage.is_empty() {
                 let bundle = super::salt_assets::generate_bundle(&salt_usage);
-                if fixture.salt_snapshot_path.is_file() || update {
-                    match check_snapshot(&fixture.salt_snapshot_path, &bundle, update) {
-                        SnapshotOutcome::Match => {}
-                        outcome => failures.push(Failure {
+                match check_snapshot(&fixture.salt_snapshot_path, &bundle, update) {
+                    SnapshotStatus::Matched => {}
+                    SnapshotStatus::Created => result.created.push(Created {
+                        component: entry.name.clone(),
+                        fixture: fixture.name.clone(),
+                        kind: "salt",
+                        snapshot_path: fixture.salt_snapshot_path.clone(),
+                    }),
+                    SnapshotStatus::Mismatch { expected, actual } => {
+                        result.failures.push(Failure {
                             component: entry.name.clone(),
                             fixture: fixture.name.clone(),
                             kind: "salt",
                             snapshot_path: fixture.salt_snapshot_path.clone(),
-                            outcome,
+                            outcome: SnapshotOutcome::Mismatch { expected, actual },
                             message: format!(
                                 "Salt bundle snapshot mismatch for {} / {}",
                                 entry.name, fixture.name
                             ),
-                        }),
+                        });
                     }
                 }
             }
         }
     }
 
-    Ok(failures)
+    Ok(result)
 }
 
 /// Discover all fixtures for a component entry.
@@ -327,29 +388,28 @@ fn parse_slot_nodes(value: &Value, path: &Path) -> Result<Vec<mrk::Node>, String
     Ok(nodes.iter().map(mrk_html::to_mrk).collect())
 }
 
-/// Compare `actual` against the snapshot at `path`, updating it if requested.
-fn check_snapshot(path: &Path, actual: &str, update: bool) -> SnapshotOutcome {
+/// Compare `actual` against the snapshot at `path`.
+///
+/// Missing snapshots are always created. Stale snapshots are overwritten only
+/// when `update` is `true`.
+fn check_snapshot(path: &Path, actual: &str, update: bool) -> SnapshotStatus {
     match std::fs::read_to_string(path) {
         Ok(expected) => {
             if expected == actual {
-                SnapshotOutcome::Match
+                SnapshotStatus::Matched
             } else if update {
                 let _ = write_snapshot(path, actual);
-                SnapshotOutcome::Match
+                SnapshotStatus::Created
             } else {
-                SnapshotOutcome::Mismatch {
+                SnapshotStatus::Mismatch {
                     expected,
                     actual: actual.to_string(),
                 }
             }
         }
         Err(_) => {
-            if update {
-                let _ = write_snapshot(path, actual);
-                SnapshotOutcome::Match
-            } else {
-                SnapshotOutcome::Missing
-            }
+            let _ = write_snapshot(path, actual);
+            SnapshotStatus::Created
         }
     }
 }
@@ -397,8 +457,8 @@ mod tests {
             "<button>Hi</button>",
         );
 
-        let failures = run(&dir, false).unwrap();
-        assert!(failures.is_empty());
+        let result = run(&dir, false).unwrap();
+        assert!(result.failures.is_empty());
     }
 
     #[test]
@@ -414,15 +474,15 @@ mod tests {
             "<button>Bye</button>",
         );
 
-        let failures = run(&dir, false).unwrap();
-        assert_eq!(failures.len(), 1);
-        assert_eq!(failures[0].component, "button");
-        assert_eq!(failures[0].fixture, "default");
-        assert_eq!(failures[0].kind, "html");
+        let result = run(&dir, false).unwrap();
+        assert_eq!(result.failures.len(), 1);
+        assert_eq!(result.failures[0].component, "button");
+        assert_eq!(result.failures[0].fixture, "default");
+        assert_eq!(result.failures[0].kind, "html");
         assert!(
-            matches!(failures[0].outcome, SnapshotOutcome::Mismatch { .. }),
+            matches!(result.failures[0].outcome, SnapshotOutcome::Mismatch { .. }),
             "expected mismatch, got {:?}",
-            failures[0].outcome
+            result.failures[0].outcome
         );
     }
 
@@ -435,12 +495,14 @@ mod tests {
             r#"{"props":{"label":"Hi"}}"#,
         );
 
-        let failures = run(&dir, true).unwrap();
-        assert!(failures.is_empty());
+        let result = run(&dir, true).unwrap();
+        assert!(result.failures.is_empty());
+        assert!(!result.created.is_empty());
         assert_eq!(
             fs::read_to_string(dir.join("tests/button/default.snapshot.html")).unwrap(),
             "<button>Hi</button>"
         );
+        assert!(dir.join("tests/button/default.snapshot.js").is_file());
     }
 
     #[test]
@@ -459,8 +521,8 @@ mod tests {
             "<article>Hello</article>",
         );
 
-        let failures = run(&dir, false).unwrap();
-        assert!(failures.is_empty());
+        let result = run(&dir, false).unwrap();
+        assert!(result.failures.is_empty());
     }
 
     #[test]
@@ -476,8 +538,8 @@ mod tests {
             "<article><span>icon</span></article>",
         );
 
-        let failures = run(&dir, false).unwrap();
-        assert!(failures.is_empty());
+        let result = run(&dir, false).unwrap();
+        assert!(result.failures.is_empty());
     }
 
     #[test]
@@ -496,8 +558,8 @@ mod tests {
             r#"<div><button data-insular-salt-click='{"m":["prevent-default"],"f":[],"a":["toggle",".menu","open"]}'>Open</button><div class="menu">Items</div></div>"#,
         );
 
-        let failures = run(&dir, true).unwrap();
-        assert!(failures.is_empty());
+        let result = run(&dir, true).unwrap();
+        assert!(result.failures.is_empty());
 
         let salt_snapshot =
             fs::read_to_string(dir.join("tests/dropdown/default.snapshot.salt.js")).unwrap();
@@ -527,15 +589,86 @@ mod tests {
             "// stale bundle\n",
         );
 
-        let failures = run(&dir, false).unwrap();
-        assert_eq!(failures.len(), 1);
-        assert_eq!(failures[0].component, "dropdown");
-        assert_eq!(failures[0].fixture, "default");
-        assert_eq!(failures[0].kind, "salt");
+        let result = run(&dir, false).unwrap();
+        assert_eq!(result.failures.len(), 1);
+        assert_eq!(result.failures[0].component, "dropdown");
+        assert_eq!(result.failures[0].fixture, "default");
+        assert_eq!(result.failures[0].kind, "salt");
         assert!(
-            matches!(failures[0].outcome, SnapshotOutcome::Mismatch { .. }),
+            matches!(result.failures[0].outcome, SnapshotOutcome::Mismatch { .. }),
             "expected mismatch, got {:?}",
-            failures[0].outcome
+            result.failures[0].outcome
+        );
+    }
+
+    #[test]
+    fn run_creates_missing_html_snapshot_without_update() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>{{ label }}</button>");
+        write_file(
+            &dir.join("tests/button/default.test.json"),
+            r#"{"props":{"label":"Hi"},"js":false}"#,
+        );
+
+        let result = run(&dir, false).unwrap();
+        assert!(result.failures.is_empty());
+        let html_created = result
+            .created
+            .iter()
+            .any(|c| c.component == "button" && c.fixture == "default" && c.kind == "html");
+        assert!(html_created, "expected HTML snapshot to be created");
+        assert!(
+            !dir.join("tests/button/default.snapshot.js").exists(),
+            "JS snapshot should not be created when js is false"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("tests/button/default.snapshot.html")).unwrap(),
+            "<button>Hi</button>"
+        );
+    }
+
+    #[test]
+    fn run_creates_missing_js_snapshot_without_update() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>{{ label }}</button>");
+        write_file(
+            &dir.join("tests/button/default.test.json"),
+            r#"{"props":{"label":"Hi"},"js":true}"#,
+        );
+
+        let result = run(&dir, false).unwrap();
+        assert!(result.failures.is_empty());
+        let js_created = result
+            .created
+            .iter()
+            .any(|c| c.component == "button" && c.fixture == "default" && c.kind == "js");
+        assert!(js_created, "expected JS snapshot to be created");
+        assert!(dir.join("tests/button/default.snapshot.js").is_file());
+    }
+
+    #[test]
+    fn run_update_overwrites_existing_mismatch() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>{{ label }}</button>");
+        write_file(
+            &dir.join("tests/button/default.test.json"),
+            r#"{"props":{"label":"Hi"}}"#,
+        );
+        write_file(
+            &dir.join("tests/button/default.snapshot.html"),
+            "<button>Bye</button>",
+        );
+
+        let result = run(&dir, true).unwrap();
+        assert!(result.failures.is_empty());
+        let html_updated = result
+            .created
+            .iter()
+            .any(|c| c.component == "button" && c.fixture == "default" && c.kind == "html");
+        assert!(html_updated, "expected HTML snapshot to be updated");
+        assert_eq!(
+            fs::read_to_string(dir.join("tests/button/default.snapshot.html")).unwrap(),
+            "<button>Hi</button>"
         );
     }
 }

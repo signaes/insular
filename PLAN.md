@@ -1,7 +1,7 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9 — CLI improvements (not started).
-**Date:** 2026-11-06 (revision 12 — M9 CLI improvements, README salt scope docs).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9 — CLI improvements done; M11 — nested component directories and aliasing active.
+**Date:** 2026-11-06 (revision 13 — T9.2 `insular test` polish).
 **Current milestone:** M7 — release prep (not started).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
@@ -1521,12 +1521,12 @@ Status: **done** (2026-11-04).
 
 ### M9 — CLI improvements
 
-Status: **in progress**.
+Status: **done**.
 
 | Ticket | Work | Acceptance |
 |---|---|---|
-| T9.1 | `insular component clone <url-or-path> [--dir <components-dir>]` — vendor a component and keep its TypeScript source (if any) instead of the compiled JavaScript | Cloned component is writable; `.ts` siblings are preserved when the source ships them; no hash verification; no lock-file entry; fails if `components/<name>/` already exists |
-| T9.2 | `insular test` polish — fixture discovery, snapshot auto-creation, diagnostics, and `--update` behavior documented and hardened | §9.14 acceptance rows pass; missing snapshots are created on first run; stale snapshots show a line-by-line diff |
+| [x] T9.1 | `insular component clone <url-or-path> [--dir <components-dir>]` — vendor a component and keep its TypeScript source (if any) instead of the compiled JavaScript | Cloned component is writable; `.ts` siblings are preserved when the source ships them; no hash verification; no lock-file entry; fails if `components/<name>/` already exists |
+| [x] T9.2 | `insular test` polish — fixture discovery, snapshot auto-creation, diagnostics, and `--update` behavior documented and hardened | §9.14 acceptance rows pass; missing snapshots are created on first run; stale snapshots show a line-by-line diff |
 
 ### M10 — Design-system theming
 
@@ -2068,13 +2068,13 @@ Current status:
 - [x] T9.1 — `insular component clone`.
 - [ ] M11 — Nested component directories and aliasing (T11.1–T11.5) **(active)**.
 - [x] M10 — Design-system theming (T10.1–T10.4).
-- [ ] T9.2 — `insular test` polish **(active)**.
-- [ ] M9 — CLI improvements (complete).
+- [x] T9.2 — `insular test` polish.
+- [x] M9 — CLI improvements.
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8 is done; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`, and `insular component generate` are done.
+2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8 is done; M9 is done; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`, `insular component generate`, and `insular component clone` are done; M11 is active.
 3. **Run the checks** that apply:
 
    ```sh

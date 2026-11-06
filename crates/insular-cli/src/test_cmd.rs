@@ -2,35 +2,56 @@
 //!
 //! Discovers components, renders each test fixture through the interpreter,
 //! generates the JS view, and compares both against committed snapshot files.
-//! Use `--update` to regenerate snapshots.
+//! Missing snapshots are created automatically; use `--update` to overwrite
+//! existing stale snapshots.
 
 use std::path::Path;
 use std::process::ExitCode;
 
-use insular::site::test_runner::{Failure, SnapshotOutcome};
+use insular::site::test_runner::{Created, Failure, SnapshotOutcome};
 
 /// Run `insular test` against a components directory.
 pub fn run(dir: &Path, update: bool) -> ExitCode {
-    let failures = match insular::site::test_runner::run(dir, update) {
-        Ok(failures) => failures,
+    let result = match insular::site::test_runner::run(dir, update) {
+        Ok(result) => result,
         Err(err) => {
             eprintln!("error: {err}");
             return ExitCode::FAILURE;
         }
     };
 
-    if failures.is_empty() {
-        println!("All snapshots matched.");
+    for created in &result.created {
+        print_created(created);
+    }
+
+    if result.failures.is_empty() {
+        if result.created.is_empty() {
+            println!("All snapshots matched.");
+        } else {
+            let count = result.created.len();
+            println!(
+                "All snapshots matched. Created {count} snapshot{}.",
+                plural(count)
+            );
+        }
         return ExitCode::SUCCESS;
     }
 
-    for failure in &failures {
+    for failure in &result.failures {
         print_failure(failure);
     }
 
-    let count = failures.len();
+    let count = result.failures.len();
     eprintln!("\nerror: {count} snapshot failure{}", plural(count));
     ExitCode::FAILURE
+}
+
+fn print_created(created: &Created) {
+    let path = created.snapshot_path.display();
+    println!(
+        "created snapshot for {} / {} ({}): {}",
+        created.component, created.fixture, created.kind, path
+    );
 }
 
 fn print_failure(failure: &Failure) {
