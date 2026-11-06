@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9 — CLI improvements done; M11 — nested component directories and aliasing active.
-**Date:** 2026-11-06 (revision 13 — T9.2 `insular test` polish).
-**Current milestone:** M7 — release prep (not started).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11 done; M12 — deterministic CLI surface active.
+**Date:** 2026-11-06 (revision 14 — M12 deterministic CLI surface).
+**Current milestone:** M12 — deterministic CLI surface (in progress); M7 release prep remains pending.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1517,7 +1517,8 @@ Status: **done** (2026-11-04).
 | M8.4 — Island asset pipeline | Build emits `out/islands/<name>.{view.js,js,css}` and injects `<link>`/`<script>` tags for pages that use `:island="<name>"` | Done |
 | M8.5 — Salt interactivity layer | Lightweight client-only interactivity (`@event` bindings, tree-shaken `out/salt.js`, size budget, build snapshots) | Done |
 | M10 — Design-system theming | CSS-variable token convention, `theme` config, gallery theme switcher, white-label component workflow | Done |
-| M11 — Nested component directories and aliasing | `alias` attribute, `aliases` map in `insular.json`, path-preserving asset output, tag collision detection | Not started |
+| M11 — Nested component directories and aliasing | `alias` attribute, `aliases` map in `insular.json`, path-preserving asset output, tag collision detection | Done |
+| M12 — Deterministic CLI surface | `--json` output, `--dry-run`, `insular status`, `--verify` for tests, consistent directory defaults | Not started |
 
 ### M9 — CLI improvements
 
@@ -1541,7 +1542,7 @@ Status: **not started**.
 
 ### M11 — Nested component directories and aliasing
 
-Status: **in progress**.
+Status: **done**.
 
 | Ticket | Work | Acceptance |
 |---|---|---|
@@ -1550,6 +1551,18 @@ Status: **in progress**.
 | [x] T11.3 | Global `aliases` map in `insular.json` | §9.18 global alias rows pass; alias keys validated against HTML element and reserved names |
 | [x] T11.4 | Tag collision detection | Duplicate tags produce a `file:line:col` diagnostic |
 | [x] T11.5 | Update `examples/gallery` and e2e tests for nested components | Gallery renders and tests pass with nested/aliased components |
+
+### M12 — Deterministic CLI surface
+
+Status: **in progress**.
+
+| Ticket | Work | Acceptance |
+|---|---|---|
+| T12.1 | `--json` output for every command that reports state (`check`, `build`, `test`, `gallery`, `component add`/`package`/`generate`/`clone`) | Each command emits a documented JSON schema on stdout; errors go to stderr as JSON when `--json` is passed |
+| T12.2 | `--dry-run` for mutating commands (`build`, `package`, `add`, `clone`, `component generate`) | No files are written; stdout/JSON describes the intended changes |
+| T12.3 | `insular status [--json]` | Reports project root, components, aliases, themes, lock entries, and pending snapshot baselines |
+| T12.4 | `--verify` for `insular test` | Fails if any snapshot is missing, preventing silent acceptance of new baselines in CI |
+| T12.5 | Consistent directory argument defaults | All commands document their default directory; the default is printed/JSONed on every run |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
@@ -2066,15 +2079,16 @@ Current status:
 - [x] Versioned components, `:version` directive, `insular component package`, `insular component add`.
 - [x] `insular component generate` scaffold.
 - [x] T9.1 — `insular component clone`.
-- [ ] M11 — Nested component directories and aliasing (T11.1–T11.5) **(active)**.
+- [x] M11 — Nested component directories and aliasing (T11.1–T11.5).
 - [x] M10 — Design-system theming (T10.1–T10.4).
 - [x] T9.2 — `insular test` polish.
 - [x] M9 — CLI improvements.
+- [ ] M12 — Deterministic CLI surface (T12.1–T12.5) **(active)**.
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8 is done; M9 is done; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`, `insular component generate`, and `insular component clone` are done; M11 is active.
+2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8/M9/M11 are done; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`/`generate`/`clone` are done; M12 is active.
 3. **Run the checks** that apply:
 
    ```sh
