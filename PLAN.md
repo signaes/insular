@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12/M13/M14 done.
-**Date:** 2026-11-06 (revision 17 — M13 developer experience completed).
-**Current milestone:** M7 — release remains pending.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12/M13/M14 done; M15 static-site enhancements scoped.
+**Date:** 2026-11-06 (revision 18 — M15 scoped, implementation not started).
+**Current milestone:** M15 — static-site enhancements (dynamic routes, collections, sitemap/robots, asset hashing).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -17,7 +17,7 @@ This file is the single source of truth for what `insular` is, what was decided,
 
 **v0.2 — typed Rust builders.** A proc macro compiles the same `.html` files into typed builders that emit `mrk::Node` trees, so the components can also be rendered from inside a Rust application (an axum server, a CLI, a PDF pipeline). The interpreter and the generated code must render byte-identical output.
 
-The name is deliberate: components are **islands** of markup. Phase 2 will attach JavaScript/TypeScript logic to those islands using an Elm-style architecture (`data-insular-island` + serialized props). v0.1 stops at composition and only reserves the island boundary.
+The name is deliberate: components are **islands** of markup. v0.1 ships a lightweight client runtime for islands (Elm-style `init`/`update`/`view`) and a sprinkle interactivity layer (Salt) for non-island markup. 0.2 renders the same components from Rust code.
 
 ### One-sentence pitch
 
@@ -40,16 +40,17 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 |---|---|
 | Authoring | `.html` pages, layouts, and components; relative imports; custom-element tags |
 | Composition | Default + named slots with fallback content, fragments, multiple roots |
-| Data | Page sidecars (`pages/about.json`), `data/*.json`, `site` config object, untyped `Value` tree |
+| Data | Page sidecars (`pages/about.json`), `data/*.json`, `collections/`, `site` config object, untyped `Value` tree |
 | Directives | `:each`, `:if`, `:else-if`, `:else`, `:html`, `:island` |
 | Interpolation | `{{ expr }}` in text and attribute values |
 | Layouts | `layouts/<name>.html` wrapping page content through slots |
-| Output | A static site: HTML pages, pretty URLs, verbatim `static/` assets |
+| Routing | Static pages plus dynamic `[param]` pages driven by a JSON sidecar |
+| Output | A static site: HTML pages, pretty URLs, hashed `static/` assets, `sitemap.xml`, `robots.txt` |
 | Safety | Escaped-by-default output; explicit `:html` raw escape hatch |
 | Checking | `prop_check: "strict"` page prop validation; `file:line:col` diagnostics |
 | Tooling | `insular new`, `insular check`, `insular build`, `insular dev`, `insular gallery`, `insular test`, `insular component` (`generate`, `package`, `add`, `clone`, `update`, `downgrade`) |
 | Tests | Golden fixtures for the interpreter and for whole-site builds |
-| Islands | `:island="name"` stamps `data-insular-island` + `data-insular-props` JSON; no JS shipped |
+| Islands | `:island="name"` emits `data-insular-island` + props; build emits and links the JS runtime, view modules, and salt bundles |
 | Theming | CSS-variable token convention; `theme` array in `insular.json`; gallery theme switcher (M10) |
 
 ### Scope ON for 0.2 (typed builders)
@@ -62,11 +63,11 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 | Parity | Interpreter and codegen produce byte-identical output for every fixture |
 | Rebuilds | `include_str!` tracking plus a documented `build.rs` |
 
-### Scope OFF (both versions — do not build)
+### Scope OFF for v0.1
 
-- Markdown, frontmatter, and generated collection routes. Sites contain HTML pages and JSON data only.
-- CSS authoring, bundling, hashing, asset manifests. `static/` is copied verbatim; add `<link>` tags yourself.
-- JavaScript bundling, runtime, hydration, Elm runtime, state management.
+- Markdown and frontmatter. Sites contain HTML pages and JSON data only.
+- CSS bundling or minification. Component `.css` siblings and `static/` are emitted as-is after hashing.
+- JavaScript minification or bundling beyond per-page salt bundles and per-island view modules.
 - Typed prop structs generated from declarations. Props are untyped values.
 - Scoped slots (callee passing data into caller content).
 - Template loops/conditionals in Rust API. Rust builds lists; HTML iterates them.
@@ -77,6 +78,11 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 - Attribute spreading (`:bind`), class/style binding helpers.
 - Client-side routing, forms, validation.
 - Codegen in v0.1. The macro arrives in 0.2 on the same analyzer.
+
+### Scope OFF for 0.2 (and later)
+
+- Markdown and frontmatter (revisit after path 2 is stable).
+- A full JavaScript framework runtime. Islands and salt remain lightweight, opt-in client layers.
 
 ### Non-negotiable invariants
 
@@ -1473,6 +1479,45 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `insular component update button --dry-run` runs | the plan would update | no files are written and the intended change is printed |
 | `insular component update button` runs in JSON mode without `--yes` | — | error: JSON mode requires `--yes` or `--dry-run` |
 
+### 9.21 Dynamic routes (T15.1)
+
+| Given | When | Then |
+|---|---|---|
+| `pages/blog/[slug].html` and `pages/blog/[slug].json` with `[{ "params": { "slug": "hello" }, "props": { "title": "Hello" } }]` | `insular build` runs | `dist/blog/hello/index.html` exists and receives `slug` and `title` as props |
+| `pages/blog/[slug].html` exists without `pages/blog/[slug].json` | `insular check` runs | error: missing sidecar for dynamic route |
+| `pages/blog/[slug].json` contains an entry missing `params.slug` | `insular check` runs | error naming the missing parameter |
+| `pages/blog/[slug].json` contains duplicate `params.slug` values | `insular check` runs | error naming the duplicate value |
+| `pages/blog/[slug].html` and `pages/blog/about.html` both exist | `insular build` runs | error: dynamic route collides with static page |
+| `params.slug` contains `/` or `..` | `insular check` runs | error: invalid slug value |
+
+### 9.22 Sitemap and robots (T15.3)
+
+| Given | When | Then |
+|---|---|---|
+| `site.url` is `"https://example.com"` and the site has `pages/about.html` | `insular build` runs | `dist/sitemap.xml` contains `https://example.com/about/` |
+| `site.sitemap.exclude` is `["/drafts/*"]` and `pages/drafts/secret.html` exists | `insular build` runs | `/drafts/secret/` is absent from `sitemap.xml` and `Disallow: /drafts/` is in `dist/robots.txt` |
+| `site.url` is missing | `insular build` runs | sitemap and robots are skipped; a warning is reported |
+| the site is built twice | `insular build` runs twice | both `sitemap.xml` files are byte-identical |
+
+### 9.23 Content-hashed static assets (T15.4)
+
+| Given | When | Then |
+|---|---|---|
+| `static/img/logo.png` exists and a page has `<img src="/img/logo.png">` | `insular build` runs | `dist/static/img/logo.<hash>.png` exists and the rendered `<img>` points to it |
+| `components/card/card.css` contains `url(/img/logo.png)` | `insular build` runs | the emitted CSS points to `logo.<hash>.png` |
+| `components/card/card.js` contains a string literal `"/img/logo.png"` | `insular build` runs | the emitted JS points to `logo.<hash>.png` |
+| the same `static/` tree is built twice | `insular build` runs twice | hashes and `dist/assets.json` are byte-identical |
+| a page references `/img/missing.png` | `insular check` runs | error naming the missing file and the referencing page |
+
+### 9.24 Data collections (T15.2)
+
+| Given | When | Then |
+|---|---|---|
+| `collections/blog/hello-world.json` exists with `{ "title": "Hello" }` | a template uses `{{ collections.blog[0].title }}` | it renders `Hello` |
+| `collections/blog/a.json` and `collections/blog/b.json` exist | a template iterates `collections.blog` | records appear sorted by filename: `a`, then `b` |
+| `collections/blog/post.json` is a top-level array | `insular check` runs | error: collection record must be an object |
+| `data/nav.json` and `collections/nav/` both exist | `insular build` runs | both `data.nav` and `collections.nav` are available independently |
+
 ---
 
 ## 10. Milestones and tickets
@@ -1617,6 +1662,17 @@ Status: **done**.
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
+### M15 — Static-site enhancements
+
+Status: **not started**.
+
+| Ticket | Work | Acceptance |
+|---|---|---|
+| T15.1 | Dynamic file-based routes: `pages/<path>/[param].html` with a JSON sidecar that drives page generation | §9.21 dynamic-route rows pass; every required sidecar validation has a diagnostic test |
+| T15.2 | Data collections: `collections/<name>/<record>.json` exposed as `collections.<name>` in templates | §9.24 collection rows pass; records sort by filename; malformed records produce diagnostics |
+| T15.3 | Sitemap and robots generation: `dist/sitemap.xml` and `dist/robots.txt` from `site.url` and `site.sitemap.exclude` | §9.22 sitemap rows pass; missing `site.url` skips generation with a warning |
+| T15.4 | Content-hashed static assets: hash `static/` files, rewrite references in HTML/component CSS/JS, emit `dist/assets.json` | §9.23 asset-hashing rows pass; two identical builds produce identical hashes and manifest |
+
 ---
 
 ## 11. Decisions log
@@ -1641,7 +1697,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 14 | Interpolation | `{{ expr }}` | Familiar and unambiguous |
 | 15 | Escaping | Escape by default; `:html` for raw | Safety |
 | 16 | Whitespace | Preserve source | Predictable snapshots |
-| 17 | Assets | `static/` copied verbatim; no bundling, hashing, or manifest | Ship a site without owning the asset pipeline |
+| 17 | Assets | ~~`static/` copied verbatim; no bundling, hashing, or manifest~~ superseded by 117 | Ship a site without owning the asset pipeline |
 | 18 | Islands | `:island="name"` → `data-insular-island` + JSON `data-insular-props` | Phase-2 bridge without rewriting |
 | 19 | Dev server | `insular dev` for sites; `insular gallery` for the component gallery | Two distinct jobs, one binary |
 | 20 | Crate layout | ~~Workspace: `insular`, `insular-macros`, `insular-cli`~~ superseded by 34 | Clean boundaries |
@@ -1741,6 +1797,10 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 111 | Design-system token model (2026-11-06) | Site owns primitive and semantic tokens; components own component tokens with semantic fallbacks; W3C DTCG JSON tokens are Phase 2; Phase 1 uses hand-written CSS variables | Lets components be shared via `add`/`clone` without requiring every site to define every component token, while still enabling white-label theming |
 | 112 | Nested component naming (2026-11-06) | Tags stay flat by default; explicit namespacing via `alias` attribute on imports and a global `aliases` map in `insular.json`; nested component assets preserve their source directory structure in output URLs | Keeps imports backward compatible while allowing organized design-system folders; avoids magic path-based tags and asset collisions |
 | 113 | Component update and downgrade (2026-11-06) | `insular component update <path> [--version]` and `insular component downgrade <path> --version`; `update --all` plans and confirms; both refuse local modifications, verify hashes, and support `--force`; dependents' lock graph edges are migrated to the new version | Safe, auditable lifecycle management for vendored components with explicit downgrade semantics |
+| 114 | Path 1 static-site scope expansion (2026-11-06) | v0.1 adds dynamic `[param]` routes with JSON sidecars, data collections, content-hashed static assets, and sitemap/robots generation; Markdown stays scope OFF until after path 2 is stable | Keeps the static-site path competitive while finishing the core architecture before revisiting content formats |
+| 115 | Dynamic route data source (2026-11-06) | The sidecar is a JSON array of `{ params, props? }` entries next to the template; collections are optional and can drive routes via a future shorthand | No frontmatter or JS build step is required for dynamic pages |
+| 116 | `site.url` location (2026-11-06) | `site.url` lives inside the existing `site` prop bag in `insular.json`; sitemap/robots use it and skip generation when absent | Reuses the existing config object instead of adding a new top-level key |
+| 117 | Asset hashing scope (2026-11-06) | All `static/` files are content-hashed; references are rewritten in rendered HTML, component CSS siblings, and component JS siblings; `dist/assets.json` records the mapping | Cache-friendly assets without changing the authoring model |
 
 ---
 
@@ -1773,7 +1833,7 @@ If a new question appears, add it here with a recommended default and the ticket
 | A failed analysis truncates a good site | Broken deploys | Analysis completes before cleaning and before the first write; an analysis error leaves `out` untouched |
 | The site layer and the interpreter drift | Pages rendering differently from components | One analyzer and one interpreter; site tests assert on `Site::build`, never a second render path |
 | URL mapping collisions overwrite pages | Silent data loss | Two sources mapping to one output is a build error naming both |
-| Scope creep toward a full SSG | v0.1 never ships | §2 OFF list is explicit: no Markdown, no frontmatter, no collection routes; new ideas go to §18 |
+| Scope creep toward a full SSG | v0.1 never ships | §2 OFF list is explicit: no Markdown, no frontmatter; collections, dynamic routes, and asset hashing are in scope; new ideas go to §18 |
 | The dev server grows into an app framework | Bloat and support burden | `dev` serves `out/` and reloads; `gallery` never executes user logic |
 | Untyped props hide mistakes | Blank spots in the built HTML | Strict page/layout prop checking, the `null`-means-supplied convention, and preview props |
 | Attribute namespace collisions | Surprising output | Colon directives; reserved-name errors; HTML-tag stem rejection |
@@ -2139,11 +2199,12 @@ Current status:
 - [x] M12 — Deterministic CLI surface (T12.1–T12.5).
 - [x] M13 — Developer experience (T13.1–T13.2).
 - [x] M14 — Component lifecycle updates (T14.1–T14.3).
+- [ ] M15 — Static-site enhancements (T15.1–T15.4).
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8/M9/M11/M12/M13/M14 are done; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`/`generate`/`clone`/`update`/`downgrade` are done; M7 release remains pending.
+2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8/M9/M11/M12/M13/M14 are done; M15 is scoped but not started; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`/`generate`/`clone`/`update`/`downgrade` are done; M7 release remains pending until M15 is complete or deferred.
 3. **Run the checks** that apply:
 
    ```sh
