@@ -1,0 +1,22 @@
+<form class="validated-form">
+  <label class="validated-form__field">
+    <span class="validated-form__label">Name</span>
+    <input class="validated-form__input" name="name" value="{{ name }}" data-field="name" autocomplete="off">
+  </label>
+  <p :if="errors.name" class="validated-form__error">{{ errors.name }}</p>
+
+  <label class="validated-form__field">
+    <span class="validated-form__label">Email</span>
+    <input class="validated-form__input" name="email" value="{{ email }}" data-field="email" autocomplete="off">
+  </label>
+  <p :if="errors.email" class="validated-form__error">{{ errors.email }}</p>
+
+  <label class="validated-form__field">
+    <span class="validated-form__label">Password</span>
+    <input class="validated-form__input" name="password" type="password" value="{{ password }}" data-field="password" autocomplete="off">
+  </label>
+  <p :if="errors.password" class="validated-form__error">{{ errors.password }}</p>
+
+  <button class="validated-form__submit" :if="valid" type="submit">Submit</button>
+  <button class="validated-form__submit" :else type="submit" disabled>Submit</button>
+</form>
