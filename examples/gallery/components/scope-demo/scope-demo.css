@@ -1,0 +1,64 @@
+.scope-demo {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.scope-demo__section {
+  margin-bottom: 1.5rem;
+}
+
+.scope-demo__section h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+  color: #334155;
+}
+
+.scope-demo__card {
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  padding: 1rem;
+  background: #ffffff;
+  max-width: 24rem;
+}
+
+.scope-demo__card.expanded {
+  background: #f1f5f9;
+}
+
+.scope-demo__toggle {
+  padding: 0.5rem 1rem;
+  border: 1px solid #94a3b8;
+  border-radius: 0.25rem;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.scope-demo__card-content {
+  display: none;
+  margin-top: 1rem;
+}
+
+.scope-demo__card.expanded .scope-demo__card-content {
+  display: block;
+}
+
+.scope-demo__card-content p {
+  margin: 0;
+  color: #475569;
+}
+
+.scope-demo__row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.scope-demo__chip {
+  padding: 0.5rem 1rem;
+  border: 1px solid #94a3b8;
+  border-radius: 9999px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.scope-demo__chip.dimmed {
+  opacity: 0.4;
+}

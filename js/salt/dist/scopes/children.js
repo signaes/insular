@@ -9,7 +9,7 @@
 * Returns the trigger's children. If `selector` is provided, only children
 * matching the selector are returned.
 */
-export function resolve(selector, event) {
+export function resolveChildren(selector, event) {
   const trigger = event.currentTarget;
   if (!(trigger instanceof Element)) {
     return [];

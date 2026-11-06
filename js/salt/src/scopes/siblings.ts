@@ -10,7 +10,7 @@
  * Returns the trigger's siblings (excluding the trigger itself). If `selector`
  * is provided, only matching siblings are returned.
  */
-export function resolve(
+export function resolveSiblings(
   selector: string | undefined,
   event: Event,
 ): Element[] {

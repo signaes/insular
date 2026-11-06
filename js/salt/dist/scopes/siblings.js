@@ -9,7 +9,7 @@
 * Returns the trigger's siblings (excluding the trigger itself). If `selector`
 * is provided, only matching siblings are returned.
 */
-export function resolve(selector, event) {
+export function resolveSiblings(selector, event) {
   const trigger = event.currentTarget;
   if (!(trigger instanceof Element) || !trigger.parentElement) {
     return [];

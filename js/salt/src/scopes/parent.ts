@@ -11,7 +11,7 @@
  * - With a selector, walks up the ancestors and returns the first one that
  *   matches.
  */
-export function resolve(
+export function resolveParent(
   selector: string | undefined,
   event: Event,
 ): Element[] {

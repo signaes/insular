@@ -1,0 +1,10 @@
+<div class="scope-island">
+  <div class="scope-island__card">
+    <button class="scope-island__toggle" @click="toggle(scope('parent'), 'expanded')">
+      Expand island card
+    </button>
+    <div class="scope-island__content">
+      <p>This card lives inside an island. Its salt binding targets the card via <code>scope('parent')</code>.</p>
+    </div>
+  </div>
+</div>

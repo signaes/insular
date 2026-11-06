@@ -10,7 +10,7 @@
 * - With a selector, walks up the ancestors and returns the first one that
 *   matches.
 */
-export function resolve(selector, event) {
+export function resolveParent(selector, event) {
   const trigger = event.currentTarget;
   if (!(trigger instanceof Element)) {
     return [];

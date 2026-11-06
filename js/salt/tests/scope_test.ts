@@ -21,10 +21,10 @@ function setup(): MockDocument {
 
 function registerScopes(): void {
   (globalThis as unknown as Record<string, unknown>).__insularScopeRegistry = {
-    parent: parent.resolve,
-    closest: closest.resolve,
-    children: children.resolve,
-    siblings: siblings.resolve,
+    parent: parent.resolveParent,
+    closest: closest.resolveClosest,
+    children: children.resolveChildren,
+    siblings: siblings.resolveSiblings,
   };
 }
 

@@ -618,4 +618,129 @@ console.log("salt-bundle-ok");
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn generated_bundle_with_scope_runs_in_deno() {
+        let deno = std::env::var_os("HOME")
+            .map(|home| std::path::PathBuf::from(home).join(".deno/bin/deno"))
+            .filter(|p| p.is_file());
+        let deno = deno.or_else(|| {
+            std::process::Command::new("which")
+                .arg("deno")
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+                .and_then(|out| {
+                    String::from_utf8(out.stdout)
+                        .ok()
+                        .map(|s| std::path::PathBuf::from(s.trim()))
+                })
+        });
+        let Some(deno) = deno else {
+            eprintln!("skipping generated_bundle_with_scope_runs_in_deno: deno not found");
+            return;
+        };
+
+        let usage = SaltUsage {
+            actions: BTreeSet::from(["toggle".to_string()]),
+            modifiers: BTreeSet::new(),
+            scopes: BTreeSet::from(["parent".to_string(), "siblings".to_string()]),
+        };
+        let bundle = generate_bundle(&usage);
+
+        // The two scope modules must not collide when concatenated: each
+        // resolver should keep its unique identifier and be registered by kind.
+        assert!(bundle.contains("function resolveParent("));
+        assert!(bundle.contains("function resolveSiblings("));
+        assert!(bundle.contains(
+            "__insularScopeRegistry = {\n  parent: resolveParent,\n  siblings: resolveSiblings\n}"
+        ));
+
+        let tmp = std::env::temp_dir().join(format!(
+            "insular-salt-scope-bundle-run-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let bundle_path = tmp.join("salt-scope-bundle.js");
+        std::fs::write(&bundle_path, &bundle).unwrap();
+
+        let wrapper = tmp.join("run.js");
+        std::fs::write(
+            &wrapper,
+            format!(
+                r#"
+class MockElement {{
+  constructor(tag) {{ this.tagName = tag; this._attrs = new Map(); this._listeners = new Map(); this.parentElement = null; this.children = []; }}
+  getAttribute(n) {{ return this._attrs.get(n) ?? null; }}
+  setAttribute(n, v) {{ this._attrs.set(n, v); }}
+  getAttributeNames() {{ return Array.from(this._attrs.keys()); }}
+  hasAttribute(n) {{ return this._attrs.has(n); }}
+  addEventListener(type, handler) {{
+    const list = this._listeners.get(type) ?? [];
+    list.push(handler);
+    this._listeners.set(type, list);
+  }}
+  removeEventListener(type, handler) {{
+    const list = this._listeners.get(type) ?? [];
+    const idx = list.indexOf(handler);
+    if (idx >= 0) list.splice(idx, 1);
+  }}
+  querySelectorAll() {{ return []; }}
+  matches() {{ return false; }}
+  get classList() {{ return {{ toggle() {{}}, add() {{}}, remove() {{}} }}; }}
+}}
+class MockDocument {{
+  body = new MockElement('body');
+  addEventListener(type, handler) {{
+    const list = this._listeners.get(type) ?? [];
+    list.push(handler);
+    this._listeners.set(type, list);
+  }}
+  removeEventListener(type, handler) {{
+    const list = this._listeners.get(type) ?? [];
+    const idx = list.indexOf(handler);
+    if (idx >= 0) list.splice(idx, 1);
+  }}
+  querySelectorAll() {{ return []; }}
+}}
+MockDocument.prototype._listeners = new Map();
+globalThis.document = new MockDocument();
+globalThis.Element = MockElement;
+globalThis.CustomEvent = class {{
+  constructor(type, init = {{}}) {{ this.type = type; this.detail = init.detail; this.bubbles = init.bubbles ?? false; this.cancelable = init.cancelable ?? false; }}
+}};
+await import("{}");
+console.log("salt-scope-bundle-ok");
+console.log("registry-keys:" + Object.keys(globalThis.__insularScopeRegistry).join(","));
+"#,
+                bundle_path.to_string_lossy().replace('\\', "\\\\")
+            ),
+        )
+        .unwrap();
+
+        let output = std::process::Command::new(&deno)
+            .arg("run")
+            .arg("--allow-read")
+            .arg(&wrapper)
+            .output()
+            .expect("failed to run deno");
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "deno failed to run generated salt scope bundle.\nstdout: {stdout}\nstderr: {stderr}"
+        );
+        assert!(
+            stdout.contains("salt-scope-bundle-ok"),
+            "expected salt scope bundle to mount successfully.\nstdout: {stdout}\nstderr: {stderr}"
+        );
+        assert!(
+            stdout.contains("registry-keys:parent,siblings"),
+            "expected scope registry to contain parent and siblings.\nstdout: {stdout}\nstderr: {stderr}"
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

@@ -10,7 +10,7 @@
  * Returns the trigger's children. If `selector` is provided, only children
  * matching the selector are returned.
  */
-export function resolve(
+export function resolveChildren(
   selector: string | undefined,
   event: Event,
 ): Element[] {

@@ -11,7 +11,7 @@
  * first element that matches `selector`. If no selector is provided, returns
  * the trigger itself.
  */
-export function resolve(
+export function resolveClosest(
   selector: string | undefined,
   event: Event,
 ): Element[] {
