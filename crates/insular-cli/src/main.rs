@@ -12,6 +12,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+mod add;
 mod build_cmd;
 mod check;
 #[cfg(feature = "server")]
@@ -20,6 +21,7 @@ mod diagnostic;
 #[cfg(feature = "server")]
 mod gallery;
 mod new;
+mod package;
 mod test_cmd;
 
 /// The `insular` static-site generator.
@@ -36,6 +38,22 @@ enum Command {
     New {
         /// Directory to create.
         dir: PathBuf,
+    },
+
+    /// Add a versioned component from a URL or local path.
+    Add {
+        /// URL or local path to the component.
+        source: String,
+
+        /// Directory to install the component into. Defaults to ./components.
+        #[arg(short, long)]
+        dir: Option<PathBuf>,
+    },
+
+    /// Package the current version of a component for distribution.
+    Package {
+        /// Component directory. Defaults to the current directory.
+        dir: Option<PathBuf>,
     },
 
     /// Check a site or component tree for problems.
@@ -104,6 +122,8 @@ fn main() -> ExitCode {
 
     match cli.command {
         Command::New { dir } => new::run(&dir),
+        Command::Add { source, dir } => add::run(&source, dir.as_deref()),
+        Command::Package { dir } => package::run(&package::resolve_component_dir(dir.as_deref())),
         Command::Check { dir } => {
             let dir = dir.unwrap_or_else(|| PathBuf::from("."));
             check::run(&dir)

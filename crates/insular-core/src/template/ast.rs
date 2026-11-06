@@ -214,7 +214,7 @@ pub struct ComponentCall {
 /// A component definition, produced by analyzing a component file.
 #[derive(Debug, Clone)]
 pub struct ComponentDef {
-    /// Path to the component file.
+    /// Path to the component file used for this definition.
     pub path: PathBuf,
 
     /// Tag name derived from the file stem.
@@ -222,6 +222,17 @@ pub struct ComponentDef {
 
     /// Analyzed template body.
     pub template: Template,
+
+    /// `true` when the component is versioned (has a `manifest.json`).
+    pub versioned: bool,
+
+    /// Component root directory. For versioned components this is the directory
+    /// containing `manifest.json`; for non-versioned components it is the parent
+    /// of `path`.
+    pub root: PathBuf,
+
+    /// Default version from `manifest.json`. `None` for non-versioned components.
+    pub default_version: Option<String>,
 }
 
 /// A directive extracted from an element.
@@ -251,6 +262,9 @@ pub enum Directive {
 
     /// `:island="name"`.
     Island(String),
+
+    /// `:version="x.y.z"`.
+    Version(String),
 }
 
 impl Element {
@@ -270,6 +284,7 @@ impl Directive {
             Directive::Else => "else",
             Directive::Html(_) => "html",
             Directive::Island(_) => "island",
+            Directive::Version(_) => "version",
         }
     }
 }

@@ -1,7 +1,7 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added.
-**Date:** 2026-11-05 (revision 10 — gallery POC with hydrated islands complete).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular add`/`package` in progress.
+**Date:** 2026-11-06 (revision 11 — versioned components, `:version` directive, and `insular add`/`package` design).
 **Current milestone:** M7 — release prep (not started).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
@@ -157,6 +157,39 @@ Note: an import `<link>` at the top of a fragment is misplaced metadata as far a
 
 If a tag matches an imported stem, it is a component invocation. Otherwise it is emitted as a literal element, even if it looks like a custom element.
 
+### 4.2.1 Versioned components
+
+A component may be versioned so multiple releases coexist and callers can pin a version with `:version`.
+
+Layout:
+
+```
+components/<name>/
+├── manifest.json          # { "name": "button", "version": "1.0.0" }
+├── <name>.html            # source of truth during local development
+├── <name>.css
+├── <name>.js
+└── dist/
+    └── v<version>/
+        ├── manifest.json  # { "name": "button", "version": "1.0.0", "files": { "button.html": "<sha256>", ... } }
+        ├── <name>.html
+        ├── <name>.css
+        └── <name>.js
+```
+
+Rules:
+
+- A directory containing `manifest.json` is a **versioned component root**.
+- `<link rel="insular-import" href="./button">` resolves the directory:
+  - If `button/manifest.json` exists, the tag is `<button>` and the component is versioned.
+  - Otherwise, if `button/button.html` exists, it is an ordinary directory component.
+  - Otherwise it is a compile error.
+- `<button>` (no `:version`) uses the root `<name>.html` when it exists; otherwise it uses `dist/v<default>/<name>.html` where `<default>` comes from the root `manifest.json`.
+- `<button :version="2.0.0">` uses `dist/v2.0.0/<name>.html`.
+- `:version` on a non-versioned component is a compile error.
+- A missing version directory is a compile error.
+- The version manifest in `dist/v<version>/` records SHA-256 hashes of the files. `insular add` verifies these hashes; a mismatch is an error.
+
 ### 4.3 Invocation, children, and slots
 
 ```html
@@ -207,6 +240,7 @@ Directive attributes are consumed at compile time and never appear in output. Va
 | `:else` | sibling of `:if`/`:else-if` | none (bare) | Renders when the preceding chain did not. |
 | `:html` | element | expression | Replaces children with unescaped HTML. Explicit raw escape hatch. Element must have no children. |
 | `:island` | component invocation | island name literal | Stamps `data-insular-island="name"` and `data-insular-props="<json>"` on every component root. Stripped from component props. |
+| `:version` | component invocation | version literal (e.g. `"1.0.0"`) | Overrides the default version of a versioned component. Stripped from component props. |
 
 `:if` / `:else-if` / `:else` chain rules:
 
@@ -225,6 +259,9 @@ Directive validation matrix (compile-time errors):
 | `:each` binding shadows an existing binding | allowed; inner scope wins |
 | `:island` on a literal HTML element | error |
 | `:island` on a component that has multiple roots | allowed; stamps every root |
+| `:version` on a literal HTML element | error |
+| `:version` on a non-versioned component | error |
+| `:version` referencing a missing version directory | error |
 | Unknown `:foo` attribute | error (reserved namespace) |
 | `:else` out of chain | error |
 
@@ -951,6 +988,8 @@ insular check [dir]
 insular build [dir] [--out <dir>] [--no-clean]
 insular dev [dir] [--port 4000] [--open]
 insular gallery [components-dir] [--port 4002] [--open]
+insular package [components-dir/<name>]
+insular add <url-or-path> [--dir <components-dir>]
 ```
 
 - `dir` defaults to `.` for `check`, `build`, and `dev`.
@@ -958,6 +997,8 @@ insular gallery [components-dir] [--port 4002] [--open]
 - `build`: requires a site. Exit `0` on success, `1` on error.
 - `dev`: build, serve `out/` on the port, watch `pages/`, `layouts/`, `data/`, `components/`, `static/`, and `insular.json`; rebuild on change and reload the browser over SSE. A build error renders as an overlay while the last good page stays visible.
 - `gallery`: the component gallery from §7.11. It does not need a site.
+- `package`: copies the current root files of a versioned component into `dist/v<version>/`, writes the version manifest with SHA-256 hashes, and updates the root `manifest.json` version. Run inside the component directory or pass the component path.
+- `add`: downloads a versioned component from a URL or local path into the local `components/` tree, verifies file hashes, and skips overwriting when hashes match. The URL may end with `/v<version>` to pin a version; otherwise the root manifest's default version is used.
 
 ### 7.10 `insular new`
 
@@ -1302,6 +1343,22 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | a component uses `:each="item in expr"` | the generator runs | the emitted JS maps over the list and scopes the binding |
 | the generated view is mounted on a server-rendered `[data-insular-island]` root | the model matches the server props | the hydrated DOM matches the server-rendered bytes for every directive fixture |
 
+### 9.15 Versioned components and `insular add` / `insular package`
+
+| Given | When | Then |
+|---|---|---|
+| `components/button/manifest.json` exists with `version: "1.0.0"` and `components/button/button.html` exists | `<link rel="insular-import" href="./button">` is analyzed | tag `<button>` resolves to the root `button.html` |
+| `components/button/manifest.json` exists with `version: "1.0.0"` and no root `button.html`, but `dist/v1.0.0/button.html` exists | `<link rel="insular-import" href="./button">` is analyzed | tag `<button>` resolves to `dist/v1.0.0/button.html` |
+| `components/button/manifest.json` exists with `version: "1.0.0"` and `dist/v1.0.0/` and `dist/v2.0.0/` exist | `<button :version="2.0.0">` is rendered | resolves to `dist/v2.0.0/button.html` |
+| `<button :version="2.0.0">` but `dist/v2.0.0/button.html` is missing | analyzed | compile error naming the missing version |
+| `<div :version="1.0.0">` | analyzed | compile error: `:version` only applies to versioned components |
+| `<button :version="2.0.0">` but `components/button` is not versioned (no manifest) | analyzed | compile error |
+| `insular package` runs inside `components/button/` with root `button.html` and `manifest.json` `version: "1.0.0"` | command completes | `dist/v1.0.0/button.html` exists and `dist/v1.0.0/manifest.json` contains SHA-256 hashes matching the files |
+| `insular add https://example.com/components/button` runs | command completes | local `components/button/manifest.json` and `components/button/dist/v<default>/*` are created, hashes verified |
+| `insular add https://example.com/components/button/v2.0.0` runs | command completes | `components/button/dist/v2.0.0/*` are created and root manifest version is updated to `2.0.0` |
+| `insular add` downloads a version whose local hash already matches | command completes | files are not overwritten; reported as already present |
+| `insular add` downloads a version whose local hash differs for the same version | command runs | error: version collision / hash mismatch |
+
 ---
 
 ## 10. Milestones and tickets
@@ -1484,6 +1541,14 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 95 | Salt scope helper (2026-11-06) | `scope(kind, selector?)` is a first-class salt target with kinds `parent`, `closest`, `children`, `siblings`; encoded as `{"_salt_scope":{"kind":"...","selector":"..."}}` and resolved at runtime via a per-kind registry | User-requested architecture round; keeps selector scoping explicit and tree-shakeable |
 | 96 | Salt size budget second bump (2026-11-06) | Worst-case full salt bundle budget raised from 14 KiB raw / 7 KiB gzipped to 20 KiB raw / 10 KiB gzipped to accommodate scope helpers and the X-Insular-Bridge header | Scope modules add ~2.9 KiB raw and ~1.4 KiB gzipped; budget still tracked by `js/salt/scripts/check-size.sh` |
 | 97 | Salt bridge request header (2026-11-06) | Every bridge fetch sends `X-Insular-Bridge: 1`, merged with (and overridable by) custom headers from `request` | Lets backends optimize responses when they know the caller is an Insular bridge request |
+| 98 | Versioned components (2026-11-06) | Add `:version` directive and versioned directory-component convention; multiple versions of a component can coexist | Enables `insular add`/`package` and version pinning without renaming tags |
+| 99 | Versioned component local layout (2026-11-06) | Root files (`<name>.html`, `.css`, `.js`) are the development source of truth; `insular package` copies them to `dist/v<version>/` | Matches remote published layout while keeping local edits simple |
+| 100 | Directory imports (2026-11-06) | `<link rel="insular-import" href="./button">` resolves `button/manifest.json` first (versioned), otherwise `button/button.html` (directory component) | Ergonomic imports for both versioned and ordinary directory components |
+| 101 | Version resolution (2026-11-06) | `<button>` uses root files when present, otherwise `dist/v<default>/<name>.html` from root manifest; `:version="x.y.z"` uses `dist/vx.y.z/<name>.html` | Development override plus explicit version pinning |
+| 102 | Versioned component manifest format (2026-11-06) | Root manifest: `{name, version}`; version manifest: `{name, version, files: {"<file>": "<sha256>"}}` | Self-describing components with hash verification |
+| 103 | `insular package` (2026-11-06) | Copies root files into `dist/v<version>/`, writes version manifest with SHA-256 hashes, updates root manifest `version` | Produces a publishable version from local source files |
+| 104 | `insular add` (2026-11-06) | Downloads a versioned component from URL/local path into `components/<name>/`; verifies SHA-256 hashes; maps remote `v<version>/` to local `dist/v<version>/` | Reusable component vendoring with supply-chain verification |
+| 105 | Hash verification behavior (2026-11-06) | `insular add` skips overwriting when the local version exists and hashes match; errors when the same version exists with a different hash | Immutable versions; safe re-runs; tamper detection |
 
 ---
 
@@ -1872,11 +1937,12 @@ Current status:
 - [x] M8.4 — island asset pipeline.
 - [x] `insular gallery` command and `examples/gallery`.
 - [x] T3.9 — `insular test` component snapshot harness.
+- [ ] Versioned components, `:version` directive, `insular package`, `insular add` — in progress.
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M3 T3.8 (directory components) and T3.9 (`insular test`) are done; M4 T4.4 is paused; M8 (including M8.4 asset pipeline) is done; `insular gallery` is complete.
+2. **Check the current milestone** in section 10 and `git log`. M3 T3.8 (directory components) and T3.9 (`insular test`) are done; M4 T4.4 is paused; M8 is done; `insular gallery` is complete; versioned components and `insular add`/`package` are in progress.
 3. **Run the checks** that apply:
 
    ```sh
@@ -1903,9 +1969,9 @@ Steps:
 
 ---
 
-## 18. Deferred ideas (do not implement in v0.1)
+## 18. Deferred ideas (do not implement without a new ticket)
 
-v0.1 excludes these. 0.2 is codegen and parity, not this list; revisit it only after 0.2 ships.
+These are not currently scheduled. Ideas that have been implemented (e.g. `insular test`, salt scope, per-page bundles, `insular add`) are removed from this list and recorded in §9 and §11.
 
 - Elm architecture with JS/TS: island runtime, message loop, virtual DOM, SSR hydration.
 - Scoped slots (callee passes data to caller content).
@@ -1924,25 +1990,11 @@ v0.1 excludes these. 0.2 is codegen and parity, not this list; revisit it only a
 - Framework adapters (`axum`, `actix-web`, `rocket`).
 - Incremental / watch mode inside a running Rust app.
 - A production `serve` command; `gallery` and `dev` are development tools only.
-- Component generator: `insular generate component <name>` scaffolds a
-  directory component (`components/<name>/<name>.html`, `.css`, `.js`,
-  `.preview.json`, and `tests/default.test.json`), with `--flat`, `--no-js`,
-  `--no-css`, and `--island` options.
-- Component vendoring: an `insular add <url>` command that downloads remote
-  components into the local project once, so builds stay reproducible and
-  offline. URL imports at build time are out of scope.
-- Component testing / snapshotting: a built-in tool (e.g. `insular test` or a
-  test harness crate) that renders components with fixture props and compares
-  the output to golden snapshots, catching rendering regressions across the
-  interpreter, generated builders, and JS views.
 - HTML5 spec error recovery.
 - Streaming rendering.
 - Web Components / Shadow DOM output.
-- Salt bindings inside island templates.
-- Salt `scope()` helper for selector scoping.
 - Custom user-defined salt actions.
 - Salt click modifiers (`@click[shift]`).
-- Per-page salt bundles.
 
 ---
 

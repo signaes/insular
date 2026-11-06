@@ -66,7 +66,7 @@ fn analyze_page_with_stack(
         TemplateError::new(Diagnostic::new(origin, line, column, err.to_string()))
     })?;
 
-    let mut analyzer = Analyzer::new(source, origin);
+    let mut analyzer = Analyzer::new(source, origin, stack);
 
     let (imports, content): (Vec<_>, Vec<_>) = document.nodes.iter().cloned().partition(|node| {
         matches!(
@@ -77,7 +77,7 @@ fn analyze_page_with_stack(
 
     for import in imports {
         if let mrk_html::Node::Element(el) = import {
-            analyzer.register_import(&el, stack)?;
+            analyzer.register_import(&el)?;
         }
     }
 
@@ -166,8 +166,8 @@ fn analyze_with_stack(
         TemplateError::new(Diagnostic::new(origin, line, column, err.to_string()))
     })?;
 
-    let mut analyzer = Analyzer::new(source, origin);
-    analyzer.analyze_document(&document.nodes, stack)?;
+    let mut analyzer = Analyzer::new(source, origin, stack);
+    analyzer.analyze_document(&document.nodes)?;
 
     if analyzer.diagnostics.is_empty() {
         Ok(analyzer.finish())
@@ -205,7 +205,7 @@ impl ImportStack {
 /// Directives, salt bindings, and regular attributes extracted from an element.
 type ExtractedAttrs = (Vec<Directive>, Vec<SaltBinding>, Vec<Attribute>);
 
-struct Analyzer<'a> {
+struct Analyzer<'a, 's> {
     origin: PathBuf,
     source_map: mrk_html::SourceMap<'a>,
     imports: BTreeMap<String, Rc<ComponentDef>>,
@@ -213,6 +213,10 @@ struct Analyzer<'a> {
     diagnostics: Vec<Diagnostic>,
     prop_names: Vec<String>,
     named_slots: BTreeMap<String, Vec<Node>>,
+    /// Cache for versioned component definitions keyed by (root, version).
+    versioned_defs: BTreeMap<(PathBuf, String), Rc<ComponentDef>>,
+    /// Import stack for detecting cycles across versioned component loads.
+    stack: &'s mut ImportStack,
 }
 
 /// Tracks whether the current sibling element is part of an `:if`/`:else-if`/`:else` chain.
@@ -228,8 +232,8 @@ enum BranchState {
     Else,
 }
 
-impl<'a> Analyzer<'a> {
-    fn new(source: &'a str, origin: &Path) -> Self {
+impl<'a, 's> Analyzer<'a, 's> {
+    fn new(source: &'a str, origin: &Path, stack: &'s mut ImportStack) -> Self {
         Self {
             origin: origin.to_path_buf(),
             source_map: mrk_html::SourceMap::new(source),
@@ -238,6 +242,8 @@ impl<'a> Analyzer<'a> {
             diagnostics: Vec::new(),
             prop_names: Vec::new(),
             named_slots: BTreeMap::new(),
+            versioned_defs: BTreeMap::new(),
+            stack,
         }
     }
 
@@ -353,7 +359,7 @@ impl<'a> Analyzer<'a> {
                             }
                             scoped_locals = Some(scoped);
                         }
-                        Directive::Else | Directive::Island(_) => {}
+                        Directive::Else | Directive::Island(_) | Directive::Version(_) => {}
                     }
                 }
 
@@ -390,7 +396,7 @@ impl<'a> Analyzer<'a> {
                             }
                             scoped_locals = Some(scoped);
                         }
-                        Directive::Else | Directive::Island(_) => {}
+                        Directive::Else | Directive::Island(_) | Directive::Version(_) => {}
                     }
                 }
 
@@ -435,11 +441,7 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn analyze_document(
-        &mut self,
-        nodes: &[mrk_html::Node],
-        stack: &mut ImportStack,
-    ) -> Result<(), TemplateError> {
+    fn analyze_document(&mut self, nodes: &[mrk_html::Node]) -> Result<(), TemplateError> {
         let (imports, content): (Vec<_>, Vec<_>) = nodes.iter().cloned().partition(|node| {
             matches!(
                 node,
@@ -470,7 +472,7 @@ impl<'a> Analyzer<'a> {
                     }
                 }
 
-                self.register_import(&el, stack)?;
+                self.register_import(&el)?;
             }
         }
 
@@ -492,11 +494,7 @@ impl<'a> Analyzer<'a> {
             })
     }
 
-    fn register_import(
-        &mut self,
-        el: &mrk_html::Element,
-        stack: &mut ImportStack,
-    ) -> Result<(), TemplateError> {
+    fn register_import(&mut self, el: &mrk_html::Element) -> Result<(), TemplateError> {
         let Some(href) = el.attributes.iter().find(|attr| attr.name == "href") else {
             self.diagnostics.push(
                 self.diagnostic(&el.name_span, "import is missing required `href` attribute"),
@@ -510,7 +508,153 @@ impl<'a> Analyzer<'a> {
             return Ok(());
         };
 
-        let resolved = self.origin.parent().unwrap_or(Path::new("")).join(href);
+        let target = self.origin.parent().unwrap_or(Path::new("")).join(href);
+
+        if target.is_dir() && target.join("manifest.json").is_file() {
+            return self.register_versioned_import(el, &target);
+        }
+
+        if target.is_dir() {
+            let tag = target
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            let html_path = target.join(format!("{tag}.html"));
+            if html_path.is_file() {
+                return self.register_directory_import(el, &target, &html_path, &tag);
+            }
+        }
+
+        self.register_file_import(el, &target)
+    }
+
+    fn register_versioned_import(
+        &mut self,
+        el: &mrk_html::Element,
+        root: &Path,
+    ) -> Result<(), TemplateError> {
+        let manifest_path = root.join("manifest.json");
+
+        let (name, version) = match read_manifest(&manifest_path) {
+            Ok(pair) => pair,
+            Err(message) => {
+                self.diagnostics.push(
+                    self.diagnostic(&el.span, &format!("invalid component manifest: {message}")),
+                );
+                return Ok(());
+            }
+        };
+
+        if self.imports.contains_key(&name) {
+            self.diagnostics
+                .push(self.diagnostic(&el.span, &format!("duplicate import for tag `{name}`")));
+            return Ok(());
+        }
+
+        let root_html = root.join(format!("{name}.html"));
+        let versioned_html = root
+            .join("dist")
+            .join(format!("v{version}"))
+            .join(format!("{name}.html"));
+
+        let html_path = if root_html.is_file() {
+            root_html
+        } else if versioned_html.is_file() {
+            versioned_html
+        } else {
+            self.diagnostics.push(self.diagnostic(
+                &el.span,
+                &format!(
+                    "versioned component `{name}` has no template (expected `{name}.html` or `dist/v{version}/{name}.html`)"
+                ),
+            ));
+            return Ok(());
+        };
+
+        if self.stack.contains(&html_path) {
+            self.diagnostics
+                .push(self.diagnostic(&el.span, &format!("cyclic import `{name}`")));
+            return Ok(());
+        }
+
+        let source = match std::fs::read_to_string(&html_path) {
+            Ok(source) => source,
+            Err(err) => {
+                self.diagnostics.push(
+                    self.diagnostic(&el.span, &format!("cannot read import `{name}`: {err}")),
+                );
+                return Ok(());
+            }
+        };
+
+        self.stack.push(&html_path);
+        let template = analyze_with_stack(&source, &html_path, &mut *self.stack)?;
+        self.stack.pop();
+
+        let def = Rc::new(ComponentDef {
+            path: html_path,
+            tag: name.clone(),
+            template,
+            versioned: true,
+            root: root.to_path_buf(),
+            default_version: Some(version),
+        });
+
+        self.imports.insert(name, def);
+        Ok(())
+    }
+
+    fn register_directory_import(
+        &mut self,
+        el: &mrk_html::Element,
+        root: &Path,
+        html_path: &Path,
+        tag: &str,
+    ) -> Result<(), TemplateError> {
+        if self.imports.contains_key(tag) {
+            self.diagnostics
+                .push(self.diagnostic(&el.span, &format!("duplicate import for tag `{tag}`")));
+            return Ok(());
+        }
+
+        if self.stack.contains(html_path) {
+            self.diagnostics
+                .push(self.diagnostic(&el.span, &format!("cyclic import `{tag}`")));
+            return Ok(());
+        }
+
+        let source = match std::fs::read_to_string(html_path) {
+            Ok(source) => source,
+            Err(err) => {
+                self.diagnostics
+                    .push(self.diagnostic(&el.span, &format!("cannot read import `{tag}`: {err}")));
+                return Ok(());
+            }
+        };
+
+        self.stack.push(html_path);
+        let template = analyze_with_stack(&source, html_path, &mut *self.stack)?;
+        self.stack.pop();
+
+        let def = Rc::new(ComponentDef {
+            path: html_path.to_path_buf(),
+            tag: tag.to_string(),
+            template,
+            versioned: false,
+            root: root.to_path_buf(),
+            default_version: None,
+        });
+
+        self.imports.insert(tag.to_string(), def);
+        Ok(())
+    }
+
+    fn register_file_import(
+        &mut self,
+        el: &mrk_html::Element,
+        resolved: &Path,
+    ) -> Result<(), TemplateError> {
         let stem = resolved
             .file_stem()
             .and_then(|s| s.to_str())
@@ -523,30 +667,34 @@ impl<'a> Analyzer<'a> {
             return Ok(());
         }
 
-        if stack.contains(&resolved) {
+        if self.stack.contains(resolved) {
             self.diagnostics
-                .push(self.diagnostic(&el.span, &format!("cyclic import `{href}`")));
+                .push(self.diagnostic(&el.span, &format!("cyclic import `{stem}`")));
             return Ok(());
         }
 
-        let source = match std::fs::read_to_string(&resolved) {
+        let source = match std::fs::read_to_string(resolved) {
             Ok(source) => source,
             Err(err) => {
                 self.diagnostics.push(
-                    self.diagnostic(&el.span, &format!("cannot read import `{href}`: {err}")),
+                    self.diagnostic(&el.span, &format!("cannot read import `{stem}`: {err}")),
                 );
                 return Ok(());
             }
         };
 
-        stack.push(&resolved);
-        let template = analyze_with_stack(&source, &resolved, stack)?;
-        stack.pop();
+        self.stack.push(resolved);
+        let template = analyze_with_stack(&source, resolved, &mut *self.stack)?;
+        self.stack.pop();
 
+        let root = resolved.parent().unwrap_or(Path::new("")).to_path_buf();
         let def = Rc::new(ComponentDef {
-            path: resolved,
+            path: resolved.to_path_buf(),
             tag: stem.clone(),
             template,
+            versioned: false,
+            root,
+            default_version: None,
         });
 
         self.imports.insert(stem, def);
@@ -662,14 +810,21 @@ impl<'a> Analyzer<'a> {
         }
 
         let mut island = None;
+        let mut version = None;
         let mut other_directives = Vec::new();
 
         for directive in directives {
             match directive {
                 Directive::Island(name) => island = Some(name),
+                Directive::Version(v) => version = Some(v),
                 _ => other_directives.push(directive),
             }
         }
+
+        let def = match version {
+            Some(v) => self.resolve_versioned_component(def, &v),
+            None => Rc::clone(def),
+        };
 
         let mut props = BTreeMap::new();
         let mut forwarded = Vec::new();
@@ -691,10 +846,10 @@ impl<'a> Analyzer<'a> {
         }
 
         let (default_slot, named_slots) = self.extract_slots(&el.children)?;
-        self.validate_slots(&default_slot, &named_slots, def);
+        self.validate_slots(&default_slot, &named_slots, &def);
 
         Ok(Some(Node::Component(ComponentCall {
-            def: Rc::clone(def),
+            def: Rc::clone(&def),
             props,
             forwarded,
             directives: other_directives,
@@ -703,6 +858,98 @@ impl<'a> Analyzer<'a> {
             default_slot,
             named_slots,
         })))
+    }
+
+    fn resolve_versioned_component(
+        &mut self,
+        def: &Rc<ComponentDef>,
+        version: &str,
+    ) -> Rc<ComponentDef> {
+        if !def.versioned {
+            self.diagnostics.push(self.diagnostic(
+                &mrk_html::Span::new(0, 0),
+                &format!(
+                    "`:version` is not allowed on non-versioned component `<{}>`",
+                    def.tag
+                ),
+            ));
+            return Rc::clone(def);
+        }
+
+        let key = (def.root.clone(), version.to_string());
+        if let Some(cached) = self.versioned_defs.get(&key) {
+            return Rc::clone(cached);
+        }
+
+        let html_path = def
+            .root
+            .join("dist")
+            .join(format!("v{version}"))
+            .join(format!("{}.html", def.tag));
+
+        if !html_path.is_file() {
+            self.diagnostics.push(self.diagnostic(
+                &mrk_html::Span::new(0, 0),
+                &format!(
+                    "version `{version}` of component `<{}>` is not available at `{}`",
+                    def.tag,
+                    html_path.display()
+                ),
+            ));
+            return Rc::clone(def);
+        }
+
+        if self.stack.contains(&html_path) {
+            self.diagnostics.push(self.diagnostic(
+                &mrk_html::Span::new(0, 0),
+                &format!(
+                    "cyclic import of version `{version}` of component `<{}>`",
+                    def.tag
+                ),
+            ));
+            return Rc::clone(def);
+        }
+
+        let source = match std::fs::read_to_string(&html_path) {
+            Ok(source) => source,
+            Err(err) => {
+                self.diagnostics.push(self.diagnostic(
+                    &mrk_html::Span::new(0, 0),
+                    &format!(
+                        "cannot read version `{version}` of component `<{}>`: {err}",
+                        def.tag
+                    ),
+                ));
+                return Rc::clone(def);
+            }
+        };
+
+        let result = (|| -> Result<Template, TemplateError> {
+            self.stack.push(&html_path);
+            let template = analyze_with_stack(&source, &html_path, &mut *self.stack)?;
+            self.stack.pop();
+            Ok(template)
+        })();
+
+        let template = match result {
+            Ok(template) => template,
+            Err(err) => {
+                self.diagnostics.extend(err.diagnostics);
+                return Rc::clone(def);
+            }
+        };
+
+        let versioned = Rc::new(ComponentDef {
+            path: html_path.clone(),
+            tag: def.tag.clone(),
+            template,
+            versioned: true,
+            root: def.root.clone(),
+            default_version: Some(version.to_string()),
+        });
+
+        self.versioned_defs.insert(key, Rc::clone(&versioned));
+        versioned
     }
 
     fn validate_slots(
@@ -807,6 +1054,7 @@ impl<'a> Analyzer<'a> {
             "else" => Ok(Directive::Else),
             "html" => self.parse_expr_directive(value, &attr.value_span, Directive::Html),
             "island" => Ok(Directive::Island(value.to_string())),
+            "version" => Ok(Directive::Version(value.to_string())),
             _ => {
                 let message = format!("unknown directive `:{name}`");
                 self.diagnostics
@@ -1446,6 +1694,29 @@ fn split_salt_args(source: &str) -> Vec<&str> {
     tokens
 }
 
+fn read_manifest(path: &Path) -> Result<(String, String), String> {
+    let source = std::fs::read_to_string(path).map_err(|err| err.to_string())?;
+    let value = crate::json::decode(&source).map_err(|err| err.to_string())?;
+
+    let crate::Value::Map(map) = value else {
+        return Err("manifest must be a JSON object".to_string());
+    };
+
+    let name = match map.get("name") {
+        Some(crate::Value::Str(s)) => s.to_string(),
+        Some(_) => return Err("manifest `name` must be a string".to_string()),
+        None => return Err("manifest is missing `name`".to_string()),
+    };
+
+    let version = match map.get("version") {
+        Some(crate::Value::Str(s)) => s.to_string(),
+        Some(_) => return Err("manifest `version` must be a string".to_string()),
+        None => return Err("manifest is missing `version`".to_string()),
+    };
+
+    Ok((name, version))
+}
+
 fn node_span(_node: &Node) -> mrk_html::Span {
     // The analyzed AST does not carry source spans, so we return an empty span.
     // Diagnostic line/column therefore falls back to (1, 1) for these checks.
@@ -1471,6 +1742,9 @@ mod tests {
 
     fn write_file(dir: &std::path::Path, name: &str, content: &str) {
         let path = dir.join(name);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
         let mut file = std::fs::File::create(&path).unwrap();
         file.write_all(content.as_bytes()).unwrap();
     }
@@ -1914,6 +2188,197 @@ mod tests {
             Node::Element(el) if !el.salt.is_empty()
         );
         assert!(has_salt);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn versioned_component_import_uses_root_file_when_present() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "button/manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(&dir, "button/button.html", "<button>dev</button>");
+        write_file(
+            &dir,
+            "button/dist/v1.0.0/button.html",
+            "<button>v1</button>",
+        );
+        write_file(
+            &dir,
+            "page.html",
+            r#"<link rel="insular-import" href="./button"><button></button>"#,
+        );
+
+        let template = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let Node::Component(call) = &template.roots[0] else {
+            panic!("expected component call");
+        };
+        assert!(call.def.versioned);
+        assert_eq!(call.def.path, dir.join("button/button.html"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn versioned_component_import_uses_default_version_when_no_root_file() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "button/manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(
+            &dir,
+            "button/dist/v1.0.0/button.html",
+            "<button>v1</button>",
+        );
+        write_file(
+            &dir,
+            "page.html",
+            r#"<link rel="insular-import" href="./button"><button></button>"#,
+        );
+
+        let template = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let Node::Component(call) = &template.roots[0] else {
+            panic!("expected component call");
+        };
+        assert!(call.def.versioned);
+        assert_eq!(call.def.path, dir.join("button/dist/v1.0.0/button.html"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn version_directive_selects_specific_version() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "button/manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(
+            &dir,
+            "button/dist/v1.0.0/button.html",
+            "<button>v1</button>",
+        );
+        write_file(
+            &dir,
+            "button/dist/v2.0.0/button.html",
+            "<button>v2</button>",
+        );
+        write_file(
+            &dir,
+            "page.html",
+            r#"<link rel="insular-import" href="./button"><button :version="2.0.0"></button>"#,
+        );
+
+        let template = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let Node::Component(call) = &template.roots[0] else {
+            panic!("expected component call");
+        };
+        assert_eq!(call.def.path, dir.join("button/dist/v2.0.0/button.html"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn version_directive_on_non_versioned_component_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "button.html", "<button>plain</button>");
+        write_file(
+            &dir,
+            "page.html",
+            r#"<link rel="insular-import" href="./button.html"><button :version="2.0.0"></button>"#,
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains(":version"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_version_directory_is_an_error() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "button/manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(&dir, "button/button.html", "<button>dev</button>");
+        write_file(
+            &dir,
+            "page.html",
+            r#"<link rel="insular-import" href="./button"><button :version="9.9.9"></button>"#,
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("version `9.9.9`"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn directory_import_resolves_normal_directory_component() {
+        let dir = make_temp();
+        write_file(&dir, "card/card.html", "<article>Card</article>");
+        write_file(
+            &dir,
+            "page.html",
+            r#"<link rel="insular-import" href="./card"><card></card>"#,
+        );
+
+        let template = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let Node::Component(call) = &template.roots[0] else {
+            panic!("expected component call");
+        };
+        assert!(!call.def.versioned);
+        assert_eq!(call.def.path, dir.join("card/card.html"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn invalid_manifest_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "button/manifest.json", r#"{"name":"button"}"#);
+        write_file(&dir, "button/button.html", "<button>dev</button>");
+        write_file(
+            &dir,
+            "page.html",
+            r#"<link rel="insular-import" href="./button"><button></button>"#,
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("manifest"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
