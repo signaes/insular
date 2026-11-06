@@ -7,9 +7,10 @@ use mrk::Renderable;
 
 use crate::Value;
 use crate::expr::eval as eval_expr;
+use crate::json;
 use crate::template::ast::{
-    AnalyzedSlots, AttrChunk, Attribute, ComponentCall, Directive, Element, Node, Template,
-    TextChunk,
+    AnalyzedSlots, AttrChunk, Attribute, ComponentCall, Directive, Element, Node, SaltArg,
+    SaltBinding, Template, TextChunk,
 };
 
 /// Render a template to a string.
@@ -439,10 +440,63 @@ fn build_element_with_locals(
         }
     }
 
+    for binding in &el.salt {
+        attributes.push(build_salt_attribute(binding));
+    }
+
     mrk::Element {
         name: Cow::Owned(el.name.clone()),
         attributes,
         children: render_nodes_with_locals(&el.children, props, slots, locals),
+    }
+}
+
+fn build_salt_attribute(binding: &SaltBinding) -> mrk::Attribute {
+    let name = format!("data-insular-salt-{}", binding.event);
+    let value = salt_binding_value(binding);
+    mrk::Attribute::new(Cow::Owned(name)).value(value)
+}
+
+fn salt_binding_value(binding: &SaltBinding) -> String {
+    let m = crate::Value::List(
+        binding
+            .modifiers
+            .iter()
+            .map(|s| crate::Value::from(s.clone()))
+            .collect(),
+    );
+
+    let f = crate::Value::List(
+        binding
+            .filters
+            .iter()
+            .map(|s| crate::Value::from(s.clone()))
+            .collect(),
+    );
+
+    let mut a_items = Vec::new();
+    if let Some(action) = &binding.action {
+        a_items.push(crate::Value::from(action.name.clone()));
+        for arg in &action.args {
+            a_items.push(salt_arg_value(arg));
+        }
+    }
+    let a = crate::Value::List(a_items);
+
+    let mut map = BTreeMap::new();
+    map.insert("m".to_string(), m);
+    map.insert("f".to_string(), f);
+    map.insert("a".to_string(), a);
+
+    json::encode(&crate::Value::Map(map))
+}
+
+fn salt_arg_value(arg: &SaltArg) -> crate::Value {
+    match arg {
+        SaltArg::String(s) => crate::Value::from(s.clone()),
+        SaltArg::Strings(list) => {
+            crate::Value::List(list.iter().map(|s| crate::Value::from(s.clone())).collect())
+        }
     }
 }
 
@@ -1018,5 +1072,21 @@ mod tests {
         };
         let output = render(&template, &props, &AnalyzedSlots::default());
         assert_eq!(output, "<div><p>maybe</p></div>");
+    }
+
+    #[test]
+    fn salt_binding_renders_as_data_attribute_json() {
+        let template = crate::template::analyze::analyze(
+            r#"<button @click.prevent-default="toggle('.menu', 'open')">Menu</button>"#,
+            std::path::Path::new("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert!(output.contains("data-insular-salt-click="));
+        assert!(output.contains("prevent-default"));
+        assert!(output.contains("toggle"));
+        assert!(output.contains(".menu"));
+        assert!(output.contains("open"));
     }
 }

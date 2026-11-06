@@ -78,6 +78,42 @@ impl From<&crate::Slots> for AnalyzedSlots {
     }
 }
 
+/// A salt action argument: either a string literal or an array of strings.
+#[derive(Debug, Clone)]
+pub enum SaltArg {
+    /// A single string literal.
+    String(String),
+
+    /// An array of string literals.
+    Strings(Vec<String>),
+}
+
+/// A salt action parsed from an `@event` attribute value.
+#[derive(Debug, Clone)]
+pub struct SaltAction {
+    /// Action name, e.g. `toggle` or `send`.
+    pub name: String,
+
+    /// Positional action arguments.
+    pub args: Vec<SaltArg>,
+}
+
+/// A salt binding parsed from an `@event.modifier[filter]` attribute.
+#[derive(Debug, Clone)]
+pub struct SaltBinding {
+    /// DOM event name.
+    pub event: String,
+
+    /// Modifier names from `@event.modifier1.modifier2`.
+    pub modifiers: Vec<String>,
+
+    /// Filter values from `@event[filter1,filter2]`.
+    pub filters: Vec<String>,
+
+    /// Optional action; bindings with only modifiers are allowed.
+    pub action: Option<SaltAction>,
+}
+
 /// A literal HTML element.
 #[derive(Debug, Clone)]
 pub struct Element {
@@ -86,6 +122,9 @@ pub struct Element {
 
     /// Directives attached to this element.
     pub directives: Vec<Directive>,
+
+    /// Salt bindings attached to this element.
+    pub salt: Vec<SaltBinding>,
 
     /// Element attributes.
     pub attributes: Vec<Attribute>,
@@ -128,6 +167,10 @@ pub struct ComponentCall {
 
     /// Other directives applied to the invocation (`:each`, `:if`, ...).
     pub directives: Vec<Directive>,
+
+    /// Salt bindings are not allowed on component invocations in v1, but the
+    /// field is preserved so the analyzer can report a clear diagnostic.
+    pub salt: Vec<SaltBinding>,
 
     /// Optional island name.
     pub island: Option<String>,

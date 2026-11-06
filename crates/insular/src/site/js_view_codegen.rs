@@ -130,6 +130,9 @@ fn write_node(
     indent: usize,
 ) -> Result<(), JsCodegenError> {
     match node {
+        Node::Element(el) if !el.salt.is_empty() => Err(JsCodegenError::UnsupportedNode {
+            what: "salt bindings inside island templates",
+        }),
         Node::Element(el) => write_element(out, el, scope, indent),
         Node::Text(chunks) => write_text(out, chunks, scope),
         Node::Comment(_) => Err(JsCodegenError::UnsupportedNode { what: "comment" }),

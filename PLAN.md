@@ -1470,6 +1470,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 83 | Salt-island bridge (2026-11-05) | Salt `send` dispatches `CustomEvent('insular:message', { detail: { kind, payload }, bubbles: true })`; islands subscribe via their own `Listen.on` | Native browser events, no runtime coupling |
 | 84 | Remove `:text` directive (2026-11-05) | `:text` removed; interpolation (`{{ }}`) covers the same case | Lean-ness audit; reduces directive surface |
 | 85 | Salt inside island templates (2026-11-05) | Deferred to a later version | Avoid coupling salt and JS view codegen in v1 |
+| 86 | Salt filter whitespace (2026-11-05) | Filter lists in `@event[filter1,filter2]` must not contain spaces because they live inside the HTML attribute name parsed by `mrk-html` | Required by the parser; keeps the compact attribute-name syntax |
 
 ---
 
@@ -2031,7 +2032,7 @@ This replaces the earlier `data-insular-island` / `data-insular-props` names.
 ### 19.4 Syntax
 
 ```text
-@event.modifier1.modifier2[filter1, filter2]="action(arg1, arg2)"
+@event.modifier1.modifier2[filter1,filter2]="action(arg1, arg2)"
 ```
 
 Rules:
@@ -2039,6 +2040,7 @@ Rules:
 - `event` is any DOM event name.
 - Modifiers are dot-separated and come after the event name.
 - Filters are comma-separated and are **always arrays**, even for one item.
+- Filters must not contain whitespace because they live in the attribute name.
 - Brackets are optional when there are no filters.
 - Actions use function-call syntax with positional arguments.
 - A binding must have at least one modifier or one action.
@@ -2049,7 +2051,7 @@ Examples:
 <button @click="toggle('.menu', 'open')">Menu</button>
 <a href="/" @click.prevent-default>Home</a>
 <form @submit.prevent-default="send('.form', 'save')">…</form>
-<input @keydown.prevent-default[ctrl, s]="send('.editor', 'save')">
+<input @keydown.prevent-default[ctrl,s]="send('.editor', 'save')">
 ```
 
 ### 19.5 Emitted HTML
@@ -2116,7 +2118,7 @@ Examples:
 
 ```html
 <input @keydown[esc]="send('.modal', 'close')">
-<input @keydown[ctrl, s]="send('.editor', 'save')">
+<input @keydown[ctrl,s]="send('.editor', 'save')">
 ```
 
 ### 19.9 Event listener model

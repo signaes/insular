@@ -10,7 +10,7 @@ use crate::error::TemplateError;
 use crate::expr::{Expr, parse as parse_expr};
 use crate::template::ast::{
     AnalyzedSlots, AttrChunk, Attribute, ComponentCall, ComponentDef, Directive, Element, Node,
-    Template, TextChunk,
+    SaltAction, SaltArg, SaltBinding, Template, TextChunk,
 };
 use crate::template::render;
 
@@ -201,6 +201,9 @@ impl ImportStack {
         self.paths.pop();
     }
 }
+
+/// Directives, salt bindings, and regular attributes extracted from an element.
+type ExtractedAttrs = (Vec<Directive>, Vec<SaltBinding>, Vec<Attribute>);
 
 struct Analyzer<'a> {
     origin: PathBuf,
@@ -600,7 +603,7 @@ impl<'a> Analyzer<'a> {
             return self.analyze_component_call(el, &def);
         }
 
-        let (directives, attributes) = self.extract_directives(el)?;
+        let (directives, salt, attributes) = self.extract_directives_and_salt(el)?;
 
         if directives.iter().any(|d| matches!(d, Directive::Island(_))) {
             self.diagnostics.push(self.diagnostic(
@@ -614,6 +617,7 @@ impl<'a> Analyzer<'a> {
         Ok(Some(Node::Element(Element {
             name: el.name.clone(),
             directives,
+            salt,
             attributes,
             children,
         })))
@@ -631,12 +635,13 @@ impl<'a> Analyzer<'a> {
             return Ok(None);
         }
 
-        let (directives, _) = self.extract_directives(el)?;
+        let (directives, salt, _) = self.extract_directives_and_salt(el)?;
         let children = self.analyze_children(&el.children)?;
 
         Ok(Some(Node::Element(Element {
             name: "template".to_string(),
             directives,
+            salt,
             attributes: Vec::new(),
             children,
         })))
@@ -647,7 +652,15 @@ impl<'a> Analyzer<'a> {
         el: &mrk_html::Element,
         def: &Rc<ComponentDef>,
     ) -> Result<Option<Node>, TemplateError> {
-        let (directives, attributes) = self.extract_directives(el)?;
+        let (directives, salt, attributes) = self.extract_directives_and_salt(el)?;
+
+        if !salt.is_empty() {
+            self.diagnostics.push(self.diagnostic(
+                &el.span,
+                "salt bindings on component invocations are not supported",
+            ));
+        }
+
         let mut island = None;
         let mut other_directives = Vec::new();
 
@@ -680,11 +693,19 @@ impl<'a> Analyzer<'a> {
         let (default_slot, named_slots) = self.extract_slots(&el.children)?;
         self.validate_slots(&default_slot, &named_slots, def);
 
+        if island.is_some() && template_contains_salt(&def.template) {
+            self.diagnostics.push(self.diagnostic(
+                &el.span,
+                "salt bindings inside island templates are not supported",
+            ));
+        }
+
         Ok(Some(Node::Component(ComponentCall {
             def: Rc::clone(def),
             props,
             forwarded,
             directives: other_directives,
+            salt: Vec::new(),
             island,
             default_slot,
             named_slots,
@@ -755,23 +776,28 @@ impl<'a> Analyzer<'a> {
         Ok((default_slot, named_slots))
     }
 
-    fn extract_directives(
+    fn extract_directives_and_salt(
         &mut self,
         el: &mrk_html::Element,
-    ) -> Result<(Vec<Directive>, Vec<Attribute>), TemplateError> {
+    ) -> Result<ExtractedAttrs, TemplateError> {
         let mut directives = Vec::new();
+        let mut salt = Vec::new();
         let mut attributes = Vec::new();
 
         for attr in &el.attributes {
             if let Some(stripped) = attr.name.strip_prefix(':') {
                 let directive = self.parse_directive(stripped, attr)?;
                 directives.push(directive);
+            } else if attr.name.starts_with('@') {
+                if let Some(binding) = self.parse_salt_binding(attr) {
+                    salt.push(binding);
+                }
             } else {
                 attributes.push(self.analyze_attribute(attr)?);
             }
         }
 
-        Ok((directives, attributes))
+        Ok((directives, salt, attributes))
     }
 
     fn parse_directive(
@@ -795,6 +821,263 @@ impl<'a> Analyzer<'a> {
                 Ok(Directive::Island(String::new()))
             }
         }
+    }
+
+    fn parse_salt_binding(&mut self, attr: &mrk_html::Attribute) -> Option<SaltBinding> {
+        let source = &attr.name[1..];
+
+        let (head, filters) = if let Some(open) = source.find('[') {
+            let rest = &source[open..];
+            if !rest.ends_with(']') {
+                self.diagnostics.push(
+                    self.diagnostic(&attr.name_span, "salt filter expression must end with `]`"),
+                );
+                return None;
+            }
+            let filters_str = &rest[1..rest.len() - 1];
+            let filters: Vec<String> = filters_str
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect();
+            (&source[..open], filters)
+        } else {
+            (source, Vec::new())
+        };
+
+        let parts: Vec<&str> = head.split('.').collect();
+        if parts.is_empty() || parts[0].is_empty() {
+            self.diagnostics
+                .push(self.diagnostic(&attr.name_span, "salt binding is missing an event name"));
+            return None;
+        }
+
+        let event = parts[0].to_string();
+        let modifiers: Vec<String> = parts[1..].iter().map(|s| s.to_string()).collect();
+
+        const ALLOWED_MODIFIERS: &[&str] = &[
+            "prevent-default",
+            "stop-propagation",
+            "stop-immediate-propagation",
+        ];
+        for modifier in &modifiers {
+            if !ALLOWED_MODIFIERS.contains(&modifier.as_str()) {
+                self.diagnostics.push(self.diagnostic(
+                    &attr.name_span,
+                    &format!("unknown salt modifier `.{modifier}`"),
+                ));
+            }
+        }
+
+        if !filters.is_empty() && !is_key_event(&event) {
+            self.diagnostics.push(self.diagnostic(
+                &attr.name_span,
+                "salt filters are only allowed on keyboard events",
+            ));
+        }
+
+        for filter in &filters {
+            if !is_valid_salt_filter(filter) {
+                self.diagnostics.push(self.diagnostic(
+                    &attr.name_span,
+                    &format!("unknown salt filter `[{filter}]`"),
+                ));
+            }
+        }
+
+        let action = match attr.value.as_deref() {
+            None | Some("") => None,
+            Some(value) => self.parse_salt_action(value, &attr.value_span),
+        };
+
+        if modifiers.is_empty() && action.is_none() {
+            self.diagnostics.push(self.diagnostic(
+                &attr.name_span,
+                "salt binding must have at least one modifier or one action",
+            ));
+        }
+
+        Some(SaltBinding {
+            event,
+            modifiers,
+            filters,
+            action,
+        })
+    }
+
+    fn parse_salt_action(
+        &mut self,
+        value: &str,
+        span: &Option<mrk_html::Span>,
+    ) -> Option<SaltAction> {
+        let value = value.trim();
+
+        if value.is_empty() {
+            return None;
+        }
+
+        if value.contains("{{") || value.contains("}}") {
+            self.diagnostics.push(self.diagnostic(
+                &span.unwrap_or_default(),
+                "salt action values must be static",
+            ));
+            return None;
+        }
+
+        let Some(open) = value.find('(') else {
+            self.diagnostics.push(self.diagnostic(
+                &span.unwrap_or_default(),
+                "salt action must use function-call syntax",
+            ));
+            return None;
+        };
+
+        if !value.ends_with(')') {
+            self.diagnostics
+                .push(self.diagnostic(&span.unwrap_or_default(), "salt action must end with `)`"));
+            return None;
+        }
+
+        let name = value[..open].trim();
+        if name.is_empty() {
+            self.diagnostics
+                .push(self.diagnostic(&span.unwrap_or_default(), "salt action is missing a name"));
+            return None;
+        }
+
+        const ALLOWED_ACTIONS: &[(&str, usize)] = &[
+            ("toggle", 2),
+            ("show", 1),
+            ("hide", 1),
+            ("add-class", 2),
+            ("remove-class", 2),
+            ("send", 2),
+        ];
+
+        let Some((_, min_args)) = ALLOWED_ACTIONS.iter().find(|(n, _)| *n == name) else {
+            self.diagnostics.push(self.diagnostic(
+                &span.unwrap_or_default(),
+                &format!("unknown salt action `{name}`"),
+            ));
+            return None;
+        };
+
+        let args_str = &value[open + 1..value.len() - 1];
+        let args = self.parse_salt_args(args_str, span);
+
+        if args.len() < *min_args {
+            self.diagnostics.push(self.diagnostic(
+                &span.unwrap_or_default(),
+                &format!("salt action `{name}` requires at least {min_args} argument(s)"),
+            ));
+            return None;
+        }
+
+        Some(SaltAction {
+            name: name.to_string(),
+            args,
+        })
+    }
+
+    fn parse_salt_args(&mut self, source: &str, span: &Option<mrk_html::Span>) -> Vec<SaltArg> {
+        let tokens = split_salt_args(source);
+        let mut args = Vec::with_capacity(tokens.len());
+
+        for token in tokens {
+            let token = token.trim();
+            if token.is_empty() {
+                continue;
+            }
+
+            if let Some(arg) = self.parse_salt_arg(token, span) {
+                args.push(arg);
+            }
+        }
+
+        args
+    }
+
+    fn parse_salt_arg(&mut self, token: &str, span: &Option<mrk_html::Span>) -> Option<SaltArg> {
+        let token = token.trim();
+
+        if token.starts_with('[') {
+            if !token.ends_with(']') {
+                self.diagnostics.push(self.diagnostic(
+                    &span.unwrap_or_default(),
+                    "salt array argument must end with `]`",
+                ));
+                return None;
+            }
+            let inner = &token[1..token.len() - 1];
+            let items = split_salt_args(inner)
+                .into_iter()
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| self.parse_salt_string(s.trim(), span))
+                .collect::<Option<Vec<_>>>()?;
+            return Some(SaltArg::Strings(items));
+        }
+
+        self.parse_salt_string(token, span).map(SaltArg::String)
+    }
+
+    fn parse_salt_string(&mut self, token: &str, span: &Option<mrk_html::Span>) -> Option<String> {
+        let token = token.trim();
+
+        let (quote, rest) = match token.chars().next() {
+            Some('\'') => ('\'', &token[1..]),
+            Some('"') => ('"', &token[1..]),
+            _ => {
+                self.diagnostics.push(self.diagnostic(
+                    &span.unwrap_or_default(),
+                    "salt action arguments must be quoted strings",
+                ));
+                return None;
+            }
+        };
+
+        let mut out = String::new();
+        let mut chars = rest.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '\\' {
+                match chars.next() {
+                    Some('\\') => out.push('\\'),
+                    Some('"') if quote == '"' => out.push('"'),
+                    Some('\'') if quote == '\'' => out.push('\''),
+                    Some(other) => {
+                        out.push('\\');
+                        out.push(other);
+                    }
+                    None => {
+                        self.diagnostics.push(self.diagnostic(
+                            &span.unwrap_or_default(),
+                            "unterminated string in salt action argument",
+                        ));
+                        return None;
+                    }
+                }
+                continue;
+            }
+
+            if ch == quote {
+                if chars.next().is_some() {
+                    self.diagnostics.push(self.diagnostic(
+                        &span.unwrap_or_default(),
+                        "trailing characters after string literal",
+                    ));
+                    return None;
+                }
+                return Some(out);
+            }
+
+            out.push(ch);
+        }
+
+        self.diagnostics.push(self.diagnostic(
+            &span.unwrap_or_default(),
+            "unterminated string in salt action argument",
+        ));
+        None
     }
 
     fn parse_each(
@@ -979,6 +1262,108 @@ fn collect_slot_names(nodes: &[Node]) -> BTreeSet<String> {
     }
 
     names
+}
+
+fn is_key_event(event: &str) -> bool {
+    event == "keydown" || event == "keyup" || event == "keypress"
+}
+
+fn is_valid_salt_filter(filter: &str) -> bool {
+    if filter.is_empty() {
+        return false;
+    }
+
+    const MODIFIERS: &[&str] = &["ctrl", "alt", "shift", "meta"];
+    if MODIFIERS.contains(&filter) {
+        return true;
+    }
+
+    const NAMED_KEYS: &[&str] = &[
+        "esc",
+        "enter",
+        "space",
+        "tab",
+        "up",
+        "down",
+        "left",
+        "right",
+        "backspace",
+        "del",
+    ];
+    if NAMED_KEYS.contains(&filter) {
+        return true;
+    }
+
+    filter.len() == 1
+        && filter
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+}
+
+fn split_salt_args(source: &str) -> Vec<&str> {
+    let mut tokens = Vec::new();
+    let mut start = 0;
+    let mut depth = 0i32;
+    let mut in_string: Option<char> = None;
+    let mut chars = source.char_indices().peekable();
+
+    while let Some((i, ch)) = chars.next() {
+        if let Some(quote) = in_string {
+            if ch == '\\' {
+                chars.next();
+                continue;
+            }
+            if ch == quote {
+                in_string = None;
+            }
+            continue;
+        }
+
+        match ch {
+            '\'' | '"' => in_string = Some(ch),
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            ',' if depth == 0 => {
+                tokens.push(&source[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+
+    tokens.push(&source[start..]);
+    tokens
+}
+
+fn template_contains_salt(template: &Template) -> bool {
+    template.roots.iter().any(node_contains_salt)
+}
+
+fn node_contains_salt(node: &Node) -> bool {
+    match node {
+        Node::Element(el) => {
+            if !el.salt.is_empty() {
+                return true;
+            }
+            el.children.iter().any(node_contains_salt)
+        }
+        Node::Component(call) => {
+            if !call.salt.is_empty() {
+                return true;
+            }
+            if template_contains_salt(&call.def.template) {
+                return true;
+            }
+            if call.default_slot.iter().any(node_contains_salt) {
+                return true;
+            }
+            call.named_slots
+                .values()
+                .any(|nodes| nodes.iter().any(node_contains_salt))
+        }
+        _ => false,
+    }
 }
 
 fn node_span(_node: &Node) -> mrk_html::Span {
@@ -1217,5 +1602,113 @@ mod tests {
 
         assert!(page.named_slots.is_empty());
         assert_eq!(page.template.props().len(), 0);
+    }
+
+    #[test]
+    fn salt_binding_parses_action_and_modifiers() {
+        let template = analyze(
+            r#"<button @click.prevent-default="toggle('.menu', 'open')">Menu</button>"#,
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        assert_eq!(el.salt.len(), 1);
+        assert_eq!(el.salt[0].event, "click");
+        assert_eq!(el.salt[0].modifiers, vec!["prevent-default"]);
+        assert!(el.salt[0].filters.is_empty());
+
+        let action = el.salt[0].action.as_ref().unwrap();
+        assert_eq!(action.name, "toggle");
+        assert_eq!(action.args.len(), 2);
+    }
+
+    #[test]
+    fn salt_modifiers_only_binding_is_valid() {
+        let template = analyze(
+            r#"<a href="/" @click.stop-propagation>Home</a>"#,
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        assert_eq!(el.salt[0].modifiers, vec!["stop-propagation"]);
+        assert!(el.salt[0].action.is_none());
+    }
+
+    #[test]
+    fn salt_filters_only_on_keyboard_events() {
+        let err = analyze(
+            r#"<button @click[esc]="show('.panel')">x</button>"#,
+            Path::new("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("keyboard events"));
+    }
+
+    #[test]
+    fn salt_unknown_modifier_is_an_error() {
+        let err = analyze(
+            r#"<button @click.once="toggle('.menu', 'open')">x</button>"#,
+            Path::new("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("unknown salt modifier"));
+    }
+
+    #[test]
+    fn salt_unknown_action_is_an_error() {
+        let err = analyze(
+            r#"<button @click="noop('.menu')">x</button>"#,
+            Path::new("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("unknown salt action"));
+    }
+
+    #[test]
+    fn salt_on_component_invocation_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<span></span>");
+        write_file(
+            &dir,
+            "page.html",
+            r#"<link rel="insular-import" href="./card.html"><card @click="toggle('.x','y')"></card>"#,
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("component invocations"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn salt_inside_island_template_is_an_error() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "card.html",
+            "<button @click=\"toggle('.x','y')\">x</button>",
+        );
+        write_file(
+            &dir,
+            "page.html",
+            r#"<link rel="insular-import" href="./card.html"><card :island="c"></card>"#,
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("island templates"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
