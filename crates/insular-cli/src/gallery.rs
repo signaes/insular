@@ -1072,6 +1072,65 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn component_handler_renders_aliased_nested_component() {
+        let dir = temp_dir();
+        write_file(
+            &dir.join("shadcn/badge/badge.html"),
+            "<span class=\"badge\">{{ label }}</span>",
+        );
+        write_file(
+            &dir.join("aliased-demo/aliased-demo.html"),
+            "<link rel=\"insular-import\" href=\"../shadcn/badge/badge.html\" alias=\"shadcn-badge\"><shadcn-badge label=\"Aliased\"></shadcn-badge>",
+        );
+
+        let response = component_handler(
+            State(GalleryState::new(&dir)),
+            AxumPath("aliased-demo/aliased-demo.html".to_string()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(
+            text.contains("<span class=\"badge\">Aliased</span>"),
+            "aliased import was not resolved; body was:\n{text}"
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn component_handler_renders_aliased_nested_component_with_relative_dir() {
+        let rel = std::path::Path::new("target/gallery-test-rel");
+        let _ = std::fs::remove_dir_all(rel);
+        write_file(
+            &rel.join("shadcn/badge/badge.html"),
+            "<span class=\"badge\">{{ label }}</span>",
+        );
+        write_file(
+            &rel.join("aliased-demo/aliased-demo.html"),
+            "<link rel=\"insular-import\" href=\"../shadcn/badge/badge.html\" alias=\"shadcn-badge\"><shadcn-badge label=\"Aliased\"></shadcn-badge>",
+        );
+
+        let response = component_handler(
+            State(GalleryState::new(rel)),
+            AxumPath("aliased-demo/aliased-demo.html".to_string()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(
+            text.contains("<span class=\"badge\">Aliased</span>"),
+            "aliased import was not resolved with relative dir; body was:\n{text}"
+        );
+
+        std::fs::remove_dir_all(rel).ok();
+    }
+
+    #[tokio::test]
     async fn component_handler_links_directory_component_css() {
         let dir = temp_dir();
         write_file(&dir.join("button/button.html"), "<button>Hi</button>");
