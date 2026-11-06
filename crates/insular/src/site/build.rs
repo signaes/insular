@@ -591,49 +591,49 @@ impl Site {
             }
         }
 
+        let components_root = self.root.join("components");
         let mut page_component_tags: Vec<(BTreeSet<String>, BTreeSet<String>)> =
             Vec::with_capacity(render_queue.len());
         let mut component_assets_to_copy: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
         let mut component_js_assets_to_compile: BTreeMap<PathBuf, component_assets::SiblingJs> =
             BTreeMap::new();
         for (island_defs, regular_defs) in &page_components {
-            let (css_tags, js_tags) =
-                component_assets::regular_asset_tags(island_defs, regular_defs);
-            for tag in &css_tags {
-                if let Some(def) = regular_defs.get(tag) {
-                    if let Some(src) = component_assets::sibling_assets(def).0 {
-                        let dst = out.join("components").join(format!("{tag}.css"));
-                        if !insert_output_path(&mut output_paths, &dst) {
-                            diagnostics.push(Diagnostic::new(
-                                &def.path,
-                                1,
-                                1,
-                                format!("output collision at `{}`", dst.display()),
-                            ));
-                        } else {
-                            component_assets_to_copy.insert(dst, src);
-                        }
+            let (css_stems, js_stems) =
+                component_assets::regular_asset_stems(island_defs, regular_defs, &components_root);
+            for (stem, def) in &css_stems {
+                if let Some(src) = component_assets::sibling_assets(def).0 {
+                    let dst = out.join("components").join(format!("{stem}.css"));
+                    if !insert_output_path(&mut output_paths, &dst) {
+                        diagnostics.push(Diagnostic::new(
+                            &def.path,
+                            1,
+                            1,
+                            format!("output collision at `{}`", dst.display()),
+                        ));
+                    } else {
+                        component_assets_to_copy.insert(dst, src);
                     }
                 }
             }
-            for tag in &js_tags {
-                if let Some(def) = regular_defs.get(tag) {
-                    if let Some(js_asset) = component_assets::sibling_assets(def).1 {
-                        let dst = out.join("components").join(format!("{tag}.js"));
-                        if !insert_output_path(&mut output_paths, &dst) {
-                            diagnostics.push(Diagnostic::new(
-                                &def.path,
-                                1,
-                                1,
-                                format!("output collision at `{}`", dst.display()),
-                            ));
-                        } else {
-                            component_js_assets_to_compile.insert(dst, js_asset);
-                        }
+            for (stem, def) in &js_stems {
+                if let Some(js_asset) = component_assets::sibling_assets(def).1 {
+                    let dst = out.join("components").join(format!("{stem}.js"));
+                    if !insert_output_path(&mut output_paths, &dst) {
+                        diagnostics.push(Diagnostic::new(
+                            &def.path,
+                            1,
+                            1,
+                            format!("output collision at `{}`", dst.display()),
+                        ));
+                    } else {
+                        component_js_assets_to_compile.insert(dst, js_asset);
                     }
                 }
             }
-            page_component_tags.push((css_tags, js_tags));
+            page_component_tags.push((
+                css_stems.keys().cloned().collect(),
+                js_stems.keys().cloned().collect(),
+            ));
         }
 
         if !diagnostics.is_empty() {
@@ -2133,6 +2133,100 @@ mod tests {
         let js = std::fs::read_to_string(report.out.join("islands/cart.js")).unwrap();
         assert!(!js.contains(": Record<string, unknown>"));
         assert!(js.contains("export default"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nested_flat_component_assets_preserve_path() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "components/about/team.html",
+            "<span>{{ name }}</span>",
+        );
+        write_file(&dir, "components/about/team.css", "span { color: red; }");
+        write_file(&dir, "components/about/team.js", "console.log('team');");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/about/team.html\">\n\
+             <!DOCTYPE html><html><head></head><body>
+\
+             <team></team>
+\
+             </body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("components/about/team.css").exists());
+        assert!(report.out.join("components/about/team.js").exists());
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        let css_count = output.matches("/components/about/team.css").count();
+        let js_count = output.matches("/components/about/team.js").count();
+        assert_eq!(css_count, 1, "expected one CSS link, got {css_count}");
+        assert_eq!(js_count, 1, "expected one JS script, got {js_count}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nested_directory_component_assets_preserve_path() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "components/feedback/alert/alert.html",
+            "<div>{{ message }}</div>",
+        );
+        write_file(
+            &dir,
+            "components/feedback/alert/alert.css",
+            "div { color: blue; }",
+        );
+        write_file(
+            &dir,
+            "components/feedback/alert/alert.js",
+            "console.log('alert');",
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/feedback/alert/alert.html\">\n\
+             <!DOCTYPE html><html><head></head><body>
+\
+             <alert></alert>
+\
+             </body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(
+            report
+                .out
+                .join("components/feedback/alert/alert.css")
+                .exists()
+        );
+        assert!(
+            report
+                .out
+                .join("components/feedback/alert/alert.js")
+                .exists()
+        );
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        let css_count = output
+            .matches("/components/feedback/alert/alert.css")
+            .count();
+        let js_count = output
+            .matches("/components/feedback/alert/alert.js")
+            .count();
+        assert_eq!(css_count, 1, "expected one CSS link, got {css_count}");
+        assert_eq!(js_count, 1, "expected one JS script, got {js_count}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

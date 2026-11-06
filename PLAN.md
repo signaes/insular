@@ -1545,7 +1545,7 @@ Status: **in progress**.
 
 | Ticket | Work | Acceptance |
 |---|---|---|
-| T11.1 | Path-preserving asset output for nested flat and directory components | §9.18 asset rows pass; no output collisions for same-named components in different directories |
+| [x] T11.1 | Path-preserving asset output for nested flat and directory components | §9.18 asset rows pass; no output collisions for same-named components in different directories |
 | T11.2 | `alias` attribute on `<link rel="insular-import">` | §9.18 per-import alias rows pass |
 | T11.3 | Global `aliases` map in `insular.json` | §9.18 global alias rows pass; alias keys validated against HTML element and reserved names |
 | T11.4 | Tag collision detection | Duplicate tags produce a `file:line:col` diagnostic |

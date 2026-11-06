@@ -137,29 +137,90 @@ pub fn sibling_assets(def: &ComponentDef) -> (Option<PathBuf>, Option<SiblingJs>
     (if css.is_file() { Some(css) } else { None }, js_asset)
 }
 
-/// Determine which regular component tags on a page need asset links.
+/// Compute the URL-safe asset stem for a component relative to the components
+/// root.
+///
+/// For `components/about/team.html` under the `components` root, this returns
+/// `"about/team"`. The stem preserves the source directory structure so that
+/// nested components with the same file name do not collide in output.
+pub fn asset_stem(def: &ComponentDef, components_root: &Path) -> String {
+    let normalized_def = normalize_component_path(&def.path);
+    let normalized_root = normalize_component_path(components_root);
+    let relative = crate::site::components::relative_path(&normalized_root, &normalized_def)
+        .unwrap_or_else(|| {
+            normalized_def
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| def.tag.clone())
+        });
+    relative
+        .strip_suffix(".html")
+        .map(|s| s.to_string())
+        .unwrap_or(relative)
+}
+
+/// Normalize a path by resolving `.` and `..` segments without touching the
+/// filesystem.
+fn normalize_component_path(path: &Path) -> PathBuf {
+    let mut stack: Vec<std::ffi::OsString> = Vec::new();
+
+    for component in path.components() {
+        match component {
+            std::path::Component::Normal(part) => stack.push(part.to_os_string()),
+            std::path::Component::ParentDir => {
+                if !stack.is_empty() {
+                    stack.pop();
+                }
+            }
+            std::path::Component::RootDir => {
+                stack.clear();
+                stack.push(std::ffi::OsString::from("/"));
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::Prefix(prefix) => {
+                stack.push(prefix.as_os_str().to_os_string());
+            }
+        }
+    }
+
+    if stack.is_empty() {
+        PathBuf::from(".")
+    } else {
+        stack.iter().collect()
+    }
+}
+
+/// Determine which regular component asset stems need `<link>` / `<script>`
+/// tags on a page.
 ///
 /// Components that are also used as islands on the same page are excluded
-/// because `island_assets` already links their siblings.
-pub fn regular_asset_tags(
+/// because `island_assets` already links their siblings. The returned maps
+/// are keyed by the asset stem and contain the corresponding component
+/// definition.
+pub fn regular_asset_stems(
     island_defs: &BTreeMap<String, Rc<ComponentDef>>,
     regular_defs: &BTreeMap<String, Rc<ComponentDef>>,
-) -> (BTreeSet<String>, BTreeSet<String>) {
+    components_root: &Path,
+) -> (
+    BTreeMap<String, Rc<ComponentDef>>,
+    BTreeMap<String, Rc<ComponentDef>>,
+) {
     let island_paths: BTreeSet<&Path> = island_defs.values().map(|d| d.path.as_path()).collect();
 
-    let mut css = BTreeSet::new();
-    let mut js = BTreeSet::new();
+    let mut css = BTreeMap::new();
+    let mut js = BTreeMap::new();
 
-    for (tag, def) in regular_defs {
+    for def in regular_defs.values() {
         if island_paths.contains(def.path.as_path()) {
             continue;
         }
+        let stem = asset_stem(def, components_root);
         let (css_path, js_asset) = sibling_assets(def);
         if css_path.is_some() {
-            css.insert(tag.clone());
+            css.insert(stem.clone(), def.clone());
         }
         if js_asset.is_some() {
-            js.insert(tag.clone());
+            js.insert(stem, def.clone());
         }
     }
 
@@ -168,24 +229,25 @@ pub fn regular_asset_tags(
 
 /// Inject regular component `<link>` and `<script>` tags into a rendered page.
 ///
-/// `base_path` is the URL prefix for component assets (e.g. `/components/`).
-/// It must end with a slash.
+/// `css_stems` and `js_stems` are asset stems such as `button` or
+/// `about/team`. `base_path` is the URL prefix for component assets (e.g.
+/// `/components/`). It must end with a slash.
 pub fn inject_component_assets(
     html: &str,
-    css_tags: &BTreeSet<String>,
-    js_tags: &BTreeSet<String>,
+    css_stems: &BTreeSet<String>,
+    js_stems: &BTreeSet<String>,
     base_path: &str,
 ) -> String {
     let mut css_links = String::new();
-    for tag in css_tags {
+    for stem in css_stems {
         css_links.push_str(&format!(
-            "<link rel=\"stylesheet\" href=\"{base_path}{tag}.css\">\n"
+            "<link rel=\"stylesheet\" href=\"{base_path}{stem}.css\">\n"
         ));
     }
 
     let mut js_scripts = String::new();
-    for tag in js_tags {
-        js_scripts.push_str(&format!("<script src=\"{base_path}{tag}.js\"></script>\n"));
+    for stem in js_stems {
+        js_scripts.push_str(&format!("<script src=\"{base_path}{stem}.js\"></script>\n"));
     }
 
     let mut result = html.to_string();
@@ -233,7 +295,24 @@ mod tests {
     }
 
     #[test]
-    fn regular_asset_tags_excludes_island_defs() {
+    fn asset_stem_preserves_nested_directory_structure() {
+        let root = Path::new("components");
+        assert_eq!(
+            asset_stem(&def_with_path("components/button.html"), root),
+            "button"
+        );
+        assert_eq!(
+            asset_stem(&def_with_path("components/about/team.html"), root),
+            "about/team"
+        );
+        assert_eq!(
+            asset_stem(&def_with_path("components/card/card.html"), root),
+            "card/card"
+        );
+    }
+
+    #[test]
+    fn regular_asset_stems_excludes_island_defs() {
         let button = Rc::new(def_with_path("components/button.html"));
         let mut island_defs = BTreeMap::new();
         island_defs.insert("btn".to_string(), button.clone());
@@ -241,9 +320,42 @@ mod tests {
         let mut regular_defs = BTreeMap::new();
         regular_defs.insert("button".to_string(), button);
 
-        let (css, js) = regular_asset_tags(&island_defs, &regular_defs);
+        let (css, js) = regular_asset_stems(&island_defs, &regular_defs, Path::new("components"));
         assert!(css.is_empty());
         assert!(js.is_empty());
+    }
+
+    #[test]
+    fn regular_asset_stems_returns_nested_stems() {
+        let dir = temp_dir();
+        let html_path = dir.join("components/about/team.html");
+        write_file(&html_path, "<span>Team</span>");
+        write_file(&html_path.with_extension("css"), "span { color: red; }");
+        write_file(&html_path.with_extension("js"), "console.log('team');");
+
+        let def = Rc::new(ComponentDef {
+            path: html_path.clone(),
+            tag: "team".to_string(),
+            template: Template {
+                origin: html_path,
+                roots: Vec::new(),
+                imports: BTreeMap::new(),
+                props: Vec::new(),
+            },
+            versioned: false,
+            root: dir.join("components/about"),
+            default_version: None,
+        });
+
+        let mut regular_defs = BTreeMap::new();
+        regular_defs.insert("team".to_string(), def);
+
+        let (css, js) =
+            regular_asset_stems(&BTreeMap::new(), &regular_defs, &dir.join("components"));
+        assert!(css.contains_key("about/team"));
+        assert!(js.contains_key("about/team"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -262,5 +374,36 @@ mod tests {
 
         assert!(output.contains(r#"href="/components/button.css""#));
         assert!(output.contains(r#"src="/components/card.js""#));
+    }
+
+    #[test]
+    fn inject_component_assets_uses_nested_stems() {
+        let mut css = BTreeSet::new();
+        css.insert("about/team".to_string());
+
+        let output = inject_component_assets(
+            "<!DOCTYPE html><html><head></head><body></body></html>",
+            &css,
+            &BTreeSet::new(),
+            "/components/",
+        );
+
+        assert!(output.contains(r#"href="/components/about/team.css""#));
+    }
+
+    fn temp_dir() -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("insular-component-assets-tests-{n}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn write_file(path: &Path, content: &str) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(path, content).unwrap();
     }
 }
