@@ -1544,6 +1544,40 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_import_in_page_reports_both_locations() {
+        let dir = make_temp();
+        write_file(&dir, "components/card.html", "<span></span>");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/card.html\"><link rel=\"insular-import\" href=\"../components/card.html\"><card></card>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let diagnostics = site.check();
+        assert!(!diagnostics.is_empty());
+
+        let text: String = diagnostics
+            .iter()
+            .map(|d| {
+                format!(
+                    "{}:{}:{}: {}",
+                    d.path.display(),
+                    d.line,
+                    d.column,
+                    d.message
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("duplicate import for tag `card`"));
+        assert!(text.contains("first imported at"));
+        assert!(text.contains("pages/index.html"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn sidecar_not_object_is_an_error() {
         let dir = make_temp();
         write_file(&dir, "pages/index.html", "<p>Home</p>");

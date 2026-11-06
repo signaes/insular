@@ -388,10 +388,27 @@ impl ImportStack {
 /// Directives, salt bindings, and regular attributes extracted from an element.
 type ExtractedAttrs = (Vec<Directive>, Vec<SaltBinding>, Vec<Attribute>);
 
+/// Origin location of the first successful import for a tag.
+///
+/// Used to report both conflicting imports when a duplicate tag is imported.
+#[derive(Debug, Clone)]
+struct ImportOrigin {
+    /// File containing the first import.
+    path: PathBuf,
+
+    /// One-based line number of the first import.
+    line: usize,
+
+    /// One-based column number of the first import.
+    column: usize,
+}
+
 struct Analyzer<'a, 's> {
     origin: PathBuf,
     source_map: mrk_html::SourceMap<'a>,
     imports: BTreeMap<String, Rc<ComponentDef>>,
+    /// Origin location of the first successful import for each tag.
+    import_origins: BTreeMap<String, ImportOrigin>,
     roots: Vec<Node>,
     diagnostics: Vec<Diagnostic>,
     prop_names: Vec<String>,
@@ -423,6 +440,7 @@ impl<'a, 's> Analyzer<'a, 's> {
             origin: origin.to_path_buf(),
             source_map: mrk_html::SourceMap::new(source),
             imports: BTreeMap::new(),
+            import_origins: BTreeMap::new(),
             roots: Vec::new(),
             diagnostics: Vec::new(),
             prop_names: Vec::new(),
@@ -477,6 +495,39 @@ impl<'a, 's> Analyzer<'a, 's> {
         let span = node_span(node);
         let (line, column) = self.source_map.line_column(span.start);
         Diagnostic::new(&self.origin, line, column, message)
+    }
+
+    /// Compute the origin location of the current import element.
+    fn import_origin(&self, el: &mrk_html::Element) -> ImportOrigin {
+        let (line, column) = self.source_map.line_column(el.span.start);
+        ImportOrigin {
+            path: self.origin.clone(),
+            line,
+            column,
+        }
+    }
+
+    /// Report a duplicate import if `tag` has already been registered.
+    ///
+    /// Returns `true` when a duplicate was found and a diagnostic was emitted.
+    fn report_duplicate_import(&mut self, el: &mrk_html::Element, tag: &str) -> bool {
+        let Some(first) = self.import_origins.get(tag) else {
+            return false;
+        };
+
+        let (line, column) = self.source_map.line_column(el.span.start);
+        self.diagnostics.push(Diagnostic::new(
+            &self.origin,
+            line,
+            column,
+            format!(
+                "duplicate import for tag `{tag}`: first imported at {}:{}:{}",
+                first.path.display(),
+                first.line,
+                first.column
+            ),
+        ));
+        true
     }
 
     fn collect_prop_names(&mut self) {
@@ -771,9 +822,7 @@ impl<'a, 's> Analyzer<'a, 's> {
             }
         });
 
-        if self.imports.contains_key(&tag) {
-            self.diagnostics
-                .push(self.diagnostic(&el.span, &format!("duplicate import for tag `{tag}`")));
+        if self.report_duplicate_import(el, &tag) {
             return Ok(());
         }
 
@@ -816,6 +865,7 @@ impl<'a, 's> Analyzer<'a, 's> {
         let template = analyze_with_stack(&source, &html_path, &mut *self.stack, &self.aliases)?;
         self.stack.pop();
 
+        let origin = self.import_origin(el);
         let def = Rc::new(ComponentDef {
             path: html_path,
             tag: tag.clone(),
@@ -825,7 +875,8 @@ impl<'a, 's> Analyzer<'a, 's> {
             default_version: Some(version),
         });
 
-        self.imports.insert(tag, def);
+        self.imports.insert(tag.clone(), def);
+        self.import_origins.insert(tag, origin);
         Ok(())
     }
 
@@ -836,9 +887,7 @@ impl<'a, 's> Analyzer<'a, 's> {
         html_path: &Path,
         tag: &str,
     ) -> Result<(), TemplateError> {
-        if self.imports.contains_key(tag) {
-            self.diagnostics
-                .push(self.diagnostic(&el.span, &format!("duplicate import for tag `{tag}`")));
+        if self.report_duplicate_import(el, tag) {
             return Ok(());
         }
 
@@ -861,16 +910,19 @@ impl<'a, 's> Analyzer<'a, 's> {
         let template = analyze_with_stack(&source, html_path, &mut *self.stack, &self.aliases)?;
         self.stack.pop();
 
+        let origin = self.import_origin(el);
+        let tag = tag.to_string();
         let def = Rc::new(ComponentDef {
             path: html_path.to_path_buf(),
-            tag: tag.to_string(),
+            tag: tag.clone(),
             template,
             versioned: false,
             root: root.to_path_buf(),
             default_version: None,
         });
 
-        self.imports.insert(tag.to_string(), def);
+        self.imports.insert(tag.clone(), def);
+        self.import_origins.insert(tag, origin);
         Ok(())
     }
 
@@ -894,9 +946,7 @@ impl<'a, 's> Analyzer<'a, 's> {
             }
         });
 
-        if self.imports.contains_key(&tag) {
-            self.diagnostics
-                .push(self.diagnostic(&el.span, &format!("duplicate import for tag `{tag}`")));
+        if self.report_duplicate_import(el, &tag) {
             return Ok(());
         }
 
@@ -919,6 +969,7 @@ impl<'a, 's> Analyzer<'a, 's> {
         let template = analyze_with_stack(&source, resolved, &mut *self.stack, &self.aliases)?;
         self.stack.pop();
 
+        let origin = self.import_origin(el);
         let root = resolved.parent().unwrap_or(Path::new("")).to_path_buf();
         let def = Rc::new(ComponentDef {
             path: resolved.to_path_buf(),
@@ -929,7 +980,8 @@ impl<'a, 's> Analyzer<'a, 's> {
             default_version: None,
         });
 
-        self.imports.insert(tag, def);
+        self.imports.insert(tag.clone(), def);
+        self.import_origins.insert(tag, origin);
         Ok(())
     }
 
@@ -2057,7 +2109,10 @@ mod tests {
         )
         .unwrap_err();
 
-        assert!(err.to_string().contains("duplicate import"));
+        let text = err.to_string();
+        assert!(text.contains("duplicate import for tag `card`"));
+        assert!(text.contains("first imported at"));
+        assert!(text.contains("page.html"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2143,7 +2198,95 @@ mod tests {
         )
         .unwrap_err();
 
-        assert!(err.to_string().contains("duplicate import"));
+        let text = err.to_string();
+        assert!(text.contains("duplicate import for tag `my-card`"));
+        assert!(text.contains("first imported at"));
+        assert!(text.contains("page.html"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn alias_default_tag_collision_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<span></span>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><link rel=\"insular-import\" href=\"./card.html\" alias=\"card\">",
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+
+        let text = err.to_string();
+        assert!(text.contains("duplicate import for tag `card`"));
+        assert!(text.contains("first imported at"));
+        assert!(text.contains("page.html"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn duplicate_import_across_files_is_allowed() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<span></span>");
+        write_file(
+            &dir,
+            "page1.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card></card>",
+        );
+        write_file(
+            &dir,
+            "page2.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card></card>",
+        );
+
+        let t1 = analyze(
+            &std::fs::read_to_string(dir.join("page1.html")).unwrap(),
+            &dir.join("page1.html"),
+        )
+        .unwrap();
+        let t2 = analyze(
+            &std::fs::read_to_string(dir.join("page2.html")).unwrap(),
+            &dir.join("page2.html"),
+        )
+        .unwrap();
+
+        assert!(t1.imports.contains_key("card"));
+        assert!(t2.imports.contains_key("card"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn duplicate_import_between_page_and_layout_is_allowed() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<span></span>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card></card>",
+        );
+        write_file(
+            &dir,
+            "layout.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card></card><slot></slot>",
+        );
+
+        let page = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+        let layout = analyze(
+            &std::fs::read_to_string(dir.join("layout.html")).unwrap(),
+            &dir.join("layout.html"),
+        )
+        .unwrap();
+
+        assert!(page.imports.contains_key("card"));
+        assert!(layout.imports.contains_key("card"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

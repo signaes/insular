@@ -1548,7 +1548,7 @@ Status: **in progress**.
 | [x] T11.1 | Path-preserving asset output for nested flat and directory components | §9.18 asset rows pass; no output collisions for same-named components in different directories |
 | [x] T11.2 | `alias` attribute on `<link rel="insular-import">` | §9.18 per-import alias rows pass |
 | [x] T11.3 | Global `aliases` map in `insular.json` | §9.18 global alias rows pass; alias keys validated against HTML element and reserved names |
-| T11.4 | Tag collision detection | Duplicate tags produce a `file:line:col` diagnostic |
+| [x] T11.4 | Tag collision detection | Duplicate tags produce a `file:line:col` diagnostic |
 | T11.5 | Update `examples/gallery` and e2e tests for nested components | Gallery renders and tests pass with nested/aliased components |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
