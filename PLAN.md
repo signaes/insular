@@ -997,7 +997,6 @@ Component subcommands:
 insular component generate <name> [--dir <components-dir>] [--flat] [--no-js] [--no-css] [--island] [--ts]
 insular component package [components-dir/<name>] [--bump [<version>]]
 insular component add <url-or-path> [--dir <components-dir>]
-insular component clone <url-or-path> [--dir <components-dir>]
 ```
 
 - `dir` defaults to `.` for `check`, `build`, and `dev`.
@@ -1009,7 +1008,6 @@ insular component clone <url-or-path> [--dir <components-dir>]
 - `component package`: copies the current root files of a versioned component into `dist/v<version>/`, writes the version manifest with SHA-256 hashes, and updates the root `manifest.json` version. Run inside the component directory or pass the component path.
 - `component add`: downloads a versioned component from a URL or local path into the local `components/` tree, verifies file hashes, and skips overwriting when hashes match. The URL may end with `/v<version>` to pin a version; otherwise the root manifest's default version is used.
 - `component generate`: scaffolds a new directory component with `<name>.html`, `<name>.css`, `<name>.js`, `<name>.preview.json`, and `tests/default.test.json`. Use `--flat` for a flat component, `--no-js`/`--no-css` to skip those files, `--island` to generate a minimal island JS module, and `--ts` to emit TypeScript.
-- `component clone`: vendors a component for local editing, preserving TypeScript source when the source ships it (planned — M9).
 
 ### 7.10 `insular new`
 

@@ -52,8 +52,6 @@ page will reload automatically.
     for distribution.
   - `insular component add <url-or-path> [--dir <components-dir>]` — add a
     versioned component from a URL or local path.
-  - `insular component clone <url-or-path> [--dir <components-dir>]` — vendor a
-    component for local editing (planned).
 
 ## Site structure
 
