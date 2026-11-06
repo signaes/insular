@@ -1430,6 +1430,18 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | the gallery serves components and `themes/` contains two or more CSS files | the user selects a theme from the gallery toolbar | the preview reloads with `data-theme` set to the selected file stem |
 | a theme file is edited while `insular dev` is running | the watcher detects the change | the browser reloads |
 
+### 9.18 Nested component directories and aliasing (M11)
+
+| Given | When | Then |
+|---|---|---|
+| `components/about/team.html` exists | a page imports it with `<link rel="insular-import" href="../components/about/team.html" alias="about-team">` | tag `<about-team>` renders the component |
+| `insular.json` contains `aliases: {"shadcn-button": "components/shadcn/button"}` | a page imports `<link rel="insular-import" href="shadcn-button">` | tag `<shadcn-button>` resolves to `components/shadcn/button` and renders |
+| `insular.json` contains `aliases: {"button": "components/shadcn/button"}` | `insular check` runs | error: alias key `button` collides with a standard HTML element |
+| two imports resolve to the same tag without aliases | `insular check` or `insular build` runs | error naming the duplicate tag and the conflicting imports |
+| `components/about/team.css` exists and the component is used on a page | `insular build` runs | CSS is emitted to `out/components/about/team.css` and linked as `/components/about/team.css` |
+| `components/about/team.html` and `components/home/team.html` both exist, imported as `alias="about-team"` and `alias="home-team"` | `insular build` runs | both render and their CSS files do not collide |
+| an alias key shadows an existing file path | `insular build` runs | alias wins; a warning is emitted |
+
 ---
 
 ## 10. Milestones and tickets
@@ -1505,6 +1517,7 @@ Status: **done** (2026-11-04).
 | M8.4 — Island asset pipeline | Build emits `out/islands/<name>.{view.js,js,css}` and injects `<link>`/`<script>` tags for pages that use `:island="<name>"` | Done |
 | M8.5 — Salt interactivity layer | Lightweight client-only interactivity (`@event` bindings, tree-shaken `out/salt.js`, size budget, build snapshots) | Done |
 | M10 — Design-system theming | CSS-variable token convention, `theme` config, gallery theme switcher, white-label component workflow | Not started |
+| M11 — Nested component directories and aliasing | `alias` attribute, `aliases` map in `insular.json`, path-preserving asset output, tag collision detection | Not started |
 
 ### M9 — CLI improvements
 
@@ -1525,6 +1538,18 @@ Status: **not started**.
 | T10.2 | Component token convention — `insular component generate` emits CSS that references `var(--<component>-<property>, var(--<semantic>-<token>))` fallbacks | Generated components render correctly with and without site theme overrides |
 | T10.3 | Gallery theme switcher — discover CSS files in `themes/` and add a toolbar that sets `data-theme`/`data-brand` and reloads the preview | §9.17 gallery theme rows pass |
 | T10.4 | Document white-labeling workflow: site theme files, component token conventions, and sharing components across brands | README section exists and the worked example uses CSS variables |
+
+### M11 — Nested component directories and aliasing
+
+Status: **not started**.
+
+| Ticket | Work | Acceptance |
+|---|---|---|
+| T11.1 | Path-preserving asset output for nested flat and directory components | §9.18 asset rows pass; no output collisions for same-named components in different directories |
+| T11.2 | `alias` attribute on `<link rel="insular-import">` | §9.18 per-import alias rows pass |
+| T11.3 | Global `aliases` map in `insular.json` | §9.18 global alias rows pass; alias keys validated against HTML element and reserved names |
+| T11.4 | Tag collision detection | Duplicate tags produce a `file:line:col` diagnostic |
+| T11.5 | Update `examples/gallery` and e2e tests for nested components | Gallery renders and tests pass with nested/aliased components |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
@@ -1649,6 +1674,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 109 | Component command prefix (2026-11-06) | `add`, `package`, `generate`, and `clone` are nested under `insular component`; no flat aliases or deprecations | Groups component lifecycle commands in one namespace; no published users to break |
 | 110 | `insular component clone` semantics (2026-11-06) | Clone copies root development files (`<name>.html`, `.css`, `.ts`/`.js`) into `components/<name>/` as an editable fork; no hash verification; no `insular.lock.json` entry; fails if target directory exists | Clone is a writable fork, not a vendored dependency; verification and lock tracking belong to `add` |
 | 111 | Design-system token model (2026-11-06) | Site owns primitive and semantic tokens; components own component tokens with semantic fallbacks; W3C DTCG JSON tokens are Phase 2; Phase 1 uses hand-written CSS variables | Lets components be shared via `add`/`clone` without requiring every site to define every component token, while still enabling white-label theming |
+| 112 | Nested component naming (2026-11-06) | Tags stay flat by default; explicit namespacing via `alias` attribute on imports and a global `aliases` map in `insular.json`; nested component assets preserve their source directory structure in output URLs | Keeps imports backward compatible while allowing organized design-system folders; avoids magic path-based tags and asset collisions |
 
 ---
 
@@ -2043,6 +2069,7 @@ Current status:
 - [ ] T9.2 — `insular test` polish.
 - [ ] M9 — CLI improvements (complete).
 - [ ] M10 — Design-system theming (T10.1–T10.4).
+- [ ] M11 — Nested component directories and aliasing (T11.1–T11.5).
 
 Steps:
 
