@@ -1,7 +1,7 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular add`/`package` done; `insular generate component` done; TypeScript component/island siblings transpiled to JavaScript at build/package time.
-**Date:** 2026-11-06 (revision 11 — versioned components, `:version` directive, and `insular add`/`package` design).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular add`/`package` done; `insular generate component` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9 — CLI improvements (not started).
+**Date:** 2026-11-06 (revision 12 — M9 CLI improvements, README salt scope docs).
 **Current milestone:** M7 — release prep (not started).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
@@ -1487,6 +1487,15 @@ Status: **done** (2026-11-04).
 | M8.4 — Island asset pipeline | Build emits `out/islands/<name>.{view.js,js,css}` and injects `<link>`/`<script>` tags for pages that use `:island="<name>"` | Done |
 | M8.5 — Salt interactivity layer | Lightweight client-only interactivity (`@event` bindings, tree-shaken `out/salt.js`, size budget, build snapshots) | Done |
 
+### M9 — CLI improvements
+
+Status: **not started**.
+
+| Ticket | Work | Acceptance |
+|---|---|---|
+| T9.1 | `insular clone <url-or-path> [--dir <components-dir>]` — vendor a component and keep its TypeScript source (if any) instead of the compiled JavaScript | Cloned component is writable; `.ts` siblings are preserved when the source ships them; hashes verified if the source is versioned |
+| T9.2 | `insular test` polish — fixture discovery, snapshot auto-creation, diagnostics, and `--update` behavior documented and hardened | §9.14 acceptance rows pass; missing snapshots are created on first run; stale snapshots show a line-by-line diff |
+
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
 ---
@@ -1997,6 +2006,7 @@ Current status:
 - [x] T3.9 — `insular test` component snapshot harness.
 - [x] Versioned components, `:version` directive, `insular package`, `insular add`.
 - [x] `insular generate component` scaffold.
+- [ ] M9 — CLI improvements (`insular clone`, `insular test` polish).
 
 Steps:
 
