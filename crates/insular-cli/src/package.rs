@@ -7,8 +7,8 @@ use std::process::ExitCode;
 use sha2::{Digest, Sha256};
 
 /// Run `insular package [component-dir]`.
-pub fn run(component_dir: &Path) -> ExitCode {
-    if let Err(err) = package_component(component_dir) {
+pub fn run(component_dir: &Path, bump: Option<Option<String>>) -> ExitCode {
+    if let Err(err) = package_component(component_dir, bump) {
         eprintln!("error: {err}");
         return ExitCode::FAILURE;
     }
@@ -16,11 +16,21 @@ pub fn run(component_dir: &Path) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn package_component(component_dir: &Path) -> Result<(), String> {
+fn package_component(component_dir: &Path, bump: Option<Option<String>>) -> Result<(), String> {
     let manifest_path = component_dir.join("manifest.json");
     let manifest_source = std::fs::read_to_string(&manifest_path)
         .map_err(|err| format!("cannot read `{}`: {err}", manifest_path.display()))?;
-    let (name, version) = parse_manifest(&manifest_source)?;
+    let (name, mut version, dependencies) = parse_manifest(&manifest_source)?;
+
+    if let Some(bump_arg) = bump {
+        version = resolve_bump_version(component_dir, &version, bump_arg)?;
+        let updated_manifest = format!(
+            "{{\"name\":{name:?},\"version\":{version:?}{deps}}}",
+            deps = dependencies_json(&dependencies)
+        );
+        std::fs::write(&manifest_path, updated_manifest)
+            .map_err(|err| format!("cannot write `{}`: {err}", manifest_path.display()))?;
+    }
 
     let mut files = BTreeMap::new();
     let file_names = [
@@ -58,10 +68,13 @@ fn package_component(component_dir: &Path) -> Result<(), String> {
         ));
     }
 
+    let component_hash = compute_component_hash(&files);
     let version_manifest = VersionManifest {
         name: name.clone(),
         version: version.clone(),
+        hash: component_hash,
         files,
+        dependencies,
     };
     let version_manifest_path = version_dir.join("manifest.json");
     std::fs::write(
@@ -79,7 +92,85 @@ fn package_component(component_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_manifest(source: &str) -> Result<(String, String), String> {
+fn resolve_bump_version(
+    component_dir: &Path,
+    current_version: &str,
+    bump_arg: Option<String>,
+) -> Result<String, String> {
+    let new_version = match bump_arg {
+        Some(v) => v,
+        None => prompt_for_version(current_version)?,
+    };
+
+    if new_version == current_version {
+        return Err(format!(
+            "bump version `{new_version}` is the same as the current version"
+        ));
+    }
+
+    let dist_dir = component_dir.join("dist");
+    if dist_dir.is_dir() {
+        for entry in std::fs::read_dir(&dist_dir)
+            .map_err(|err| format!("cannot read `{}`: {err}", dist_dir.display()))?
+        {
+            let entry = entry.map_err(|err| format!("cannot read dist entry: {err}"))?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if let Some(existing) = name.strip_prefix('v') {
+                if existing == new_version {
+                    return Err(format!(
+                        "version `{new_version}` already exists in `{}`",
+                        dist_dir.display()
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(new_version)
+}
+
+fn prompt_for_version(current_version: &str) -> Result<String, String> {
+    use std::io::Write;
+
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+
+    write!(
+        stdout,
+        "Current version is `{current_version}`. Enter new version: "
+    )
+    .map_err(|err| format!("cannot write prompt: {err}"))?;
+    stdout
+        .flush()
+        .map_err(|err| format!("cannot flush prompt: {err}"))?;
+
+    let mut input = String::new();
+    stdin
+        .read_line(&mut input)
+        .map_err(|err| format!("cannot read version: {err}"))?;
+
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err("version cannot be empty".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn dependencies_json(deps: &[String]) -> String {
+    if deps.is_empty() {
+        String::new()
+    } else {
+        let items = deps
+            .iter()
+            .map(|d| format!("{d:?}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(",\"dependencies\":[{items}]")
+    }
+}
+
+fn parse_manifest(source: &str) -> Result<(String, String, Vec<String>), String> {
     let value = insular_core::json::decode(source).map_err(|err| err.to_string())?;
     let insular_core::Value::Map(map) = value else {
         return Err("manifest must be a JSON object".to_string());
@@ -97,20 +188,51 @@ fn parse_manifest(source: &str) -> Result<(String, String), String> {
         None => return Err("manifest is missing `version`".to_string()),
     };
 
-    Ok((name, version))
+    let dependencies = match map.get("dependencies") {
+        Some(insular_core::Value::List(list)) => {
+            let mut out = Vec::new();
+            for (i, item) in list.iter().enumerate() {
+                match item {
+                    insular_core::Value::Str(s) => out.push(s.to_string()),
+                    _ => return Err(format!("dependency at index {i} must be a string")),
+                }
+            }
+            out
+        }
+        Some(_) => return Err("manifest `dependencies` must be an array".to_string()),
+        None => Vec::new(),
+    };
+
+    Ok((name, version, dependencies))
+}
+
+fn compute_component_hash(files: &BTreeMap<String, String>) -> String {
+    let mut hasher = Sha256::new();
+    for (name, hash) in files {
+        hasher.update(name.as_bytes());
+        hasher.update(b":");
+        hasher.update(hash.as_bytes());
+        hasher.update(b"\n");
+    }
+    format!("sha256:{}", hex_bytes(&hasher.finalize()))
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
-    let result = hasher.finalize();
-    result.iter().map(|b| format!("{b:02x}")).collect()
+    hex_bytes(&hasher.finalize())
+}
+
+fn hex_bytes(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 struct VersionManifest {
     name: String,
     version: String,
+    hash: String,
     files: BTreeMap<String, String>,
+    dependencies: Vec<String>,
 }
 
 impl VersionManifest {
@@ -121,10 +243,22 @@ impl VersionManifest {
             .map(|(k, v)| format!("{k:?}:{v:?}"))
             .collect::<Vec<_>>()
             .join(",");
+        let deps = if self.dependencies.is_empty() {
+            String::new()
+        } else {
+            let items = self
+                .dependencies
+                .iter()
+                .map(|d| format!("{d:?}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(",\"dependencies\":[{items}]")
+        };
         format!(
-            "{{\"name\":{name:?},\"version\":{version:?},\"files\":{{{files}}}}}",
+            "{{\"name\":{name:?},\"version\":{version:?},\"hash\":{hash:?},\"files\":{{{files}}}{deps}}}",
             name = self.name,
-            version = self.version
+            version = self.version,
+            hash = self.hash,
         )
     }
 }
@@ -175,7 +309,7 @@ mod tests {
         write_file(&dir, "button.html", "<button>Hi</button>");
         write_file(&dir, "button.css", "button { color: red; }");
 
-        package_component(&dir).unwrap();
+        package_component(&dir, None).unwrap();
 
         assert!(dir.join("dist/v1.0.0/button.html").is_file());
         assert!(dir.join("dist/v1.0.0/button.css").is_file());
@@ -184,6 +318,7 @@ mod tests {
         let manifest = std::fs::read_to_string(dir.join("dist/v1.0.0/manifest.json")).unwrap();
         assert!(manifest.contains("\"name\":\"button\""));
         assert!(manifest.contains("\"version\":\"1.0.0\""));
+        assert!(manifest.contains("\"hash\":"));
         assert!(manifest.contains("\"button.html\""));
         assert!(manifest.contains("\"button.css\""));
     }
@@ -197,7 +332,56 @@ mod tests {
             r#"{"name":"button","version":"1.0.0"}"#,
         );
 
-        let err = package_component(&dir).unwrap_err();
+        let err = package_component(&dir, None).unwrap_err();
         assert!(err.contains("no files to package"));
+    }
+
+    #[test]
+    fn bump_packages_new_version_and_updates_manifest() {
+        let dir = temp_dir();
+        write_file(
+            &dir,
+            "manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(&dir, "button.html", "<button>Hi</button>");
+
+        package_component(&dir, None).unwrap();
+        package_component(&dir, Some(Some("1.1.0".to_string()))).unwrap();
+
+        let root_manifest = std::fs::read_to_string(dir.join("manifest.json")).unwrap();
+        assert!(root_manifest.contains("\"version\":\"1.1.0\""));
+        assert!(dir.join("dist/v1.0.0/button.html").is_file());
+        assert!(dir.join("dist/v1.1.0/button.html").is_file());
+    }
+
+    #[test]
+    fn bump_rejects_current_version() {
+        let dir = temp_dir();
+        write_file(
+            &dir,
+            "manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(&dir, "button.html", "<button>Hi</button>");
+
+        let err = package_component(&dir, Some(Some("1.0.0".to_string()))).unwrap_err();
+        assert!(err.contains("same as the current version"));
+    }
+
+    #[test]
+    fn bump_rejects_existing_version() {
+        let dir = temp_dir();
+        write_file(
+            &dir,
+            "manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(&dir, "button.html", "<button>Hi</button>");
+
+        package_component(&dir, None).unwrap();
+        package_component(&dir, Some(Some("1.1.0".to_string()))).unwrap();
+        let err = package_component(&dir, Some(Some("1.0.0".to_string()))).unwrap_err();
+        assert!(err.contains("already exists"));
     }
 }

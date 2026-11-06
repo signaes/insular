@@ -21,6 +21,7 @@ mod diagnostic;
 #[cfg(feature = "server")]
 mod gallery;
 mod generate;
+mod lock;
 mod new;
 mod package;
 mod test_cmd;
@@ -55,6 +56,11 @@ enum Command {
     Package {
         /// Component directory. Defaults to the current directory.
         dir: Option<PathBuf>,
+
+        /// Bump the component version before packaging.
+        /// If no value is given, prompts for the new version.
+        #[arg(long, value_name = "VERSION")]
+        bump: Option<Option<String>>,
     },
 
     /// Generate scaffolding for an insular artifact.
@@ -159,7 +165,9 @@ fn main() -> ExitCode {
     match cli.command {
         Command::New { dir } => new::run(&dir),
         Command::Add { source, dir } => add::run(&source, dir.as_deref()),
-        Command::Package { dir } => package::run(&package::resolve_component_dir(dir.as_deref())),
+        Command::Package { dir, bump } => {
+            package::run(&package::resolve_component_dir(dir.as_deref()), bump)
+        }
         Command::Generate { subcommand } => match subcommand {
             GenerateCommand::Component {
                 name,

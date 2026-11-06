@@ -1,10 +1,16 @@
 //! The `insular add` command.
+//!
+//! Resolves a component from a URL or local path, verifies file hashes,
+//! recursively installs declared dependencies, and updates
+//! `insular.lock.json`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use sha2::{Digest, Sha256};
+
+use crate::lock::LockFile;
 
 /// Run `insular add <url-or-path> [--dir <components-dir>]`.
 pub fn run(source: &str, components_dir: Option<&Path>) -> ExitCode {
@@ -19,21 +25,97 @@ pub fn run(source: &str, components_dir: Option<&Path>) -> ExitCode {
 }
 
 fn add_component(source: &str, components_dir: &Path) -> Result<(), String> {
+    let lock_path = LockFile::path_in(components_dir);
+    let mut lock = LockFile::load(&lock_path)?;
+    let mut ctx = Context::new(components_dir);
+
+    let resolution = install(source, None, &mut lock, &mut ctx)?;
+
+    lock.save(&lock_path)?;
+
+    println!(
+        "Added `{name}` version `{version}` from `{source}`",
+        name = resolution.name,
+        version = resolution.version,
+        source = resolution.source
+    );
+    print_tree(&resolution, "");
+    Ok(())
+}
+
+struct Context<'a> {
+    components_dir: &'a Path,
+    visited: Vec<String>,
+}
+
+impl<'a> Context<'a> {
+    fn new(components_dir: &'a Path) -> Self {
+        Self {
+            components_dir,
+            visited: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Resolution {
+    name: String,
+    version: String,
+    source: String,
+    written: usize,
+    skipped: usize,
+    already_installed: bool,
+    dependencies: Vec<Resolution>,
+}
+
+fn install(
+    source: &str,
+    parent: Option<&str>,
+    lock: &mut LockFile,
+    ctx: &mut Context,
+) -> Result<Resolution, String> {
     let source = Source::parse(source)?;
 
-    let (name, version, files) = resolve_manifests(&source)?;
+    if let Some(parent_key) = parent {
+        if let Some(entry) = find_existing_by_source(lock, &source) {
+            add_dependent(lock, &entry.key, parent_key);
+            return Ok(Resolution {
+                name: entry.name,
+                version: entry.version,
+                source: entry.source,
+                written: 0,
+                skipped: 0,
+                already_installed: true,
+                dependencies: Vec::new(),
+            });
+        }
+    }
 
-    let component_dir = components_dir.join(&name);
-    std::fs::create_dir_all(&component_dir)
-        .map_err(|err| format!("cannot create `{}`: {err}", component_dir.display()))?;
+    if ctx.visited.contains(&source.canonical()) {
+        return Err(format!(
+            "circular dependency detected at `{}`",
+            source.canonical()
+        ));
+    }
 
+    ctx.visited.push(source.canonical());
+
+    let resolved = resolve_manifests(&source)?;
+    let name = resolved.name;
+    let version = resolved.version;
+    let component_hash = resolved.component_hash;
+    let files = resolved.files;
+    let dependencies = resolved.dependencies;
+    let key = LockFile::key(&name, &version);
+
+    check_local_collision(ctx.components_dir, &name, lock)?;
+
+    let component_dir = ctx.components_dir.join(&name);
     let version_dir = component_dir.join("dist").join(format!("v{version}"));
     std::fs::create_dir_all(&version_dir)
         .map_err(|err| format!("cannot create `{}`: {err}", version_dir.display()))?;
 
-    let mut skipped = 0;
-    let mut written = 0;
-
+    let (mut written, mut skipped) = (0, 0);
     for (file_name, expected_hash) in &files {
         let remote_content = source.fetch_file(&version, file_name)?;
         let actual_hash = sha256_hex(&remote_content);
@@ -62,15 +144,27 @@ fn add_component(source: &str, components_dir: &Path) -> Result<(), String> {
         written += 1;
     }
 
+    let computed_hash = compute_component_hash(&files);
+    if computed_hash != component_hash {
+        return Err(format!(
+            "component hash mismatch for `{name}@{version}`: expected {component_hash}, got {computed_hash}"
+        ));
+    }
+
     let root_manifest_path = component_dir.join("manifest.json");
-    let root_manifest = format!("{{\"name\":{name:?},\"version\":{version:?}}}");
+    let root_manifest = format!(
+        "{{\"name\":{name:?},\"version\":{version:?}{deps}}}",
+        deps = dependencies_json(&dependencies)
+    );
     std::fs::write(&root_manifest_path, root_manifest)
         .map_err(|err| format!("cannot write `{}`: {err}", root_manifest_path.display()))?;
 
     let version_manifest = VersionManifest {
         name: name.clone(),
         version: version.clone(),
-        files,
+        hash: component_hash.clone(),
+        files: files.clone(),
+        dependencies: dependencies.clone(),
     };
     let version_manifest_path = version_dir.join("manifest.json");
     std::fs::write(
@@ -79,11 +173,123 @@ fn add_component(source: &str, components_dir: &Path) -> Result<(), String> {
     )
     .map_err(|err| format!("cannot write `{}`: {err}", version_manifest_path.display()))?;
 
-    println!(
-        "Added `{name}` version `{version}` to `{}` (written {written}, skipped {skipped})",
-        component_dir.display()
+    let mut dep_resolutions = Vec::new();
+    for dep_url in &dependencies {
+        let dep = install(dep_url, Some(&key), lock, ctx)?;
+        dep_resolutions.push(dep);
+    }
+
+    ctx.visited.pop();
+
+    let mut dependents = lock
+        .components
+        .get(&key)
+        .map(|e| e.dependents.clone())
+        .unwrap_or_default();
+    if let Some(parent_key) = parent {
+        if !dependents.contains(&parent_key.to_string()) {
+            dependents.push(parent_key.to_string());
+        }
+    }
+
+    let dep_keys = dep_resolutions
+        .iter()
+        .map(|d| LockFile::key(&d.name, &d.version))
+        .collect::<Vec<_>>();
+
+    lock.add_component(
+        &name,
+        &version,
+        &source.canonical(),
+        &component_hash,
+        &dependents,
+        &dep_keys,
     );
-    Ok(())
+
+    Ok(Resolution {
+        name,
+        version,
+        source: source.canonical(),
+        written,
+        skipped,
+        already_installed: false,
+        dependencies: dep_resolutions,
+    })
+}
+
+fn check_local_collision(components_dir: &Path, name: &str, lock: &LockFile) -> Result<(), String> {
+    let component_dir = components_dir.join(name);
+    if !component_dir.join("manifest.json").is_file() {
+        return Ok(());
+    }
+
+    let is_third_party = lock.components.values().any(|entry| entry.name == name);
+    if is_third_party {
+        return Ok(());
+    }
+
+    Err(format!(
+        "component `{name}` already exists locally in `{}`; rename or remove it before adding a remote component with the same name",
+        component_dir.display()
+    ))
+}
+
+fn find_existing_by_source(lock: &LockFile, source: &Source) -> Option<ExistingEntry> {
+    lock.components.values().find_map(|entry| {
+        if entry.source == source.canonical() {
+            Some(ExistingEntry {
+                key: LockFile::key(&entry.name, &entry.version),
+                name: entry.name.clone(),
+                version: entry.version.clone(),
+                source: entry.source.clone(),
+            })
+        } else {
+            None
+        }
+    })
+}
+
+struct ExistingEntry {
+    key: String,
+    name: String,
+    version: String,
+    source: String,
+}
+
+fn add_dependent(lock: &mut LockFile, key: &str, parent_key: &str) {
+    if let Some(entry) = lock.components.get_mut(key) {
+        if !entry.dependents.contains(&parent_key.to_string()) {
+            entry.dependents.push(parent_key.to_string());
+        }
+    }
+}
+
+fn print_tree(resolution: &Resolution, prefix: &str) {
+    let status = if resolution.already_installed {
+        " (already installed)"
+    } else if resolution.written == 0 && resolution.skipped > 0 {
+        " (skipped)"
+    } else {
+        ""
+    };
+
+    println!(
+        "{prefix}→ {}{status}",
+        LockFile::key(&resolution.name, &resolution.version)
+    );
+
+    let new_prefix = format!("{prefix}  ");
+    for dep in &resolution.dependencies {
+        print_tree(dep, &new_prefix);
+    }
+}
+
+struct ResolvedManifest {
+    name: String,
+    version: String,
+    component_hash: String,
+    files: BTreeMap<String, String>,
+    dependencies: Vec<String>,
 }
 
 struct Source {
@@ -111,6 +317,13 @@ impl Source {
             base,
             version,
         })
+    }
+
+    fn canonical(&self) -> String {
+        match &self.version {
+            Some(v) => format!("{}/v{v}", self.base),
+            None => self.base.clone(),
+        }
     }
 
     fn fetch_file(&self, version: &str, file_name: &str) -> Result<Vec<u8>, String> {
@@ -190,28 +403,27 @@ fn split_version_path(raw: &str) -> Result<(String, Option<String>), String> {
     Ok((trimmed.to_string(), None))
 }
 
-fn resolve_manifests(
-    source: &Source,
-) -> Result<(String, String, BTreeMap<String, String>), String> {
+fn resolve_manifests(source: &Source) -> Result<ResolvedManifest, String> {
     let version = match &source.version {
         Some(v) => v.clone(),
         None => {
             let root_source = source.root_manifest()?;
-            let (_, default_version) = parse_manifest(&root_source)?;
+            let (_, default_version, _) = parse_manifest(&root_source)?;
             default_version
         }
     };
 
     let version_source = source.version_manifest(&version)?;
-    let (name, manifest_version, files) = parse_version_manifest(&version_source)?;
+    let resolved = parse_version_manifest(&version_source)?;
 
-    if manifest_version != version {
+    if resolved.version != version {
         return Err(format!(
-            "version manifest claims version `{manifest_version}` but requested `{version}`"
+            "version manifest claims version `{}` but requested `{version}`",
+            resolved.version
         ));
     }
 
-    Ok((name, version, files))
+    Ok(resolved)
 }
 
 fn fetch_text(url: &str) -> Result<String, String> {
@@ -235,7 +447,7 @@ fn fetch_url(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn parse_manifest(source: &str) -> Result<(String, String), String> {
+fn parse_manifest(source: &str) -> Result<(String, String, Vec<String>), String> {
     let value = insular_core::json::decode(source).map_err(|err| err.to_string())?;
     let insular_core::Value::Map(map) = value else {
         return Err("manifest must be a JSON object".to_string());
@@ -253,12 +465,25 @@ fn parse_manifest(source: &str) -> Result<(String, String), String> {
         None => return Err("manifest is missing `version`".to_string()),
     };
 
-    Ok((name, version))
+    let dependencies = match map.get("dependencies") {
+        Some(insular_core::Value::List(list)) => {
+            let mut out = Vec::new();
+            for (i, item) in list.iter().enumerate() {
+                match item {
+                    insular_core::Value::Str(s) => out.push(s.to_string()),
+                    _ => return Err(format!("dependency at index {i} must be a string")),
+                }
+            }
+            out
+        }
+        Some(_) => return Err("manifest `dependencies` must be an array".to_string()),
+        None => Vec::new(),
+    };
+
+    Ok((name, version, dependencies))
 }
 
-fn parse_version_manifest(
-    source: &str,
-) -> Result<(String, String, BTreeMap<String, String>), String> {
+fn parse_version_manifest(source: &str) -> Result<ResolvedManifest, String> {
     let value = insular_core::json::decode(source).map_err(|err| err.to_string())?;
     let insular_core::Value::Map(map) = value else {
         return Err("version manifest must be a JSON object".to_string());
@@ -274,6 +499,12 @@ fn parse_version_manifest(
         Some(insular_core::Value::Str(s)) => s.to_string(),
         Some(_) => return Err("manifest `version` must be a string".to_string()),
         None => return Err("manifest is missing `version`".to_string()),
+    };
+
+    let component_hash = match map.get("hash") {
+        Some(insular_core::Value::Str(s)) => s.to_string(),
+        Some(_) => return Err("manifest `hash` must be a string".to_string()),
+        None => return Err("manifest is missing `hash`".to_string()),
     };
 
     let files = match map.get("files") {
@@ -293,20 +524,70 @@ fn parse_version_manifest(
         None => return Err("manifest is missing `files`".to_string()),
     };
 
-    Ok((name, version, files))
+    let dependencies = match map.get("dependencies") {
+        Some(insular_core::Value::List(list)) => {
+            let mut out = Vec::new();
+            for (i, item) in list.iter().enumerate() {
+                match item {
+                    insular_core::Value::Str(s) => out.push(s.to_string()),
+                    _ => return Err(format!("dependency at index {i} must be a string")),
+                }
+            }
+            out
+        }
+        Some(_) => return Err("manifest `dependencies` must be an array".to_string()),
+        None => Vec::new(),
+    };
+
+    Ok(ResolvedManifest {
+        name,
+        version,
+        component_hash,
+        files,
+        dependencies,
+    })
+}
+
+fn compute_component_hash(files: &BTreeMap<String, String>) -> String {
+    let mut hasher = Sha256::new();
+    for (name, hash) in files {
+        hasher.update(name.as_bytes());
+        hasher.update(b":");
+        hasher.update(hash.as_bytes());
+        hasher.update(b"\n");
+    }
+    format!("sha256:{}", sha256_hex(&hasher.finalize()))
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
-    let result = hasher.finalize();
-    result.iter().map(|b| format!("{b:02x}")).collect()
+    hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn dependencies_json(deps: &[String]) -> String {
+    if deps.is_empty() {
+        String::new()
+    } else {
+        let items = deps
+            .iter()
+            .map(|d| format!("{d:?}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(",\"dependencies\":[{items}]")
+    }
 }
 
 struct VersionManifest {
     name: String,
     version: String,
+    hash: String,
     files: BTreeMap<String, String>,
+    dependencies: Vec<String>,
 }
 
 impl VersionManifest {
@@ -317,10 +598,22 @@ impl VersionManifest {
             .map(|(k, v)| format!("{k:?}:{v:?}"))
             .collect::<Vec<_>>()
             .join(",");
+        let deps = if self.dependencies.is_empty() {
+            String::new()
+        } else {
+            let items = self
+                .dependencies
+                .iter()
+                .map(|d| format!("{d:?}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(",\"dependencies\":[{items}]")
+        };
         format!(
-            "{{\"name\":{name:?},\"version\":{version:?},\"files\":{{{files}}}}}",
+            "{{\"name\":{name:?},\"version\":{version:?},\"hash\":{hash:?},\"files\":{{{files}}}{deps}}}",
             name = self.name,
-            version = self.version
+            version = self.version,
+            hash = self.hash,
         )
     }
 }
@@ -348,6 +641,10 @@ mod tests {
         std::fs::write(path, content).unwrap();
     }
 
+    fn hash_of(content: &str) -> String {
+        sha256_hex(content.as_bytes())
+    }
+
     #[test]
     fn split_version_path_detects_version_suffix() {
         let (base, version) = split_version_path("./components/button/v1.0.0").unwrap();
@@ -367,6 +664,12 @@ mod tests {
         let source_dir = temp_dir();
         let components_dir = temp_dir();
 
+        let files_hash = hash_of("");
+        let component_hash = compute_component_hash(&BTreeMap::from([(
+            "button.html".to_string(),
+            files_hash.clone(),
+        )]));
+
         write_file(
             &source_dir,
             "manifest.json",
@@ -375,7 +678,9 @@ mod tests {
         write_file(
             &source_dir,
             "dist/v1.0.0/manifest.json",
-            r#"{"name":"button","version":"1.0.0","files":{"button.html":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}}"#,
+            &format!(
+                r#"{{"name":"button","version":"1.0.0","hash":"{component_hash}","files":{{"button.html":"{files_hash}"}}}}"#
+            ),
         );
         write_file(&source_dir, "dist/v1.0.0/button.html", "");
 
@@ -392,12 +697,19 @@ mod tests {
                 .join("button/dist/v1.0.0/manifest.json")
                 .is_file()
         );
+        assert!(components_dir.join("insular.lock.json").is_file());
     }
 
     #[test]
     fn skips_when_local_hash_matches() {
         let source_dir = temp_dir();
         let components_dir = temp_dir();
+
+        let files_hash = hash_of("");
+        let component_hash = compute_component_hash(&BTreeMap::from([(
+            "button.html".to_string(),
+            files_hash.clone(),
+        )]));
 
         write_file(
             &source_dir,
@@ -407,14 +719,15 @@ mod tests {
         write_file(
             &source_dir,
             "dist/v1.0.0/manifest.json",
-            r#"{"name":"button","version":"1.0.0","files":{"button.html":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}}"#,
+            &format!(
+                r#"{{"name":"button","version":"1.0.0","hash":"{component_hash}","files":{{"button.html":"{files_hash}"}}}}"#
+            ),
         );
         write_file(&source_dir, "dist/v1.0.0/button.html", "");
 
         add_component(&source_dir.to_string_lossy(), &components_dir).unwrap();
         add_component(&source_dir.to_string_lossy(), &components_dir).unwrap();
 
-        // Still only one file, no corruption from overwrite.
         assert!(
             components_dir
                 .join("button/dist/v1.0.0/button.html")
@@ -427,6 +740,11 @@ mod tests {
         let source_dir = temp_dir();
         let components_dir = temp_dir();
 
+        let component_hash = compute_component_hash(&BTreeMap::from([(
+            "button.html".to_string(),
+            "0000000000000000000000000000000000000000000000000000000000000000".to_string(),
+        )]));
+
         write_file(
             &source_dir,
             "manifest.json",
@@ -435,11 +753,164 @@ mod tests {
         write_file(
             &source_dir,
             "dist/v1.0.0/manifest.json",
-            r#"{"name":"button","version":"1.0.0","files":{"button.html":"0000000000000000000000000000000000000000000000000000000000000000"}}"#,
+            &format!(
+                r#"{{"name":"button","version":"1.0.0","hash":"{component_hash}","files":{{"button.html":"0000000000000000000000000000000000000000000000000000000000000000"}}}}"#
+            ),
         );
         write_file(&source_dir, "dist/v1.0.0/button.html", "");
 
         let err = add_component(&source_dir.to_string_lossy(), &components_dir).unwrap_err();
         assert!(err.contains("hash mismatch"));
+    }
+
+    #[test]
+    fn errors_on_local_name_collision() {
+        let source_dir = temp_dir();
+        let components_dir = temp_dir();
+
+        write_file(
+            &components_dir,
+            "button/manifest.json",
+            r#"{"name":"button","version":"0.0.1"}"#,
+        );
+
+        let files_hash = hash_of("");
+        let component_hash = compute_component_hash(&BTreeMap::from([(
+            "button.html".to_string(),
+            files_hash.clone(),
+        )]));
+
+        write_file(
+            &source_dir,
+            "manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(
+            &source_dir,
+            "dist/v1.0.0/manifest.json",
+            &format!(
+                r#"{{"name":"button","version":"1.0.0","hash":"{component_hash}","files":{{"button.html":"{files_hash}"}}}}"#
+            ),
+        );
+        write_file(&source_dir, "dist/v1.0.0/button.html", "");
+
+        let err = add_component(&source_dir.to_string_lossy(), &components_dir).unwrap_err();
+        assert!(err.contains("already exists locally"));
+    }
+
+    #[test]
+    fn resolves_transitive_dependency() {
+        let registry = temp_dir();
+        let components_dir = temp_dir();
+
+        let icon_files_hash = hash_of("<i></i>");
+        let icon_component_hash = compute_component_hash(&BTreeMap::from([(
+            "icon.html".to_string(),
+            icon_files_hash.clone(),
+        )]));
+        write_file(
+            &registry,
+            "icon/manifest.json",
+            r#"{"name":"icon","version":"1.0.0"}"#,
+        );
+        write_file(
+            &registry,
+            "icon/dist/v1.0.0/manifest.json",
+            &format!(
+                r#"{{"name":"icon","version":"1.0.0","hash":"{icon_component_hash}","files":{{"icon.html":"{icon_files_hash}"}}}}"#
+            ),
+        );
+        write_file(&registry, "icon/dist/v1.0.0/icon.html", "<i></i>");
+
+        let button_files_hash = hash_of("<button></button>");
+        let button_component_hash = compute_component_hash(&BTreeMap::from([(
+            "button.html".to_string(),
+            button_files_hash.clone(),
+        )]));
+        write_file(
+            &registry,
+            "button/manifest.json",
+            &format!(
+                r#"{{"name":"button","version":"1.0.0","dependencies":["{icon_url}"]}}"#,
+                icon_url = registry.join("icon").to_string_lossy()
+            ),
+        );
+        write_file(
+            &registry,
+            "button/dist/v1.0.0/manifest.json",
+            &format!(
+                r#"{{"name":"button","version":"1.0.0","hash":"{button_component_hash}","files":{{"button.html":"{button_files_hash}"}},"dependencies":["{icon_url}"]}}"#,
+                icon_url = registry.join("icon").to_string_lossy()
+            ),
+        );
+        write_file(
+            &registry,
+            "button/dist/v1.0.0/button.html",
+            "<button></button>",
+        );
+
+        add_component(&registry.join("button").to_string_lossy(), &components_dir).unwrap();
+
+        assert!(
+            components_dir
+                .join("button/dist/v1.0.0/button.html")
+                .is_file()
+        );
+        assert!(components_dir.join("icon/dist/v1.0.0/icon.html").is_file());
+
+        let lock = LockFile::load(&components_dir.join("insular.lock.json")).unwrap();
+        assert!(lock.components.contains_key("button@1.0.0"));
+        assert!(lock.components.contains_key("icon@1.0.0"));
+        assert_eq!(
+            lock.graph.get("button@1.0.0"),
+            Some(&vec!["icon@1.0.0".to_string()])
+        );
+    }
+
+    #[test]
+    fn detects_circular_dependency() {
+        let registry = temp_dir();
+        let components_dir = temp_dir();
+
+        let hash_a =
+            compute_component_hash(&BTreeMap::from([("a.html".to_string(), hash_of("a"))]));
+        let hash_b =
+            compute_component_hash(&BTreeMap::from([("b.html".to_string(), hash_of("b"))]));
+
+        let a_url = registry.join("a").to_string_lossy().to_string();
+        let b_url = registry.join("b").to_string_lossy().to_string();
+
+        write_file(
+            &registry,
+            "a/manifest.json",
+            &format!(r#"{{"name":"a","version":"1.0.0","dependencies":["{b_url}"]}}"#),
+        );
+        write_file(
+            &registry,
+            "a/dist/v1.0.0/manifest.json",
+            &format!(
+                r#"{{"name":"a","version":"1.0.0","hash":"{hash_a}","files":{{"a.html":"{}"}},"dependencies":["{b_url}"]}}"#,
+                hash_of("a")
+            ),
+        );
+        write_file(&registry, "a/dist/v1.0.0/a.html", "a");
+
+        write_file(
+            &registry,
+            "b/manifest.json",
+            &format!(r#"{{"name":"b","version":"1.0.0","dependencies":["{a_url}"]}}"#),
+        );
+        write_file(
+            &registry,
+            "b/dist/v1.0.0/manifest.json",
+            &format!(
+                r#"{{"name":"b","version":"1.0.0","hash":"{hash_b}","files":{{"b.html":"{}"}},"dependencies":["{a_url}"]}}"#,
+                hash_of("b")
+            ),
+        );
+        write_file(&registry, "b/dist/v1.0.0/b.html", "b");
+
+        let err = add_component(&a_url, &components_dir).unwrap_err();
+        assert!(err.contains("circular dependency"));
     }
 }
