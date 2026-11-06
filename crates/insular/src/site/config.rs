@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use insular_core::template::validate_tag_name;
 use insular_core::{JsonError, Value};
 
 /// Site-level configuration.
@@ -22,6 +23,13 @@ pub struct SiteConfig {
 
     /// `site` prop injected on every page.
     pub site: Value,
+
+    /// Global component aliases declared in `insular.json`.
+    ///
+    /// Keys are tag names; values are unresolved component paths relative to
+    /// the site root. `load()` resolves these to absolute paths before storing
+    /// them in the returned config.
+    pub aliases: BTreeMap<String, PathBuf>,
 }
 
 impl Default for SiteConfig {
@@ -32,6 +40,7 @@ impl Default for SiteConfig {
             url_style: UrlStyle::Pretty,
             prop_check: PropCheck::Strict,
             site: Value::Map(BTreeMap::new()),
+            aliases: BTreeMap::new(),
         }
     }
 }
@@ -112,7 +121,64 @@ pub fn load(root: &Path) -> Result<SiteConfig, ConfigError> {
     }
 
     let source = std::fs::read_to_string(&path).map_err(|err| ConfigError::Io(format!("{err}")))?;
-    parse(&source)
+    let mut config = parse(&source)?;
+    config.aliases = resolve_aliases(root, &config.aliases)?;
+    Ok(config)
+}
+
+fn resolve_aliases(
+    root: &Path,
+    aliases: &BTreeMap<String, PathBuf>,
+) -> Result<BTreeMap<String, PathBuf>, ConfigError> {
+    let mut out = BTreeMap::new();
+    for (key, path) in aliases {
+        if path.is_absolute() {
+            return Err(ConfigError::InvalidValue {
+                field: "aliases".to_string(),
+                message: format!("alias `{key}` must be a relative path"),
+            });
+        }
+        let resolved = normalize_path(&root.join(path));
+        if !resolved.starts_with(root) {
+            return Err(ConfigError::InvalidValue {
+                field: "aliases".to_string(),
+                message: format!("alias `{key}` resolves outside the site root"),
+            });
+        }
+        out.insert(key.clone(), resolved);
+    }
+    Ok(out)
+}
+
+/// Normalize a path by resolving `.` and `..` segments without touching the
+/// filesystem.
+fn normalize_path(path: &Path) -> PathBuf {
+    let mut stack: Vec<std::ffi::OsString> = Vec::new();
+
+    for component in path.components() {
+        match component {
+            std::path::Component::Normal(part) => stack.push(part.to_os_string()),
+            std::path::Component::ParentDir => {
+                if !stack.is_empty() {
+                    stack.pop();
+                }
+            }
+            std::path::Component::RootDir => {
+                stack.clear();
+                stack.push(std::ffi::OsString::from("/"));
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::Prefix(prefix) => {
+                stack.push(prefix.as_os_str().to_os_string());
+            }
+        }
+    }
+
+    if stack.is_empty() {
+        PathBuf::from(".")
+    } else {
+        stack.iter().collect()
+    }
 }
 
 fn parse(source: &str) -> Result<SiteConfig, ConfigError> {
@@ -148,6 +214,10 @@ fn parse(source: &str) -> Result<SiteConfig, ConfigError> {
 
     if let Some(value) = map.remove("prop_check") {
         config.prop_check = parse_prop_check(&value)?;
+    }
+
+    if let Some(value) = map.remove("aliases") {
+        config.aliases = parse_aliases(&value)?;
     }
 
     if let Some((key, _)) = map.iter().next() {
@@ -238,6 +308,33 @@ fn parse_prop_check(value: &Value) -> Result<PropCheck, ConfigError> {
     }
 }
 
+fn parse_aliases(value: &Value) -> Result<BTreeMap<String, PathBuf>, ConfigError> {
+    let Value::Map(map) = value else {
+        return Err(ConfigError::InvalidValue {
+            field: "aliases".to_string(),
+            message: "must be an object".to_string(),
+        });
+    };
+
+    let mut out = BTreeMap::new();
+    for (key, val) in map {
+        if let Err(message) = validate_tag_name(key) {
+            return Err(ConfigError::InvalidValue {
+                field: "aliases".to_string(),
+                message: format!("invalid alias key `{key}`: {message}"),
+            });
+        }
+        let Value::Str(path) = val else {
+            return Err(ConfigError::InvalidValue {
+                field: "aliases".to_string(),
+                message: format!("alias `{key}` must map to a string path"),
+            });
+        };
+        out.insert(key.clone(), PathBuf::from(path.as_ref()));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,5 +385,40 @@ mod tests {
     fn out_must_not_contain_parent() {
         let err = parse(r#"{"out": "../build"}"#).unwrap_err();
         assert!(matches!(err, ConfigError::InvalidValue { .. }));
+    }
+
+    #[test]
+    fn parses_aliases() {
+        let source = r#"{"aliases": {"shadcn-button": "components/shadcn/button"}}"#;
+        let config = parse(source).unwrap();
+        assert_eq!(
+            config.aliases.get("shadcn-button"),
+            Some(&PathBuf::from("components/shadcn/button"))
+        );
+    }
+
+    #[test]
+    fn rejects_html_element_alias_key() {
+        let err = parse(r#"{"aliases": {"button": "components/shadcn/button"}}"#).unwrap_err();
+        assert!(matches!(err, ConfigError::InvalidValue { .. }));
+        assert!(err.to_string().contains("standard HTML element"));
+    }
+
+    #[test]
+    fn load_resolves_alias_paths_relative_to_root() {
+        let dir = std::env::temp_dir().join("insular-config-alias-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("insular.json"),
+            r#"{"aliases": {"shadcn-button": "components/shadcn/button"}}"#,
+        )
+        .unwrap();
+
+        let config = load(&dir).unwrap();
+        assert!(config.aliases["shadcn-button"].is_absolute());
+        assert!(config.aliases["shadcn-button"].starts_with(&dir));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

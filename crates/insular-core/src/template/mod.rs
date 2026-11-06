@@ -15,6 +15,8 @@ use std::path::Path;
 
 use crate::{Props, Slots, TemplateError};
 
+pub use crate::template::analyze::Aliases;
+
 /// A parsed and analyzed template.
 #[derive(Debug, Clone)]
 pub struct Template {
@@ -24,12 +26,26 @@ pub struct Template {
 impl Template {
     /// Parse a template from a source string.
     pub fn parse(source: &str, origin: &Path) -> Result<Self, TemplateError> {
-        let analyzed = analyze::analyze(source, origin)?;
+        Self::parse_with_aliases(source, origin, &Aliases::new())
+    }
+
+    /// Parse a template from a source string with global aliases.
+    pub fn parse_with_aliases(
+        source: &str,
+        origin: &Path,
+        aliases: &Aliases,
+    ) -> Result<Self, TemplateError> {
+        let analyzed = analyze::analyze_with_aliases(source, origin, aliases)?;
         Ok(Self { analyzed })
     }
 
     /// Parse a template from a file.
     pub fn parse_file(path: &Path) -> Result<Self, TemplateError> {
+        Self::parse_file_with_aliases(path, &Aliases::new())
+    }
+
+    /// Parse a template from a file with global aliases.
+    pub fn parse_file_with_aliases(path: &Path, aliases: &Aliases) -> Result<Self, TemplateError> {
         let source = std::fs::read_to_string(path).map_err(|err| {
             TemplateError::new(crate::Diagnostic::new(
                 path,
@@ -39,7 +55,7 @@ impl Template {
             ))
         })?;
 
-        Self::parse(&source, path)
+        Self::parse_with_aliases(&source, path, aliases)
     }
 
     /// Parse a page source string.
@@ -47,11 +63,28 @@ impl Template {
     /// Pages may contain top-level `<template slot="name">` fillers for a
     /// layout; these are extracted into [`PageAnalysis::named_slots`].
     pub fn parse_page(source: &str, origin: &Path) -> Result<PageAnalysis, TemplateError> {
-        analyze::analyze_page(source, origin)
+        Self::parse_page_with_aliases(source, origin, &Aliases::new())
+    }
+
+    /// Parse a page source string with global aliases.
+    pub fn parse_page_with_aliases(
+        source: &str,
+        origin: &Path,
+        aliases: &Aliases,
+    ) -> Result<PageAnalysis, TemplateError> {
+        analyze::analyze_page_with_aliases(source, origin, aliases)
     }
 
     /// Parse a page from a file.
     pub fn parse_page_file(path: &Path) -> Result<PageAnalysis, TemplateError> {
+        Self::parse_page_file_with_aliases(path, &Aliases::new())
+    }
+
+    /// Parse a page from a file with global aliases.
+    pub fn parse_page_file_with_aliases(
+        path: &Path,
+        aliases: &Aliases,
+    ) -> Result<PageAnalysis, TemplateError> {
         let source = std::fs::read_to_string(path).map_err(|err| {
             TemplateError::new(crate::Diagnostic::new(
                 path,
@@ -61,7 +94,7 @@ impl Template {
             ))
         })?;
 
-        Self::parse_page(&source, path)
+        Self::parse_page_with_aliases(&source, path, aliases)
     }
 
     /// Render the template to a list of `mrk` nodes.

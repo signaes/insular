@@ -149,7 +149,11 @@ impl Site {
         };
 
         let page_origin = self.root.join(page_path);
-        let page_analysis = match Template::parse_page(&page_source, &page_origin) {
+        let page_analysis = match Template::parse_page_with_aliases(
+            &page_source,
+            &page_origin,
+            &self.config.aliases,
+        ) {
             Ok(analysis) => analysis,
             Err(err) => {
                 diagnostics.extend(
@@ -194,7 +198,7 @@ impl Site {
 
             let layout_path = self.root.join("layouts").join(format!("{name}.html"));
             let layout_relative = self.strip_root(&layout_path);
-            match Template::parse_file(&layout_path) {
+            match Template::parse_file_with_aliases(&layout_path, &self.config.aliases) {
                 Ok(layout) => {
                     if self.config.prop_check == PropCheck::Strict {
                         diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
@@ -267,7 +271,11 @@ impl Site {
             };
 
             let page_origin = self.root.join(page_path);
-            let page_analysis = match Template::parse_page(&page_source, &page_origin) {
+            let page_analysis = match Template::parse_page_with_aliases(
+                &page_source,
+                &page_origin,
+                &self.config.aliases,
+            ) {
                 Ok(analysis) => analysis,
                 Err(err) => {
                     diagnostics.extend(
@@ -316,33 +324,34 @@ impl Site {
 
                 let layout_path = self.root.join("layouts").join(format!("{name}.html"));
                 let layout_relative = self.strip_root(&layout_path);
-                let layout = match Template::parse_file(&layout_path) {
-                    Ok(layout) => {
-                        let (layout_island_defs, layout_regular_defs) =
-                            component_assets::collect_component_defs(layout.analyzed());
-                        island_defs.extend(layout_island_defs);
-                        page_regular_defs.extend(layout_regular_defs);
-                        layout
-                    }
-                    Err(err) => {
-                        diagnostics.push(Diagnostic::new(
-                            page_path,
-                            1,
-                            1,
-                            format!(
-                                "missing layout `{}` at `{}`",
-                                name,
-                                layout_relative.display()
-                            ),
-                        ));
-                        diagnostics.extend(
-                            err.diagnostics
-                                .into_iter()
-                                .map(|d| self.strip_root_diagnostic(d)),
-                        );
-                        continue;
-                    }
-                };
+                let layout =
+                    match Template::parse_file_with_aliases(&layout_path, &self.config.aliases) {
+                        Ok(layout) => {
+                            let (layout_island_defs, layout_regular_defs) =
+                                component_assets::collect_component_defs(layout.analyzed());
+                            island_defs.extend(layout_island_defs);
+                            page_regular_defs.extend(layout_regular_defs);
+                            layout
+                        }
+                        Err(err) => {
+                            diagnostics.push(Diagnostic::new(
+                                page_path,
+                                1,
+                                1,
+                                format!(
+                                    "missing layout `{}` at `{}`",
+                                    name,
+                                    layout_relative.display()
+                                ),
+                            ));
+                            diagnostics.extend(
+                                err.diagnostics
+                                    .into_iter()
+                                    .map(|d| self.strip_root_diagnostic(d)),
+                            );
+                            continue;
+                        }
+                    };
 
                 if self.config.prop_check == PropCheck::Strict {
                     diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
@@ -2266,6 +2275,52 @@ mod tests {
         assert!(output.contains("/components/about/team.css"));
         assert!(output.contains("/components/home/team.css"));
         assert!(!output.contains("/components/team.css"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn global_alias_imports_nested_component() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "insular.json",
+            r#"{"aliases": {"shadcn-button": "components/shadcn/button"}}"#,
+        );
+        write_file(
+            &dir,
+            "components/shadcn/button/button.html",
+            "<button>{{ label }}</button>",
+        );
+        write_file(
+            &dir,
+            "components/shadcn/button/button.css",
+            "button { color: red; }",
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"shadcn-button\">\n\
+             <!DOCTYPE html><html><head></head><body>
+\
+             <shadcn-button label=\"Click\"></shadcn-button>
+\
+             </body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(
+            report
+                .out
+                .join("components/shadcn/button/button.css")
+                .exists()
+        );
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains("/components/shadcn/button/button.css"));
+        assert!(output.contains("<button>Click</button>"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -14,6 +14,12 @@ use crate::template::ast::{
 };
 use crate::template::render;
 
+/// Resolved global aliases for component imports.
+///
+/// Keys are the alias names used in `href` attributes; values are absolute
+/// component paths resolved by the site loader.
+pub type Aliases = BTreeMap<String, PathBuf>;
+
 /// Tag names that are reserved for Insular internals and cannot be used for
 /// components or aliases.
 const RESERVED_NAMES: &[&str] = &["slot", "template"];
@@ -199,7 +205,16 @@ impl PageAnalysis {
 
 /// Analyze a template source string.
 pub fn analyze(source: &str, origin: &Path) -> Result<Template, TemplateError> {
-    analyze_with_stack(source, origin, &mut ImportStack::new())
+    analyze_with_aliases(source, origin, &Aliases::new())
+}
+
+/// Analyze a template source string with global aliases.
+pub fn analyze_with_aliases(
+    source: &str,
+    origin: &Path,
+    aliases: &Aliases,
+) -> Result<Template, TemplateError> {
+    analyze_with_stack(source, origin, &mut ImportStack::new(), aliases)
 }
 
 /// Analyze a page source string.
@@ -208,13 +223,23 @@ pub fn analyze(source: &str, origin: &Path) -> Result<Template, TemplateError> {
 /// layout's named slots. These are extracted into [`PageAnalysis::named_slots`]
 /// and are not part of the page body.
 pub fn analyze_page(source: &str, origin: &Path) -> Result<PageAnalysis, TemplateError> {
-    analyze_page_with_stack(source, origin, &mut ImportStack::new())
+    analyze_page_with_aliases(source, origin, &Aliases::new())
+}
+
+/// Analyze a page source string with global aliases.
+pub fn analyze_page_with_aliases(
+    source: &str,
+    origin: &Path,
+    aliases: &Aliases,
+) -> Result<PageAnalysis, TemplateError> {
+    analyze_page_with_stack(source, origin, &mut ImportStack::new(), aliases)
 }
 
 fn analyze_page_with_stack(
     source: &str,
     origin: &Path,
     stack: &mut ImportStack,
+    aliases: &Aliases,
 ) -> Result<PageAnalysis, TemplateError> {
     let source_map = mrk_html::SourceMap::new(source);
     let document = mrk_html::parse_document(source).map_err(|err| {
@@ -223,7 +248,7 @@ fn analyze_page_with_stack(
         TemplateError::new(Diagnostic::new(origin, line, column, err.to_string()))
     })?;
 
-    let mut analyzer = Analyzer::new(source, origin, stack);
+    let mut analyzer = Analyzer::new(source, origin, stack, aliases);
 
     let (imports, content): (Vec<_>, Vec<_>) = document.nodes.iter().cloned().partition(|node| {
         matches!(
@@ -315,6 +340,7 @@ fn analyze_with_stack(
     source: &str,
     origin: &Path,
     stack: &mut ImportStack,
+    aliases: &Aliases,
 ) -> Result<Template, TemplateError> {
     let source_map = mrk_html::SourceMap::new(source);
     let document = mrk_html::parse_document(source).map_err(|err| {
@@ -323,7 +349,7 @@ fn analyze_with_stack(
         TemplateError::new(Diagnostic::new(origin, line, column, err.to_string()))
     })?;
 
-    let mut analyzer = Analyzer::new(source, origin, stack);
+    let mut analyzer = Analyzer::new(source, origin, stack, aliases);
     analyzer.analyze_document(&document.nodes)?;
 
     if analyzer.diagnostics.is_empty() {
@@ -374,6 +400,8 @@ struct Analyzer<'a, 's> {
     versioned_defs: BTreeMap<(PathBuf, String), Rc<ComponentDef>>,
     /// Import stack for detecting cycles across versioned component loads.
     stack: &'s mut ImportStack,
+    /// Global aliases for component imports, resolved to absolute paths.
+    aliases: Aliases,
 }
 
 /// Tracks whether the current sibling element is part of an `:if`/`:else-if`/`:else` chain.
@@ -390,7 +418,7 @@ enum BranchState {
 }
 
 impl<'a, 's> Analyzer<'a, 's> {
-    fn new(source: &'a str, origin: &Path, stack: &'s mut ImportStack) -> Self {
+    fn new(source: &'a str, origin: &Path, stack: &'s mut ImportStack, aliases: &Aliases) -> Self {
         Self {
             origin: origin.to_path_buf(),
             source_map: mrk_html::SourceMap::new(source),
@@ -401,6 +429,7 @@ impl<'a, 's> Analyzer<'a, 's> {
             named_slots: BTreeMap::new(),
             versioned_defs: BTreeMap::new(),
             stack,
+            aliases: aliases.clone(),
         }
     }
 
@@ -681,27 +710,37 @@ impl<'a, 's> Analyzer<'a, 's> {
             }
         }
 
-        let target = self.origin.parent().unwrap_or(Path::new("")).join(href);
+        let is_alias = self.aliases.contains_key(href);
+        let target = if let Some(aliased) = self.aliases.get(href) {
+            aliased.clone()
+        } else {
+            self.origin.parent().unwrap_or(Path::new("")).join(href)
+        };
 
         if target.is_dir() && target.join("manifest.json").is_file() {
-            return self.register_versioned_import(el, &target, alias);
+            return self.register_versioned_import(el, &target, alias, href, is_alias);
         }
 
         if target.is_dir() {
+            let dir_name = target
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_lowercase();
             let tag = alias.map(|a| a.to_ascii_lowercase()).unwrap_or_else(|| {
-                target
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_lowercase()
+                if is_alias {
+                    href.to_ascii_lowercase()
+                } else {
+                    dir_name.clone()
+                }
             });
-            let html_path = target.join(format!("{tag}.html"));
+            let html_path = target.join(format!("{dir_name}.html"));
             if html_path.is_file() {
                 return self.register_directory_import(el, &target, &html_path, &tag);
             }
         }
 
-        self.register_file_import(el, &target, alias)
+        self.register_file_import(el, &target, alias, href, is_alias)
     }
 
     fn register_versioned_import(
@@ -709,6 +748,8 @@ impl<'a, 's> Analyzer<'a, 's> {
         el: &mrk_html::Element,
         root: &Path,
         alias: Option<&str>,
+        href: &str,
+        is_alias: bool,
     ) -> Result<(), TemplateError> {
         let manifest_path = root.join("manifest.json");
 
@@ -722,9 +763,13 @@ impl<'a, 's> Analyzer<'a, 's> {
             }
         };
 
-        let tag = alias
-            .map(|a| a.to_ascii_lowercase())
-            .unwrap_or_else(|| name.to_ascii_lowercase());
+        let tag = alias.map(|a| a.to_ascii_lowercase()).unwrap_or_else(|| {
+            if is_alias {
+                href.to_ascii_lowercase()
+            } else {
+                name.to_ascii_lowercase()
+            }
+        });
 
         if self.imports.contains_key(&tag) {
             self.diagnostics
@@ -768,7 +813,7 @@ impl<'a, 's> Analyzer<'a, 's> {
         };
 
         self.stack.push(&html_path);
-        let template = analyze_with_stack(&source, &html_path, &mut *self.stack)?;
+        let template = analyze_with_stack(&source, &html_path, &mut *self.stack, &self.aliases)?;
         self.stack.pop();
 
         let def = Rc::new(ComponentDef {
@@ -813,7 +858,7 @@ impl<'a, 's> Analyzer<'a, 's> {
         };
 
         self.stack.push(html_path);
-        let template = analyze_with_stack(&source, html_path, &mut *self.stack)?;
+        let template = analyze_with_stack(&source, html_path, &mut *self.stack, &self.aliases)?;
         self.stack.pop();
 
         let def = Rc::new(ComponentDef {
@@ -834,13 +879,19 @@ impl<'a, 's> Analyzer<'a, 's> {
         el: &mrk_html::Element,
         resolved: &Path,
         alias: Option<&str>,
+        href: &str,
+        is_alias: bool,
     ) -> Result<(), TemplateError> {
         let tag = alias.map(|a| a.to_ascii_lowercase()).unwrap_or_else(|| {
-            resolved
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_lowercase()
+            if is_alias {
+                href.to_ascii_lowercase()
+            } else {
+                resolved
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_lowercase()
+            }
         });
 
         if self.imports.contains_key(&tag) {
@@ -865,7 +916,7 @@ impl<'a, 's> Analyzer<'a, 's> {
         };
 
         self.stack.push(resolved);
-        let template = analyze_with_stack(&source, resolved, &mut *self.stack)?;
+        let template = analyze_with_stack(&source, resolved, &mut *self.stack, &self.aliases)?;
         self.stack.pop();
 
         let root = resolved.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -1107,7 +1158,8 @@ impl<'a, 's> Analyzer<'a, 's> {
 
         let result = (|| -> Result<Template, TemplateError> {
             self.stack.push(&html_path);
-            let template = analyze_with_stack(&source, &html_path, &mut *self.stack)?;
+            let template =
+                analyze_with_stack(&source, &html_path, &mut *self.stack, &self.aliases)?;
             self.stack.pop();
             Ok(template)
         })();
@@ -2092,6 +2144,65 @@ mod tests {
         .unwrap_err();
 
         assert!(err.to_string().contains("duplicate import"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn global_alias_resolves_import() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<article>{{ title }}</article>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"my-card\"><my-card title=\"Hi\"></my-card>",
+        );
+
+        let mut aliases = Aliases::new();
+        aliases.insert("my-card".to_string(), dir.join("card.html"));
+
+        let template = analyze_with_aliases(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+            &aliases,
+        )
+        .unwrap();
+
+        assert!(template.imports.contains_key("my-card"));
+        assert!(!template.imports.contains_key("card"));
+        assert_eq!(
+            template.imports["my-card"].template.props,
+            vec!["title".to_string()]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn global_alias_to_directory_component_resolves() {
+        let dir = make_temp();
+        write_file(&dir, "button/button.html", "<button>{{ label }}</button>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"shadcn-button\"><shadcn-button label=\"Go\"></shadcn-button>",
+        );
+
+        let mut aliases = Aliases::new();
+        aliases.insert("shadcn-button".to_string(), dir.join("button"));
+
+        let template = analyze_with_aliases(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+            &aliases,
+        )
+        .unwrap();
+
+        assert!(template.imports.contains_key("shadcn-button"));
+        assert_eq!(
+            template.imports["shadcn-button"].template.props,
+            vec!["label".to_string()]
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 
