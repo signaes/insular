@@ -7,6 +7,7 @@ use std::rc::Rc;
 use insular_core::template::ast::ComponentDef;
 use insular_core::{Diagnostic, Slots, Template, TemplateError, Value};
 
+use crate::site::component_assets;
 use crate::site::config::{PropCheck, SiteConfig, UrlStyle};
 use crate::site::index::{PageEntry, SiteIndex};
 use crate::site::island_assets;
@@ -229,10 +230,16 @@ impl Site {
         let out = self.root.join(out);
 
         let mut diagnostics = Vec::new();
+        type PageComponentDefs = (
+            BTreeMap<String, Rc<ComponentDef>>,
+            BTreeMap<String, Rc<ComponentDef>>,
+        );
+
         let mut render_queue: Vec<(PathBuf, String)> = Vec::new();
         let mut static_queue: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut output_paths: BTreeSet<PathBuf> = BTreeSet::new();
         let mut island_defs: BTreeMap<String, Rc<ComponentDef>> = BTreeMap::new();
+        let mut page_components: Vec<PageComponentDefs> = Vec::new();
 
         for (page_path, entry) in &self.index.pages {
             let sidecar_value = match self.parse_sidecar_layout(page_path, entry) {
@@ -276,9 +283,9 @@ impl Site {
                 diagnostics.extend(prop_ops::check(&page_analysis.template, &props, page_path));
             }
 
-            island_defs.extend(island_assets::collect_island_defs(
-                page_analysis.template.analyzed(),
-            ));
+            let (page_island_defs, mut page_regular_defs) =
+                component_assets::collect_component_defs(page_analysis.template.analyzed());
+            island_defs.extend(page_island_defs.clone());
 
             let layout_name: Option<&String> = match sidecar_value.layout.as_ref() {
                 Some(Some(name)) => Some(name),
@@ -311,7 +318,10 @@ impl Site {
                 let layout_relative = self.strip_root(&layout_path);
                 let layout = match Template::parse_file(&layout_path) {
                     Ok(layout) => {
-                        island_defs.extend(island_assets::collect_island_defs(layout.analyzed()));
+                        let (layout_island_defs, layout_regular_defs) =
+                            component_assets::collect_component_defs(layout.analyzed());
+                        island_defs.extend(layout_island_defs);
+                        page_regular_defs.extend(layout_regular_defs);
                         layout
                     }
                     Err(err) => {
@@ -367,6 +377,7 @@ impl Site {
             }
 
             render_queue.push((output_path, output));
+            page_components.push((page_island_defs, page_regular_defs));
         }
 
         for (relative, source) in &self.index.static_files {
@@ -548,6 +559,49 @@ impl Site {
             }
         }
 
+        let mut page_component_tags: Vec<(BTreeSet<String>, BTreeSet<String>)> =
+            Vec::with_capacity(render_queue.len());
+        let mut component_assets_to_copy: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+        for (island_defs, regular_defs) in &page_components {
+            let (css_tags, js_tags) =
+                component_assets::regular_asset_tags(island_defs, regular_defs);
+            for tag in &css_tags {
+                if let Some(def) = regular_defs.get(tag) {
+                    if let Some(src) = component_assets::sibling_assets(def).0 {
+                        let dst = out.join("components").join(format!("{tag}.css"));
+                        if !insert_output_path(&mut output_paths, &dst) {
+                            diagnostics.push(Diagnostic::new(
+                                &def.path,
+                                1,
+                                1,
+                                format!("output collision at `{}`", dst.display()),
+                            ));
+                        } else {
+                            component_assets_to_copy.insert(dst, src);
+                        }
+                    }
+                }
+            }
+            for tag in &js_tags {
+                if let Some(def) = regular_defs.get(tag) {
+                    if let Some(src) = component_assets::sibling_assets(def).1 {
+                        let dst = out.join("components").join(format!("{tag}.js"));
+                        if !insert_output_path(&mut output_paths, &dst) {
+                            diagnostics.push(Diagnostic::new(
+                                &def.path,
+                                1,
+                                1,
+                                format!("output collision at `{}`", dst.display()),
+                            ));
+                        } else {
+                            component_assets_to_copy.insert(dst, src);
+                        }
+                    }
+                }
+            }
+            page_component_tags.push((css_tags, js_tags));
+        }
+
         if !diagnostics.is_empty() {
             return Err(SiteError::Diagnostics(diagnostics));
         }
@@ -560,15 +614,36 @@ impl Site {
         std::fs::create_dir_all(&out)
             .map_err(|err| SiteError::Io(format!("cannot create out: {err}")))?;
 
-        for (((path, html), names), salt) in render_queue
+        for (dst, src) in &component_assets_to_copy {
+            if let Some(parent) = dst.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
+            }
+            std::fs::copy(src, dst)
+                .map_err(|err| SiteError::Io(format!("cannot copy component asset: {err}")))?;
+        }
+
+        for ((((path, html), names), salt), (css_tags, js_tags)) in render_queue
             .into_iter()
             .zip(page_islands.into_iter())
             .zip(page_salt.into_iter())
+            .zip(page_component_tags.into_iter())
         {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
                     .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
             }
+
+            let html = if css_tags.is_empty() && js_tags.is_empty() {
+                html
+            } else {
+                component_assets::inject_component_assets(
+                    &html,
+                    &css_tags,
+                    &js_tags,
+                    "/components/",
+                )
+            };
 
             let html = if names.is_empty() {
                 html
@@ -1838,6 +1913,95 @@ mod tests {
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
         assert!(!output.contains("salt-"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn regular_component_sibling_assets_are_linked() {
+        let dir = make_temp();
+        write_file(&dir, "components/btn.html", "<button>{{ label }}</button>");
+        write_file(&dir, "components/btn.css", "button { color: red; }");
+        write_file(&dir, "components/btn.js", "console.log('btn');");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/btn.html\">\n\
+             <!DOCTYPE html><html><head></head><body>\n\
+             <btn></btn>\n\
+             <btn></btn>\n\
+             </body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("components/btn.css").exists());
+        assert!(report.out.join("components/btn.js").exists());
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        let css_count = output.matches("btn.css").count();
+        let js_count = output.matches("btn.js").count();
+        assert_eq!(css_count, 1, "expected one CSS link, got {css_count}");
+        assert_eq!(js_count, 1, "expected one JS script, got {js_count}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn regular_component_assets_not_linked_when_used_as_island() {
+        let dir = make_temp();
+        write_file(&dir, "components/counter.html", "<span>{{ count }}</span>");
+        write_file(&dir, "components/counter.css", "span { color: blue; }");
+        write_file(&dir, "components/counter.js", "export default {};");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/counter.html\">\n\
+             <!DOCTYPE html><html><head></head><body>\n\
+             <counter :island=\"counter\"></counter>\n\
+             </body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("islands/counter.css").exists());
+        assert!(!report.out.join("components/counter.css").exists());
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains("islands/counter.css"));
+        assert!(!output.contains("components/counter.css"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nested_regular_component_assets_are_linked() {
+        let dir = make_temp();
+        write_file(&dir, "components/glyph.html", "<i>i</i>");
+        write_file(&dir, "components/glyph.css", "i { color: green; }");
+        write_file(
+            &dir,
+            "components/card.html",
+            "<link rel=\"insular-import\" href=\"./glyph.html\"><article><glyph></glyph></article>",
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/card.html\">\n\
+             <!DOCTYPE html><html><head></head><body>\n\
+             <card></card>\n\
+             </body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("components/glyph.css").exists());
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains("components/glyph.css"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -2,6 +2,7 @@
 //! assets, then checks or builds the site.
 
 pub mod build;
+pub mod component_assets;
 pub mod components;
 pub mod config;
 pub mod index;
