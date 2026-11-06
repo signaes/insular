@@ -1993,12 +1993,13 @@ Current status:
 - [x] M8.4 — island asset pipeline.
 - [x] `insular gallery` command and `examples/gallery`.
 - [x] T3.9 — `insular test` component snapshot harness.
-- [ ] Versioned components, `:version` directive, `insular package`, `insular add` — in progress.
+- [x] Versioned components, `:version` directive, `insular package`, `insular add`.
+- [x] `insular generate component` scaffold.
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M3 T3.8 (directory components) and T3.9 (`insular test`) are done; M4 T4.4 is paused; M8 is done; `insular gallery` is complete; versioned components and `insular add`/`package` are in progress.
+2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8 is done; `insular gallery`, `insular test`, versioned components, `insular add`/`package`, and `insular generate component` are done.
 3. **Run the checks** that apply:
 
    ```sh
