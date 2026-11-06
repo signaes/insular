@@ -26,6 +26,11 @@ cd "$repo_root/js/salt"
 npm run typecheck
 npm test
 npm run check-size
+
+# Validate gallery components in real browsers.
+cd "$repo_root/js/e2e"
+npm run typecheck
+npm test
 cd "$repo_root"
 
 # Validate the CLI against a freshly scaffolded site so the workspace root

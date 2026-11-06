@@ -2,3 +2,7 @@
 /dist
 js/runtime/node_modules
 js/salt/node_modules
+js/e2e/node_modules
+js/e2e/playwright-report
+js/e2e/test-results
+js/e2e/.cache
