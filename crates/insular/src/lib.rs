@@ -20,6 +20,8 @@ pub use mrk::{Attribute, Element, Node, Renderable, attr, el, nodes, render};
 
 pub mod site;
 
+pub mod ts_compile;
+
 /// Render a value to its escaped text representation.
 pub fn value_text(value: &Value) -> String {
     value.to_text()

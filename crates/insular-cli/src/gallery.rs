@@ -73,8 +73,8 @@ struct ComponentPreview {
     /// Generated `<name>.view.js` modules ready to cache.
     generated_assets: Vec<(String, Vec<u8>, &'static str)>,
 
-    /// Sibling `.css` / `.js` files that still need to be read.
-    sibling_reads: Vec<(String, PathBuf, &'static str)>,
+    /// Sibling `.css` / `.js` assets already loaded into memory.
+    sibling_assets: Vec<(String, Vec<u8>, &'static str)>,
 
     /// Diagnostic messages from asset generation.
     asset_diagnostics: Vec<String>,
@@ -263,40 +263,30 @@ async fn component_handler(
     let preview = render_component_preview(&state.dir, &file_path, &path);
     let mut html = preview.html;
     let mut generated_assets = preview.generated_assets;
-    let sibling_reads = preview.sibling_reads;
-    let mut asset_diagnostics = preview.asset_diagnostics;
+    let sibling_assets = preview.sibling_assets;
+    let asset_diagnostics = preview.asset_diagnostics;
 
     let mut with_css: BTreeSet<String> = BTreeSet::new();
     let mut with_js: BTreeSet<String> = BTreeSet::new();
 
-    for (name, path, content_type) in sibling_reads {
-        match tokio::fs::read(&path).await {
-            Ok(bytes) => {
-                if content_type == "text/css" {
-                    with_css.insert(name.clone());
-                } else {
-                    with_js.insert(name.clone());
-                }
-                generated_assets.push((
-                    format!(
-                        "{name}.{}",
-                        if content_type == "text/css" {
-                            "css"
-                        } else {
-                            "js"
-                        }
-                    ),
-                    bytes,
-                    content_type,
-                ));
-            }
-            Err(err) => {
-                asset_diagnostics.push(format!(
-                    "cannot read island asset `{}`: {err}",
-                    path.display()
-                ));
-            }
+    for (name, bytes, content_type) in sibling_assets {
+        if content_type == "text/css" {
+            with_css.insert(name.clone());
+        } else {
+            with_js.insert(name.clone());
         }
+        generated_assets.push((
+            format!(
+                "{name}.{}",
+                if content_type == "text/css" {
+                    "css"
+                } else {
+                    "js"
+                }
+            ),
+            bytes,
+            content_type,
+        ));
     }
 
     if !preview.names.is_empty() {
@@ -498,14 +488,32 @@ fn render_variant_section(
 /// A cached asset: file name, bytes, and HTTP content type.
 type CachedAsset = (String, Vec<u8>, &'static str);
 
-/// A sibling asset to read from disk: island name, path, and content type.
-type SiblingAsset = (String, PathBuf, &'static str);
+/// Read a file from disk into bytes, returning a diagnostic on failure.
+fn read_asset(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|err| format!("cannot read `{}`: {err}", path.display()))
+}
+
+/// Read a JavaScript file verbatim, or compile a TypeScript sibling to JS first.
+fn compile_or_read_js(
+    asset: &insular::site::component_assets::SiblingJs,
+) -> Result<Vec<u8>, String> {
+    match asset {
+        insular::site::component_assets::SiblingJs::JavaScript(path) => read_asset(path),
+        insular::site::component_assets::SiblingJs::TypeScript(path) => {
+            let source = std::fs::read_to_string(path)
+                .map_err(|err| format!("cannot read `{}`: {err}", path.display()))?;
+            insular::ts_compile::compile_typescript_to_javascript(&source, path)
+                .map(|js| js.into_bytes())
+                .map_err(|err| format!("cannot compile `{}`: {err}", path.display()))
+        }
+    }
+}
 
 /// Synchronously plan the island assets needed for a rendered preview page.
 ///
 /// The returned tuple contains:
 /// 1. generated view modules (`<name>.view.js`) ready to cache;
-/// 2. sibling asset paths to read asynchronously (`<name>.css`/`<name>.js`);
+/// 2. sibling assets already loaded into memory (`<name>.css`/`<name>.js`);
 /// 3. diagnostic messages for problems that do not prevent rendering.
 ///
 /// This work is intentionally synchronous so that the `Rc<ComponentDef>`
@@ -514,10 +522,10 @@ type SiblingAsset = (String, PathBuf, &'static str);
 fn plan_island_assets(
     template: &Template,
     names: &BTreeSet<String>,
-) -> (Vec<CachedAsset>, Vec<SiblingAsset>, Vec<String>) {
+) -> (Vec<CachedAsset>, Vec<CachedAsset>, Vec<String>) {
     let defs = island_assets::collect_island_defs(template.analyzed());
     let mut generated = Vec::new();
-    let mut sibling_reads = Vec::new();
+    let mut sibling_assets = Vec::new();
     let mut diagnostics = Vec::new();
 
     for name in names {
@@ -542,15 +550,21 @@ fn plan_island_assets(
         }
 
         let (css, js) = island_assets::island_sibling_assets(&def.path);
-        if let Some(css_path) = css {
-            sibling_reads.push((name.clone(), css_path, "text/css"));
+        if let Some(css_asset) = css {
+            match read_asset(&css_asset) {
+                Ok(bytes) => sibling_assets.push((name.clone(), bytes, "text/css")),
+                Err(err) => diagnostics.push(err),
+            }
         }
-        if let Some(js_path) = js {
-            sibling_reads.push((name.clone(), js_path, "application/javascript"));
+        if let Some(js_asset) = js {
+            match compile_or_read_js(&js_asset) {
+                Ok(bytes) => sibling_assets.push((name.clone(), bytes, "application/javascript")),
+                Err(err) => diagnostics.push(err),
+            }
         }
     }
 
-    (generated, sibling_reads, diagnostics)
+    (generated, sibling_assets, diagnostics)
 }
 
 /// Render a component preview document and plan the island assets it needs.
@@ -642,13 +656,13 @@ fn render_component_preview(dir: &Path, file_path: &Path, path: &str) -> Compone
     html.push_str("</main><script src=\"/__gallery_overlay__\"></script></body></html>");
 
     let names = island_assets::collect_island_names(&html);
-    let (mut generated_assets, mut sibling_reads, mut asset_diagnostics) =
+    let (mut generated_assets, mut sibling_assets, mut asset_diagnostics) =
         (Vec::new(), Vec::new(), Vec::new());
 
     if let Some(ref template) = template {
         let (generated, reads, diagnostics) = plan_island_assets(template, &names);
         generated_assets.extend(generated);
-        sibling_reads.extend(reads);
+        sibling_assets.extend(reads);
         asset_diagnostics.extend(diagnostics);
     }
 
@@ -670,11 +684,19 @@ fn render_component_preview(dir: &Path, file_path: &Path, path: &str) -> Compone
             }
 
             let (css, js) = island_assets::island_sibling_assets(file_path);
-            if let Some(css_path) = css {
-                sibling_reads.push((name.clone(), css_path, "text/css"));
+            if let Some(css_asset) = css {
+                match read_asset(&css_asset) {
+                    Ok(bytes) => sibling_assets.push((name.clone(), bytes, "text/css")),
+                    Err(err) => asset_diagnostics.push(err),
+                }
             }
-            if let Some(js_path) = js {
-                sibling_reads.push((name.clone(), js_path, "application/javascript"));
+            if let Some(js_asset) = js {
+                match compile_or_read_js(&js_asset) {
+                    Ok(bytes) => {
+                        sibling_assets.push((name.clone(), bytes, "application/javascript"))
+                    }
+                    Err(err) => asset_diagnostics.push(err),
+                }
             }
         }
     }
@@ -685,7 +707,7 @@ fn render_component_preview(dir: &Path, file_path: &Path, path: &str) -> Compone
         html,
         names,
         generated_assets,
-        sibling_reads,
+        sibling_assets,
         asset_diagnostics,
         salt_usage,
     }

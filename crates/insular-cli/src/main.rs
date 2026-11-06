@@ -156,6 +156,10 @@ enum GenerateCommand {
         /// Create an island component with a minimal JS module.
         #[arg(long)]
         island: bool,
+
+        /// Create a TypeScript file instead of JavaScript.
+        #[arg(long)]
+        ts: bool,
     },
 }
 
@@ -176,7 +180,8 @@ fn main() -> ExitCode {
                 no_js,
                 no_css,
                 island,
-            } => generate::run(&name, dir.as_deref(), flat, no_js, no_css, island),
+                ts,
+            } => generate::run(&name, dir.as_deref(), flat, no_js, no_css, island, ts),
         },
         Command::Check { dir } => {
             let dir = dir.unwrap_or_else(|| PathBuf::from("."));

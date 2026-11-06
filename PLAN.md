@@ -1,6 +1,6 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular add`/`package` done; `insular generate component` done.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular add`/`package` done; `insular generate component` done; TypeScript component/island siblings transpiled to JavaScript at build/package time.
 **Date:** 2026-11-06 (revision 11 — versioned components, `:version` directive, and `insular add`/`package` design).
 **Current milestone:** M7 — release prep (not started).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
@@ -1517,7 +1517,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 18 | Islands | `:island="name"` → `data-insular-island` + JSON `data-insular-props` | Phase-2 bridge without rewriting |
 | 19 | Dev server | `insular dev` for sites; `insular gallery` for the component gallery | Two distinct jobs, one binary |
 | 20 | Crate layout | ~~Workspace: `insular`, `insular-macros`, `insular-cli`~~ superseded by 34 | Clean boundaries |
-| 21 | Dependencies | No third-party deps in `insular-core`, `insular`, or `mrk-html` (`mrk-html` uses first-party `mrk` only); `proc-macro2`/`quote` in macros (0.2); free in CLI | Supply-chain discipline |
+| 21 | Dependencies | No third-party deps in `insular-core`, `insular`, or `mrk-html` (`mrk-html` uses first-party `mrk` only); `proc-macro2`/`quote` in macros (0.2); free in CLI. Updated by 92 for `oxc_*` in `insular` | Supply-chain discipline |
 | 22 | Parser source | Extract `mrk-html` from `mrk-pdf`, migrate `mrk-pdf` | One parser |
 | 23 | Errors | `file:line:col` diagnostic from the analyzer, rendered by the CLI | Stable Rust cannot point a proc-macro span into `.html` |
 | 24 | MSRV | 1.88, edition 2024 | Matches ecosystem |
@@ -1587,6 +1587,8 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 88 | Salt size budget (2026-11-05) | Worst-case full salt bundle budget: 12 KiB raw, 5 KiB gzipped; checked by `js/salt/scripts/check-size.sh` | Keeps the standalone salt runtime lean; tree-shaking means real pages are usually smaller |
 | 89 | Avoid nested `if` statements (2026-11-05) | Prefer early returns, `match` arms, guard clauses, or small helpers instead of nested `if` blocks | Keeps the happy path left-aligned and readable; recorded in `AGENTS.md` Rust style rules |
 | 90 | Code review before publish (2026-11-05) | A final code-review pass is required before any publish or release tag | Catches style regressions (especially nested `if`s), verifies `AGENTS.md` review checklist, and confirms the tree is green |
+| 91 | TypeScript component siblings (2026-11-06) | Component and island `.ts` siblings are transpiled to `.js` at build/package time; `.ts` wins over coexisting `.js` with a warning; `insular generate component --ts` emits `.ts` | Lets authors write component behavior in TypeScript while the browser receives only JavaScript |
+| 92 | `oxc_transformer` in `insular` (2026-11-06) | `insular` takes `oxc_allocator`, `oxc_codegen`, `oxc_parser`, `oxc_semantic`, `oxc_span`, and `oxc_transformer` (all `=0.96.0`) as normal dependencies | Runtime TypeScript transpilation requires the same toolchain already used by `build.rs`; overrides decision 21's "no third-party deps in `insular`" for this specific case |
 | 91 | Per-page salt bundles (2026-11-06) | Build groups pages by salt usage hash and emits one `salt-<hash>.js` per unique usage; pages with no salt load no salt code | Smaller payloads and reproducible, cache-friendly bundle names |
 | 92 | Snapshot auto-creation on first run (2026-11-06) | `insular test` creates missing snapshots from current output instead of failing; `--update` remains the way to overwrite existing snapshots | Matches Jest/insta behavior and removes the first-run friction for new fixtures |
 | 93 | Salt bridge sublayer (2026-11-06) | `get`, `post`, and `request` are salt actions that perform HTTP requests and swap response HTML into a target; they can be triggered by any salt event | Keeps HTMX-style hypermedia requests inside the existing salt syntax and bundle model |
@@ -1685,7 +1687,7 @@ If a new question appears, add it here with a recommended default and the ticket
 |---|---|
 | `mrk-html` | no third-party crates; `mrk` (first-party) only |
 | `insular-core` | `mrk`, `mrk-html` |
-| `insular` | `insular-core`, `mrk` |
+| `insular` | `insular-core`, `mrk`, `oxc_allocator`, `oxc_codegen`, `oxc_parser`, `oxc_semantic`, `oxc_span`, `oxc_transformer` |
 | `insular-macros` (0.2) | `insular-core`, `proc-macro2`, `quote` |
 | `insular-cli` | anything reasonable (`axum`, `notify`, …) |
 | dev-dependencies | prefer none; `trybuild` allowed in 0.2 |

@@ -3,6 +3,9 @@
 //! This module collects island component definitions from analyzed templates,
 //! generates client-side `view.js` modules from component markup, and injects
 //! the `<link>` and `<script>` tags needed to hydrate islands at runtime.
+//!
+//! Sibling `.ts` files are preferred over `.js` and transpiled to JavaScript
+//! before being emitted.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -10,6 +13,7 @@ use std::rc::Rc;
 
 use insular_core::template::ast::{ComponentDef, Node, Template};
 
+pub use crate::site::component_assets::SiblingJs;
 pub use crate::site::js_view_codegen::{JsCodegenError, generate_view};
 
 /// Embedded island runtime modules copied to `out/islands/` when a page uses
@@ -173,14 +177,31 @@ pub fn island_name_for(html_path: &Path) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// Resolve the sibling `.css` and `.js` files for an island component.
-pub fn island_sibling_assets(html_path: &Path) -> (Option<PathBuf>, Option<PathBuf>) {
+/// Resolve the sibling `.css` and `.js`/`.ts` files for an island component.
+///
+/// If both `.ts` and `.js` siblings exist, `.ts` is preferred and a warning is
+/// printed to stderr. The emitted artifact is always a `.js` file.
+pub fn island_sibling_assets(html_path: &Path) -> (Option<PathBuf>, Option<SiblingJs>) {
     let css = html_path.with_extension("css");
+    let ts = html_path.with_extension("ts");
     let js = html_path.with_extension("js");
-    (
-        if css.is_file() { Some(css) } else { None },
-        if js.is_file() { Some(js) } else { None },
-    )
+
+    let js_asset = if ts.is_file() {
+        if js.is_file() {
+            eprintln!(
+                "warning: both `{}` and `{}` exist; using TypeScript",
+                ts.display(),
+                js.display()
+            );
+        }
+        Some(SiblingJs::TypeScript(ts))
+    } else if js.is_file() {
+        Some(SiblingJs::JavaScript(js))
+    } else {
+        None
+    };
+
+    (if css.is_file() { Some(css) } else { None }, js_asset)
 }
 
 #[cfg(test)]

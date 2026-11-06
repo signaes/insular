@@ -33,19 +33,22 @@ fn package_component(component_dir: &Path, bump: Option<Option<String>>) -> Resu
     }
 
     let mut files = BTreeMap::new();
-    let file_names = [
-        format!("{name}.html"),
-        format!("{name}.css"),
-        format!("{name}.js"),
-    ];
     let mut copied = 0;
 
     let version_dir = component_dir.join("dist").join(format!("v{version}"));
     std::fs::create_dir_all(&version_dir)
         .map_err(|err| format!("cannot create `{}`: {err}", version_dir.display()))?;
 
-    for file_name in &file_names {
-        let source = component_dir.join(file_name);
+    let html_name = format!("{name}.html");
+    let css_name = format!("{name}.css");
+    let js_name = format!("{name}.js");
+    let ts_name = format!("{name}.ts");
+
+    for (source_name, target_name) in [
+        (html_name.clone(), html_name.clone()),
+        (css_name.clone(), css_name.clone()),
+    ] {
+        let source = component_dir.join(&source_name);
         if !source.is_file() {
             continue;
         }
@@ -54,17 +57,55 @@ fn package_component(component_dir: &Path, bump: Option<Option<String>>) -> Resu
             .map_err(|err| format!("cannot read `{}`: {err}", source.display()))?;
         let hash = sha256_hex(&content);
 
-        let target = version_dir.join(file_name);
+        let target = version_dir.join(&target_name);
         std::fs::write(&target, &content)
             .map_err(|err| format!("cannot write `{}`: {err}", target.display()))?;
 
-        files.insert(file_name.clone(), hash);
+        files.insert(target_name, hash);
+        copied += 1;
+    }
+
+    let ts_source = component_dir.join(&ts_name);
+    let js_source = component_dir.join(&js_name);
+
+    if ts_source.is_file() {
+        if js_source.is_file() {
+            eprintln!(
+                "warning: both `{}` and `{}` exist; using TypeScript",
+                ts_source.display(),
+                js_source.display()
+            );
+        }
+
+        let source = std::fs::read_to_string(&ts_source)
+            .map_err(|err| format!("cannot read `{}`: {err}", ts_source.display()))?;
+        let compiled = insular::ts_compile::compile_typescript_to_javascript(&source, &ts_source)
+            .map_err(|err| format!("cannot compile TypeScript: {err}"))?;
+        let content = compiled.into_bytes();
+        let hash = sha256_hex(&content);
+
+        let target = version_dir.join(&js_name);
+        std::fs::write(&target, &content)
+            .map_err(|err| format!("cannot write `{}`: {err}", target.display()))?;
+
+        files.insert(js_name.clone(), hash);
+        copied += 1;
+    } else if js_source.is_file() {
+        let content = std::fs::read(&js_source)
+            .map_err(|err| format!("cannot read `{}`: {err}", js_source.display()))?;
+        let hash = sha256_hex(&content);
+
+        let target = version_dir.join(&js_name);
+        std::fs::write(&target, &content)
+            .map_err(|err| format!("cannot write `{}`: {err}", target.display()))?;
+
+        files.insert(js_name.clone(), hash);
         copied += 1;
     }
 
     if copied == 0 {
         return Err(format!(
-            "component `{name}` has no files to package (expected one of {file_names:?})"
+            "component `{name}` has no files to package (expected one of {html_name}, {css_name}, {js_name}, {ts_name})"
         ));
     }
 
@@ -383,5 +424,27 @@ mod tests {
         package_component(&dir, Some(Some("1.1.0".to_string()))).unwrap();
         let err = package_component(&dir, Some(Some("1.0.0".to_string()))).unwrap_err();
         assert!(err.contains("already exists"));
+    }
+
+    #[test]
+    fn packages_typescript_sibling_as_javascript() {
+        let dir = temp_dir();
+        write_file(
+            &dir,
+            "manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(&dir, "button.html", "<button>Hi</button>");
+        write_file(&dir, "button.ts", "const x: number = 1;");
+
+        package_component(&dir, None).unwrap();
+
+        assert!(dir.join("dist/v1.0.0/button.html").is_file());
+        assert!(dir.join("dist/v1.0.0/button.js").is_file());
+        assert!(!dir.join("dist/v1.0.0/button.ts").exists());
+
+        let js = std::fs::read_to_string(dir.join("dist/v1.0.0/button.js")).unwrap();
+        assert!(js.contains("const x = 1"));
+        assert!(!js.contains(": number"));
     }
 }

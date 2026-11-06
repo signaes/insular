@@ -11,12 +11,13 @@ pub fn run(
     no_js: bool,
     no_css: bool,
     island: bool,
+    ts: bool,
 ) -> ExitCode {
     let components_dir = components_dir
         .map(Path::to_path_buf)
         .unwrap_or_else(default_components_dir);
 
-    if let Err(err) = generate_component(name, &components_dir, flat, no_js, no_css, island) {
+    if let Err(err) = generate_component(name, &components_dir, flat, no_js, no_css, island, ts) {
         eprintln!("error: {err}");
         return ExitCode::FAILURE;
     }
@@ -39,6 +40,7 @@ fn generate_component(
     no_js: bool,
     no_css: bool,
     island: bool,
+    ts: bool,
 ) -> Result<(), String> {
     validate_name(name)?;
 
@@ -46,14 +48,19 @@ fn generate_component(
         return Err("--island cannot be used with --no-js".to_string());
     }
 
+    if ts && no_js {
+        return Err("--ts cannot be used with --no-js".to_string());
+    }
+
     let include_css = !no_css;
+    let js_ext = if ts { "ts" } else { "js" };
 
     let (html_path, css_path, js_path, preview_path, test_path) = if flat {
         let base = components_dir.join(name);
         (
             base.with_extension("html"),
             base.with_extension("css"),
-            base.with_extension("js"),
+            base.with_extension(js_ext),
             base.with_extension("preview.json"),
             components_dir
                 .join("tests")
@@ -65,7 +72,7 @@ fn generate_component(
         (
             dir.join(format!("{name}.html")),
             dir.join(format!("{name}.css")),
-            dir.join(format!("{name}.js")),
+            dir.join(format!("{name}.{js_ext}")),
             dir.join(format!("{name}.preview.json")),
             dir.join("tests").join("default.test.json"),
         )
@@ -83,9 +90,17 @@ fn generate_component(
     }
 
     if island {
-        write_if_missing(&js_path, &island_js_template())?;
+        if ts {
+            write_if_missing(&js_path, &island_ts_template())?;
+        } else {
+            write_if_missing(&js_path, &island_js_template())?;
+        }
     } else if !no_js {
-        write_if_missing(&js_path, &plain_js_template(name))?;
+        if ts {
+            write_if_missing(&js_path, &plain_ts_template(name))?;
+        } else {
+            write_if_missing(&js_path, &plain_js_template(name))?;
+        }
     }
 
     println!(
@@ -153,8 +168,16 @@ fn plain_js_template(name: &str) -> String {
     format!("// Client-side behavior for `{name}`.\n")
 }
 
+fn plain_ts_template(name: &str) -> String {
+    format!("// Client-side behavior for `{name}`.\n")
+}
+
 fn island_js_template() -> String {
     "export default {\n  init: () => [{}, { tag: 'none' }],\n};\n".to_string()
+}
+
+fn island_ts_template() -> String {
+    "export default {\n  init: (): [Record<string, unknown>, { tag: 'none' }] => [{}, { tag: 'none' }],\n};\n".to_string()
 }
 
 fn preview_json(name: &str) -> String {
@@ -301,7 +324,7 @@ mod tests {
     #[test]
     fn generates_directory_component() {
         let dir = temp_dir();
-        generate_component("my-card", &dir, false, false, false, false).unwrap();
+        generate_component("my-card", &dir, false, false, false, false, false).unwrap();
 
         assert!(dir.join("my-card/my-card.html").is_file());
         assert!(dir.join("my-card/my-card.css").is_file());
@@ -313,7 +336,7 @@ mod tests {
     #[test]
     fn generates_flat_component() {
         let dir = temp_dir();
-        generate_component("my-card", &dir, true, false, false, false).unwrap();
+        generate_component("my-card", &dir, true, false, false, false, false).unwrap();
 
         assert!(dir.join("my-card.html").is_file());
         assert!(dir.join("my-card.css").is_file());
@@ -325,7 +348,7 @@ mod tests {
     #[test]
     fn no_css_skips_stylesheet() {
         let dir = temp_dir();
-        generate_component("my-card", &dir, false, false, true, false).unwrap();
+        generate_component("my-card", &dir, false, false, true, false, false).unwrap();
 
         assert!(dir.join("my-card/my-card.html").is_file());
         assert!(!dir.join("my-card/my-card.css").exists());
@@ -334,7 +357,7 @@ mod tests {
     #[test]
     fn no_js_skips_script() {
         let dir = temp_dir();
-        generate_component("my-card", &dir, false, true, false, false).unwrap();
+        generate_component("my-card", &dir, false, true, false, false, false).unwrap();
 
         assert!(dir.join("my-card/my-card.html").is_file());
         assert!(!dir.join("my-card/my-card.js").exists());
@@ -343,7 +366,7 @@ mod tests {
     #[test]
     fn island_creates_island_module() {
         let dir = temp_dir();
-        generate_component("my-card", &dir, false, false, false, true).unwrap();
+        generate_component("my-card", &dir, false, false, false, true, false).unwrap();
 
         let js = std::fs::read_to_string(dir.join("my-card/my-card.js")).unwrap();
         assert!(js.contains("init: () => [{}, { tag: 'none' }]"));
@@ -352,14 +375,15 @@ mod tests {
     #[test]
     fn rejects_html_element_name() {
         let dir = temp_dir();
-        let err = generate_component("button", &dir, false, false, false, false).unwrap_err();
+        let err =
+            generate_component("button", &dir, false, false, false, false, false).unwrap_err();
         assert!(err.contains("standard HTML element"));
     }
 
     #[test]
     fn rejects_reserved_name() {
         let dir = temp_dir();
-        let err = generate_component("slot", &dir, false, false, false, false).unwrap_err();
+        let err = generate_component("slot", &dir, false, false, false, false, false).unwrap_err();
         assert!(err.contains("reserved"));
     }
 
@@ -369,7 +393,34 @@ mod tests {
         std::fs::create_dir_all(dir.join("my-card")).unwrap();
         std::fs::write(dir.join("my-card/my-card.html"), "existing").unwrap();
 
-        let err = generate_component("my-card", &dir, false, false, false, false).unwrap_err();
+        let err =
+            generate_component("my-card", &dir, false, false, false, false, false).unwrap_err();
         assert!(err.contains("already exists"));
+    }
+
+    #[test]
+    fn generates_typescript_component() {
+        let dir = temp_dir();
+        generate_component("my-card", &dir, false, false, false, false, true).unwrap();
+
+        assert!(dir.join("my-card/my-card.html").is_file());
+        assert!(dir.join("my-card/my-card.ts").is_file());
+        assert!(!dir.join("my-card/my-card.js").exists());
+    }
+
+    #[test]
+    fn generates_typescript_island_component() {
+        let dir = temp_dir();
+        generate_component("my-card", &dir, false, false, false, true, true).unwrap();
+
+        let ts = std::fs::read_to_string(dir.join("my-card/my-card.ts")).unwrap();
+        assert!(ts.contains("Record<string, unknown>"));
+    }
+
+    #[test]
+    fn rejects_ts_with_no_js() {
+        let dir = temp_dir();
+        let err = generate_component("my-card", &dir, false, true, false, false, true).unwrap_err();
+        assert!(err.contains("--ts cannot be used with --no-js"));
     }
 }

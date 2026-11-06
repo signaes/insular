@@ -489,27 +489,59 @@ impl Site {
                 }
             }
 
-            let js_path = def.path.with_extension("js");
-            if js_path.is_file() {
+            let (_, js_asset) = island_assets::island_sibling_assets(&def.path);
+            if let Some(js_asset) = js_asset {
                 let output_path = islands_dir.join(format!("{name}.js"));
                 if insert_output_path(&mut output_paths, &output_path) {
-                    match std::fs::read(&js_path) {
-                        Ok(bytes) => {
-                            islands_with_js.insert(name.clone());
-                            island_queue.push((output_path, IslandAsset::Bytes(bytes)));
+                    if js_asset.is_typescript() {
+                        match std::fs::read_to_string(js_asset.path()) {
+                            Ok(source) => {
+                                match crate::ts_compile::compile_typescript_to_javascript(
+                                    &source,
+                                    js_asset.path(),
+                                ) {
+                                    Ok(js) => {
+                                        islands_with_js.insert(name.clone());
+                                        island_queue.push((output_path, IslandAsset::Content(js)));
+                                    }
+                                    Err(err) => {
+                                        diagnostics.push(Diagnostic::new(
+                                            self.strip_root(js_asset.path()),
+                                            1,
+                                            1,
+                                            format!("cannot compile island TypeScript: {err}"),
+                                        ));
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                diagnostics.push(Diagnostic::new(
+                                    self.strip_root(js_asset.path()),
+                                    1,
+                                    1,
+                                    format!("cannot read island TypeScript: {err}"),
+                                ));
+                            }
                         }
-                        Err(err) => {
-                            diagnostics.push(Diagnostic::new(
-                                self.strip_root(&js_path),
-                                1,
-                                1,
-                                format!("cannot read island JS: {err}"),
-                            ));
+                    } else {
+                        match std::fs::read(js_asset.path()) {
+                            Ok(bytes) => {
+                                islands_with_js.insert(name.clone());
+                                island_queue.push((output_path, IslandAsset::Bytes(bytes)));
+                            }
+                            Err(err) => {
+                                diagnostics.push(Diagnostic::new(
+                                    self.strip_root(js_asset.path()),
+                                    1,
+                                    1,
+                                    format!("cannot read island JS: {err}"),
+                                ));
+                            }
                         }
                     }
                 } else {
                     diagnostics.push(Diagnostic::new(
-                        self.strip_root(&js_path),
+                        self.strip_root(js_asset.path()),
                         1,
                         1,
                         format!("output collision at `{}`", output_path.display()),
@@ -562,6 +594,8 @@ impl Site {
         let mut page_component_tags: Vec<(BTreeSet<String>, BTreeSet<String>)> =
             Vec::with_capacity(render_queue.len());
         let mut component_assets_to_copy: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+        let mut component_js_assets_to_compile: BTreeMap<PathBuf, component_assets::SiblingJs> =
+            BTreeMap::new();
         for (island_defs, regular_defs) in &page_components {
             let (css_tags, js_tags) =
                 component_assets::regular_asset_tags(island_defs, regular_defs);
@@ -584,7 +618,7 @@ impl Site {
             }
             for tag in &js_tags {
                 if let Some(def) = regular_defs.get(tag) {
-                    if let Some(src) = component_assets::sibling_assets(def).1 {
+                    if let Some(js_asset) = component_assets::sibling_assets(def).1 {
                         let dst = out.join("components").join(format!("{tag}.js"));
                         if !insert_output_path(&mut output_paths, &dst) {
                             diagnostics.push(Diagnostic::new(
@@ -594,7 +628,7 @@ impl Site {
                                 format!("output collision at `{}`", dst.display()),
                             ));
                         } else {
-                            component_assets_to_copy.insert(dst, src);
+                            component_js_assets_to_compile.insert(dst, js_asset);
                         }
                     }
                 }
@@ -621,6 +655,29 @@ impl Site {
             }
             std::fs::copy(src, dst)
                 .map_err(|err| SiteError::Io(format!("cannot copy component asset: {err}")))?;
+        }
+
+        for (dst, js_asset) in &component_js_assets_to_compile {
+            if let Some(parent) = dst.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
+            }
+
+            let content = if js_asset.is_typescript() {
+                let source = std::fs::read_to_string(js_asset.path()).map_err(|err| {
+                    SiteError::Io(format!("cannot read component TypeScript: {err}"))
+                })?;
+                crate::ts_compile::compile_typescript_to_javascript(&source, js_asset.path())
+                    .map_err(|err| {
+                        SiteError::Io(format!("cannot compile component TypeScript: {err}"))
+                    })?
+            } else {
+                std::fs::read_to_string(js_asset.path())
+                    .map_err(|err| SiteError::Io(format!("cannot read component JS: {err}")))?
+            };
+
+            std::fs::write(dst, content)
+                .map_err(|err| SiteError::Io(format!("cannot write component JS: {err}")))?;
         }
 
         for ((((path, html), names), salt), (css_tags, js_tags)) in render_queue
@@ -2002,6 +2059,80 @@ mod tests {
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
         assert!(output.contains("components/glyph.css"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn regular_component_typescript_sibling_is_compiled_to_js() {
+        let dir = make_temp();
+        write_file(&dir, "components/btn.html", "<button>{{ label }}</button>");
+        write_file(&dir, "components/btn.css", "button { color: red; }");
+        write_file(
+            &dir,
+            "components/btn.ts",
+            "const label: string = 'hello'; console.log(label);",
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/btn.html\">\n\
+             <!DOCTYPE html><html><head></head><body>\n\
+             <btn></btn>\n\
+             </body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("components/btn.css").exists());
+        assert!(report.out.join("components/btn.js").exists());
+        assert!(!report.out.join("components/btn.ts").exists());
+
+        let js = std::fs::read_to_string(report.out.join("components/btn.js")).unwrap();
+        assert!(js.contains("const label = \"hello\""));
+        assert!(!js.contains(": string"));
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains(r#"src="/components/btn.js""#));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn island_typescript_sibling_is_compiled_to_js() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<!DOCTYPE html>\n\
+             <link rel=\"insular-import\" href=\"../components/cart/cart.html\">\n\
+             <html><head><title>Shop</title></head>\n\
+             <body>\n\
+             <cart :island=\"cart\"></cart>\n\
+             </body></html>\n",
+        );
+        write_file(&dir, "components/cart/cart.html", "<button>Cart</button>");
+        write_file(&dir, "components/cart/cart.css", "button { color: green; }");
+        write_file(
+            &dir,
+            "components/cart/cart.ts",
+            "export default {\n\
+             init: (): [Record<string, unknown>, { tag: 'none' }] => [{}, { tag: 'none' }],\n\
+             update: (msg: string, model: Record<string, unknown>): [Record<string, unknown>, { tag: 'none' }] => [model, { tag: 'none' }],\n\
+             view: () => null,\n\
+             };\n",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("islands/cart.js").exists());
+        assert!(!report.out.join("islands/cart.ts").exists());
+
+        let js = std::fs::read_to_string(report.out.join("islands/cart.js")).unwrap();
+        assert!(!js.contains(": Record<string, unknown>"));
+        assert!(js.contains("export default"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

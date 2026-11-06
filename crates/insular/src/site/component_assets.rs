@@ -2,14 +2,42 @@
 //!
 //! This module collects non-island component definitions used on a page and
 //! injects `<link>` / `<script>` tags for their sibling `.css` and `.js` files.
-//! Assets are deduplicated by component tag, so multiple instances of the same
-//! component on a page produce a single tag.
+//! A sibling `.ts` file is preferred over `.js` and is transpiled to JavaScript
+//! at build time. Assets are deduplicated by component tag, so multiple
+//! instances of the same component on a page produce a single tag.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use insular_core::template::ast::{ComponentCall, ComponentDef, Node, Template};
+
+/// Resolved JavaScript sibling for a component.
+///
+/// Components may have either a `.js` or a `.ts` sibling. TypeScript siblings
+/// are transpiled to JavaScript before being emitted to the output directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SiblingJs {
+    /// A plain JavaScript file, copied verbatim.
+    JavaScript(PathBuf),
+
+    /// A TypeScript file, transpiled to JavaScript during the build.
+    TypeScript(PathBuf),
+}
+
+impl SiblingJs {
+    /// Path to the source file on disk.
+    pub fn path(&self) -> &Path {
+        match self {
+            SiblingJs::JavaScript(path) | SiblingJs::TypeScript(path) => path,
+        }
+    }
+
+    /// Whether the source is TypeScript and needs transpilation.
+    pub fn is_typescript(&self) -> bool {
+        matches!(self, SiblingJs::TypeScript(_))
+    }
+}
 
 /// Collect component definitions used on a template, separated by usage kind.
 ///
@@ -82,14 +110,31 @@ fn collect_from_node(
     }
 }
 
-/// Resolve the sibling `.css` and `.js` files for a component definition.
-pub fn sibling_assets(def: &ComponentDef) -> (Option<PathBuf>, Option<PathBuf>) {
+/// Resolve the sibling `.css` and `.js`/`.ts` files for a component definition.
+///
+/// If both `.ts` and `.js` siblings exist, `.ts` is preferred and a warning is
+/// printed to stderr. The emitted artifact is always a `.js` file.
+pub fn sibling_assets(def: &ComponentDef) -> (Option<PathBuf>, Option<SiblingJs>) {
     let css = def.path.with_extension("css");
+    let ts = def.path.with_extension("ts");
     let js = def.path.with_extension("js");
-    (
-        if css.is_file() { Some(css) } else { None },
-        if js.is_file() { Some(js) } else { None },
-    )
+
+    let js_asset = if ts.is_file() {
+        if js.is_file() {
+            eprintln!(
+                "warning: both `{}` and `{}` exist; using TypeScript",
+                ts.display(),
+                js.display()
+            );
+        }
+        Some(SiblingJs::TypeScript(ts))
+    } else if js.is_file() {
+        Some(SiblingJs::JavaScript(js))
+    } else {
+        None
+    };
+
+    (if css.is_file() { Some(css) } else { None }, js_asset)
 }
 
 /// Determine which regular component tags on a page need asset links.
@@ -109,11 +154,11 @@ pub fn regular_asset_tags(
         if island_paths.contains(def.path.as_path()) {
             continue;
         }
-        let (css_path, js_path) = sibling_assets(def);
+        let (css_path, js_asset) = sibling_assets(def);
         if css_path.is_some() {
             css.insert(tag.clone());
         }
-        if js_path.is_some() {
+        if js_asset.is_some() {
             js.insert(tag.clone());
         }
     }
