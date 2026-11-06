@@ -2177,3 +2177,4 @@ The build scans rendered pages, collects the used actions and modifiers, and emi
   - The bundle runs to completion under Deno with a minimal DOM mock.
   - A size budget is enforced by `js/salt/scripts/check-size.sh` (12 KiB raw, 5 KiB gzipped for the worst-case full bundle).
 - `insular test` generates `.snapshot.salt.js` for any fixture whose rendered HTML contains salt bindings, catching regressions in the bundle generator.
+- `insular gallery` renders salt-enabled component previews by injecting the tree-shaken salt bundle inline before `</body>`.

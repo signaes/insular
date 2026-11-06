@@ -1,0 +1,53 @@
+.shadcn-dialog {
+  display: inline-block;
+}
+
+.shadcn-dialog__overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 40;
+}
+
+.shadcn-dialog.open .shadcn-dialog__overlay {
+  display: block;
+}
+
+.shadcn-dialog__content {
+  display: none;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 100%;
+  max-width: 28rem;
+  padding: 1.5rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.5rem;
+  background: #ffffff;
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+  z-index: 50;
+}
+
+.shadcn-dialog.open .shadcn-dialog__content {
+  display: block;
+}
+
+.shadcn-dialog__title {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.shadcn-dialog__description {
+  margin: 0 0 1.5rem;
+  font-size: 0.875rem;
+  color: #64748b;
+}
+
+.shadcn-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+}

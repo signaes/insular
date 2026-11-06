@@ -1,0 +1,41 @@
+.shadcn-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.shadcn-checkbox__box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.25rem;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.shadcn-checkbox.checked .shadcn-checkbox__box {
+  background: #0f172a;
+  border-color: #0f172a;
+}
+
+.shadcn-checkbox__indicator {
+  display: none;
+  width: 0.5rem;
+  height: 0.25rem;
+  border-bottom: 2px solid #ffffff;
+  border-left: 2px solid #ffffff;
+  transform: rotate(-45deg);
+}
+
+.shadcn-checkbox.checked .shadcn-checkbox__indicator {
+  display: block;
+}
+
+.shadcn-checkbox__label {
+  font-size: 0.875rem;
+  color: #0f172a;
+}

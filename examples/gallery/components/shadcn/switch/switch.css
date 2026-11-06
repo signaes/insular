@@ -1,0 +1,30 @@
+.shadcn-switch {
+  display: inline-flex;
+  align-items: center;
+  width: 2.75rem;
+  height: 1.5rem;
+  padding: 0.125rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 9999px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.shadcn-switch.checked {
+  background: #0f172a;
+  border-color: #0f172a;
+}
+
+.shadcn-switch__thumb {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 9999px;
+  background: #94a3b8;
+  transition: transform 0.15s ease;
+}
+
+.shadcn-switch.checked .shadcn-switch__thumb {
+  background: #ffffff;
+  transform: translateX(1.125rem);
+}

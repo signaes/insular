@@ -24,7 +24,7 @@ use notify::{EventKind, RecursiveMode, Watcher};
 use tokio::sync::{RwLock, broadcast};
 use tokio::time::{Duration, Instant};
 
-use insular::site::island_assets;
+use insular::site::{island_assets, salt_assets};
 
 /// Events broadcast to connected browsers.
 #[derive(Clone)]
@@ -78,6 +78,9 @@ struct ComponentPreview {
 
     /// Diagnostic messages from asset generation.
     asset_diagnostics: Vec<String>,
+
+    /// Salt feature usage extracted from the rendered preview HTML.
+    salt_usage: salt_assets::SaltUsage,
 }
 
 use insular::site::components::ComponentEntry;
@@ -262,40 +265,40 @@ async fn component_handler(
     let sibling_reads = preview.sibling_reads;
     let mut asset_diagnostics = preview.asset_diagnostics;
 
-    if !preview.names.is_empty() {
-        let mut with_css: BTreeSet<String> = BTreeSet::new();
-        let mut with_js: BTreeSet<String> = BTreeSet::new();
+    let mut with_css: BTreeSet<String> = BTreeSet::new();
+    let mut with_js: BTreeSet<String> = BTreeSet::new();
 
-        for (name, path, content_type) in sibling_reads {
-            match tokio::fs::read(&path).await {
-                Ok(bytes) => {
-                    if content_type == "text/css" {
-                        with_css.insert(name.clone());
-                    } else {
-                        with_js.insert(name.clone());
-                    }
-                    generated_assets.push((
-                        format!(
-                            "{name}.{}",
-                            if content_type == "text/css" {
-                                "css"
-                            } else {
-                                "js"
-                            }
-                        ),
-                        bytes,
-                        content_type,
-                    ));
+    for (name, path, content_type) in sibling_reads {
+        match tokio::fs::read(&path).await {
+            Ok(bytes) => {
+                if content_type == "text/css" {
+                    with_css.insert(name.clone());
+                } else {
+                    with_js.insert(name.clone());
                 }
-                Err(err) => {
-                    asset_diagnostics.push(format!(
-                        "cannot read island asset `{}`: {err}",
-                        path.display()
-                    ));
-                }
+                generated_assets.push((
+                    format!(
+                        "{name}.{}",
+                        if content_type == "text/css" {
+                            "css"
+                        } else {
+                            "js"
+                        }
+                    ),
+                    bytes,
+                    content_type,
+                ));
+            }
+            Err(err) => {
+                asset_diagnostics.push(format!(
+                    "cannot read island asset `{}`: {err}",
+                    path.display()
+                ));
             }
         }
+    }
 
+    if !preview.names.is_empty() {
         for (file, bytes) in island_assets::RUNTIME_MODULES {
             generated_assets.push((
                 (*file).to_string(),
@@ -303,37 +306,53 @@ async fn component_handler(
                 "application/javascript",
             ));
         }
+    }
 
-        {
-            let assets = state.assets.clone();
-            let mut guard = assets.write().await;
-            for (asset_path, content, content_type) in generated_assets {
-                guard.insert(
-                    asset_path,
-                    IslandAsset {
-                        content,
-                        content_type,
-                    },
-                );
-            }
+    if !preview.salt_usage.is_empty() {
+        let salt_bundle = salt_assets::generate_bundle(&preview.salt_usage);
+        let salt_script = format!(
+            "<script type=\"module\">{}</script>",
+            html_escape(&salt_bundle)
+        );
+        let body_lower = html.to_ascii_lowercase();
+        if let Some(pos) = body_lower.find("</body>") {
+            html.insert_str(pos, &salt_script);
+        } else {
+            html.push_str(&salt_script);
         }
+    }
 
-        if !asset_diagnostics.is_empty() {
-            let mut diagnostic_section = String::from(
-                "<section class=\"variant\"><h2>Island Diagnostics</h2><pre class=\"diagnostic\">",
+    {
+        let assets = state.assets.clone();
+        let mut guard = assets.write().await;
+        for (asset_path, content, content_type) in generated_assets {
+            guard.insert(
+                asset_path,
+                IslandAsset {
+                    content,
+                    content_type,
+                },
             );
-            for message in asset_diagnostics {
-                diagnostic_section.push_str(&html_escape(&format!("{message}\n")));
-            }
-            diagnostic_section.push_str("</pre></section>");
-
-            let insert_pos = html
-                .to_ascii_lowercase()
-                .find("</main>")
-                .unwrap_or(html.len());
-            html.insert_str(insert_pos, &diagnostic_section);
         }
+    }
 
+    if !asset_diagnostics.is_empty() {
+        let mut diagnostic_section = String::from(
+            "<section class=\"variant\"><h2>Diagnostics</h2><pre class=\"diagnostic\">",
+        );
+        for message in asset_diagnostics {
+            diagnostic_section.push_str(&html_escape(&format!("{message}\n")));
+        }
+        diagnostic_section.push_str("</pre></section>");
+
+        let insert_pos = html
+            .to_ascii_lowercase()
+            .find("</main>")
+            .unwrap_or(html.len());
+        html.insert_str(insert_pos, &diagnostic_section);
+    }
+
+    if !preview.names.is_empty() {
         html = island_assets::inject_island_assets(
             &html,
             &preview.names,
@@ -639,12 +658,15 @@ fn render_component_preview(dir: &Path, file_path: &Path, path: &str) -> Compone
         }
     }
 
+    let salt_usage = salt_assets::collect_usage(&html);
+
     ComponentPreview {
         html,
         names,
         generated_assets,
         sibling_reads,
         asset_diagnostics,
+        salt_usage,
     }
 }
 
