@@ -1475,6 +1475,8 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 86 | Salt filter whitespace (2026-11-05) | Filter lists in `@event[filter1,filter2]` must not contain spaces because they live inside the HTML attribute name parsed by `mrk-html` | Required by the parser; keeps the compact attribute-name syntax |
 | 87 | Salt bundle snapshots (2026-11-05) | `insular test` emits `<name>.snapshot.salt.js` for fixtures whose rendered HTML uses salt bindings | Catches regressions in the build-time bundle generator with the same fixture props used for HTML/JS snapshots |
 | 88 | Salt size budget (2026-11-05) | Worst-case full salt bundle budget: 12 KiB raw, 5 KiB gzipped; checked by `js/salt/scripts/check-size.sh` | Keeps the standalone salt runtime lean; tree-shaking means real pages are usually smaller |
+| 89 | Avoid nested `if` statements (2026-11-05) | Prefer early returns, `match` arms, guard clauses, or small helpers instead of nested `if` blocks | Keeps the happy path left-aligned and readable; recorded in `AGENTS.md` Rust style rules |
+| 90 | Code review before publish (2026-11-05) | A final code-review pass is required before any publish or release tag | Catches style regressions (especially nested `if`s), verifies `AGENTS.md` review checklist, and confirms the tree is green |
 
 ---
 

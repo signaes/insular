@@ -72,6 +72,12 @@ as not applicable below.
   possible.
 - Use a layered design.
 
+### Code style
+
+- Avoid nested `if` statements. Prefer early returns, `match` arms, guard
+  clauses, or small helper functions to keep the happy path left-aligned and
+  readable.
+
 ### Services (apply only if a database or REST surface is added)
 
 The v0.1 library and CLI have no database and no public REST API, so these are
@@ -110,3 +116,5 @@ would be a realistic bug.
 - [ ] No new dependency without an entry in `PLAN.md` §11 and §14.
 - [ ] A site build is byte-reproducible and a failed analysis writes nothing.
 - [ ] `PLAN.md` reflects what was actually built.
+- [ ] Code-review was performed as the final step before publishing or tagging a
+      release; nested `if` statements and other style regressions were addressed.

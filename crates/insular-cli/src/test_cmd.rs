@@ -72,11 +72,11 @@ fn diff_lines(expected: &str, actual: &str) -> Vec<String> {
     for i in 0..max_len {
         let e = expected_lines.get(i).unwrap_or(&"");
         let a = actual_lines.get(i).unwrap_or(&"");
-        if e != a {
+        if e == a {
+            out.push(format!("  {e}"));
+        } else {
             out.push(format!("- {e}"));
             out.push(format!("+ {a}"));
-        } else {
-            out.push(format!("  {e}"));
         }
     }
     out
