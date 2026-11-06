@@ -2,14 +2,15 @@
 
 An HTML component library for Rust.
 
-- v0.1: static-site generator over `.html` pages, layouts, and components.
-- 0.2: typed Rust builders compiled from the same templates.
+- **v0.1**: static-site generator over `.html` pages, layouts, and components.
+- **0.2**: typed Rust builders compiled from the same templates, plus a
+  client-side island runtime and a lightweight `salt` interactivity layer.
 
 ## Quick start
 
 Install the CLI from this repository. The `server` feature enables the
-`dev` and `gallery` commands; without it you get `new`, `check`, `build`, and
-`test`.
+`dev` and `gallery` commands; without it you get `new`, `check`, `build`,
+`test`, `generate`, `package`, and `add`.
 
 ```sh
 # Full CLI with dev server and component gallery
@@ -41,8 +42,14 @@ page will reload automatically.
   of standalone components with optional `.preview.json` props and named
   variants (requires the `server` feature).
 - `insular test [components-dir] [--update]` — run snapshot tests for
-  components, comparing rendered HTML and optional JS view output to committed
-  `.snapshot.{html,js}` files.
+  components, comparing rendered HTML, generated JS views, and salt bundles to
+  committed `.snapshot.{html,js,salt.js}` files.
+- `insular generate component <name> [--dir <dir>] [--flat] [--no-js]
+  [--no-css] [--island]` — scaffold a new component.
+- `insular package [component-dir]` — package a versioned component for
+  distribution.
+- `insular add <url-or-path> [--dir <components-dir>]` — add a versioned
+  component from a URL or local path.
 
 ## Site structure
 
@@ -57,7 +64,15 @@ my-site/
 ├── layouts/              # optional layout wrappers
 │   └── base.html
 ├── components/           # reusable components, imported by relative path
-│   └── card.html
+│   ├── card.html
+│   └── card/             # or a directory component
+│       ├── card.html
+│       ├── card.css
+│       ├── card.js
+│       ├── card.preview.json
+│       └── tests/
+│           ├── default.test.json
+│           └── default.snapshot.html
 ├── data/                 # JSON files exposed as props
 │   └── nav.json
 └── static/               # copied verbatim into the output
@@ -99,7 +114,21 @@ The `page` prop is `{ "path": "pages/about.html", "url": "/about/" }`.
 ## Authoring components
 
 Components are plain `.html` files. Their file stem becomes the tag name.
-`components/user-card.html` is used as `<user-card>`.
+`components/user-card.html` is used as `<user-card>`. You can also group a
+component and its assets in a directory:
+
+```
+components/
+├── card.html              # flat component
+└── card/
+    ├── card.html          # directory component
+    ├── card.css
+    ├── card.js
+    └── card.preview.json
+```
+
+Flat files take precedence if both exist. Directory components are the default
+shape produced by `insular generate component`.
 
 ### Imports
 
@@ -109,6 +138,14 @@ A component must be imported before it can be used:
 <link rel="insular-import" href="../components/greeting.html">
 
 <greeting name="Insular"></greeting>
+```
+
+Directory imports work too:
+
+```html
+<link rel="insular-import" href="../components/card">
+
+<card title="Hello"></card>
 ```
 
 Imports are file-scoped and non-transitive. Only explicitly imported stems are
@@ -195,7 +232,8 @@ Directive attributes are consumed at compile time and never appear in output.
 | `:else` | `<div :else>…</div>` | Renders when the chain did not. |
 | `:each` | `<li :each="item in items">{{ item }}</li>` | Repeats the element per list item. |
 | `:html` | `<div :html="trusted"></div>` | Replaces children with raw HTML. |
-| `:island` | `<card :island="user-card">` | Stamps `data-insular-island` and `data-insular-props` for future JS hydration. |
+| `:island` | `<card :island="user-card">` | Stamps `data-insular-island` and `data-insular-props` for JS hydration. |
+| `:version` | `<button :version="2.0.0">` | Uses a pinned version of a versioned component. |
 
 `:each` also supports an index: `:each="(item, i) in items"`.
 
@@ -250,6 +288,85 @@ literal | path | !expr | expr && expr | expr || expr
 - `??` returns the right side when the left is `null`.
 - Missing paths evaluate to `null` instead of erroring.
 
+## Islands and client-side interactivity
+
+### Islands
+
+Mark a component invocation as an island to hydrate it in the browser:
+
+```html
+<card :island="user-card" user="{{ user }}"></card>
+```
+
+If `components/card/card.js` exists, the build emits `out/islands/user-card.js`,
+`out/islands/user-card.view.js` (generated from the template), and links the
+runtime. The JS module exports an Elm-style `init`, `update`, `view`, and
+optional `listen`/`subscriptions`.
+
+### Salt
+
+For lightweight interactions without a full island, use `salt` attributes on
+any element:
+
+```html
+<button @click="toggle('.menu', 'open')">
+  Toggle menu
+</button>
+<div class="menu">…</div>
+```
+
+Salt actions include `toggle`, `show`, `hide`, `add-class`, `remove-class`, and
+`send`. Bridge actions (`get`, `post`, `request`) fetch HTML from the server and
+swap it into a target. The build emits a tree-shaken `salt-<hash>.js` bundle
+containing only the features used on that page.
+
+## Snapshot testing
+
+Components can carry their own fixtures:
+
+```
+components/button/
+├── button.html
+└── tests/
+    ├── default.test.json
+    └── default.snapshot.html
+```
+
+`default.test.json`:
+
+```json
+{
+  "props": { "label": "Click me" }
+}
+```
+
+Run `insular test --update` to generate missing snapshots, then `insular test`
+to verify them. Fixtures can also opt into JS view snapshots with `"js": true`
+and salt bundle snapshots are generated automatically when a fixture uses salt
+bindings.
+
+## Versioned components
+
+A component can be versioned so multiple releases coexist:
+
+```
+components/button/
+├── manifest.json          # { "name": "button", "version": "1.0.0" }
+├── button.html            # current development source
+├── button.css
+├── button.js
+└── dist/
+    └── v1.0.0/
+        ├── manifest.json  # includes SHA-256 hashes
+        ├── button.html
+        ├── button.css
+        └── button.js
+```
+
+Use `insular package` inside `components/button/` to publish a version, and
+`insular add https://example.com/components/button` to vendor it into another
+project. Hashes are verified on every add.
+
 ## Using as a Rust library
 
 `insular-core` and `insular` have no third-party dependencies and can be used
@@ -267,42 +384,49 @@ let site = Site::load(std::path::Path::new("my-site"))?;
 site.build(&BuildOptions { out: None, clean: true })?;
 ```
 
-## Worked example
+With the `macros` feature you can compile templates into typed builders:
 
-The `examples/site` directory is a complete Insular site. It uses a layout,
-shared `data/nav.json`, components, slots, props, and the `:each` and
-`:island` directives.
+```toml
+[dependencies]
+insular = { path = "path/to/crates/insular", features = ["macros"] }
+```
 
-Build it:
+```rust
+insular::components!("components" as ui);
+
+let html = ui::Greeting::new().name("Insular").render();
+```
+
+## Worked examples
+
+- `examples/site` — a complete static site with layouts, data, components,
+  slots, `:each`, and `:island`.
+- `examples/gallery` — a component gallery with salt interactions (switch,
+  checkbox, dialog, bridge) and preview variants.
+- `examples/app` — a Rust binary that renders components with the 0.2
+  `components!` macro.
+
+Build the site example:
 
 ```sh
 insular build examples/site
 ```
 
-The output lands in `examples/site/dist`:
+Serve the gallery example:
 
+```sh
+insular gallery examples/gallery --open
 ```
-dist/
-├── about/
-│   └── index.html
-├── index.html
-└── style.css
-```
-
-Key files:
-
-- `insular.json` — site config.
-- `pages/index.html` — page that imports `<card>` and loops over `users`.
-- `layouts/base.html` — layout with `<slot>` for the page body and a named
-  `<slot name="aside">`.
-- `components/card.html` — component with default and named slots.
-- `static/style.css` — copied verbatim into `dist/`.
 
 ## Repository structure
 
 - `crates/insular-core` — `Value`, analyzer, and interpreter.
 - `crates/insular` — facade and site model.
+- `crates/insular-macros` — the `components!` macro (0.2).
 - `crates/insular-cli` — `insular` binary.
+- `js/runtime` — TypeScript island runtime.
+- `js/salt` — TypeScript salt interactivity layer.
+- `examples/site`, `examples/gallery`, `examples/app`.
 
 ## License
 
