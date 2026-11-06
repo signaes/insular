@@ -1510,7 +1510,9 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | the same `static/` tree is built twice | `insular build` runs twice | hashes and `dist/assets.json` are byte-identical |
 | a page references `/img/missing.png` | `insular check` runs | error naming the missing file and the referencing page |
 | a page has `<img src="{{ static('img/logo.png') }}">` | `insular build` runs | the rendered `src` points to the hashed static URL |
+| `static/projects/2026/cover/hero.jpg` exists | `insular build` runs | `dist/static/projects/2026/cover/hero.<hash>.jpg` exists |
 | `components/button.css` exists and a page has `<link href="{{ components('button.css') }}">` | `insular build` runs | the rendered `href` points to `/components/button.<hash>.css` |
+| `components/shadcn/button/button.css` exists and a page has `<link href="{{ components('shadcn/button/button.css') }}">` | `insular build` runs | the rendered `href` points to `/components/shadcn/button/button.<hash>.css` |
 | a page has `<a href="{{ root('/about') }}">` | `insular build` runs | the rendered `href` is `/about/` (pretty URL) or `/about.html` (file URL) |
 | a page uses `{{ static('img/missing.png') }}` | `insular check` runs | error naming the missing file and the referencing page |
 
