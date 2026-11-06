@@ -8,6 +8,7 @@ pub mod index;
 pub mod island_assets;
 pub mod js_view_codegen;
 pub mod props;
+pub mod salt_assets;
 pub mod test_runner;
 
 pub use crate::site::build::{BuildOptions, BuildReport, Site, SiteError};

@@ -11,6 +11,7 @@ use crate::site::config::{PropCheck, SiteConfig, UrlStyle};
 use crate::site::index::{PageEntry, SiteIndex};
 use crate::site::island_assets;
 use crate::site::props::{self as prop_ops, PropError};
+use crate::site::salt_assets::{self, SaltUsage};
 
 /// Errors that can occur while loading, checking, or building a site.
 #[derive(Debug, Clone, PartialEq)]
@@ -386,12 +387,18 @@ impl Site {
 
         let mut page_islands: Vec<BTreeSet<String>> = Vec::with_capacity(render_queue.len());
         let mut all_islands: BTreeSet<String> = BTreeSet::new();
+        let mut page_salt: Vec<SaltUsage> = Vec::with_capacity(render_queue.len());
+        let mut any_salt = false;
         for (_, html) in &render_queue {
             let names = island_assets::collect_island_names(html);
             for name in &names {
                 all_islands.insert(name.clone());
             }
             page_islands.push(names);
+
+            let salt = salt_assets::collect_usage(html);
+            any_salt |= !salt.is_empty();
+            page_salt.push(salt);
         }
 
         let islands_dir = out.join("islands");
@@ -516,6 +523,26 @@ impl Site {
             }
         }
 
+        let (salt_bundle_path, salt_usage) = if any_salt {
+            let mut usage = SaltUsage::default();
+            for page in &page_salt {
+                usage.actions.extend(page.actions.iter().cloned());
+                usage.modifiers.extend(page.modifiers.iter().cloned());
+            }
+            let path = out.join("salt.js");
+            if !insert_output_path(&mut output_paths, &path) {
+                diagnostics.push(Diagnostic::new(
+                    Path::new("salt.js"),
+                    1,
+                    1,
+                    format!("output collision at `{}`", path.display()),
+                ));
+            }
+            (Some(path), usage)
+        } else {
+            (None, SaltUsage::default())
+        };
+
         if !diagnostics.is_empty() {
             return Err(SiteError::Diagnostics(diagnostics));
         }
@@ -528,7 +555,11 @@ impl Site {
         std::fs::create_dir_all(&out)
             .map_err(|err| SiteError::Io(format!("cannot create out: {err}")))?;
 
-        for ((path, html), names) in render_queue.into_iter().zip(page_islands.into_iter()) {
+        for (((path, html), names), salt) in render_queue
+            .into_iter()
+            .zip(page_islands.into_iter())
+            .zip(page_salt.into_iter())
+        {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
                     .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
@@ -546,8 +577,20 @@ impl Site {
                 )
             };
 
+            let html = if salt.is_empty() {
+                html
+            } else {
+                salt_assets::inject_salt_script(&html)
+            };
+
             std::fs::write(&path, html)
                 .map_err(|err| SiteError::Io(format!("cannot write page: {err}")))?;
+        }
+
+        if let Some(path) = salt_bundle_path {
+            let bundle = salt_assets::generate_bundle(&salt_usage);
+            std::fs::write(&path, bundle)
+                .map_err(|err| SiteError::Io(format!("cannot write salt bundle: {err}")))?;
         }
 
         for (path, source) in static_queue {
@@ -1599,6 +1642,47 @@ mod tests {
         let err = site.build(&BuildOptions::default()).unwrap_err();
         assert!(matches!(err, SiteError::Diagnostics(_)));
         assert!(!dir.join("dist").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn salt_bundle_is_emitted_and_linked() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<!DOCTYPE html><html><body>\n<button @click=\"toggle('.menu', 'open')\">Menu</button>\n</body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("salt.js").exists());
+
+        let bundle = std::fs::read_to_string(report.out.join("salt.js")).unwrap();
+        assert!(bundle.contains("function toggle("));
+        assert!(!bundle.contains("function send("));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn salt_is_skipped_when_not_used() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<!DOCTYPE html><html><body><p>hi</p></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(!report.out.join("salt.js").exists());
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(!output.contains("salt.js"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

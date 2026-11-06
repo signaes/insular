@@ -1,0 +1,287 @@
+//! Build-time generation of the salt client bundle.
+//!
+//! Salt is a lightweight client-only interactivity layer. The build scans each
+//! rendered page for `data-insular-salt-*` attributes, collects the actions and
+//! modifiers that are actually used, and emits a single tree-shaken
+//! `out/salt.js` bundle. Pages without salt do not load any salt code.
+
+use std::collections::BTreeSet;
+
+use insular_core::Value;
+
+/// Usage of salt features extracted from a rendered page.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SaltUsage {
+    /// Action names referenced by salt bindings.
+    pub actions: BTreeSet<String>,
+
+    /// Modifier names referenced by salt bindings.
+    pub modifiers: BTreeSet<String>,
+}
+
+impl SaltUsage {
+    /// Return `true` when no salt features are used.
+    pub fn is_empty(&self) -> bool {
+        self.actions.is_empty() && self.modifiers.is_empty()
+    }
+}
+
+/// Scan rendered HTML for `data-insular-salt-*` attributes and collect the
+/// actions and modifiers referenced by their JSON payloads.
+pub fn collect_usage(html: &str) -> SaltUsage {
+    let mut usage = SaltUsage::default();
+    let prefix = "data-insular-salt-";
+    let mut start = 0;
+
+    while let Some(pos) = html[start..].find(prefix) {
+        let attr_start = start + pos;
+        let value_start = attr_start + html[attr_start..].find('=').unwrap_or(0);
+        let after_eq = value_start + 1;
+        let quote = html[after_eq..].chars().next();
+
+        if let Some(quote) = quote {
+            let value_inner_start = after_eq + 1;
+            if let Some(end) = html[value_inner_start..].find(quote) {
+                let value = decode_html_entities(&html[value_inner_start..value_inner_start + end]);
+                if let Ok(Value::Map(obj)) = insular_core::json::decode(&value) {
+                    if let Some(Value::List(m)) = obj.get("m") {
+                        for modifier in m.iter().filter_map(|v| {
+                            if let Value::Str(s) = v {
+                                Some(s.as_ref())
+                            } else {
+                                None
+                            }
+                        }) {
+                            usage.modifiers.insert(modifier.to_string());
+                        }
+                    }
+                    if let Some(Value::List(a)) = obj.get("a") {
+                        if let Some(Value::Str(first)) = a.first() {
+                            usage.actions.insert(first.to_string());
+                        }
+                    }
+                }
+                start = value_inner_start + end + 1;
+                continue;
+            }
+        }
+
+        start = after_eq;
+    }
+
+    usage
+}
+
+/// Generate a single ESM bundle containing only the used salt features.
+pub fn generate_bundle(usage: &SaltUsage) -> String {
+    let mut parts = Vec::new();
+
+    // Core always needs the keyboard filter matcher.
+    parts.push(include_salt_module("filters/keyboard.js"));
+    parts.push(include_salt_module("core.js"));
+
+    if !usage.actions.is_empty() {
+        parts.push(include_salt_module("targets.js"));
+    }
+
+    for action in &usage.actions {
+        let path = format!("actions/{action}.js");
+        parts.push(include_salt_module(&path));
+    }
+
+    for modifier in &usage.modifiers {
+        let path = format!("modifiers/{modifier}.js");
+        parts.push(include_salt_module(&path));
+    }
+
+    parts.push(registry_and_mount(usage));
+
+    parts.join("\n")
+}
+
+/// Inject a `<script type="module" src="/salt.js"></script>` tag before
+/// `</body>` when the page uses salt.
+pub fn inject_salt_script(html: &str) -> String {
+    let tag = r#"<script type="module" src="/salt.js"></script>"#;
+    let body_lower = html.to_ascii_lowercase();
+    if let Some(pos) = body_lower.find("</body>") {
+        let mut result = html.to_string();
+        result.insert_str(pos, tag);
+        result
+    } else {
+        format!("{html}{tag}")
+    }
+}
+
+fn decode_html_entities(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars();
+
+    while let Some(ch) = chars.next() {
+        if ch == '&' {
+            let mut entity = String::new();
+            for next in chars.by_ref() {
+                if next == ';' {
+                    break;
+                }
+                entity.push(next);
+            }
+            match entity.as_str() {
+                "quot" => out.push('"'),
+                "amp" => out.push('&'),
+                "lt" => out.push('<'),
+                "gt" => out.push('>'),
+                "#39" | "apos" => out.push('\''),
+                _ => {
+                    out.push('&');
+                    out.push_str(&entity);
+                    out.push(';');
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+
+    out
+}
+
+fn include_salt_module(relative_path: &str) -> String {
+    let content = match relative_path {
+        "core.js" => include_str!("../../../../js/salt/dist/core.js"),
+        "filters/keyboard.js" => include_str!("../../../../js/salt/dist/filters/keyboard.js"),
+        "targets.js" => include_str!("../../../../js/salt/dist/targets.js"),
+        "actions/toggle.js" => include_str!("../../../../js/salt/dist/actions/toggle.js"),
+        "actions/show.js" => include_str!("../../../../js/salt/dist/actions/show.js"),
+        "actions/hide.js" => include_str!("../../../../js/salt/dist/actions/hide.js"),
+        "actions/add-class.js" => include_str!("../../../../js/salt/dist/actions/add-class.js"),
+        "actions/remove-class.js" => {
+            include_str!("../../../../js/salt/dist/actions/remove-class.js")
+        }
+        "actions/send.js" => include_str!("../../../../js/salt/dist/actions/send.js"),
+        "modifiers/prevent-default.js" => {
+            include_str!("../../../../js/salt/dist/modifiers/prevent-default.js")
+        }
+        "modifiers/stop-propagation.js" => {
+            include_str!("../../../../js/salt/dist/modifiers/stop-propagation.js")
+        }
+        "modifiers/stop-immediate-propagation.js" => {
+            include_str!("../../../../js/salt/dist/modifiers/stop-immediate-propagation.js")
+        }
+        _ => return String::new(),
+    };
+
+    strip_module_borders(content)
+}
+
+fn strip_module_borders(source: &str) -> String {
+    source
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim_start();
+            let leading_spaces = &line[..line.len() - trimmed.len()];
+
+            if trimmed.starts_with("import ") {
+                return None;
+            }
+
+            if let Some(rest) = trimmed.strip_prefix("export ") {
+                if rest.starts_with('{') {
+                    return None;
+                }
+                return Some(format!("{leading_spaces}{rest}"));
+            }
+
+            Some(line.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn registry_and_mount(usage: &SaltUsage) -> String {
+    let mut actions = Vec::new();
+    for action in &usage.actions {
+        let js_name = action_to_identifier(action);
+        actions.push(format!("  \"{action}\": {js_name}"));
+    }
+
+    let mut modifiers = Vec::new();
+    for modifier in &usage.modifiers {
+        let js_name = modifier_to_identifier(modifier);
+        modifiers.push(format!("  \"{modifier}\": {js_name}"));
+    }
+
+    format!(
+        r#"const saltRegistry = {{
+  actions: {{
+{actions}
+  }},
+  modifiers: {{
+{modifiers}
+  }},
+  matches
+}};
+mount(document, saltRegistry);"#,
+        actions = actions.join(",\n"),
+        modifiers = modifiers.join(",\n")
+    )
+}
+
+fn action_to_identifier(name: &str) -> String {
+    match name {
+        "add-class" => "addClass".to_string(),
+        "remove-class" => "removeClass".to_string(),
+        _ => name.to_string(),
+    }
+}
+
+fn modifier_to_identifier(name: &str) -> String {
+    match name {
+        "prevent-default" => "preventDefault".to_string(),
+        "stop-propagation" => "stopPropagation".to_string(),
+        "stop-immediate-propagation" => "stopImmediatePropagation".to_string(),
+        _ => name.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collect_usage_finds_action_and_modifier() {
+        let html = r#"<button data-insular-salt-click='{"m":["prevent-default"],"f":[],"a":["toggle",".menu","open"]}'>x</button>"#;
+        let usage = collect_usage(html);
+
+        assert_eq!(usage.actions, BTreeSet::from(["toggle".to_string()]));
+        assert_eq!(
+            usage.modifiers,
+            BTreeSet::from(["prevent-default".to_string()])
+        );
+    }
+
+    #[test]
+    fn collect_usage_returns_empty_when_no_salt() {
+        let usage = collect_usage("<p>hello</p>");
+        assert!(usage.is_empty());
+    }
+
+    #[test]
+    fn generate_bundle_includes_used_features() {
+        let usage = SaltUsage {
+            actions: BTreeSet::from(["toggle".to_string()]),
+            modifiers: BTreeSet::new(),
+        };
+        let bundle = generate_bundle(&usage);
+
+        assert!(bundle.contains("function toggle("));
+        assert!(!bundle.contains("function send("));
+    }
+
+    #[test]
+    fn inject_salt_script_places_tag_before_closing_body() {
+        let html = "<html><body><p>hi</p></body></html>";
+        let out = inject_salt_script(html);
+        assert!(out.contains(r#"<script type="module" src="/salt.js"></script></body>"#));
+    }
+}
