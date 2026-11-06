@@ -23,6 +23,7 @@ mod dir;
 #[cfg(feature = "server")]
 mod gallery;
 mod generate;
+mod health;
 mod lock;
 mod new;
 mod output;
@@ -97,6 +98,12 @@ enum Command {
     /// Report project status: components, aliases, themes, lock, snapshots.
     Status {
         /// Directory to report on. Defaults to the current directory.
+        dir: Option<PathBuf>,
+    },
+
+    /// Run health checks: config, components, snapshots, lock, build readiness.
+    Health {
+        /// Directory to check. Defaults to the current directory.
         dir: Option<PathBuf>,
     },
 
@@ -300,6 +307,10 @@ fn main() -> ExitCode {
         Command::Status { dir } => {
             let dir = dir::resolve_site_dir(dir.as_deref(), Path::new("."));
             status::run(&dir, output)
+        }
+        Command::Health { dir } => {
+            let dir = dir::resolve_site_dir(dir.as_deref(), Path::new("."));
+            health::run(&dir, output)
         }
         #[cfg(feature = "server")]
         Command::Dev { dir, port, open } => {
