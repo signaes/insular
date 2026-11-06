@@ -4,7 +4,7 @@ pub mod analyze;
 pub mod ast;
 pub mod render;
 
-pub use crate::template::analyze::PageAnalysis;
+pub use crate::template::analyze::{PageAnalysis, validate_tag_name};
 pub use crate::template::ast::{
     AnalyzedSlots, AttrChunk, Attribute, ComponentCall, ComponentDef, Directive, Element, Node,
     TextChunk,

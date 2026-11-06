@@ -14,6 +14,163 @@ use crate::template::ast::{
 };
 use crate::template::render;
 
+/// Tag names that are reserved for Insular internals and cannot be used for
+/// components or aliases.
+const RESERVED_NAMES: &[&str] = &["slot", "template"];
+
+/// Standard HTML element tag names.
+///
+/// This list is used to reject component and alias names that would collide
+/// with built-in HTML elements.
+pub const STANDARD_HTML_ELEMENTS: &[&str] = &[
+    "a",
+    "abbr",
+    "address",
+    "area",
+    "article",
+    "aside",
+    "audio",
+    "b",
+    "base",
+    "bdi",
+    "bdo",
+    "blockquote",
+    "body",
+    "br",
+    "button",
+    "canvas",
+    "caption",
+    "cite",
+    "code",
+    "col",
+    "colgroup",
+    "data",
+    "datalist",
+    "dd",
+    "del",
+    "details",
+    "dfn",
+    "dialog",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "embed",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "header",
+    "hgroup",
+    "hr",
+    "html",
+    "i",
+    "iframe",
+    "img",
+    "input",
+    "ins",
+    "kbd",
+    "label",
+    "legend",
+    "li",
+    "link",
+    "main",
+    "map",
+    "mark",
+    "math",
+    "menu",
+    "menuitem",
+    "meta",
+    "meter",
+    "nav",
+    "noscript",
+    "object",
+    "ol",
+    "optgroup",
+    "option",
+    "output",
+    "p",
+    "param",
+    "picture",
+    "pre",
+    "progress",
+    "q",
+    "rp",
+    "rt",
+    "ruby",
+    "s",
+    "samp",
+    "script",
+    "search",
+    "section",
+    "select",
+    "slot",
+    "small",
+    "source",
+    "span",
+    "strong",
+    "style",
+    "sub",
+    "summary",
+    "sup",
+    "svg",
+    "table",
+    "tbody",
+    "td",
+    "template",
+    "textarea",
+    "tfoot",
+    "th",
+    "thead",
+    "time",
+    "title",
+    "tr",
+    "track",
+    "u",
+    "ul",
+    "var",
+    "video",
+    "wbr",
+];
+
+/// Validate a user-supplied component tag or alias name.
+///
+/// The name must be non-empty, must not contain whitespace or path separators,
+/// must not start with `insular-`, and must not collide with a reserved name
+/// or a standard HTML element.
+pub fn validate_tag_name(name: &str) -> Result<(), String> {
+    if name.is_empty() {
+        return Err("name must not be empty".to_string());
+    }
+    if name
+        .chars()
+        .any(|c| c.is_whitespace() || c == '/' || c == '\\')
+    {
+        return Err("name must not contain whitespace or path separators".to_string());
+    }
+    let lower = name.to_ascii_lowercase();
+    if lower.starts_with("insular-") {
+        return Err("name must not start with `insular-`".to_string());
+    }
+    if RESERVED_NAMES.contains(&lower.as_str()) {
+        return Err(format!("`{name}` is a reserved name"));
+    }
+    if STANDARD_HTML_ELEMENTS.contains(&lower.as_str()) {
+        return Err(format!(
+            "`{name}` collides with a standard HTML element; choose a different name"
+        ));
+    }
+    Ok(())
+}
+
 /// Default and named slot content extracted from a component invocation.
 type SlotContents = (Vec<Node>, BTreeMap<String, Vec<Node>>);
 
@@ -508,31 +665,50 @@ impl<'a, 's> Analyzer<'a, 's> {
             return Ok(());
         };
 
+        let alias = el
+            .attributes
+            .iter()
+            .find(|attr| attr.name == "alias")
+            .and_then(|attr| attr.value.as_deref());
+
+        if let Some(alias) = alias {
+            if let Err(message) = validate_tag_name(alias) {
+                self.diagnostics.push(self.diagnostic(
+                    &el.span,
+                    &format!("invalid import alias `{alias}`: {message}"),
+                ));
+                return Ok(());
+            }
+        }
+
         let target = self.origin.parent().unwrap_or(Path::new("")).join(href);
 
         if target.is_dir() && target.join("manifest.json").is_file() {
-            return self.register_versioned_import(el, &target);
+            return self.register_versioned_import(el, &target, alias);
         }
 
         if target.is_dir() {
-            let tag = target
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_lowercase();
+            let tag = alias.map(|a| a.to_ascii_lowercase()).unwrap_or_else(|| {
+                target
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_lowercase()
+            });
             let html_path = target.join(format!("{tag}.html"));
             if html_path.is_file() {
                 return self.register_directory_import(el, &target, &html_path, &tag);
             }
         }
 
-        self.register_file_import(el, &target)
+        self.register_file_import(el, &target, alias)
     }
 
     fn register_versioned_import(
         &mut self,
         el: &mrk_html::Element,
         root: &Path,
+        alias: Option<&str>,
     ) -> Result<(), TemplateError> {
         let manifest_path = root.join("manifest.json");
 
@@ -546,9 +722,13 @@ impl<'a, 's> Analyzer<'a, 's> {
             }
         };
 
-        if self.imports.contains_key(&name) {
+        let tag = alias
+            .map(|a| a.to_ascii_lowercase())
+            .unwrap_or_else(|| name.to_ascii_lowercase());
+
+        if self.imports.contains_key(&tag) {
             self.diagnostics
-                .push(self.diagnostic(&el.span, &format!("duplicate import for tag `{name}`")));
+                .push(self.diagnostic(&el.span, &format!("duplicate import for tag `{tag}`")));
             return Ok(());
         }
 
@@ -574,16 +754,15 @@ impl<'a, 's> Analyzer<'a, 's> {
 
         if self.stack.contains(&html_path) {
             self.diagnostics
-                .push(self.diagnostic(&el.span, &format!("cyclic import `{name}`")));
+                .push(self.diagnostic(&el.span, &format!("cyclic import `{tag}`")));
             return Ok(());
         }
 
         let source = match std::fs::read_to_string(&html_path) {
             Ok(source) => source,
             Err(err) => {
-                self.diagnostics.push(
-                    self.diagnostic(&el.span, &format!("cannot read import `{name}`: {err}")),
-                );
+                self.diagnostics
+                    .push(self.diagnostic(&el.span, &format!("cannot read import `{tag}`: {err}")));
                 return Ok(());
             }
         };
@@ -594,14 +773,14 @@ impl<'a, 's> Analyzer<'a, 's> {
 
         let def = Rc::new(ComponentDef {
             path: html_path,
-            tag: name.clone(),
+            tag: tag.clone(),
             template,
             versioned: true,
             root: root.to_path_buf(),
             default_version: Some(version),
         });
 
-        self.imports.insert(name, def);
+        self.imports.insert(tag, def);
         Ok(())
     }
 
@@ -654,31 +833,33 @@ impl<'a, 's> Analyzer<'a, 's> {
         &mut self,
         el: &mrk_html::Element,
         resolved: &Path,
+        alias: Option<&str>,
     ) -> Result<(), TemplateError> {
-        let stem = resolved
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_lowercase();
+        let tag = alias.map(|a| a.to_ascii_lowercase()).unwrap_or_else(|| {
+            resolved
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_lowercase()
+        });
 
-        if self.imports.contains_key(&stem) {
+        if self.imports.contains_key(&tag) {
             self.diagnostics
-                .push(self.diagnostic(&el.span, &format!("duplicate import for tag `{stem}`")));
+                .push(self.diagnostic(&el.span, &format!("duplicate import for tag `{tag}`")));
             return Ok(());
         }
 
         if self.stack.contains(resolved) {
             self.diagnostics
-                .push(self.diagnostic(&el.span, &format!("cyclic import `{stem}`")));
+                .push(self.diagnostic(&el.span, &format!("cyclic import `{tag}`")));
             return Ok(());
         }
 
         let source = match std::fs::read_to_string(resolved) {
             Ok(source) => source,
             Err(err) => {
-                self.diagnostics.push(
-                    self.diagnostic(&el.span, &format!("cannot read import `{stem}`: {err}")),
-                );
+                self.diagnostics
+                    .push(self.diagnostic(&el.span, &format!("cannot read import `{tag}`: {err}")));
                 return Ok(());
             }
         };
@@ -690,14 +871,14 @@ impl<'a, 's> Analyzer<'a, 's> {
         let root = resolved.parent().unwrap_or(Path::new("")).to_path_buf();
         let def = Rc::new(ComponentDef {
             path: resolved.to_path_buf(),
-            tag: stem.clone(),
+            tag: tag.clone(),
             template,
             versioned: false,
             root,
             default_version: None,
         });
 
-        self.imports.insert(stem, def);
+        self.imports.insert(tag, def);
         Ok(())
     }
 
@@ -1816,6 +1997,92 @@ mod tests {
             &dir,
             "page.html",
             "<link rel=\"insular-import\" href=\"./card.html\"><link rel=\"insular-import\" href=\"./card.html\">",
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+
+        assert!(err.to_string().contains("duplicate import"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_alias_renames_tag() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<article>{{ title }}</article>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\" alias=\"my-card\"><my-card title=\"Hi\"></my-card>",
+        );
+
+        let template = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        assert!(template.imports.contains_key("my-card"));
+        assert!(!template.imports.contains_key("card"));
+        assert_eq!(
+            template.imports["my-card"].template.props,
+            vec!["title".to_string()]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_alias_rejects_html_element_name() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<span></span>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\" alias=\"button\"><button></button>",
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+
+        assert!(err.to_string().contains("standard HTML element"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_alias_rejects_reserved_name() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<span></span>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\" alias=\"template\"><template></template>",
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+
+        assert!(err.to_string().contains("reserved"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn duplicate_alias_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<span></span>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\" alias=\"my-card\"><link rel=\"insular-import\" href=\"./card.html\" alias=\"my-card\">",
         );
 
         let err = analyze(

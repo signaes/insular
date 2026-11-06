@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use insular_core::template::validate_tag_name;
+
 /// Run `insular component generate <name>`.
 pub fn run(
     name: &str,
@@ -111,34 +113,7 @@ fn generate_component(
 }
 
 fn validate_name(name: &str) -> Result<(), String> {
-    if name.is_empty() {
-        return Err("component name must not be empty".to_string());
-    }
-
-    if name
-        .chars()
-        .any(|c| c.is_whitespace() || c == '/' || c == '\\')
-    {
-        return Err(format!("invalid component name `{name}`"));
-    }
-
-    let lower = name.to_ascii_lowercase();
-
-    if lower.starts_with("insular-") {
-        return Err(format!("`{name}` uses a reserved `insular-` prefix"));
-    }
-
-    if lower == "slot" || lower == "template" {
-        return Err(format!("`{name}` is a reserved name"));
-    }
-
-    if STANDARD_HTML_ELEMENTS.contains(&lower.as_str()) {
-        return Err(format!(
-            "`{name}` collides with a standard HTML element; choose a different name"
-        ));
-    }
-
-    Ok(())
+    validate_tag_name(name).map_err(|message| format!("invalid component name `{name}`: {message}"))
 }
 
 fn ensure_parent(path: &Path) -> Result<(), String> {
@@ -187,125 +162,6 @@ fn preview_json(name: &str) -> String {
 fn test_json() -> String {
     "{\"props\":{\"message\":\"Hello from the test fixture!\"}}\n".to_string()
 }
-
-const STANDARD_HTML_ELEMENTS: &[&str] = &[
-    "a",
-    "abbr",
-    "address",
-    "area",
-    "article",
-    "aside",
-    "audio",
-    "b",
-    "base",
-    "bdi",
-    "bdo",
-    "blockquote",
-    "body",
-    "br",
-    "button",
-    "canvas",
-    "caption",
-    "cite",
-    "code",
-    "col",
-    "colgroup",
-    "data",
-    "datalist",
-    "dd",
-    "del",
-    "details",
-    "dfn",
-    "dialog",
-    "div",
-    "dl",
-    "dt",
-    "em",
-    "embed",
-    "fieldset",
-    "figcaption",
-    "figure",
-    "footer",
-    "form",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "head",
-    "header",
-    "hgroup",
-    "hr",
-    "html",
-    "i",
-    "iframe",
-    "img",
-    "input",
-    "ins",
-    "kbd",
-    "label",
-    "legend",
-    "li",
-    "link",
-    "main",
-    "map",
-    "mark",
-    "math",
-    "menu",
-    "menuitem",
-    "meta",
-    "meter",
-    "nav",
-    "noscript",
-    "object",
-    "ol",
-    "optgroup",
-    "option",
-    "output",
-    "p",
-    "param",
-    "picture",
-    "pre",
-    "progress",
-    "q",
-    "rp",
-    "rt",
-    "ruby",
-    "s",
-    "samp",
-    "script",
-    "search",
-    "section",
-    "select",
-    "slot",
-    "small",
-    "source",
-    "span",
-    "strong",
-    "style",
-    "sub",
-    "summary",
-    "sup",
-    "svg",
-    "table",
-    "tbody",
-    "td",
-    "template",
-    "textarea",
-    "tfoot",
-    "th",
-    "thead",
-    "time",
-    "title",
-    "tr",
-    "track",
-    "u",
-    "ul",
-    "var",
-    "video",
-    "wbr",
-];
 
 #[cfg(test)]
 mod tests {

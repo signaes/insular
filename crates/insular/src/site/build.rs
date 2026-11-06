@@ -2230,4 +2230,43 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn aliased_nested_component_assets_preserve_path() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "components/about/team.html",
+            "<span>{{ name }}</span>",
+        );
+        write_file(&dir, "components/about/team.css", "span { color: red; }");
+        write_file(&dir, "components/home/team.html", "<span>{{ name }}</span>");
+        write_file(&dir, "components/home/team.css", "span { color: blue; }");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/about/team.html\" alias=\"about-team\">\n\
+             <link rel=\"insular-import\" href=\"../components/home/team.html\" alias=\"home-team\">\n\
+             <!DOCTYPE html><html><head></head><body>
+\
+             <about-team></about-team>
+\
+             <home-team></home-team>
+\
+             </body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("components/about/team.css").exists());
+        assert!(report.out.join("components/home/team.css").exists());
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains("/components/about/team.css"));
+        assert!(output.contains("/components/home/team.css"));
+        assert!(!output.contains("/components/team.css"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
