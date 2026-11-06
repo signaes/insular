@@ -688,6 +688,15 @@ impl Site {
             return Err(SiteError::Diagnostics(diagnostics));
         }
 
+        if options.dry_run {
+            return Ok(BuildReport {
+                pages: self.index.pages.len(),
+                assets: self.index.static_files.len(),
+                islands: all_islands.len(),
+                out,
+            });
+        }
+
         if options.clean && out.exists() {
             std::fs::remove_dir_all(&out)
                 .map_err(|err| SiteError::Io(format!("cannot clean out: {err}")))?;
@@ -939,6 +948,10 @@ pub struct BuildOptions {
 
     /// Whether to clean the output directory before writing.
     pub clean: bool,
+
+    /// When `true`, no files are written and the build report is returned as
+    /// if the build had succeeded.
+    pub dry_run: bool,
 }
 
 impl Default for BuildOptions {
@@ -946,6 +959,7 @@ impl Default for BuildOptions {
         Self {
             out: None,
             clean: true,
+            dry_run: false,
         }
     }
 }

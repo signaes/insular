@@ -3,6 +3,20 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use serde::Serialize;
+
+use crate::output::Output;
+
+/// Structured output for `insular new`.
+#[derive(Serialize)]
+struct NewResult {
+    /// Always `true` for a successful creation.
+    ok: bool,
+
+    /// Absolute or relative path to the created site.
+    dir: String,
+}
+
 const INSULAR_JSON: &str = r#"{
   "site": { "title": "New Insular Site" },
   "layout": "base",
@@ -40,18 +54,25 @@ const GITIGNORE: &str = "dist/\n";
 const README_MD: &str = "# New Insular Site\n\n- Build: `insular build`\n- Check: `insular check`\n- Dev server: `insular dev`\n";
 
 /// Run `insular new <dir>`.
-pub fn run(dir: &Path) -> ExitCode {
+pub fn run(dir: &Path, out: Output) -> ExitCode {
     if dir.exists() {
-        eprintln!("error: directory `{}` already exists", dir.display());
+        out.error(&format!("directory `{}` already exists", dir.display()));
         return ExitCode::FAILURE;
     }
 
     if let Err(err) = create_scaffold(dir) {
-        eprintln!("error: cannot create site: {err}");
+        out.error(&format!("cannot create site: {err}"));
         return ExitCode::FAILURE;
     }
 
-    println!("Created new Insular site in `{}`", dir.display());
+    let dir_string = dir.display().to_string();
+    out.print(
+        &format!("Created new Insular site in `{}`", dir.display()),
+        &NewResult {
+            ok: true,
+            dir: dir_string,
+        },
+    );
     ExitCode::SUCCESS
 }
 

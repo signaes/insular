@@ -7,7 +7,7 @@
 
 #![deny(missing_docs)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -19,18 +19,25 @@ mod clone;
 #[cfg(feature = "server")]
 mod dev;
 mod diagnostic;
+mod dir;
 #[cfg(feature = "server")]
 mod gallery;
 mod generate;
 mod lock;
 mod new;
+mod output;
 mod package;
+mod status;
 mod test_cmd;
 
 /// The `insular` static-site generator.
 #[derive(Parser)]
 #[command(name = "insular", version, about = "HTML components and static sites")]
 struct Cli {
+    /// Emit machine-readable JSON output instead of human-readable text.
+    #[arg(long, global = true)]
+    json: bool,
+
     #[command(subcommand)]
     command: Command,
 }
@@ -57,12 +64,16 @@ enum Command {
 
     /// Run snapshot tests for components.
     Test {
-        /// Directory containing components. Defaults to ./components or the current directory.
+        /// Directory containing components. Defaults to ./components.
         components_dir: Option<PathBuf>,
 
         /// Update snapshots to match current output.
         #[arg(short, long)]
         update: bool,
+
+        /// Fail if any snapshot is missing.
+        #[arg(long)]
+        verify: bool,
     },
 
     /// Build a static site.
@@ -77,6 +88,16 @@ enum Command {
         /// Do not clean the output directory before writing.
         #[arg(long)]
         no_clean: bool,
+
+        /// Describe the build without writing any files.
+        #[arg(long)]
+        dry_run: bool,
+    },
+
+    /// Report project status: components, aliases, themes, lock, snapshots.
+    Status {
+        /// Directory to report on. Defaults to the current directory.
+        dir: Option<PathBuf>,
     },
 
     /// Build, serve, and watch for changes.
@@ -97,7 +118,7 @@ enum Command {
     /// Serve a component gallery.
     #[cfg(feature = "server")]
     Gallery {
-        /// Directory containing components. Defaults to ./components or the current directory.
+        /// Directory containing components. Defaults to ./components.
         components_dir: Option<PathBuf>,
 
         /// Port to listen on.
@@ -120,6 +141,10 @@ enum ComponentCommand {
         /// Directory to install the component into. Defaults to ./components.
         #[arg(short, long)]
         dir: Option<PathBuf>,
+
+        /// Describe the installation without writing any files.
+        #[arg(long)]
+        dry_run: bool,
     },
 
     /// Package the current version of a component for distribution.
@@ -131,6 +156,10 @@ enum ComponentCommand {
         /// If no value is given, prompts for the new version.
         #[arg(long, value_name = "VERSION")]
         bump: Option<Option<String>>,
+
+        /// Describe the package without writing any files.
+        #[arg(long)]
+        dry_run: bool,
     },
 
     /// Generate a new component scaffold.
@@ -138,7 +167,7 @@ enum ComponentCommand {
         /// Name of the component. Used as the tag stem and file names.
         name: String,
 
-        /// Directory to create the component in. Defaults to ./components or the current directory.
+        /// Directory to create the component in. Defaults to ./components.
         #[arg(short, long)]
         dir: Option<PathBuf>,
 
@@ -161,6 +190,10 @@ enum ComponentCommand {
         /// Create a TypeScript file instead of JavaScript.
         #[arg(long)]
         ts: bool,
+
+        /// Describe the scaffold without writing any files.
+        #[arg(long)]
+        dry_run: bool,
     },
 
     /// Clone a versioned component into an editable local fork.
@@ -171,18 +204,34 @@ enum ComponentCommand {
         /// Directory to clone the component into. Defaults to ./components.
         #[arg(short, long)]
         dir: Option<PathBuf>,
+
+        /// Describe the clone without writing any files.
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    let output = output::Output::from_json_flag(cli.json);
 
     match cli.command {
-        Command::New { dir } => new::run(&dir),
+        Command::New { dir } => new::run(&dir, output),
         Command::Component { subcommand } => match subcommand {
-            ComponentCommand::Add { source, dir } => add::run(&source, dir.as_deref()),
-            ComponentCommand::Package { dir, bump } => {
-                package::run(&package::resolve_component_dir(dir.as_deref()), bump)
+            ComponentCommand::Add {
+                source,
+                dir,
+                dry_run,
+            } => match dir::resolve_components_dir(dir.as_deref(), true, Path::new(".")) {
+                Ok(components_dir) => add::run(&source, &components_dir, dry_run, output),
+                Err(err) => {
+                    output.error(&err);
+                    ExitCode::FAILURE
+                }
+            },
+            ComponentCommand::Package { dir, bump, dry_run } => {
+                let component_dir = dir::resolve_site_dir(dir.as_deref(), Path::new("."));
+                package::run(&component_dir, bump, dry_run, output)
             }
             ComponentCommand::Generate {
                 name,
@@ -192,49 +241,82 @@ fn main() -> ExitCode {
                 no_css,
                 island,
                 ts,
-            } => generate::run(&name, dir.as_deref(), flat, no_js, no_css, island, ts),
-            ComponentCommand::Clone { source, dir } => clone::run(&source, dir.as_deref()),
+                dry_run,
+            } => match dir::resolve_components_dir(dir.as_deref(), true, Path::new(".")) {
+                Ok(components_dir) => generate::run(
+                    &name,
+                    &components_dir,
+                    generate::GenerateOptions {
+                        flat,
+                        no_js,
+                        no_css,
+                        island,
+                        ts,
+                        dry_run,
+                    },
+                    output,
+                ),
+                Err(err) => {
+                    output.error(&err);
+                    ExitCode::FAILURE
+                }
+            },
+            ComponentCommand::Clone {
+                source,
+                dir,
+                dry_run,
+            } => match dir::resolve_components_dir(dir.as_deref(), true, Path::new(".")) {
+                Ok(components_dir) => clone::run(&source, &components_dir, dry_run, output),
+                Err(err) => {
+                    output.error(&err);
+                    ExitCode::FAILURE
+                }
+            },
         },
         Command::Check { dir } => {
-            let dir = dir.unwrap_or_else(|| PathBuf::from("."));
-            check::run(&dir)
+            let dir = dir::resolve_site_dir(dir.as_deref(), Path::new("."));
+            check::run(&dir, output)
         }
         Command::Test {
             components_dir,
             update,
+            verify,
+        } => match dir::resolve_components_dir(components_dir.as_deref(), false, Path::new(".")) {
+            Ok(dir) => test_cmd::run(&dir, update, verify, output),
+            Err(err) => {
+                output.error(&err);
+                ExitCode::FAILURE
+            }
+        },
+        Command::Build {
+            dir,
+            out,
+            no_clean,
+            dry_run,
         } => {
-            let dir = components_dir.unwrap_or_else(|| {
-                if PathBuf::from("components").is_dir() {
-                    PathBuf::from("components")
-                } else {
-                    PathBuf::from(".")
-                }
-            });
-            test_cmd::run(&dir, update)
+            let dir = dir::resolve_site_dir(dir.as_deref(), Path::new("."));
+            build_cmd::run(&dir, out, !no_clean, dry_run, output)
         }
-        Command::Build { dir, out, no_clean } => {
-            let dir = dir.unwrap_or_else(|| PathBuf::from("."));
-            build_cmd::run(&dir, out, !no_clean)
+        Command::Status { dir } => {
+            let dir = dir::resolve_site_dir(dir.as_deref(), Path::new("."));
+            status::run(&dir, output)
         }
         #[cfg(feature = "server")]
         Command::Dev { dir, port, open } => {
-            let dir = dir.unwrap_or_else(|| PathBuf::from("."));
-            dev::run(&dir, port, open)
+            let dir = dir::resolve_site_dir(dir.as_deref(), Path::new("."));
+            dev::run(&dir, port, open, output)
         }
         #[cfg(feature = "server")]
         Command::Gallery {
             components_dir,
             port,
             open,
-        } => {
-            let dir = components_dir.unwrap_or_else(|| {
-                if PathBuf::from("components").is_dir() {
-                    PathBuf::from("components")
-                } else {
-                    PathBuf::from(".")
-                }
-            });
-            gallery::run(&dir, port, open)
-        }
+        } => match dir::resolve_components_dir(components_dir.as_deref(), false, Path::new(".")) {
+            Ok(dir) => gallery::run(&dir, port, open, output),
+            Err(err) => {
+                output.error(&err);
+                ExitCode::FAILURE
+            }
+        },
     }
 }

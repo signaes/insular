@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use crate::output::Output;
+
 use axum::{
     Extension, Router,
     body::Body,
@@ -34,18 +36,18 @@ enum DevEvent {
 }
 
 /// Run `insular dev`.
-pub fn run(dir: &Path, port: u16, open: bool) -> ExitCode {
+pub fn run(dir: &Path, port: u16, open: bool, output: Output) -> ExitCode {
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(err) => {
-            eprintln!("error: cannot start async runtime: {err}");
+            output.error(&format!("cannot start async runtime: {err}"));
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(run_async(dir, port, open))
+    runtime.block_on(run_async(dir, port, open, output))
 }
 
-async fn run_async(dir: &Path, port: u16, open: bool) -> ExitCode {
+async fn run_async(dir: &Path, port: u16, open: bool, output: Output) -> ExitCode {
     let out = dir.join("dist");
     let state = Arc::new(RwLock::new(DevState {
         dir: dir.to_path_buf(),
@@ -55,8 +57,8 @@ async fn run_async(dir: &Path, port: u16, open: bool) -> ExitCode {
 
     let (event_tx, _event_rx) = broadcast::channel::<DevEvent>(16);
 
-    if let Err(err) = initial_build(&state).await {
-        eprintln!("error: {err}");
+    if let Err(err) = initial_build(&state, output).await {
+        output.error(&err);
         return ExitCode::FAILURE;
     }
 
@@ -83,7 +85,7 @@ async fn run_async(dir: &Path, port: u16, open: bool) -> ExitCode {
     };
 
     let url = format!("http://127.0.0.1:{port}/");
-    println!("Serving on {url}");
+    output.print_text(&format!("Serving on {url}"));
 
     if open {
         let _ = open_browser(&url);
@@ -91,14 +93,14 @@ async fn run_async(dir: &Path, port: u16, open: bool) -> ExitCode {
 
     let server = axum::serve(listener, app);
     if let Err(err) = server.await {
-        eprintln!("error: server failed: {err}");
+        output.error(&format!("server failed: {err}"));
         return ExitCode::FAILURE;
     }
 
     ExitCode::SUCCESS
 }
 
-async fn initial_build(state: &Arc<RwLock<DevState>>) -> Result<(), String> {
+async fn initial_build(state: &Arc<RwLock<DevState>>, output: Output) -> Result<(), String> {
     let (dir, out) = {
         let s = state.read().await;
         (s.dir.clone(), s.out.clone())
@@ -106,13 +108,13 @@ async fn initial_build(state: &Arc<RwLock<DevState>>) -> Result<(), String> {
 
     match build(&dir, &out).await {
         Ok(report) => {
-            println!(
+            output.print_text(&format!(
                 "Built {} page(s), {} asset(s), {} island(s) → {}",
                 report.pages,
                 report.assets,
                 report.islands,
                 report.out.display()
-            );
+            ));
             Ok(())
         }
         Err(err) => {
@@ -128,6 +130,7 @@ async fn build(dir: &Path, out: &Path) -> Result<insular::BuildReport, String> {
     let options = BuildOptions {
         out: Some(out.strip_prefix(dir).unwrap_or(out).to_path_buf()),
         clean: true,
+        dry_run: false,
     };
 
     site.build(&options).map_err(|err| match err {

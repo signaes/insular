@@ -811,6 +811,8 @@ dependencies = [
  "insular",
  "insular-core",
  "notify",
+ "serde",
+ "serde_json",
  "sha2",
  "tokio",
  "tokio-stream",

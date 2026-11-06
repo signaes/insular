@@ -8,39 +8,89 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::lock::LockFile;
+use crate::output::Output;
+
+/// Structured output for `insular component add`.
+#[derive(Serialize)]
+struct AddResult {
+    ok: bool,
+    name: String,
+    version: String,
+    source: String,
+    written: usize,
+    skipped: usize,
+    dependencies: Vec<AddDependency>,
+}
+
+#[derive(Serialize)]
+struct AddDependency {
+    name: String,
+    version: String,
+    source: String,
+}
 
 /// Run `insular component add <url-or-path> [--dir <components-dir>]`.
-pub fn run(source: &str, components_dir: Option<&Path>) -> ExitCode {
-    let components_dir = components_dir.unwrap_or_else(|| Path::new("components"));
-
-    if let Err(err) = add_component(source, components_dir) {
-        eprintln!("error: {err}");
+pub fn run(source: &str, components_dir: &Path, dry_run: bool, out: Output) -> ExitCode {
+    if let Err(err) = add_component(source, components_dir, dry_run, out) {
+        out.error(&err);
         return ExitCode::FAILURE;
     }
 
     ExitCode::SUCCESS
 }
 
-fn add_component(source: &str, components_dir: &Path) -> Result<(), String> {
+fn add_component(
+    source: &str,
+    components_dir: &Path,
+    dry_run: bool,
+    out: Output,
+) -> Result<(), String> {
     let lock_path = LockFile::path_in(components_dir);
     let mut lock = LockFile::load(&lock_path)?;
     let mut ctx = Context::new(components_dir);
 
-    let resolution = install(source, None, &mut lock, &mut ctx)?;
+    let resolution = install(source, None, &mut lock, &mut ctx, dry_run)?;
 
-    lock.save(&lock_path)?;
+    if !dry_run {
+        lock.save(&lock_path)?;
+    }
 
-    println!(
-        "Added `{name}` version `{version}` from `{source}`",
-        name = resolution.name,
-        version = resolution.version,
-        source = resolution.source
+    let verb = if dry_run { "Would add" } else { "Added" };
+    out.print(
+        &format!(
+            "{verb} `{name}` version `{version}` from `{source}`",
+            name = resolution.name,
+            version = resolution.version,
+            source = resolution.source
+        ),
+        &to_add_result(&resolution),
     );
-    print_tree(&resolution, "");
+    print_tree(&resolution, "", out);
     Ok(())
+}
+
+fn to_add_result(resolution: &Resolution) -> AddResult {
+    AddResult {
+        ok: true,
+        name: resolution.name.clone(),
+        version: resolution.version.clone(),
+        source: resolution.source.clone(),
+        written: resolution.written,
+        skipped: resolution.skipped,
+        dependencies: resolution
+            .dependencies
+            .iter()
+            .map(|d| AddDependency {
+                name: d.name.clone(),
+                version: d.version.clone(),
+                source: d.source.clone(),
+            })
+            .collect(),
+    }
 }
 
 struct Context<'a> {
@@ -73,6 +123,7 @@ fn install(
     parent: Option<&str>,
     lock: &mut LockFile,
     ctx: &mut Context,
+    dry_run: bool,
 ) -> Result<Resolution, String> {
     let source = Source::parse(source)?;
 
@@ -112,20 +163,14 @@ fn install(
 
     let component_dir = ctx.components_dir.join(&name);
     let version_dir = component_dir.join("dist").join(format!("v{version}"));
-    std::fs::create_dir_all(&version_dir)
-        .map_err(|err| format!("cannot create `{}`: {err}", version_dir.display()))?;
+
+    if !dry_run {
+        std::fs::create_dir_all(&version_dir)
+            .map_err(|err| format!("cannot create `{}`: {err}", version_dir.display()))?;
+    }
 
     let (mut written, mut skipped) = (0, 0);
     for (file_name, expected_hash) in &files {
-        let remote_content = source.fetch_file(&version, file_name)?;
-        let actual_hash = sha256_hex(&remote_content);
-
-        if actual_hash != *expected_hash {
-            return Err(format!(
-                "hash mismatch for `{file_name}`: expected {expected_hash}, got {actual_hash}"
-            ));
-        }
-
         let local_path = version_dir.join(file_name);
         if local_path.is_file() {
             let local_content = std::fs::read(&local_path)
@@ -136,6 +181,20 @@ fn install(
             }
             return Err(format!(
                 "version `{version}` of `{name}` already exists locally with a different hash"
+            ));
+        }
+
+        if dry_run {
+            written += 1;
+            continue;
+        }
+
+        let remote_content = source.fetch_file(&version, file_name)?;
+        let actual_hash = sha256_hex(&remote_content);
+
+        if actual_hash != *expected_hash {
+            return Err(format!(
+                "hash mismatch for `{file_name}`: expected {expected_hash}, got {actual_hash}"
             ));
         }
 
@@ -156,8 +215,6 @@ fn install(
         "{{\"name\":{name:?},\"version\":{version:?}{deps}}}",
         deps = dependencies_json(&dependencies)
     );
-    std::fs::write(&root_manifest_path, root_manifest)
-        .map_err(|err| format!("cannot write `{}`: {err}", root_manifest_path.display()))?;
 
     let version_manifest = VersionManifest {
         name: name.clone(),
@@ -167,15 +224,20 @@ fn install(
         dependencies: dependencies.clone(),
     };
     let version_manifest_path = version_dir.join("manifest.json");
-    std::fs::write(
-        &version_manifest_path,
-        version_manifest.to_json().into_bytes(),
-    )
-    .map_err(|err| format!("cannot write `{}`: {err}", version_manifest_path.display()))?;
+
+    if !dry_run {
+        std::fs::write(&root_manifest_path, root_manifest)
+            .map_err(|err| format!("cannot write `{}`: {err}", root_manifest_path.display()))?;
+        std::fs::write(
+            &version_manifest_path,
+            version_manifest.to_json().into_bytes(),
+        )
+        .map_err(|err| format!("cannot write `{}`: {err}", version_manifest_path.display()))?;
+    }
 
     let mut dep_resolutions = Vec::new();
     for dep_url in &dependencies {
-        let dep = install(dep_url, Some(&key), lock, ctx)?;
+        let dep = install(dep_url, Some(&key), lock, ctx, dry_run)?;
         dep_resolutions.push(dep);
     }
 
@@ -264,7 +326,7 @@ fn add_dependent(lock: &mut LockFile, key: &str, parent_key: &str) {
     }
 }
 
-fn print_tree(resolution: &Resolution, prefix: &str) {
+fn print_tree(resolution: &Resolution, prefix: &str, out: Output) {
     let status = if resolution.already_installed {
         " (already installed)"
     } else if resolution.written == 0 && resolution.skipped > 0 {
@@ -273,14 +335,14 @@ fn print_tree(resolution: &Resolution, prefix: &str) {
         ""
     };
 
-    println!(
+    out.print_text(&format!(
         "{prefix}→ {}{status}",
         LockFile::key(&resolution.name, &resolution.version)
-    );
+    ));
 
     let new_prefix = format!("{prefix}  ");
     for dep in &resolution.dependencies {
-        print_tree(dep, &new_prefix);
+        print_tree(dep, &new_prefix, out);
     }
 }
 
@@ -715,7 +777,13 @@ mod tests {
         );
         write_file(&source_dir, "dist/v1.0.0/button.html", "");
 
-        add_component(&source_dir.to_string_lossy(), &components_dir).unwrap();
+        add_component(
+            &source_dir.to_string_lossy(),
+            &components_dir,
+            false,
+            Output::Text,
+        )
+        .unwrap();
 
         assert!(components_dir.join("button/manifest.json").is_file());
         assert!(
@@ -756,8 +824,20 @@ mod tests {
         );
         write_file(&source_dir, "dist/v1.0.0/button.html", "");
 
-        add_component(&source_dir.to_string_lossy(), &components_dir).unwrap();
-        add_component(&source_dir.to_string_lossy(), &components_dir).unwrap();
+        add_component(
+            &source_dir.to_string_lossy(),
+            &components_dir,
+            false,
+            Output::Text,
+        )
+        .unwrap();
+        add_component(
+            &source_dir.to_string_lossy(),
+            &components_dir,
+            false,
+            Output::Text,
+        )
+        .unwrap();
 
         assert!(
             components_dir
@@ -790,7 +870,13 @@ mod tests {
         );
         write_file(&source_dir, "dist/v1.0.0/button.html", "");
 
-        let err = add_component(&source_dir.to_string_lossy(), &components_dir).unwrap_err();
+        let err = add_component(
+            &source_dir.to_string_lossy(),
+            &components_dir,
+            false,
+            Output::Text,
+        )
+        .unwrap_err();
         assert!(err.contains("hash mismatch"));
     }
 
@@ -825,7 +911,13 @@ mod tests {
         );
         write_file(&source_dir, "dist/v1.0.0/button.html", "");
 
-        let err = add_component(&source_dir.to_string_lossy(), &components_dir).unwrap_err();
+        let err = add_component(
+            &source_dir.to_string_lossy(),
+            &components_dir,
+            false,
+            Output::Text,
+        )
+        .unwrap_err();
         assert!(err.contains("already exists locally"));
     }
 
@@ -880,7 +972,13 @@ mod tests {
             "<button></button>",
         );
 
-        add_component(&registry.join("button").to_string_lossy(), &components_dir).unwrap();
+        add_component(
+            &registry.join("button").to_string_lossy(),
+            &components_dir,
+            false,
+            Output::Text,
+        )
+        .unwrap();
 
         assert!(
             components_dir
@@ -941,7 +1039,7 @@ mod tests {
         );
         write_file(&registry, "b/dist/v1.0.0/b.html", "b");
 
-        let err = add_component(&a_url, &components_dir).unwrap_err();
+        let err = add_component(&a_url, &components_dir, false, Output::Text).unwrap_err();
         assert!(err.contains("circular dependency"));
     }
 }

@@ -8,79 +8,156 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use insular::site::test_runner::{Created, Failure, SnapshotOutcome};
+use insular::site::test_runner::{Created, Failure, RunOptions, RunResult, SnapshotOutcome};
+use serde::Serialize;
+
+use crate::output::Output;
+
+/// Structured output for `insular test`.
+#[derive(Serialize)]
+struct TestResult {
+    ok: bool,
+    created: Vec<TestCreated>,
+    failures: Vec<TestFailure>,
+}
+
+#[derive(Serialize)]
+struct TestCreated {
+    component: String,
+    fixture: String,
+    kind: String,
+    path: String,
+}
+
+#[derive(Serialize)]
+struct TestFailure {
+    component: String,
+    fixture: String,
+    kind: String,
+    path: String,
+    outcome: String,
+    message: String,
+}
 
 /// Run `insular test` against a components directory.
-pub fn run(dir: &Path, update: bool) -> ExitCode {
-    let result = match insular::site::test_runner::run(dir, update) {
+pub fn run(dir: &Path, update: bool, verify: bool, out: Output) -> ExitCode {
+    let options = RunOptions { update, verify };
+    let result = match insular::site::test_runner::run_with_options(dir, &options) {
         Ok(result) => result,
         Err(err) => {
-            eprintln!("error: {err}");
+            out.error(&err);
             return ExitCode::FAILURE;
         }
     };
 
     for created in &result.created {
-        print_created(created);
+        print_created(created, out);
     }
 
     if result.failures.is_empty() {
-        if result.created.is_empty() {
-            println!("All snapshots matched.");
-        } else {
-            let count = result.created.len();
-            println!(
-                "All snapshots matched. Created {count} snapshot{}.",
-                plural(count)
-            );
-        }
+        let count = result.created.len();
+        out.print(
+            &if count == 0 {
+                "All snapshots matched.".to_string()
+            } else {
+                format!(
+                    "All snapshots matched. Created {count} snapshot{}.",
+                    plural(count)
+                )
+            },
+            &to_test_result(&result),
+        );
         return ExitCode::SUCCESS;
     }
 
     for failure in &result.failures {
-        print_failure(failure);
+        print_failure(failure, out);
     }
 
     let count = result.failures.len();
-    eprintln!("\nerror: {count} snapshot failure{}", plural(count));
+    out.error(&format!("{count} snapshot failure{}", plural(count)));
+    out.print("", &to_test_result(&result));
     ExitCode::FAILURE
 }
 
-fn print_created(created: &Created) {
-    let path = created.snapshot_path.display();
-    println!(
-        "created snapshot for {} / {} ({}): {}",
-        created.component, created.fixture, created.kind, path
-    );
+fn to_test_result(result: &RunResult) -> TestResult {
+    TestResult {
+        ok: result.failures.is_empty(),
+        created: result
+            .created
+            .iter()
+            .map(|c| TestCreated {
+                component: c.component.clone(),
+                fixture: c.fixture.clone(),
+                kind: c.kind.to_string(),
+                path: c.snapshot_path.display().to_string(),
+            })
+            .collect(),
+        failures: result
+            .failures
+            .iter()
+            .map(|f| TestFailure {
+                component: f.component.clone(),
+                fixture: f.fixture.clone(),
+                kind: f.kind.to_string(),
+                path: f.snapshot_path.display().to_string(),
+                outcome: outcome_name(&f.outcome).to_string(),
+                message: f.message.clone(),
+            })
+            .collect(),
+    }
 }
 
-fn print_failure(failure: &Failure) {
+fn outcome_name(outcome: &SnapshotOutcome) -> &'static str {
+    match outcome {
+        SnapshotOutcome::Match => "match",
+        SnapshotOutcome::Missing => "missing",
+        SnapshotOutcome::Mismatch { .. } => "mismatch",
+        SnapshotOutcome::Error => "error",
+    }
+}
+
+fn print_created(created: &Created, out: Output) {
+    let path = created.snapshot_path.display();
+    out.print_text(&format!(
+        "created snapshot for {} / {} ({}): {}",
+        created.component, created.fixture, created.kind, path
+    ));
+}
+
+fn print_failure(failure: &Failure, out: Output) {
     let path = failure.snapshot_path.display();
     match &failure.outcome {
         SnapshotOutcome::Match => {}
         SnapshotOutcome::Missing => {
-            eprintln!(
-                "error: missing snapshot for {} / {} ({}): {}",
-                failure.component, failure.fixture, failure.kind, path
-            );
-            eprintln!("   | run with --update to create it");
+            if matches!(out, Output::Text) {
+                eprintln!(
+                    "error: missing snapshot for {} / {} ({}): {}",
+                    failure.component, failure.fixture, failure.kind, path
+                );
+                eprintln!("   | run with --update to create it");
+            }
         }
         SnapshotOutcome::Mismatch { expected, actual } => {
-            eprintln!(
-                "error: snapshot mismatch for {} / {} ({}): {}",
-                failure.component, failure.fixture, failure.kind, path
-            );
-            eprintln!("   |");
-            for line in diff_lines(expected, actual) {
-                eprintln!("   | {line}");
+            if matches!(out, Output::Text) {
+                eprintln!(
+                    "error: snapshot mismatch for {} / {} ({}): {}",
+                    failure.component, failure.fixture, failure.kind, path
+                );
+                eprintln!("   |");
+                for line in diff_lines(expected, actual) {
+                    eprintln!("   | {line}");
+                }
+                eprintln!("   |");
             }
-            eprintln!("   |");
         }
         SnapshotOutcome::Error => {
-            eprintln!(
-                "error: {} / {} ({}): {}",
-                failure.component, failure.fixture, failure.kind, failure.message
-            );
+            if matches!(out, Output::Text) {
+                eprintln!(
+                    "error: {} / {} ({}): {}",
+                    failure.component, failure.fixture, failure.kind, failure.message
+                );
+            }
         }
     }
 }

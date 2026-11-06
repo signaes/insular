@@ -116,6 +116,16 @@ pub struct RunResult {
     pub failures: Vec<Failure>,
 }
 
+/// Options controlling how snapshot tests are run.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct RunOptions {
+    /// Overwrite stale snapshots with the current output.
+    pub update: bool,
+
+    /// Fail on missing snapshots instead of creating them.
+    pub verify: bool,
+}
+
 /// Internal status returned by `check_snapshot`.
 enum SnapshotStatus {
     /// Snapshot already existed and matched the actual output.
@@ -131,6 +141,9 @@ enum SnapshotStatus {
         /// Actual content produced by the render path.
         actual: String,
     },
+
+    /// Snapshot is missing and was not written.
+    Missing,
 }
 
 /// Run snapshot tests for every component under `root`.
@@ -138,31 +151,52 @@ enum SnapshotStatus {
 /// Missing snapshots are created from the current output and reported in
 /// `created`. When `update` is `true`, stale snapshots are also overwritten.
 pub fn run(root: &Path, update: bool) -> Result<RunResult, String> {
+    run_with_options(
+        root,
+        &RunOptions {
+            update,
+            verify: false,
+        },
+    )
+}
+
+/// Run snapshot tests with explicit options.
+///
+/// When `verify` is `true`, missing snapshots are reported as failures instead
+/// of being written.
+pub fn run_with_options(root: &Path, options: &RunOptions) -> Result<RunResult, String> {
     let mut result = RunResult {
         created: Vec::new(),
         failures: Vec::new(),
     };
+    let write_missing = !options.verify;
 
     for entry in super::components::discover(root) {
         let fixtures = discover_fixtures(root, &entry)?;
-        for fixture in fixtures {
-            let template = match Template::parse_file(&entry.html_path) {
-                Ok(t) => t,
-                Err(err) => {
-                    return Err(format!(
-                        "cannot parse {}: {}",
-                        entry.html_path.display(),
-                        err.diagnostics
-                            .into_iter()
-                            .map(|d| d.message)
-                            .collect::<Vec<_>>()
-                            .join("; ")
-                    ));
-                }
-            };
 
+        let template = match Template::parse_file(&entry.html_path) {
+            Ok(t) => t,
+            Err(err) => {
+                return Err(format!(
+                    "cannot parse {}: {}",
+                    entry.html_path.display(),
+                    err.diagnostics
+                        .into_iter()
+                        .map(|d| d.message)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                ));
+            }
+        };
+
+        for fixture in fixtures {
             let rendered_html = template.render(&fixture.props, &fixture.slots);
-            match check_snapshot(&fixture.html_snapshot_path, &rendered_html, update) {
+            match check_snapshot(
+                &fixture.html_snapshot_path,
+                &rendered_html,
+                options.update,
+                write_missing,
+            ) {
                 SnapshotStatus::Matched => {}
                 SnapshotStatus::Created => result.created.push(Created {
                     component: entry.name.clone(),
@@ -170,6 +204,11 @@ pub fn run(root: &Path, update: bool) -> Result<RunResult, String> {
                     kind: "html",
                     snapshot_path: fixture.html_snapshot_path.clone(),
                 }),
+                SnapshotStatus::Missing => {
+                    result
+                        .failures
+                        .push(missing_failure(&entry, &fixture, "html"));
+                }
                 SnapshotStatus::Mismatch { expected, actual } => {
                     result.failures.push(Failure {
                         component: entry.name.clone(),
@@ -188,7 +227,12 @@ pub fn run(root: &Path, update: bool) -> Result<RunResult, String> {
             // JS view snapshots are generated only when the fixture opts in.
             if fixture.js {
                 match super::js_view_codegen::generate_view(template.analyzed()) {
-                    Ok(js) => match check_snapshot(&fixture.js_snapshot_path, &js, update) {
+                    Ok(js) => match check_snapshot(
+                        &fixture.js_snapshot_path,
+                        &js,
+                        options.update,
+                        write_missing,
+                    ) {
                         SnapshotStatus::Matched => {}
                         SnapshotStatus::Created => result.created.push(Created {
                             component: entry.name.clone(),
@@ -196,6 +240,11 @@ pub fn run(root: &Path, update: bool) -> Result<RunResult, String> {
                             kind: "js",
                             snapshot_path: fixture.js_snapshot_path.clone(),
                         }),
+                        SnapshotStatus::Missing => {
+                            result
+                                .failures
+                                .push(missing_failure(&entry, &fixture, "js"));
+                        }
                         SnapshotStatus::Mismatch { expected, actual } => {
                             result.failures.push(Failure {
                                 component: entry.name.clone(),
@@ -232,7 +281,12 @@ pub fn run(root: &Path, update: bool) -> Result<RunResult, String> {
             let salt_usage = super::salt_assets::collect_usage(&rendered_html);
             if !salt_usage.is_empty() {
                 let bundle = super::salt_assets::generate_bundle(&salt_usage);
-                match check_snapshot(&fixture.salt_snapshot_path, &bundle, update) {
+                match check_snapshot(
+                    &fixture.salt_snapshot_path,
+                    &bundle,
+                    options.update,
+                    write_missing,
+                ) {
                     SnapshotStatus::Matched => {}
                     SnapshotStatus::Created => result.created.push(Created {
                         component: entry.name.clone(),
@@ -240,6 +294,11 @@ pub fn run(root: &Path, update: bool) -> Result<RunResult, String> {
                         kind: "salt",
                         snapshot_path: fixture.salt_snapshot_path.clone(),
                     }),
+                    SnapshotStatus::Missing => {
+                        result
+                            .failures
+                            .push(missing_failure(&entry, &fixture, "salt"));
+                    }
                     SnapshotStatus::Mismatch { expected, actual } => {
                         result.failures.push(Failure {
                             component: entry.name.clone(),
@@ -261,8 +320,35 @@ pub fn run(root: &Path, update: bool) -> Result<RunResult, String> {
     Ok(result)
 }
 
+fn missing_failure(
+    entry: &super::components::ComponentEntry,
+    fixture: &Fixture,
+    kind: &'static str,
+) -> Failure {
+    Failure {
+        component: entry.name.clone(),
+        fixture: fixture.name.clone(),
+        kind,
+        snapshot_path: snapshot_path_for(fixture, kind),
+        outcome: SnapshotOutcome::Missing,
+        message: format!(
+            "missing {kind} snapshot for {} / {} (run with --update to create it)",
+            entry.name, fixture.name
+        ),
+    }
+}
+
+fn snapshot_path_for(fixture: &Fixture, kind: &'static str) -> PathBuf {
+    match kind {
+        "html" => fixture.html_snapshot_path.clone(),
+        "js" => fixture.js_snapshot_path.clone(),
+        "salt" => fixture.salt_snapshot_path.clone(),
+        _ => fixture.html_snapshot_path.clone(),
+    }
+}
+
 /// Discover all fixtures for a component entry.
-fn discover_fixtures(
+pub fn discover_fixtures(
     root: &Path,
     entry: &super::components::ComponentEntry,
 ) -> Result<Vec<Fixture>, String> {
@@ -390,9 +476,9 @@ fn parse_slot_nodes(value: &Value, path: &Path) -> Result<Vec<mrk::Node>, String
 
 /// Compare `actual` against the snapshot at `path`.
 ///
-/// Missing snapshots are always created. Stale snapshots are overwritten only
-/// when `update` is `true`.
-fn check_snapshot(path: &Path, actual: &str, update: bool) -> SnapshotStatus {
+/// Missing snapshots are created when `write_missing` is `true`. Stale
+/// snapshots are overwritten only when `update` is `true`.
+fn check_snapshot(path: &Path, actual: &str, update: bool, write_missing: bool) -> SnapshotStatus {
     match std::fs::read_to_string(path) {
         Ok(expected) => {
             if expected == actual {
@@ -408,8 +494,12 @@ fn check_snapshot(path: &Path, actual: &str, update: bool) -> SnapshotStatus {
             }
         }
         Err(_) => {
-            let _ = write_snapshot(path, actual);
-            SnapshotStatus::Created
+            if write_missing {
+                let _ = write_snapshot(path, actual);
+                SnapshotStatus::Created
+            } else {
+                SnapshotStatus::Missing
+            }
         }
     }
 }
@@ -670,5 +760,59 @@ mod tests {
             fs::read_to_string(dir.join("tests/button/default.snapshot.html")).unwrap(),
             "<button>Hi</button>"
         );
+    }
+
+    #[test]
+    fn run_with_options_verify_fails_on_missing_snapshot() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>{{ label }}</button>");
+        write_file(
+            &dir.join("tests/button/default.test.json"),
+            r#"{"props":{"label":"Hi"},"js":false}"#,
+        );
+
+        let result = run_with_options(
+            &dir,
+            &RunOptions {
+                update: false,
+                verify: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(result.failures.len(), 1);
+        assert_eq!(result.failures[0].outcome, SnapshotOutcome::Missing);
+        assert!(
+            result.created.is_empty(),
+            "verify mode must not create snapshots"
+        );
+        assert!(
+            !dir.join("tests/button/default.snapshot.html").exists(),
+            "verify mode must not write snapshots"
+        );
+    }
+
+    #[test]
+    fn run_with_options_verify_succeeds_when_snapshots_exist() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>{{ label }}</button>");
+        write_file(
+            &dir.join("tests/button/default.test.json"),
+            r#"{"props":{"label":"Hi"},"js":false}"#,
+        );
+        write_file(
+            &dir.join("tests/button/default.snapshot.html"),
+            "<button>Hi</button>",
+        );
+
+        let result = run_with_options(
+            &dir,
+            &RunOptions {
+                update: false,
+                verify: true,
+            },
+        )
+        .unwrap();
+        assert!(result.failures.is_empty());
+        assert!(result.created.is_empty());
     }
 }

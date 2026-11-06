@@ -24,6 +24,7 @@ use notify::{EventKind, RecursiveMode, Watcher};
 use tokio::sync::{RwLock, broadcast};
 use tokio::time::{Duration, Instant};
 
+use crate::output::Output;
 use insular::site::{island_assets, salt_assets};
 
 /// Events broadcast to connected browsers.
@@ -86,18 +87,18 @@ struct ComponentPreview {
 use insular::site::components::ComponentEntry;
 
 /// Run `insular gallery` against a components directory.
-pub fn run(dir: &Path, port: u16, open: bool) -> ExitCode {
+pub fn run(dir: &Path, port: u16, open: bool, output: Output) -> ExitCode {
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(err) => {
-            eprintln!("error: cannot start async runtime: {err}");
+            output.error(&format!("cannot start async runtime: {err}"));
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(run_async(dir, port, open))
+    runtime.block_on(run_async(dir, port, open, output))
 }
 
-async fn run_async(dir: &Path, port: u16, open: bool) -> ExitCode {
+async fn run_async(dir: &Path, port: u16, open: bool, output: Output) -> ExitCode {
     let (event_tx, _event_rx) = broadcast::channel::<GalleryEvent>(16);
 
     let watcher_dir = dir.to_path_buf();
@@ -124,13 +125,13 @@ async fn run_async(dir: &Path, port: u16, open: bool) -> ExitCode {
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(listener) => listener,
         Err(err) => {
-            eprintln!("error: cannot bind to port {port}: {err}");
+            output.error(&format!("cannot bind to port {port}: {err}"));
             return ExitCode::FAILURE;
         }
     };
 
     let url = format!("http://127.0.0.1:{port}/");
-    println!("Gallery on {url}");
+    output.print_text(&format!("Gallery on {url}"));
 
     if open {
         let _ = crate::dev::open_browser(&url);
@@ -138,7 +139,7 @@ async fn run_async(dir: &Path, port: u16, open: bool) -> ExitCode {
 
     let server = axum::serve(listener, app);
     if let Err(err) = server.await {
-        eprintln!("error: server failed: {err}");
+        output.error(&format!("server failed: {err}"));
         return ExitCode::FAILURE;
     }
 

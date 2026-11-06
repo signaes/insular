@@ -1,22 +1,45 @@
 //! The `insular component package` command.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use crate::output::Output;
+
+/// Structured output for `insular component package`.
+#[derive(Serialize)]
+struct PackageResult {
+    ok: bool,
+    name: String,
+    version: String,
+    version_dir: String,
+    files: Vec<String>,
+}
+
 /// Run `insular component package [component-dir]`.
-pub fn run(component_dir: &Path, bump: Option<Option<String>>) -> ExitCode {
-    if let Err(err) = package_component(component_dir, bump) {
-        eprintln!("error: {err}");
+pub fn run(
+    component_dir: &Path,
+    bump: Option<Option<String>>,
+    dry_run: bool,
+    out: Output,
+) -> ExitCode {
+    if let Err(err) = package_component(component_dir, bump, dry_run, out) {
+        out.error(&err);
         return ExitCode::FAILURE;
     }
 
     ExitCode::SUCCESS
 }
 
-fn package_component(component_dir: &Path, bump: Option<Option<String>>) -> Result<(), String> {
+fn package_component(
+    component_dir: &Path,
+    bump: Option<Option<String>>,
+    dry_run: bool,
+    out: Output,
+) -> Result<(), String> {
     let manifest_path = component_dir.join("manifest.json");
     let manifest_source = std::fs::read_to_string(&manifest_path)
         .map_err(|err| format!("cannot read `{}`: {err}", manifest_path.display()))?;
@@ -24,20 +47,24 @@ fn package_component(component_dir: &Path, bump: Option<Option<String>>) -> Resu
 
     if let Some(bump_arg) = bump {
         version = resolve_bump_version(component_dir, &version, bump_arg)?;
-        let updated_manifest = format!(
-            "{{\"name\":{name:?},\"version\":{version:?}{deps}}}",
-            deps = dependencies_json(&dependencies)
-        );
-        std::fs::write(&manifest_path, updated_manifest)
-            .map_err(|err| format!("cannot write `{}`: {err}", manifest_path.display()))?;
+        if !dry_run {
+            let updated_manifest = format!(
+                "{{\"name\":{name:?},\"version\":{version:?}{deps}}}",
+                deps = dependencies_json(&dependencies)
+            );
+            std::fs::write(&manifest_path, updated_manifest)
+                .map_err(|err| format!("cannot write `{}`: {err}", manifest_path.display()))?;
+        }
     }
 
     let mut files = BTreeMap::new();
     let mut copied = 0;
 
     let version_dir = component_dir.join("dist").join(format!("v{version}"));
-    std::fs::create_dir_all(&version_dir)
-        .map_err(|err| format!("cannot create `{}`: {err}", version_dir.display()))?;
+    if !dry_run {
+        std::fs::create_dir_all(&version_dir)
+            .map_err(|err| format!("cannot create `{}`: {err}", version_dir.display()))?;
+    }
 
     let html_name = format!("{name}.html");
     let css_name = format!("{name}.css");
@@ -58,8 +85,10 @@ fn package_component(component_dir: &Path, bump: Option<Option<String>>) -> Resu
         let hash = sha256_hex(&content);
 
         let target = version_dir.join(&target_name);
-        std::fs::write(&target, &content)
-            .map_err(|err| format!("cannot write `{}`: {err}", target.display()))?;
+        if !dry_run {
+            std::fs::write(&target, &content)
+                .map_err(|err| format!("cannot write `{}`: {err}", target.display()))?;
+        }
 
         files.insert(target_name, hash);
         copied += 1;
@@ -69,7 +98,7 @@ fn package_component(component_dir: &Path, bump: Option<Option<String>>) -> Resu
     let js_source = component_dir.join(&js_name);
 
     if ts_source.is_file() {
-        if js_source.is_file() {
+        if js_source.is_file() && matches!(out, Output::Text) {
             eprintln!(
                 "warning: both `{}` and `{}` exist; using TypeScript",
                 ts_source.display(),
@@ -85,8 +114,10 @@ fn package_component(component_dir: &Path, bump: Option<Option<String>>) -> Resu
         let hash = sha256_hex(&content);
 
         let target = version_dir.join(&js_name);
-        std::fs::write(&target, &content)
-            .map_err(|err| format!("cannot write `{}`: {err}", target.display()))?;
+        if !dry_run {
+            std::fs::write(&target, &content)
+                .map_err(|err| format!("cannot write `{}`: {err}", target.display()))?;
+        }
 
         files.insert(js_name.clone(), hash);
         copied += 1;
@@ -96,8 +127,10 @@ fn package_component(component_dir: &Path, bump: Option<Option<String>>) -> Resu
         let hash = sha256_hex(&content);
 
         let target = version_dir.join(&js_name);
-        std::fs::write(&target, &content)
-            .map_err(|err| format!("cannot write `{}`: {err}", target.display()))?;
+        if !dry_run {
+            std::fs::write(&target, &content)
+                .map_err(|err| format!("cannot write `{}`: {err}", target.display()))?;
+        }
 
         files.insert(js_name.clone(), hash);
         copied += 1;
@@ -110,6 +143,7 @@ fn package_component(component_dir: &Path, bump: Option<Option<String>>) -> Resu
     }
 
     let component_hash = compute_component_hash(&files);
+    let file_names: Vec<String> = files.keys().cloned().collect();
     let version_manifest = VersionManifest {
         name: name.clone(),
         version: version.clone(),
@@ -118,17 +152,30 @@ fn package_component(component_dir: &Path, bump: Option<Option<String>>) -> Resu
         dependencies,
     };
     let version_manifest_path = version_dir.join("manifest.json");
-    std::fs::write(
-        &version_manifest_path,
-        version_manifest.to_json().into_bytes(),
-    )
-    .map_err(|err| format!("cannot write `{}`: {err}", version_manifest_path.display()))?;
+    if !dry_run {
+        std::fs::write(
+            &version_manifest_path,
+            version_manifest.to_json().into_bytes(),
+        )
+        .map_err(|err| format!("cannot write `{}`: {err}", version_manifest_path.display()))?;
+    }
 
-    println!(
-        "Packaged `{}` version `{}` into `{}`",
-        name,
-        version,
-        version_dir.display()
+    let version_dir_string = version_dir.display().to_string();
+    let verb = if dry_run { "Would package" } else { "Packaged" };
+    out.print(
+        &format!(
+            "{verb} `{}` version `{}` into `{}`",
+            name,
+            version,
+            version_dir.display()
+        ),
+        &PackageResult {
+            ok: true,
+            name: name.clone(),
+            version: version.clone(),
+            version_dir: version_dir_string,
+            files: file_names,
+        },
     );
     Ok(())
 }
@@ -304,21 +351,10 @@ impl VersionManifest {
     }
 }
 
-/// Resolve a component directory argument.
-///
-/// If the argument is a directory containing `manifest.json`, use it. If it is a
-/// path like `components/<name>`, use it. Otherwise default to the current
-/// directory.
-pub fn resolve_component_dir(input: Option<&Path>) -> PathBuf {
-    input
-        .map(Path::to_path_buf)
-        .filter(|p| p.is_dir() || p.join("manifest.json").is_file())
-        .unwrap_or_else(|| PathBuf::from("."))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -350,7 +386,7 @@ mod tests {
         write_file(&dir, "button.html", "<button>Hi</button>");
         write_file(&dir, "button.css", "button { color: red; }");
 
-        package_component(&dir, None).unwrap();
+        package_component(&dir, None, false, Output::Text).unwrap();
 
         assert!(dir.join("dist/v1.0.0/button.html").is_file());
         assert!(dir.join("dist/v1.0.0/button.css").is_file());
@@ -373,7 +409,7 @@ mod tests {
             r#"{"name":"button","version":"1.0.0"}"#,
         );
 
-        let err = package_component(&dir, None).unwrap_err();
+        let err = package_component(&dir, None, false, Output::Text).unwrap_err();
         assert!(err.contains("no files to package"));
     }
 
@@ -387,8 +423,8 @@ mod tests {
         );
         write_file(&dir, "button.html", "<button>Hi</button>");
 
-        package_component(&dir, None).unwrap();
-        package_component(&dir, Some(Some("1.1.0".to_string()))).unwrap();
+        package_component(&dir, None, false, Output::Text).unwrap();
+        package_component(&dir, Some(Some("1.1.0".to_string())), false, Output::Text).unwrap();
 
         let root_manifest = std::fs::read_to_string(dir.join("manifest.json")).unwrap();
         assert!(root_manifest.contains("\"version\":\"1.1.0\""));
@@ -406,7 +442,8 @@ mod tests {
         );
         write_file(&dir, "button.html", "<button>Hi</button>");
 
-        let err = package_component(&dir, Some(Some("1.0.0".to_string()))).unwrap_err();
+        let err = package_component(&dir, Some(Some("1.0.0".to_string())), false, Output::Text)
+            .unwrap_err();
         assert!(err.contains("same as the current version"));
     }
 
@@ -420,9 +457,10 @@ mod tests {
         );
         write_file(&dir, "button.html", "<button>Hi</button>");
 
-        package_component(&dir, None).unwrap();
-        package_component(&dir, Some(Some("1.1.0".to_string()))).unwrap();
-        let err = package_component(&dir, Some(Some("1.0.0".to_string()))).unwrap_err();
+        package_component(&dir, None, false, Output::Text).unwrap();
+        package_component(&dir, Some(Some("1.1.0".to_string())), false, Output::Text).unwrap();
+        let err = package_component(&dir, Some(Some("1.0.0".to_string())), false, Output::Text)
+            .unwrap_err();
         assert!(err.contains("already exists"));
     }
 
@@ -437,7 +475,7 @@ mod tests {
         write_file(&dir, "button.html", "<button>Hi</button>");
         write_file(&dir, "button.ts", "const x: number = 1;");
 
-        package_component(&dir, None).unwrap();
+        package_component(&dir, None, false, Output::Text).unwrap();
 
         assert!(dir.join("dist/v1.0.0/button.html").is_file());
         assert!(dir.join("dist/v1.0.0/button.js").is_file());
