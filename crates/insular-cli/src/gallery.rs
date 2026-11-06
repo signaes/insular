@@ -1238,7 +1238,7 @@ mod tests {
         );
         write_file(
             &dir.join("aliased-demo/aliased-demo.html"),
-            "<link rel=\"insular-import\" href=\"../shadcn/badge/badge.html\" alias=\"shadcn-badge\"><shadcn-badge label=\"Aliased\"></shadcn-badge>",
+            "<link rel=\"insular-import\" href=\"../shadcn/badge/badge.html\" as=\"shadcn-badge\"><shadcn-badge label=\"Aliased\"></shadcn-badge>",
         );
 
         let response = component_handler(
@@ -1269,7 +1269,7 @@ mod tests {
         );
         write_file(
             &rel.join("aliased-demo/aliased-demo.html"),
-            "<link rel=\"insular-import\" href=\"../shadcn/badge/badge.html\" alias=\"shadcn-badge\"><shadcn-badge label=\"Aliased\"></shadcn-badge>",
+            "<link rel=\"insular-import\" href=\"../shadcn/badge/badge.html\" as=\"shadcn-badge\"><shadcn-badge label=\"Aliased\"></shadcn-badge>",
         );
 
         let response = component_handler(

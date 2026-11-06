@@ -1434,12 +1434,12 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 
 | Given | When | Then |
 |---|---|---|
-| `components/about/team.html` exists | a page imports it with `<link rel="insular-import" href="../components/about/team.html" alias="about-team">` | tag `<about-team>` renders the component |
+| `components/about/team.html` exists | a page imports it with `<link rel="insular-import" href="../components/about/team.html" as="about-team">` | tag `<about-team>` renders the component |
 | `insular.json` contains `aliases: {"shadcn-button": "components/shadcn/button"}` | a page imports `<link rel="insular-import" href="shadcn-button">` | tag `<shadcn-button>` resolves to `components/shadcn/button` and renders |
 | `insular.json` contains `aliases: {"button": "components/shadcn/button"}` | `insular check` runs | error: alias key `button` collides with a standard HTML element |
-| two imports resolve to the same tag without aliases | `insular check` or `insular build` runs | error naming the duplicate tag and the conflicting imports |
+| two imports resolve to the same tag without `as` | `insular check` or `insular build` runs | error naming the duplicate tag and the conflicting imports |
 | `components/about/team.css` exists and the component is used on a page | `insular build` runs | CSS is emitted to `out/components/about/team.css` and linked as `/components/about/team.css` |
-| `components/about/team.html` and `components/home/team.html` both exist, imported as `alias="about-team"` and `alias="home-team"` | `insular build` runs | both render and their CSS files do not collide |
+| `components/about/team.html` and `components/home/team.html` both exist, imported as `as="about-team"` and `as="home-team"` | `insular build` runs | both render and their CSS files do not collide |
 | an alias key shadows an existing file path | `insular build` runs | alias wins; a warning is emitted |
 
 ---
@@ -1548,7 +1548,7 @@ Status: **done**.
 | Ticket | Work | Acceptance |
 |---|---|---|
 | [x] T11.1 | Path-preserving asset output for nested flat and directory components | §9.18 asset rows pass; no output collisions for same-named components in different directories |
-| [x] T11.2 | `alias` attribute on `<link rel="insular-import">` | §9.18 per-import alias rows pass |
+| [x] T11.2 | `as` attribute on `<link rel="insular-import">` | §9.18 per-import alias rows pass |
 | [x] T11.3 | Global `aliases` map in `insular.json` | §9.18 global alias rows pass; alias keys validated against HTML element and reserved names |
 | [x] T11.4 | Tag collision detection | Duplicate tags produce a `file:line:col` diagnostic |
 | [x] T11.5 | Update `examples/gallery` and e2e tests for nested components | Gallery renders and tests pass with nested/aliased components |

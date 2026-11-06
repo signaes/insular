@@ -8,15 +8,9 @@ An HTML component library for Rust.
 
 ## Quick start
 
-Install the CLI from this repository. The `server` feature enables the
-`dev` and `gallery` commands; without it you get `new`, `check`, `build`,
-`test`, and `component` (with `generate`, `package`, `add`, `clone`).
+Install the CLI from this repository:
 
 ```sh
-# Full CLI with dev server and component gallery
-cargo install --path crates/insular-cli --features server
-
-# Lightweight CLI without server dependencies
 cargo install --path crates/insular-cli
 ```
 
@@ -35,23 +29,34 @@ page will reload automatically.
 
 - `insular new <dir>` — scaffold a new site.
 - `insular check [dir]` — validate a site or a tree of components.
-- `insular build [dir] [--out <dir>] [--no-clean]` — build a static site.
+- `insular build [dir] [--out <dir>] [--no-clean] [--dry-run]` — build a static
+  site.
 - `insular dev [dir] [--port <port>] [--open]` — build, serve, and watch for
-  changes with live reload (requires the `server` feature).
+  changes with live reload.
 - `insular gallery [components-dir] [--port <port>] [--open]` — serve a gallery
   of standalone components with optional `.preview.json` props and named
-  variants (requires the `server` feature).
-- `insular test [components-dir] [--update]` — run snapshot tests for
+  variants.
+- `insular test [components-dir] [--update] [--verify]` — run snapshot tests for
   components, comparing rendered HTML, generated JS views, and salt bundles to
   committed `.snapshot.{html,js,salt.js}` files.
+- `insular status [dir]` — report project status: components, aliases, themes,
+  lock file, and snapshots.
+- `insular health [dir]` — run health checks: config, components, snapshots,
+  lock file, and build readiness.
 - `insular component <subcommand>` — component lifecycle commands:
   - `insular component generate <name> [--dir <dir>] [--flat] [--no-js]
-    [--no-css] [--island] [--ts]` — scaffold a new component. Use `--ts` to emit
-    a TypeScript sibling instead of JavaScript.
-  - `insular component package [component-dir]` — package a versioned component
-    for distribution.
-  - `insular component add <url-or-path> [--dir <components-dir>]` — add a
-    versioned component from a URL or local path.
+    [--no-css] [--island] [--ts] [--dry-run]` — scaffold a new component. Use
+    `--ts` to emit a TypeScript sibling instead of JavaScript.
+  - `insular component package [component-dir] [--bump [<version>]] [--dry-run]`
+    — package a versioned component for distribution.
+  - `insular component add <url-or-path> [--dir <components-dir>] [--dry-run]`
+    — add a versioned component from a URL or local path.
+  - `insular component clone <url-or-path> [--dir <components-dir>] [--dry-run]`
+    — clone a versioned component into an editable local fork.
+
+Most commands accept a global `--json` flag for machine-readable output, and
+commands that mutate files accept `--dry-run` so agents and scripts can preview
+changes before applying them.
 
 ## Site structure
 
@@ -66,8 +71,8 @@ my-site/
 ├── layouts/              # optional layout wrappers
 │   └── base.html
 ├── components/           # reusable components, imported by relative path
-│   ├── card.html
-│   └── card/             # or a directory component
+│   ├── card.html         # flat component
+│   └── card/             # directory component
 │       ├── card.html
 │       ├── card.css
 │       ├── card.js       # or card.ts, compiled to card.js at build time
@@ -101,7 +106,7 @@ optional.
 | `site` | `{}` | Injected as the `site` prop on every page. |
 | `out` | `"dist"` | Output directory, relative to the site root. |
 | `layout` | `null` | Default layout name for pages. |
-| `url_style` | `"pretty"` | `"pretty"` (`/about/`) or `"file"` (`/about.html`). |
+| `url_style` | `"pretty"` | `"pretty"` (`/about/`) or `"file" (`/about.html`). |
 | `prop_check` | `"strict"` | `"strict"` reports unknown page props; `"lenient"` does not. |
 | `theme` | `[]` | Array of CSS file paths linked into every page. |
 | `aliases` | `{}` | Global component aliases, e.g. `{"shadcn-button": "components/shadcn/button"}`. |
@@ -171,6 +176,15 @@ Directory imports work too:
 
 Imports are file-scoped and non-transitive. Only explicitly imported stems are
 components; everything else is literal HTML.
+
+Use the `as` attribute to rename the tag when two imports would otherwise
+collide, or when a nested path produces an unwieldy default tag:
+
+```html
+<link rel="insular-import" href="../components/about/team.html" as="about-team">
+
+<about-team></about-team>
+```
 
 ### Props
 
@@ -469,8 +483,9 @@ components/button/
 ```
 
 Use `insular component package` inside `components/button/` to publish a version,
-and `insular component add https://example.com/components/button` to vendor it
-into another project. Hashes are verified on every add.
+`insular component add https://example.com/components/button` to vendor it into
+another project, and `insular component clone` to fork it locally for editing.
+Hashes are verified on every add.
 
 ## Using as a Rust library
 

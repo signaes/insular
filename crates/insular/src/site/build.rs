@@ -2479,8 +2479,8 @@ mod tests {
         write_file(
             &dir,
             "pages/index.html",
-            "<link rel=\"insular-import\" href=\"../components/about/team.html\" alias=\"about-team\">\n\
-             <link rel=\"insular-import\" href=\"../components/home/team.html\" alias=\"home-team\">\n\
+            "<link rel=\"insular-import\" href=\"../components/about/team.html\" as=\"about-team\">\n\
+             <link rel=\"insular-import\" href=\"../components/home/team.html\" as=\"home-team\">\n\
              <!DOCTYPE html><html><head></head><body>
 \
              <about-team></about-team>

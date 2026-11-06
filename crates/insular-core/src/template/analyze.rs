@@ -745,17 +745,17 @@ impl<'a, 's> Analyzer<'a, 's> {
             return Ok(());
         };
 
-        let alias = el
+        let as_name = el
             .attributes
             .iter()
-            .find(|attr| attr.name == "alias")
+            .find(|attr| attr.name == "as")
             .and_then(|attr| attr.value.as_deref());
 
-        if let Some(alias) = alias {
-            if let Err(message) = validate_tag_name(alias) {
+        if let Some(as_name) = as_name {
+            if let Err(message) = validate_tag_name(as_name) {
                 self.diagnostics.push(self.diagnostic(
                     &el.span,
-                    &format!("invalid import alias `{alias}`: {message}"),
+                    &format!("invalid import name `{as_name}`: {message}"),
                 ));
                 return Ok(());
             }
@@ -769,7 +769,7 @@ impl<'a, 's> Analyzer<'a, 's> {
         };
 
         if target.is_dir() && target.join("manifest.json").is_file() {
-            return self.register_versioned_import(el, &target, alias, href, is_alias);
+            return self.register_versioned_import(el, &target, as_name, href, is_alias);
         }
 
         if target.is_dir() {
@@ -778,7 +778,7 @@ impl<'a, 's> Analyzer<'a, 's> {
                 .and_then(|s| s.to_str())
                 .unwrap_or("")
                 .to_lowercase();
-            let tag = alias.map(|a| a.to_ascii_lowercase()).unwrap_or_else(|| {
+            let tag = as_name.map(|a| a.to_ascii_lowercase()).unwrap_or_else(|| {
                 if is_alias {
                     href.to_ascii_lowercase()
                 } else {
@@ -791,14 +791,14 @@ impl<'a, 's> Analyzer<'a, 's> {
             }
         }
 
-        self.register_file_import(el, &target, alias, href, is_alias)
+        self.register_file_import(el, &target, as_name, href, is_alias)
     }
 
     fn register_versioned_import(
         &mut self,
         el: &mrk_html::Element,
         root: &Path,
-        alias: Option<&str>,
+        as_name: Option<&str>,
         href: &str,
         is_alias: bool,
     ) -> Result<(), TemplateError> {
@@ -814,7 +814,7 @@ impl<'a, 's> Analyzer<'a, 's> {
             }
         };
 
-        let tag = alias.map(|a| a.to_ascii_lowercase()).unwrap_or_else(|| {
+        let tag = as_name.map(|a| a.to_ascii_lowercase()).unwrap_or_else(|| {
             if is_alias {
                 href.to_ascii_lowercase()
             } else {
@@ -930,11 +930,11 @@ impl<'a, 's> Analyzer<'a, 's> {
         &mut self,
         el: &mrk_html::Element,
         resolved: &Path,
-        alias: Option<&str>,
+        as_name: Option<&str>,
         href: &str,
         is_alias: bool,
     ) -> Result<(), TemplateError> {
-        let tag = alias.map(|a| a.to_ascii_lowercase()).unwrap_or_else(|| {
+        let tag = as_name.map(|a| a.to_ascii_lowercase()).unwrap_or_else(|| {
             if is_alias {
                 href.to_ascii_lowercase()
             } else {
@@ -2117,13 +2117,13 @@ mod tests {
     }
 
     #[test]
-    fn import_alias_renames_tag() {
+    fn import_as_renames_tag() {
         let dir = make_temp();
         write_file(&dir, "card.html", "<article>{{ title }}</article>");
         write_file(
             &dir,
             "page.html",
-            "<link rel=\"insular-import\" href=\"./card.html\" alias=\"my-card\"><my-card title=\"Hi\"></my-card>",
+            "<link rel=\"insular-import\" href=\"./card.html\" as=\"my-card\"><my-card title=\"Hi\"></my-card>",
         );
 
         let template = analyze(
@@ -2143,13 +2143,13 @@ mod tests {
     }
 
     #[test]
-    fn import_alias_rejects_html_element_name() {
+    fn import_as_rejects_html_element_name() {
         let dir = make_temp();
         write_file(&dir, "card.html", "<span></span>");
         write_file(
             &dir,
             "page.html",
-            "<link rel=\"insular-import\" href=\"./card.html\" alias=\"button\"><button></button>",
+            "<link rel=\"insular-import\" href=\"./card.html\" as=\"button\"><button></button>",
         );
 
         let err = analyze(
@@ -2163,13 +2163,13 @@ mod tests {
     }
 
     #[test]
-    fn import_alias_rejects_reserved_name() {
+    fn import_as_rejects_reserved_name() {
         let dir = make_temp();
         write_file(&dir, "card.html", "<span></span>");
         write_file(
             &dir,
             "page.html",
-            "<link rel=\"insular-import\" href=\"./card.html\" alias=\"template\"><template></template>",
+            "<link rel=\"insular-import\" href=\"./card.html\" as=\"template\"><template></template>",
         );
 
         let err = analyze(
@@ -2189,7 +2189,7 @@ mod tests {
         write_file(
             &dir,
             "page.html",
-            "<link rel=\"insular-import\" href=\"./card.html\" alias=\"my-card\"><link rel=\"insular-import\" href=\"./card.html\" alias=\"my-card\">",
+            "<link rel=\"insular-import\" href=\"./card.html\" as=\"my-card\"><link rel=\"insular-import\" href=\"./card.html\" as=\"my-card\">",
         );
 
         let err = analyze(
@@ -2206,13 +2206,13 @@ mod tests {
     }
 
     #[test]
-    fn alias_default_tag_collision_is_an_error() {
+    fn as_default_tag_collision_is_an_error() {
         let dir = make_temp();
         write_file(&dir, "card.html", "<span></span>");
         write_file(
             &dir,
             "page.html",
-            "<link rel=\"insular-import\" href=\"./card.html\"><link rel=\"insular-import\" href=\"./card.html\" alias=\"card\">",
+            "<link rel=\"insular-import\" href=\"./card.html\"><link rel=\"insular-import\" href=\"./card.html\" as=\"card\">",
         );
 
         let err = analyze(
@@ -2225,6 +2225,53 @@ mod tests {
         assert!(text.contains("duplicate import for tag `card`"));
         assert!(text.contains("first imported at"));
         assert!(text.contains("page.html"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nested_components_with_same_stem_collide_without_as() {
+        let dir = make_temp();
+        write_file(&dir, "about/team.html", "<span>About</span>");
+        write_file(&dir, "home/team.html", "<span>Home</span>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./about/team.html\"><link rel=\"insular-import\" href=\"./home/team.html\"><team></team>",
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+
+        let text = err.to_string();
+        assert!(text.contains("duplicate import for tag `team`"));
+        assert!(text.contains("first imported at"));
+        assert!(text.contains("page.html"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nested_components_with_same_stem_resolve_with_as() {
+        let dir = make_temp();
+        write_file(&dir, "about/team.html", "<span>About</span>");
+        write_file(&dir, "home/team.html", "<span>Home</span>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./about/team.html\" as=\"about-team\"><link rel=\"insular-import\" href=\"./home/team.html\" as=\"home-team\"><about-team></about-team><home-team></home-team>",
+        );
+
+        let template = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        assert!(template.imports.contains_key("about-team"));
+        assert!(template.imports.contains_key("home-team"));
+        assert!(!template.imports.contains_key("team"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
