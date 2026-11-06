@@ -55,6 +55,13 @@ page will reload automatically.
   - `insular component clone <url-or-path> [--dir <components-dir>] [--as <name>]
     [--dry-run]` — clone a versioned component into an editable local fork.
     Use `--as` to rename the fork, including its files and manifest.
+  - `insular component update <path> [--version <version>] [--all] [--force]
+    [--yes] [--dry-run]` — update an added component to the remote default
+    version, or pin a version with `--version`. Use `--all` to update every
+    added component; `--force` overwrites a version whose local hash differs
+    from the remote.
+  - `insular component downgrade <path> --version <version> [--force] [--yes]
+    [--dry-run]` — downgrade an added component to an explicit older version.
 
 Most commands accept a global `--json` flag for machine-readable output, and
 commands that mutate files accept `--dry-run` so agents and scripts can preview
@@ -486,8 +493,10 @@ components/button/
 
 Use `insular component package` inside `components/button/` to publish a version,
 `insular component add https://example.com/components/button` to vendor it into
-another project, and `insular component clone` to fork it locally for editing.
-Hashes are verified on every add.
+another project, `insular component clone` to fork it locally for editing, and
+`insular component update button` to pull in the latest default version later.
+`insular component downgrade button --version 1.0.0` moves back to an older
+version. Hashes are verified on every add, update, and downgrade.
 
 If the vendored component's name collides with a local component, install it
 under a different local name:

@@ -60,7 +60,7 @@ fn add_component(
     let mut lock = LockFile::load(&lock_path)?;
     let mut ctx = Context::new(components_dir);
 
-    let resolution = install(source, as_name, None, &mut lock, &mut ctx, dry_run)?;
+    let resolution = install(source, as_name, None, &mut lock, &mut ctx, dry_run, false)?;
 
     if !dry_run {
         lock.save(&lock_path)?;
@@ -100,13 +100,13 @@ fn to_add_result(resolution: &Resolution) -> AddResult {
     }
 }
 
-struct Context<'a> {
+pub(crate) struct Context<'a> {
     components_dir: &'a Path,
     visited: Vec<String>,
 }
 
 impl<'a> Context<'a> {
-    fn new(components_dir: &'a Path) -> Self {
+    pub(crate) fn new(components_dir: &'a Path) -> Self {
         Self {
             components_dir,
             visited: Vec::new(),
@@ -115,23 +115,24 @@ impl<'a> Context<'a> {
 }
 
 #[derive(Debug)]
-struct Resolution {
-    name: String,
-    version: String,
-    source: String,
-    written: usize,
-    skipped: usize,
-    already_installed: bool,
-    dependencies: Vec<Resolution>,
+pub(crate) struct Resolution {
+    pub(crate) name: String,
+    pub(crate) version: String,
+    pub(crate) source: String,
+    pub(crate) written: usize,
+    pub(crate) skipped: usize,
+    pub(crate) already_installed: bool,
+    pub(crate) dependencies: Vec<Resolution>,
 }
 
-fn install(
+pub(crate) fn install(
     source: &str,
     as_name: Option<&str>,
     parent: Option<&str>,
     lock: &mut LockFile,
     ctx: &mut Context,
     dry_run: bool,
+    force: bool,
 ) -> Result<Resolution, String> {
     let source = Source::parse(source)?;
 
@@ -191,9 +192,11 @@ fn install(
                 skipped += 1;
                 continue;
             }
-            return Err(format!(
-                "version `{version}` of `{name}` already exists locally with a different hash"
-            ));
+            if !force {
+                return Err(format!(
+                    "version `{version}` of `{name}` already exists locally with a different hash"
+                ));
+            }
         }
 
         if dry_run {
@@ -249,7 +252,7 @@ fn install(
 
     let mut dep_resolutions = Vec::new();
     for dep_url in &dependencies {
-        let dep = install(dep_url, None, Some(&key), lock, ctx, dry_run)?;
+        let dep = install(dep_url, None, Some(&key), lock, ctx, dry_run, force)?;
         dep_resolutions.push(dep);
     }
 
@@ -411,6 +414,10 @@ impl Source {
         }
     }
 
+    pub(crate) fn base(&self) -> &str {
+        &self.base
+    }
+
     pub(crate) fn fetch_file(&self, version: &str, file_name: &str) -> Result<Vec<u8>, String> {
         match self.kind {
             SourceKind::Url => {
@@ -563,7 +570,7 @@ fn fetch_url(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn parse_manifest(source: &str) -> Result<(String, String, Vec<String>), String> {
+pub(crate) fn parse_manifest(source: &str) -> Result<(String, String, Vec<String>), String> {
     let value = insular_core::json::decode(source).map_err(|err| err.to_string())?;
     let insular_core::Value::Map(map) = value else {
         return Err("manifest must be a JSON object".to_string());
@@ -599,7 +606,7 @@ fn parse_manifest(source: &str) -> Result<(String, String, Vec<String>), String>
     Ok((name, version, dependencies))
 }
 
-fn parse_version_manifest(source: &str) -> Result<ResolvedManifest, String> {
+pub(crate) fn parse_version_manifest(source: &str) -> Result<ResolvedManifest, String> {
     let value = insular_core::json::decode(source).map_err(|err| err.to_string())?;
     let insular_core::Value::Map(map) = value else {
         return Err("version manifest must be a JSON object".to_string());
@@ -664,7 +671,7 @@ fn parse_version_manifest(source: &str) -> Result<ResolvedManifest, String> {
     })
 }
 
-fn compute_component_hash(files: &BTreeMap<String, String>) -> String {
+pub(crate) fn compute_component_hash(files: &BTreeMap<String, String>) -> String {
     let mut hasher = Sha256::new();
     for (name, hash) in files {
         hasher.update(name.as_bytes());
@@ -675,7 +682,7 @@ fn compute_component_hash(files: &BTreeMap<String, String>) -> String {
     format!("sha256:{}", sha256_hex(&hasher.finalize()))
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     hasher

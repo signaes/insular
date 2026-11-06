@@ -30,6 +30,7 @@ mod output;
 mod package;
 mod status;
 mod test_cmd;
+mod update;
 
 /// The `insular` static-site generator.
 #[derive(Parser)]
@@ -224,6 +225,62 @@ enum ComponentCommand {
         #[arg(long)]
         dry_run: bool,
     },
+
+    /// Update an added component to the remote default or a pinned version.
+    Update {
+        /// Component path to update. Omit with `--all` to update every added component.
+        path: Option<PathBuf>,
+
+        /// Pin to a specific version instead of using the remote default.
+        #[arg(short, long)]
+        version: Option<String>,
+
+        /// Update all added components.
+        #[arg(long)]
+        all: bool,
+
+        /// Overwrite a version whose local hash differs from the remote.
+        #[arg(long)]
+        force: bool,
+
+        /// Skip the confirmation prompt.
+        #[arg(short, long)]
+        yes: bool,
+
+        /// Describe the update without writing any files.
+        #[arg(long)]
+        dry_run: bool,
+
+        /// Directory containing components. Defaults to ./components.
+        #[arg(short, long)]
+        dir: Option<PathBuf>,
+    },
+
+    /// Downgrade an added component to an explicit older version.
+    Downgrade {
+        /// Component path to downgrade.
+        path: PathBuf,
+
+        /// Version to downgrade to. Required.
+        #[arg(short, long)]
+        version: String,
+
+        /// Overwrite a version whose local hash differs from the remote.
+        #[arg(long)]
+        force: bool,
+
+        /// Skip the confirmation prompt.
+        #[arg(short, long)]
+        yes: bool,
+
+        /// Describe the downgrade without writing any files.
+        #[arg(long)]
+        dry_run: bool,
+
+        /// Directory containing components. Defaults to ./components.
+        #[arg(short, long)]
+        dir: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -296,6 +353,58 @@ fn main() -> ExitCode {
                     dry_run,
                     output,
                 ),
+                Err(err) => {
+                    output.error(&err);
+                    ExitCode::FAILURE
+                }
+            },
+            ComponentCommand::Update {
+                path,
+                version,
+                all,
+                force,
+                yes,
+                dry_run,
+                dir,
+            } => match dir::resolve_components_dir(dir.as_deref(), true, Path::new(".")) {
+                Ok(components_dir) => {
+                    let path_string = path.as_deref().map(|p| p.to_string_lossy().into_owned());
+                    update::run_update(
+                        path_string.as_deref(),
+                        all,
+                        &components_dir,
+                        version.as_deref(),
+                        force,
+                        yes,
+                        dry_run,
+                        output,
+                    )
+                }
+                Err(err) => {
+                    output.error(&err);
+                    ExitCode::FAILURE
+                }
+            },
+            ComponentCommand::Downgrade {
+                path,
+                version,
+                force,
+                yes,
+                dry_run,
+                dir,
+            } => match dir::resolve_components_dir(dir.as_deref(), true, Path::new(".")) {
+                Ok(components_dir) => {
+                    let path_string = path.to_string_lossy().into_owned();
+                    update::run_downgrade(
+                        &path_string,
+                        &components_dir,
+                        &version,
+                        force,
+                        yes,
+                        dry_run,
+                        output,
+                    )
+                }
                 Err(err) => {
                     output.error(&err);
                     ExitCode::FAILURE

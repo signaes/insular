@@ -1,6 +1,6 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12/M13 done.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12/M13/M14 done.
 **Date:** 2026-11-06 (revision 17 — M13 developer experience completed).
 **Current milestone:** M7 — release remains pending.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
@@ -47,7 +47,7 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 | Output | A static site: HTML pages, pretty URLs, verbatim `static/` assets |
 | Safety | Escaped-by-default output; explicit `:html` raw escape hatch |
 | Checking | `prop_check: "strict"` page prop validation; `file:line:col` diagnostics |
-| Tooling | `insular new`, `insular check`, `insular build`, `insular dev`, `insular gallery`, `insular test`, `insular component` (`generate`, `package`, `add`, `clone`) |
+| Tooling | `insular new`, `insular check`, `insular build`, `insular dev`, `insular gallery`, `insular test`, `insular component` (`generate`, `package`, `add`, `clone`, `update`, `downgrade`) |
 | Tests | Golden fixtures for the interpreter and for whole-site builds |
 | Islands | `:island="name"` stamps `data-insular-island` + `data-insular-props` JSON; no JS shipped |
 | Theming | CSS-variable token convention; `theme` array in `insular.json`; gallery theme switcher (M10) |
@@ -997,7 +997,11 @@ Component subcommands:
 ```
 insular component generate <name> [--dir <components-dir>] [--flat] [--no-js] [--no-css] [--island] [--ts]
 insular component package [components-dir/<name>] [--bump [<version>]]
-insular component add <url-or-path> [--dir <components-dir>]
+insular component add <url-or-path> [--dir <components-dir>] [--as <name>]
+insular component clone <url-or-path> [--dir <components-dir>] [--as <name>]
+insular component update <path> [--version <version>] [--force] [--yes] [--dry-run]
+insular component update --all [--force] [--yes] [--dry-run]
+insular component downgrade <path> --version <version> [--force] [--yes] [--dry-run]
 ```
 
 - `dir` defaults to `.` for `check`, `build`, and `dev`.
@@ -1451,6 +1455,24 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `insular component clone <url> --as shadcn-button` | the component source name is `button` | cloned into `components/shadcn-button/` with files renamed to `shadcn-button.{html,css,js/ts}` |
 | `insular component add <url> --as button` | `button` is a standard HTML element | error: invalid `--as` name |
 
+### 9.20 Component update and downgrade
+
+| Given | When | Then |
+|---|---|---|
+| `insular component add https://example.com/components/button` installed `button@1.0.0` and the remote default version is now `2.0.0` | `insular component update button` runs | `button` is updated to `2.0.0`; lock and root manifest are updated; dependents' graph edges point to `button@2.0.0` |
+| `button@1.0.0` is installed and `https://example.com/components/button/v2.0.0` exists | `insular component update button --version 2.0.0` runs | `button` is updated to `2.0.0` |
+| `button@1.0.0` is installed and the remote default version is still `1.0.0` | `insular component update button` runs | reported as already up to date; nothing is written |
+| `button@2.0.0` is installed | `insular component downgrade button --version 1.0.0` runs | `button` is downgraded to `1.0.0` |
+| `button@1.0.0` is installed | `insular component downgrade button --version 1.0.0` runs | error: target is not lower than current |
+| `button@1.0.0` is installed | `insular component downgrade button --version 2.0.0` runs | error: target is not lower than current |
+| `button@1.0.0` is installed and local files in `dist/v1.0.0/` differ from the lock hash | `insular component update button --version 2.0.0` runs | error: local modifications detected |
+| `button@1.0.0` is installed, `dist/v2.0.0/` already exists with a different hash than the remote | `insular component update button --version 2.0.0` runs | error: version collision / hash mismatch |
+| the scenario above | `insular component update button --version 2.0.0 --force` runs | the local `dist/v2.0.0/` is overwritten |
+| `button@1.0.0` and `card@1.0.0` (which depends on button) are installed, both have newer default versions | `insular component update --all` runs | both are updated; the plan is displayed and confirmed before any write |
+| `insular component update button` runs in interactive text mode | the plan is shown | a `[y/N]` prompt is presented; answering `n` aborts with no changes |
+| `insular component update button --dry-run` runs | the plan would update | no files are written and the intended change is printed |
+| `insular component update button` runs in JSON mode without `--yes` | — | error: JSON mode requires `--yes` or `--dry-run` |
+
 ---
 
 ## 10. Milestones and tickets
@@ -1583,6 +1605,16 @@ Status: **done**.
 | [x] T13.1 | SSE live reload in `insular dev` | File changes trigger a rebuild; browser receives a `reload` event over SSE and refreshes; only active in dev mode; no production build impact |
 | [x] T13.2 | `insular health` project diagnostic command | Reports project structure, component parse/resolve status, snapshot status, lock consistency, and build readiness; exits non-zero on problems; supports `--json` |
 
+### M14 — Component lifecycle updates
+
+Status: **done**.
+
+| Ticket | Work | Acceptance | Status |
+|---|---|---|---|
+| [x] T14.1 | `insular component update <path> [--version]` — update an added component to the remote default or a pinned version, with hash verification, local-modification guard, and `--force` | §9.20 update rows pass | Done |
+| [x] T14.2 | `insular component update --all` — plan and confirm updates for every installed component | §9.20 `--all` row passes | Done |
+| [x] T14.3 | `insular component downgrade <path> --version` — explicit downgrade with target < current enforcement | §9.20 downgrade rows pass | Done |
+
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
 ---
@@ -1708,6 +1740,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 110 | `insular component clone` semantics (2026-11-06) | Clone copies root development files (`<name>.html`, `.css`, `.ts`/`.js`) into `components/<name>/` as an editable fork; no hash verification; no `insular.lock.json` entry; fails if target directory exists | Clone is a writable fork, not a vendored dependency; verification and lock tracking belong to `add` |
 | 111 | Design-system token model (2026-11-06) | Site owns primitive and semantic tokens; components own component tokens with semantic fallbacks; W3C DTCG JSON tokens are Phase 2; Phase 1 uses hand-written CSS variables | Lets components be shared via `add`/`clone` without requiring every site to define every component token, while still enabling white-label theming |
 | 112 | Nested component naming (2026-11-06) | Tags stay flat by default; explicit namespacing via `alias` attribute on imports and a global `aliases` map in `insular.json`; nested component assets preserve their source directory structure in output URLs | Keeps imports backward compatible while allowing organized design-system folders; avoids magic path-based tags and asset collisions |
+| 113 | Component update and downgrade (2026-11-06) | `insular component update <path> [--version]` and `insular component downgrade <path> --version`; `update --all` plans and confirms; both refuse local modifications, verify hashes, and support `--force`; dependents' lock graph edges are migrated to the new version | Safe, auditable lifecycle management for vendored components with explicit downgrade semantics |
 
 ---
 
@@ -2105,11 +2138,12 @@ Current status:
 - [x] M9 — CLI improvements.
 - [x] M12 — Deterministic CLI surface (T12.1–T12.5).
 - [x] M13 — Developer experience (T13.1–T13.2).
+- [x] M14 — Component lifecycle updates (T14.1–T14.3).
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8/M9/M11/M12/M13 are done; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`/`generate`/`clone` are done; M7 release remains pending.
+2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8/M9/M11/M12/M13/M14 are done; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`/`generate`/`clone`/`update`/`downgrade` are done; M7 release remains pending.
 3. **Run the checks** that apply:
 
    ```sh
