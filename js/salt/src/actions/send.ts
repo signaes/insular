@@ -5,22 +5,18 @@
  * @module
  */
 
-import { queryTargets } from "../targets.ts";
+import { resolveTargets } from "../targets.ts";
 
 /**
  * Dispatch `CustomEvent('insular:message', { detail: { kind, payload } })`
- * on every element matching `selector`.
+ * on every matching target.
  *
- * Arguments: `[selector, kind, ...payload]`.
+ * Arguments: `[target, kind, ...payload]`.
  */
-export function send(_event: Event, args: unknown[]): void {
-  const [selector, kind, ...payload] = args as [
-    string | string[],
-    string,
-    ...unknown[],
-  ];
+export function send(event: Event, args: unknown[]): void {
+  const [target, kind, ...payload] = args as [unknown, string, ...unknown[]];
 
-  for (const el of queryTargets(selector)) {
+  for (const el of resolveTargets(target, event)) {
     el.dispatchEvent(
       new CustomEvent("insular:message", {
         detail: { kind, payload },

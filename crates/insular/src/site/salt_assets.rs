@@ -18,12 +18,15 @@ pub struct SaltUsage {
 
     /// Modifier names referenced by salt bindings.
     pub modifiers: BTreeSet<String>,
+
+    /// Scope kinds referenced by salt bindings.
+    pub scopes: BTreeSet<String>,
 }
 
 impl SaltUsage {
     /// Return `true` when no salt features are used.
     pub fn is_empty(&self) -> bool {
-        self.actions.is_empty() && self.modifiers.is_empty()
+        self.actions.is_empty() && self.modifiers.is_empty() && self.scopes.is_empty()
     }
 
     /// Return a stable, deterministic hash of this usage.
@@ -44,6 +47,13 @@ impl SaltUsage {
 
         for modifier in &self.modifiers {
             hasher.write(modifier.as_bytes());
+            hasher.write(b",");
+        }
+
+        hasher.write(b"|");
+
+        for scope in &self.scopes {
+            hasher.write(scope.as_bytes());
             hasher.write(b",");
         }
 
@@ -84,6 +94,9 @@ pub fn collect_usage(html: &str) -> SaltUsage {
                         if let Some(Value::Str(first)) = a.first() {
                             usage.actions.insert(first.to_string());
                         }
+                        for arg in a.iter().skip(1) {
+                            collect_arg_usage(arg, &mut usage);
+                        }
                     }
                 }
                 start = value_inner_start + end + 1;
@@ -95,6 +108,20 @@ pub fn collect_usage(html: &str) -> SaltUsage {
     }
 
     usage
+}
+
+fn collect_arg_usage(arg: &Value, usage: &mut SaltUsage) {
+    let Value::Map(obj) = arg else {
+        return;
+    };
+
+    let Some(Value::Map(scope)) = obj.get("_salt_scope") else {
+        return;
+    };
+
+    if let Some(Value::Str(kind)) = scope.get("kind") {
+        usage.scopes.insert(kind.to_string());
+    }
 }
 
 /// Generate a single ESM bundle containing only the used salt features.
@@ -120,6 +147,15 @@ pub fn generate_bundle(usage: &SaltUsage) -> String {
 
     for action in &usage.actions {
         let path = format!("actions/{action}.js");
+        parts.push(include_salt_module(&path));
+    }
+
+    if !usage.scopes.is_empty() {
+        parts.push(include_salt_module("scopes.js"));
+    }
+
+    for scope in &usage.scopes {
+        let path = format!("scopes/{scope}.js");
         parts.push(include_salt_module(&path));
     }
 
@@ -211,6 +247,11 @@ fn include_salt_module(relative_path: &str) -> String {
         "modifiers/stop-immediate-propagation.js" => {
             include_str!("../../../../js/salt/dist/modifiers/stop-immediate-propagation.js")
         }
+        "scopes.js" => include_str!("../../../../js/salt/dist/scopes.js"),
+        "scopes/parent.js" => include_str!("../../../../js/salt/dist/scopes/parent.js"),
+        "scopes/closest.js" => include_str!("../../../../js/salt/dist/scopes/closest.js"),
+        "scopes/children.js" => include_str!("../../../../js/salt/dist/scopes/children.js"),
+        "scopes/siblings.js" => include_str!("../../../../js/salt/dist/scopes/siblings.js"),
         _ => return String::new(),
     };
 
@@ -285,8 +326,25 @@ fn registry_and_mount(usage: &SaltUsage) -> String {
         modifiers.push(format!("  \"{modifier}\": {js_name}"));
     }
 
+    let scope_registry = if usage.scopes.is_empty() {
+        String::new()
+    } else {
+        let entries: Vec<_> = usage
+            .scopes
+            .iter()
+            .map(|scope| {
+                let js_name = scope_to_identifier(scope);
+                format!("  {scope}: {js_name}")
+            })
+            .collect();
+        format!(
+            "\nglobalThis.__insularScopeRegistry = {{\n{}\n}};\n",
+            entries.join(",\n")
+        )
+    };
+
     format!(
-        r#"const saltRegistry = {{
+        r#"{scope_registry}const saltRegistry = {{
   actions: {{
 {actions}
   }},
@@ -310,6 +368,15 @@ fn action_to_identifier(name: &str) -> String {
         "remove-class" => "removeClass".to_string(),
         _ => name.to_string(),
     }
+}
+
+fn scope_to_identifier(name: &str) -> String {
+    let mut chars = name.chars();
+    let first = chars.next().map(|c| c.to_ascii_uppercase());
+    format!(
+        "resolve{}",
+        first.into_iter().chain(chars).collect::<String>()
+    )
 }
 
 fn modifier_to_identifier(name: &str) -> String {
@@ -348,6 +415,7 @@ mod tests {
         let usage = SaltUsage {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
         };
         let bundle = generate_bundle(&usage);
 
@@ -360,6 +428,7 @@ mod tests {
         let usage = SaltUsage {
             actions: BTreeSet::from(["get".to_string()]),
             modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
         };
         let bundle = generate_bundle(&usage);
 
@@ -388,10 +457,12 @@ mod tests {
         let a = SaltUsage {
             actions: BTreeSet::from(["toggle".to_string(), "show".to_string()]),
             modifiers: BTreeSet::from(["prevent-default".to_string()]),
+            scopes: BTreeSet::new(),
         };
         let b = SaltUsage {
             actions: BTreeSet::from(["show".to_string(), "toggle".to_string()]),
             modifiers: BTreeSet::from(["prevent-default".to_string()]),
+            scopes: BTreeSet::new(),
         };
 
         assert_eq!(a.hash(), b.hash());
@@ -402,6 +473,7 @@ mod tests {
         let usage = SaltUsage {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
         };
 
         assert!(bundle_name(&usage).starts_with("salt-"));
@@ -424,6 +496,7 @@ mod tests {
                 "stop-propagation".to_string(),
                 "stop-immediate-propagation".to_string(),
             ]),
+            scopes: BTreeSet::new(),
         };
         let bundle = generate_bundle(&usage);
 
@@ -463,6 +536,7 @@ mod tests {
         let usage = SaltUsage {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::from(["prevent-default".to_string()]),
+            scopes: BTreeSet::new(),
         };
         let bundle = generate_bundle(&usage);
 

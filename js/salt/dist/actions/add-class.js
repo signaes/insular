@@ -3,15 +3,15 @@
 *
 * @module
 */
-import { queryTargets } from "../targets.js";
+import { resolveTargets } from "../targets.js";
 /**
-* Add `className` to every element matching `selector`.
+* Add `className` to every matching target.
 *
-* Arguments: `[selector, className]`.
+* Arguments: `[target, className]`.
 */
-export function addClass(_event, args) {
-  const [selector, className] = args;
-  for (const el of queryTargets(selector)) {
+export function addClass(event, args) {
+  const [target, className] = args;
+  for (const el of resolveTargets(target, event)) {
     el.classList.add(className);
   }
 }

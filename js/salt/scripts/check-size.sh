@@ -6,13 +6,18 @@ cd "$(dirname "$0")/.."
 # Budgets for the salt modules that may ship to the browser.
 # The generated out/salt.js is tree-shaken, so this measures the worst-case
 # bundle when every built-in action, modifier, and filter is used.
-RAW_BUDGET=14336     # 14 KiB
-GZIP_BUDGET=7168     # 7 KiB
+RAW_BUDGET=20480     # 20 KiB
+GZIP_BUDGET=10240    # 10 KiB
 
 MODULES=(
   dist/core.js
   dist/targets.js
   dist/bridge.js
+  dist/scopes.js
+  dist/scopes/parent.js
+  dist/scopes/closest.js
+  dist/scopes/children.js
+  dist/scopes/siblings.js
   dist/filters/keyboard.js
   dist/actions/toggle.js
   dist/actions/show.js

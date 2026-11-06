@@ -78,8 +78,24 @@ impl From<&crate::Slots> for AnalyzedSlots {
     }
 }
 
-/// A salt action argument: either a string literal, an array of strings, or a
-/// JSON object literal.
+/// A salt scope kind for resolving a target relative to the triggering element.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScopeKind {
+    /// Parent of the trigger, optionally filtered by a selector.
+    Parent,
+
+    /// Closest matching ancestor of the trigger.
+    Closest,
+
+    /// Children of the trigger, optionally filtered by a selector.
+    Children,
+
+    /// Siblings of the trigger, optionally filtered by a selector.
+    Siblings,
+}
+
+/// A salt action argument: either a string literal, an array of strings, a
+/// JSON object literal, or a scoped target.
 #[derive(Debug, Clone)]
 pub enum SaltArg {
     /// A single string literal.
@@ -90,6 +106,15 @@ pub enum SaltArg {
 
     /// A JSON object literal, stored as a valid JSON string.
     Object(String),
+
+    /// A scoped target relative to the triggering element.
+    Scope {
+        /// Scope kind (parent, closest, children, siblings).
+        kind: ScopeKind,
+
+        /// Optional selector to filter the scoped elements.
+        selector: Option<String>,
+    },
 }
 
 /// A salt action parsed from an `@event` attribute value.

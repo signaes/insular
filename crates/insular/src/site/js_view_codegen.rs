@@ -320,6 +320,22 @@ fn salt_arg_value(arg: &SaltArg) -> Value {
             Value::List(list.iter().map(|s| Value::from(s.clone())).collect())
         }
         SaltArg::Object(s) => Value::from(s.clone()),
+        SaltArg::Scope { kind, selector } => {
+            let kind_str = match kind {
+                insular_core::template::ast::ScopeKind::Parent => "parent",
+                insular_core::template::ast::ScopeKind::Closest => "closest",
+                insular_core::template::ast::ScopeKind::Children => "children",
+                insular_core::template::ast::ScopeKind::Siblings => "siblings",
+            };
+            let mut scope = BTreeMap::new();
+            scope.insert("kind".to_string(), Value::from(kind_str));
+            if let Some(selector) = selector {
+                scope.insert("selector".to_string(), Value::from(selector.clone()));
+            }
+            let mut obj = BTreeMap::new();
+            obj.insert("_salt_scope".to_string(), Value::Map(scope));
+            Value::Map(obj)
+        }
     }
 }
 

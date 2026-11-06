@@ -3,25 +3,9 @@
 *
 * @module
 */
-import { queryTargets } from "./targets.js";
+import { resolveTargets } from "./targets.js";
 /** Attribute added to a target while its bridge request is in flight. */
 const REQUESTING_ATTR = "data-insular-bridge-requesting";
-/**
-* Resolve a bridge target specification to a list of elements.
-*/
-export function resolveTarget(target, event) {
-  if (target === undefined || target === "self") {
-    const el = event.currentTarget;
-    return el instanceof Element ? [el] : [];
-  }
-  if (target === "document") {
-    return [document.body];
-  }
-  if (typeof target === "string" || Array.isArray(target)) {
-    return queryTargets(target);
-  }
-  return [];
-}
 /**
 * Fetch a URL and swap the response HTML into one or more targets.
 *
@@ -31,7 +15,7 @@ export function resolveTarget(target, event) {
 */
 export async function bridgeRequest(options) {
   const { method, url, target, swap = "innerHTML", body, headers, event } = options;
-  const targets = resolveTarget(target, event);
+  const targets = resolveTargets(target, event);
   for (const el of targets) {
     el.setAttribute(REQUESTING_ATTR, "");
   }
@@ -39,7 +23,10 @@ export async function bridgeRequest(options) {
     const response = await fetch(url, {
       method,
       body,
-      headers
+      headers: {
+        "X-Insular-Bridge": "1",
+        ...headers
+      }
     });
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);

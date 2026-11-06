@@ -4,16 +4,16 @@
 *
 * @module
 */
-import { queryTargets } from "../targets.js";
+import { resolveTargets } from "../targets.js";
 /**
 * Dispatch `CustomEvent('insular:message', { detail: { kind, payload } })`
-* on every element matching `selector`.
+* on every matching target.
 *
-* Arguments: `[selector, kind, ...payload]`.
+* Arguments: `[target, kind, ...payload]`.
 */
-export function send(_event, args) {
-  const [selector, kind, ...payload] = args;
-  for (const el of queryTargets(selector)) {
+export function send(event, args) {
+  const [target, kind, ...payload] = args;
+  for (const el of resolveTargets(target, event)) {
     el.dispatchEvent(new CustomEvent("insular:message", {
       detail: {
         kind,

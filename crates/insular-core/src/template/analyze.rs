@@ -1025,7 +1025,47 @@ impl<'a> Analyzer<'a> {
             return self.parse_salt_object(token, span);
         }
 
+        if token.starts_with("scope(") && token.ends_with(')') {
+            return self.parse_salt_scope(token, span);
+        }
+
         self.parse_salt_string(token, span).map(SaltArg::String)
+    }
+
+    fn parse_salt_scope(&mut self, token: &str, span: &Option<mrk_html::Span>) -> Option<SaltArg> {
+        let inner = &token[6..token.len() - 1];
+        let args = split_salt_args(inner);
+
+        if args.is_empty() {
+            self.diagnostics.push(self.diagnostic(
+                &span.unwrap_or_default(),
+                "salt scope argument requires a kind",
+            ));
+            return None;
+        }
+
+        let kind_str = self.parse_salt_string(args[0].trim(), span)?;
+        let kind = match kind_str.as_str() {
+            "parent" => crate::template::ast::ScopeKind::Parent,
+            "closest" => crate::template::ast::ScopeKind::Closest,
+            "children" => crate::template::ast::ScopeKind::Children,
+            "siblings" => crate::template::ast::ScopeKind::Siblings,
+            _ => {
+                self.diagnostics.push(self.diagnostic(
+                    &span.unwrap_or_default(),
+                    &format!("unknown salt scope kind `{kind_str}`"),
+                ));
+                return None;
+            }
+        };
+
+        let selector = if args.len() > 1 {
+            Some(self.parse_salt_string(args[1].trim(), span)?)
+        } else {
+            None
+        };
+
+        Some(SaltArg::Scope { kind, selector })
     }
 
     fn parse_salt_object(&mut self, token: &str, span: &Option<mrk_html::Span>) -> Option<SaltArg> {
@@ -1392,8 +1432,8 @@ fn split_salt_args(source: &str) -> Vec<&str> {
 
         match ch {
             '\'' | '"' => in_string = Some(ch),
-            '[' | '{' => depth += 1,
-            ']' | '}' => depth -= 1,
+            '[' | '{' | '(' => depth += 1,
+            ']' | '}' | ')' => depth -= 1,
             ',' if depth == 0 => {
                 tokens.push(&source[start..i]);
                 start = i + 1;
@@ -1772,6 +1812,58 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("valid JSON"));
+    }
+
+    #[test]
+    fn salt_scope_parent_parses() {
+        let template = analyze(
+            r#"<button @click="toggle(scope('parent', '.menu'), 'open')">x</button>"#,
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        let action = el.salt[0].action.as_ref().unwrap();
+        assert_eq!(action.name, "toggle");
+        assert_eq!(action.args.len(), 2);
+
+        let SaltArg::Scope { kind, selector } = &action.args[0] else {
+            panic!("expected scope argument");
+        };
+        assert_eq!(*kind, crate::template::ast::ScopeKind::Parent);
+        assert_eq!(selector.as_deref(), Some(".menu"));
+    }
+
+    #[test]
+    fn salt_scope_without_selector_parses() {
+        let template = analyze(
+            r#"<button @click="send(scope('siblings'), 'close')">x</button>"#,
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        let action = el.salt[0].action.as_ref().unwrap();
+
+        let SaltArg::Scope { kind, selector } = &action.args[0] else {
+            panic!("expected scope argument");
+        };
+        assert_eq!(*kind, crate::template::ast::ScopeKind::Siblings);
+        assert_eq!(selector.as_deref(), None);
+    }
+
+    #[test]
+    fn salt_scope_unknown_kind_is_an_error() {
+        let err = analyze(
+            r#"<button @click="toggle(scope('ancestor', '.menu'), 'open')">x</button>"#,
+            Path::new("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("unknown salt scope kind"));
     }
 
     #[test]

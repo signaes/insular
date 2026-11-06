@@ -1671,6 +1671,7 @@ mod tests {
         let usage = SaltUsage {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
         };
         let bundle_name = salt_assets::bundle_name(&usage);
         assert!(report.out.join(&bundle_name).exists());
@@ -1703,6 +1704,7 @@ mod tests {
         let usage = SaltUsage {
             actions: BTreeSet::from(["get".to_string()]),
             modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
         };
         let bundle_name = salt_assets::bundle_name(&usage);
         assert!(report.out.join(&bundle_name).exists());
@@ -1739,6 +1741,7 @@ mod tests {
         let usage = SaltUsage {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
         };
         let bundle_name = salt_assets::bundle_name(&usage);
         assert!(report.out.join(&bundle_name).exists());
@@ -1778,10 +1781,12 @@ mod tests {
         let toggle_usage = SaltUsage {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
         };
         let send_usage = SaltUsage {
             actions: BTreeSet::from(["send".to_string()]),
             modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
         };
         let toggle_bundle = salt_assets::bundle_name(&toggle_usage);
         let send_bundle = salt_assets::bundle_name(&send_usage);

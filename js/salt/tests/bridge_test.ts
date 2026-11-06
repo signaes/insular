@@ -11,7 +11,8 @@ import {
   MockEvent,
   MockCustomEvent,
 } from "../../runtime/tests/dom-mock.ts";
-import { resolveTarget, bridgeRequest } from "../src/bridge.ts";
+import { bridgeRequest } from "../src/bridge.ts";
+import { resolveTargets } from "../src/targets.ts";
 import { get } from "../src/actions/get.ts";
 import { post } from "../src/actions/post.ts";
 import { request } from "../src/actions/request.ts";
@@ -38,13 +39,14 @@ function setup(): MockDocument {
 }
 
 function mockFetch(response: { ok: boolean; text: string; status?: number }) {
-  const calls: { url: string; init: RequestInit }[] = [];
+  const calls: { url: string; init: RequestInit; headers: Record<string, string> }[] = [];
 
   (globalThis as unknown as Record<string, unknown>).fetch = (
     url: string,
     init: RequestInit,
   ) => {
-    calls.push({ url, init });
+    const headers = (init.headers as Record<string, string> | undefined) ?? {};
+    calls.push({ url, init, headers });
 
     if (!response.ok) {
       return Promise.resolve({
@@ -75,29 +77,29 @@ function clickEvent(target: MockElement): Event {
   return event as unknown as Event;
 }
 
-test("resolveTarget returns currentTarget for self", () => {
+test("resolveTargets returns currentTarget for self", () => {
   const doc = setup();
   const button = doc.createElement("button");
   const event = clickEvent(button);
 
-  const targets = resolveTarget("self", event);
+  const targets = resolveTargets("self", event);
 
   assertEquals(targets.length, 1);
   assertEquals((targets[0] as unknown as MockElement).tagName, "BUTTON");
 });
 
-test("resolveTarget returns document.body for document", () => {
+test("resolveTargets returns document.body for document", () => {
   const doc = setup();
   const button = doc.createElement("button");
   const event = clickEvent(button);
 
-  const targets = resolveTarget("document", event);
+  const targets = resolveTargets("document", event);
 
   assertEquals(targets.length, 1);
   assertEquals((targets[0] as unknown as MockElement).tagName, "BODY");
 });
 
-test("resolveTarget queries selectors", () => {
+test("resolveTargets queries selectors", () => {
   const doc = setup();
   const panel = doc.createElement("div");
   panel.setAttribute("class", "panel");
@@ -106,7 +108,7 @@ test("resolveTarget queries selectors", () => {
   const button = doc.createElement("button");
   const event = clickEvent(button);
 
-  const targets = resolveTarget(".panel", event);
+  const targets = resolveTargets(".panel", event);
 
   assertEquals(targets.length, 1);
   assertEquals((targets[0] as unknown as MockElement).tagName, "DIV");
@@ -212,6 +214,7 @@ test("get action performs a GET request", async () => {
   assertEquals(calls.length, 1);
   assertEquals(calls[0].url, "/panel.html");
   assertEquals(calls[0].init.method, "GET");
+  assertEquals(calls[0].headers["X-Insular-Bridge"], "1");
 });
 
 test("post action sends FormData for a form trigger", async () => {
@@ -230,6 +233,7 @@ test("post action sends FormData for a form trigger", async () => {
   assertEquals(calls[0].url, "/api/contact");
   assertEquals(calls[0].init.method, "POST");
   assertEquals(calls[0].init.body instanceof MockFormData, true);
+  assertEquals(calls[0].headers["X-Insular-Bridge"], "1");
 });
 
 test("request action parses JSON options", async () => {
@@ -252,4 +256,5 @@ test("request action parses JSON options", async () => {
   assertEquals(calls.length, 1);
   assertEquals(calls[0].url, "/api/items/1");
   assertEquals(calls[0].init.method, "DELETE");
+  assertEquals(calls[0].headers["X-Insular-Bridge"], "1");
 });

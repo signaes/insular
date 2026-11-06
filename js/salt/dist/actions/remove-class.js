@@ -3,15 +3,15 @@
 *
 * @module
 */
-import { queryTargets } from "../targets.js";
+import { resolveTargets } from "../targets.js";
 /**
-* Remove `className` from every element matching `selector`.
+* Remove `className` from every matching target.
 *
-* Arguments: `[selector, className]`.
+* Arguments: `[target, className]`.
 */
-export function removeClass(_event, args) {
-  const [selector, className] = args;
-  for (const el of queryTargets(selector)) {
+export function removeClass(event, args) {
+  const [target, className] = args;
+  for (const el of resolveTargets(target, event)) {
     el.classList.remove(className);
   }
 }

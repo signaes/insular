@@ -498,6 +498,22 @@ fn salt_arg_value(arg: &SaltArg) -> crate::Value {
             crate::Value::List(list.iter().map(|s| crate::Value::from(s.clone())).collect())
         }
         SaltArg::Object(s) => crate::Value::from(s.clone()),
+        SaltArg::Scope { kind, selector } => {
+            let kind_str = match kind {
+                crate::template::ast::ScopeKind::Parent => "parent",
+                crate::template::ast::ScopeKind::Closest => "closest",
+                crate::template::ast::ScopeKind::Children => "children",
+                crate::template::ast::ScopeKind::Siblings => "siblings",
+            };
+            let mut scope = BTreeMap::new();
+            scope.insert("kind".to_string(), crate::Value::from(kind_str));
+            if let Some(selector) = selector {
+                scope.insert("selector".to_string(), crate::Value::from(selector.clone()));
+            }
+            let mut obj = BTreeMap::new();
+            obj.insert("_salt_scope".to_string(), crate::Value::Map(scope));
+            crate::Value::Map(obj)
+        }
     }
 }
 

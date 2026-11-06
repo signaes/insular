@@ -4,7 +4,7 @@
  * @module
  */
 
-import { queryTargets } from "./targets.ts";
+import { resolveTargets } from "./targets.ts";
 
 /** Attribute added to a target while its bridge request is in flight. */
 const REQUESTING_ATTR = "data-insular-bridge-requesting";
@@ -23,6 +23,7 @@ export interface BridgeOptions {
    * - `self` or omitted → the element that owns the binding.
    * - `document` → `document.body`.
    * - string or array → selectors resolved against the document.
+   * - scope target → resolved relative to the trigger.
    */
   target?: unknown;
 
@@ -44,26 +45,6 @@ export interface BridgeOptions {
 }
 
 /**
- * Resolve a bridge target specification to a list of elements.
- */
-export function resolveTarget(target: unknown, event: Event): Element[] {
-  if (target === undefined || target === "self") {
-    const el = event.currentTarget;
-    return el instanceof Element ? [el] : [];
-  }
-
-  if (target === "document") {
-    return [document.body];
-  }
-
-  if (typeof target === "string" || Array.isArray(target)) {
-    return queryTargets(target);
-  }
-
-  return [];
-}
-
-/**
  * Fetch a URL and swap the response HTML into one or more targets.
  *
  * Dispatches `insular:render` on each target after swapping so salt and islands
@@ -81,14 +62,18 @@ export async function bridgeRequest(options: BridgeOptions): Promise<void> {
     event,
   } = options;
 
-  const targets = resolveTarget(target, event);
+  const targets = resolveTargets(target, event);
 
   for (const el of targets) {
     el.setAttribute(REQUESTING_ATTR, "");
   }
 
   try {
-    const response = await fetch(url, { method, body, headers });
+    const response = await fetch(url, {
+      method,
+      body,
+      headers: { "X-Insular-Bridge": "1", ...headers },
+    });
 
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);

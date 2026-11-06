@@ -3,15 +3,15 @@
 *
 * @module
 */
-import { queryTargets } from "../targets.js";
+import { resolveTargets } from "../targets.js";
 /**
-* Set the `hidden` attribute on every element matching `selector`.
+* Set the `hidden` attribute on every matching target.
 *
-* Arguments: `[selector]`.
+* Arguments: `[target]`.
 */
-export function hide(_event, args) {
-  const [selector] = args;
-  for (const el of queryTargets(selector)) {
+export function hide(event, args) {
+  const [target] = args;
+  for (const el of resolveTargets(target, event)) {
     el.setAttribute("hidden", "");
   }
 }

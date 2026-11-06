@@ -3,15 +3,15 @@
 *
 * @module
 */
-import { queryTargets } from "../targets.js";
+import { resolveTargets } from "../targets.js";
 /**
-* Toggle `className` on every element matching `selector`.
+* Toggle `className` on every matching target.
 *
-* Arguments: `[selector, className]`.
+* Arguments: `[target, className]`.
 */
-export function toggle(_event, args) {
-  const [selector, className] = args;
-  for (const el of queryTargets(selector)) {
+export function toggle(event, args) {
+  const [target, className] = args;
+  for (const el of resolveTargets(target, event)) {
     el.classList.toggle(className);
   }
 }

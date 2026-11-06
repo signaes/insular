@@ -4,17 +4,17 @@
  * @module
  */
 
-import { queryTargets } from "../targets.ts";
+import { resolveTargets } from "../targets.ts";
 
 /**
- * Remove `className` from every element matching `selector`.
+ * Remove `className` from every matching target.
  *
- * Arguments: `[selector, className]`.
+ * Arguments: `[target, className]`.
  */
-export function removeClass(_event: Event, args: unknown[]): void {
-  const [selector, className] = args as [string | string[], string];
+export function removeClass(event: Event, args: unknown[]): void {
+  const [target, className] = args as [unknown, string];
 
-  for (const el of queryTargets(selector)) {
+  for (const el of resolveTargets(target, event)) {
     el.classList.remove(className);
   }
 }

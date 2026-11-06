@@ -1481,6 +1481,9 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 92 | Snapshot auto-creation on first run (2026-11-06) | `insular test` creates missing snapshots from current output instead of failing; `--update` remains the way to overwrite existing snapshots | Matches Jest/insta behavior and removes the first-run friction for new fixtures |
 | 93 | Salt bridge sublayer (2026-11-06) | `get`, `post`, and `request` are salt actions that perform HTTP requests and swap response HTML into a target; they can be triggered by any salt event | Keeps HTMX-style hypermedia requests inside the existing salt syntax and bundle model |
 | 94 | Salt size budget bump (2026-11-06) | Worst-case full salt bundle budget raised from 12 KiB raw / 5 KiB gzipped to 14 KiB raw / 7 KiB gzipped to accommodate the new bridge sublayer | Bridge adds ~4.5 KiB raw and ~2 KiB gzipped; budget still tracked by `js/salt/scripts/check-size.sh` |
+| 95 | Salt scope helper (2026-11-06) | `scope(kind, selector?)` is a first-class salt target with kinds `parent`, `closest`, `children`, `siblings`; encoded as `{"_salt_scope":{"kind":"...","selector":"..."}}` and resolved at runtime via a per-kind registry | User-requested architecture round; keeps selector scoping explicit and tree-shakeable |
+| 96 | Salt size budget second bump (2026-11-06) | Worst-case full salt bundle budget raised from 14 KiB raw / 7 KiB gzipped to 20 KiB raw / 10 KiB gzipped to accommodate scope helpers and the X-Insular-Bridge header | Scope modules add ~2.9 KiB raw and ~1.4 KiB gzipped; budget still tracked by `js/salt/scripts/check-size.sh` |
+| 97 | Salt bridge request header (2026-11-06) | Every bridge fetch sends `X-Insular-Bridge: 1`, merged with (and overridable by) custom headers from `request` | Lets backends optimize responses when they know the caller is an Insular bridge request |
 
 ---
 
@@ -2026,7 +2029,8 @@ Salt is a small client-only layer for adding interactions to regular HTML elemen
 |---|---|
 | `@event[filter]` bindings on regular HTML elements | Bindings on component invocations (`<card @click=…>`) |
 | Built-in actions: `toggle`, `show`, `hide`, `add-class`, `remove-class`, `send` | Custom user-defined actions |
-| Bridge actions: `get`, `post`, `request` | `scope()` helper, navigation keys, automatic triggers (`@load`, `@visible`) |
+| Bridge actions: `get`, `post`, `request` | Navigation keys, automatic triggers (`@load`, `@visible`) |
+| `scope(kind, selector?)` target helper with `parent`, `closest`, `children`, `siblings` | More scope kinds |
 | Modifiers: `.prevent-default`, `.stop-propagation`, `.stop-immediate-propagation` | `.once`, `.passive`, `.capture`, click modifiers |
 | Keyboard/modifier filters | Navigation keys |
 | Per-page `salt-<hash>.js` bundles, tree-shaken to used features | — |
@@ -2097,15 +2101,43 @@ Keys:
 | `post` | `post(url, target?, swap?)` | Fetch `url` with `POST` and insert the response HTML into `target`. On a `<form>` trigger, sends `FormData` automatically. |
 | `request` | `request(options)` | Escape hatch: `options` is a JSON object with `method`, `url`, `target`, `swap`, `body`, `headers`. |
 
-`selector` may be a string or an array of strings. Targets are deduplicated across selectors. Selectors resolve against the whole document by default; a `scope()` helper is deferred.
+`selector` may be:
+
+- A string selector (resolved with `document.querySelectorAll`).
+- An array of string selectors (deduplicated across selectors).
+- A `scope(kind, selector?)` target resolved relative to the triggering element.
+
+`scope` kinds:
+
+| Kind | Without selector | With selector |
+|---|---|---|
+| `parent` | Direct parent element of the trigger. | First ancestor starting from the direct parent that matches the selector. |
+| `closest` | The trigger element itself. | First ancestor starting from the trigger (including the trigger) that matches the selector. |
+| `children` | All direct children of the trigger. | Direct children of the trigger that match the selector. |
+| `siblings` | All siblings of the trigger (excluding itself). | Siblings of the trigger that match the selector. |
 
 `send` examples:
 
 - `send('.form', 'save')` → `{ kind: 'save', payload: [] }`
 - `send('.tabs', 'select', 'tab-1')` → `{ kind: 'select', payload: ['tab-1'] }`
 - `send(['.menu', '.overlay'], 'close')` → `{ kind: 'close', payload: [] }` to both, deduped
+- `send(scope('parent', '.menu'), 'close')` → sends to the closest `.menu` ancestor of the trigger
 
-### 19.6.1 Bridge sublayer
+### 19.6.1 Scope helper
+
+`scope(kind, selector?)` is a build-time target that resolves relative to the element that fired the event. It is encoded into the emitted JSON as `{"_salt_scope":{"kind":"...","selector":"..."}}` and resolved at runtime through a small per-kind registry.
+
+Examples:
+
+```html
+<button @click="toggle(scope('parent', '.menu'), 'open')">Open parent menu</button>
+<button @click="send(scope('siblings'), 'select')">Select siblings</button>
+<button @click="add-class(scope('children', '.item'), 'active')">Activate children</button>
+```
+
+Only the scope kinds used on a page are included in its salt bundle; each kind is a separate ESM module for tree-shaking.
+
+### 19.6.2 Bridge sublayer
 
 Bridge actions fetch HTML from the server and swap it into the DOM. They are part of salt so any salt event can trigger them:
 
@@ -2190,6 +2222,8 @@ js/salt/
 ├── src/
 │   ├── core.ts          # scan, bind, unbind
 │   ├── bridge.ts        # shared bridge request/swap/hydrate logic
+│   ├── targets.ts       # selector / self / document / scope resolution
+│   ├── scopes.ts        # scope target types and discriminator
 │   ├── actions/
 │   │   ├── toggle.ts
 │   │   ├── show.ts
@@ -2204,11 +2238,16 @@ js/salt/
 │   │   ├── prevent-default.ts
 │   │   ├── stop-propagation.ts
 │   │   └── stop-immediate-propagation.ts
-│   └── filters/
-│       └── keyboard.ts
+│   ├── filters/
+│   │   └── keyboard.ts
+│   └── scopes/
+│       ├── parent.ts
+│       ├── closest.ts
+│       ├── children.ts
+│       └── siblings.ts
 ```
 
-The build scans each rendered page, collects the used actions and modifiers, and emits a per-page `salt-<hash>.js` bundle containing `core` plus only the feature modules used on that page. Pages with identical usage share a bundle; pages with no salt emit no salt script. Bridge ships `bridge.ts` plus the used bridge actions whenever `get`, `post`, or `request` appears on a page.
+The build scans each rendered page, collects the used actions, modifiers, and scope kinds, and emits a per-page `salt-<hash>.js` bundle containing `core` plus only the feature modules used on that page. Pages with identical usage share a bundle; pages with no salt emit no salt script. Bridge ships `bridge.ts` plus the used bridge actions whenever `get`, `post`, or `request` appears on a page.
 
 ### 19.11 Salt ↔ islands
 
@@ -2229,6 +2268,6 @@ The build scans each rendered page, collects the used actions and modifiers, and
 - The generated `salt-<hash>.js` bundles are validated by the Rust build pipeline:
   - `salt_assets::generate_bundle` produces valid JavaScript (parsed with `oxc_parser`).
   - The bundle runs to completion under Deno with a minimal DOM mock.
-  - A size budget is enforced by `js/salt/scripts/check-size.sh` (14 KiB raw, 7 KiB gzipped for the worst-case full bundle including bridge).
+  - A size budget is enforced by `js/salt/scripts/check-size.sh` (20 KiB raw, 10 KiB gzipped for the worst-case full bundle including bridge and all scope kinds).
 - `insular test` generates `.snapshot.salt.js` for any fixture whose rendered HTML contains salt bindings, catching regressions in the bundle generator.
 - `insular gallery` renders salt-enabled component previews by injecting the tree-shaken salt bundle inline before `</body>`.

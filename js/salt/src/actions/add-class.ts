@@ -4,17 +4,17 @@
  * @module
  */
 
-import { queryTargets } from "../targets.ts";
+import { resolveTargets } from "../targets.ts";
 
 /**
- * Add `className` to every element matching `selector`.
+ * Add `className` to every matching target.
  *
- * Arguments: `[selector, className]`.
+ * Arguments: `[target, className]`.
  */
-export function addClass(_event: Event, args: unknown[]): void {
-  const [selector, className] = args as [string | string[], string];
+export function addClass(event: Event, args: unknown[]): void {
+  const [target, className] = args as [unknown, string];
 
-  for (const el of queryTargets(selector)) {
+  for (const el of resolveTargets(target, event)) {
     el.classList.add(className);
   }
 }

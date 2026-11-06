@@ -103,6 +103,9 @@ export abstract class MockNode {
     }
 
     child.parentNode = this;
+    if (this instanceof MockElement && child instanceof MockElement) {
+      child.parentElement = this;
+    }
     child.nextSibling = null;
 
     if (this.childNodes.length > 0) {
@@ -135,6 +138,7 @@ export abstract class MockNode {
 
       this.childNodes.splice(index, 1);
       child.parentNode = null;
+      child.parentElement = null;
       child.previousSibling = null;
       child.nextSibling = null;
       this.firstChild = this.childNodes[0] ?? null;
@@ -329,6 +333,10 @@ export class MockElement extends MockNode {
     }
 
     return `<${tag}${attrs}>${this.innerHTML}</${tag}>`;
+  }
+
+  get children(): MockElement[] {
+    return this.childNodes.filter((child) => child instanceof MockElement) as MockElement[];
   }
 
   get className(): string {

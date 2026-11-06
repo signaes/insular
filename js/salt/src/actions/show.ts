@@ -4,17 +4,17 @@
  * @module
  */
 
-import { queryTargets } from "../targets.ts";
+import { resolveTargets } from "../targets.ts";
 
 /**
- * Remove the `hidden` attribute from every element matching `selector`.
+ * Remove the `hidden` attribute from every matching target.
  *
- * Arguments: `[selector]`.
+ * Arguments: `[target]`.
  */
-export function show(_event: Event, args: unknown[]): void {
-  const [selector] = args as [string | string[]];
+export function show(event: Event, args: unknown[]): void {
+  const [target] = args as [unknown];
 
-  for (const el of queryTargets(selector)) {
+  for (const el of resolveTargets(target, event)) {
     el.removeAttribute("hidden");
   }
 }
