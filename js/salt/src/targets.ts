@@ -4,7 +4,19 @@
  * @module
  */
 
-import { isScopeTarget, type ScopeTarget } from "./scopes.ts";
+import type { ScopeTarget } from "./scopes.ts";
+
+/**
+ * Return `true` when `value` is a scope target object.
+ */
+function isScopeTarget(value: unknown): value is ScopeTarget {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "_salt_scope" in value &&
+    typeof (value as ScopeTarget)._salt_scope.kind === "string"
+  );
+}
 
 /**
  * Query the document for every selector and return a deduplicated list of

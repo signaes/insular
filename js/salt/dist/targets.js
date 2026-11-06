@@ -1,9 +1,9 @@
 /**
-* Resolve and deduplicate DOM targets from selectors, arrays, or scope targets.
-*
-* @module
+* Return `true` when `value` is a scope target object.
 */
-import { isScopeTarget } from "./scopes.js";
+function isScopeTarget(value) {
+  return typeof value === "object" && value !== null && "_salt_scope" in value && typeof value._salt_scope.kind === "string";
+}
 /**
 * Query the document for every selector and return a deduplicated list of
 * matching elements in document order.

@@ -17,15 +17,3 @@ export interface ScopeTarget {
     selector?: string;
   };
 }
-
-/**
- * Return `true` when `value` is a scope target object.
- */
-export function isScopeTarget(value: unknown): value is ScopeTarget {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "_salt_scope" in value &&
-    typeof (value as ScopeTarget)._salt_scope.kind === "string"
-  );
-}
