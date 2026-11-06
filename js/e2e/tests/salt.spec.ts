@@ -53,6 +53,17 @@ test.describe('salt interactivity in gallery', () => {
     await expect(dialog).not.toHaveClass(/open/);
   });
 
+  test('dialog closes when overlay is clicked', async ({ page }) => {
+    await page.goto('/component/components/shadcn/dialog/dialog.html');
+
+    const dialog = page.locator('.shadcn-dialog');
+    await domClick(dialog.locator('text=Open Dialog'));
+    await expect(dialog).toHaveClass(/open/);
+
+    await domClick(dialog.locator('.shadcn-dialog__overlay'));
+    await expect(dialog).not.toHaveClass(/open/);
+  });
+
   test('bridge get loads partial into target', async ({ page }) => {
     await page.goto('/component/components/bridge-demo/bridge-demo.html');
 

@@ -1,6 +1,6 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular add`/`package` in progress.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular add`/`package` done; `insular generate component` done.
 **Date:** 2026-11-06 (revision 11 — versioned components, `:version` directive, and `insular add`/`package` design).
 **Current milestone:** M7 — release prep (not started).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
@@ -47,7 +47,7 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 | Output | A static site: HTML pages, pretty URLs, verbatim `static/` assets |
 | Safety | Escaped-by-default output; explicit `:html` raw escape hatch |
 | Checking | `prop_check: "strict"` page prop validation; `file:line:col` diagnostics |
-| Tooling | `insular new`, `insular check`, `insular build`, `insular dev`, `insular gallery`, `insular test` |
+| Tooling | `insular new`, `insular check`, `insular build`, `insular dev`, `insular gallery`, `insular test`, `insular generate component` |
 | Tests | Golden fixtures for the interpreter and for whole-site builds |
 | Islands | `:island="name"` stamps `data-insular-island` + `data-insular-props` JSON; no JS shipped |
 
@@ -990,15 +990,18 @@ insular dev [dir] [--port 4000] [--open]
 insular gallery [components-dir] [--port 4002] [--open]
 insular package [components-dir/<name>]
 insular add <url-or-path> [--dir <components-dir>]
+insular generate component <name> [--dir <components-dir>] [--flat] [--no-js] [--no-css] [--island]
 ```
 
 - `dir` defaults to `.` for `check`, `build`, and `dev`.
+- `generate component` defaults to `./components` if it exists, otherwise the current directory.
 - `check`: a site when `insular.json` or `pages/` exists, otherwise a component tree. Exit `0` clean, `1` on diagnostics.
 - `build`: requires a site. Exit `0` on success, `1` on error.
 - `dev`: build, serve `out/` on the port, watch `pages/`, `layouts/`, `data/`, `components/`, `static/`, and `insular.json`; rebuild on change and reload the browser over SSE. A build error renders as an overlay while the last good page stays visible.
 - `gallery`: the component gallery from §7.11. It does not need a site.
 - `package`: copies the current root files of a versioned component into `dist/v<version>/`, writes the version manifest with SHA-256 hashes, and updates the root `manifest.json` version. Run inside the component directory or pass the component path.
 - `add`: downloads a versioned component from a URL or local path into the local `components/` tree, verifies file hashes, and skips overwriting when hashes match. The URL may end with `/v<version>` to pin a version; otherwise the root manifest's default version is used.
+- `generate component`: scaffolds a new directory component with `<name>.html`, `<name>.css`, `<name>.js`, `<name>.preview.json`, and `tests/default.test.json`. Use `--flat` for a flat component, `--no-js`/`--no-css` to skip those files, and `--island` to generate a minimal island JS module.
 
 ### 7.10 `insular new`
 
@@ -1079,7 +1082,44 @@ Pages that use the island receive:
 
 The generated `view.js` is not checked into source; the HTML is the single source of truth for markup.
 
-### 7.13 Pre-commit / CI recipe
+### 7.13 `insular generate component`
+
+Scaffolds a new component with a working preview fixture and snapshot test.
+
+Directory component (default):
+
+```
+components/<name>/
+├── <name>.html
+├── <name>.css
+├── <name>.js
+├── <name>.preview.json
+└── tests/
+    └── default.test.json
+```
+
+Flat component (`--flat`):
+
+```
+components/
+├── <name>.html
+├── <name>.css
+├── <name>.js
+├── <name>.preview.json
+└── tests/
+    └── <name>/
+        └── default.test.json
+```
+
+Rules:
+
+- `<name>` must not be empty, contain whitespace or path separators, start with `insular-`, or collide with a standard HTML element or reserved name (`slot`, `template`).
+- `--no-js` skips the `.js` file; `--no-css` skips the `.css` file.
+- `--island` creates a minimal island module (`export default { init: () => [{}, { tag: 'none' }] };`) and implies `--no-js` is not allowed.
+- The command refuses to overwrite any existing file.
+- The generated HTML uses a single `{{ message }}` prop; the preview and test fixtures supply it, so the component renders in the gallery and passes `insular test` after `--update`.
+
+### 7.14 Pre-commit / CI recipe
 
 ```sh
 cargo fmt --all --check
@@ -1146,6 +1186,7 @@ Known-bad inputs (one per error class) live under `tests/fixtures/errors/<case>/
 - [ ] `insular dev` rebuilds on change and reloads over SSE; a template error shows an overlay without losing the last good page.
 - [ ] `insular gallery` serves components, applies `*.preview.json`, renders named variants, and reloads on change.
 - [ ] `insular new` scaffolds a site that builds and serves with no edits.
+- [ ] `insular generate component` scaffolds a component that renders in the gallery and passes `insular test` after `--update`.
 - [ ] `cargo doc --workspace --no-deps` passes with `-D warnings`.
 - [ ] `insular-core`, `insular`, and `mrk-html` have zero third-party dependencies.
 - [ ] `mrk-pdf` is migrated to `mrk-html` with its full test suite green.
@@ -1359,6 +1400,18 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `insular add` downloads a version whose local hash already matches | command completes | files are not overwritten; reported as already present |
 | `insular add` downloads a version whose local hash differs for the same version | command runs | error: version collision / hash mismatch |
 
+### 9.16 Component scaffolding (`insular generate component`)
+
+| Given | When | Then |
+|---|---|---|
+| `insular generate component my-card` runs in a project with `components/` | command completes | `components/my-card/my-card.html`, `.css`, `.js`, `.preview.json`, and `tests/default.test.json` exist |
+| `insular generate component my-card --flat` runs | command completes | `components/my-card.html`, `.css`, `.js`, `.preview.json`, and `components/tests/my-card/default.test.json` exist |
+| `insular generate component my-card --no-css --no-js` runs | command completes | only `my-card.html`, `.preview.json`, and the test fixture are created |
+| `insular generate component my-card --island` runs | command completes | `my-card.js` contains a minimal island `init` export |
+| `insular generate component button` runs | command runs | error: `button` collides with a standard HTML element |
+| any generated file already exists | command runs | error naming the existing file; nothing is overwritten |
+| a generated directory component is built or previewed | `insular test --update` then `insular test` runs | the default fixture snapshot passes |
+
 ---
 
 ## 10. Milestones and tickets
@@ -1549,6 +1602,9 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 103 | `insular package` (2026-11-06) | Copies root files into `dist/v<version>/`, writes version manifest with SHA-256 hashes, updates root manifest `version` | Produces a publishable version from local source files |
 | 104 | `insular add` (2026-11-06) | Downloads a versioned component from URL/local path into `components/<name>/`; verifies SHA-256 hashes; maps remote `v<version>/` to local `dist/v<version>/` | Reusable component vendoring with supply-chain verification |
 | 105 | Hash verification behavior (2026-11-06) | `insular add` skips overwriting when the local version exists and hashes match; errors when the same version exists with a different hash | Immutable versions; safe re-runs; tamper detection |
+| 106 | `insular generate component` (2026-11-06) | Scaffolds a directory component by default: `<name>.html`, `.css`, `.js`, `.preview.json`, `tests/default.test.json` | Fast, consistent component creation that matches the directory-component convention |
+| 107 | Generate component flags (2026-11-06) | `--flat` creates a flat component; `--no-js`/`--no-css` skip those files; `--island` emits a minimal island JS module | Covers the common scaffolding variants without over-engineering |
+| 108 | Component name validation (2026-11-06) | Generated names must not be empty, contain whitespace/path separators, start with `insular-`, or collide with standard HTML elements or reserved names (`slot`, `template`) | Prevents generating unimportable or invalid components |
 
 ---
 

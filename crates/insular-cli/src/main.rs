@@ -20,6 +20,7 @@ mod dev;
 mod diagnostic;
 #[cfg(feature = "server")]
 mod gallery;
+mod generate;
 mod new;
 mod package;
 mod test_cmd;
@@ -54,6 +55,12 @@ enum Command {
     Package {
         /// Component directory. Defaults to the current directory.
         dir: Option<PathBuf>,
+    },
+
+    /// Generate scaffolding for an insular artifact.
+    Generate {
+        #[command(subcommand)]
+        subcommand: GenerateCommand,
     },
 
     /// Check a site or component tree for problems.
@@ -117,6 +124,35 @@ enum Command {
     },
 }
 
+#[derive(Subcommand)]
+enum GenerateCommand {
+    /// Generate a new component scaffold.
+    Component {
+        /// Name of the component. Used as the tag stem and file names.
+        name: String,
+
+        /// Directory to create the component in. Defaults to ./components or the current directory.
+        #[arg(short, long)]
+        dir: Option<PathBuf>,
+
+        /// Create a flat component instead of a directory component.
+        #[arg(long)]
+        flat: bool,
+
+        /// Do not create a JavaScript file.
+        #[arg(long)]
+        no_js: bool,
+
+        /// Do not create a CSS file.
+        #[arg(long)]
+        no_css: bool,
+
+        /// Create an island component with a minimal JS module.
+        #[arg(long)]
+        island: bool,
+    },
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
@@ -124,6 +160,16 @@ fn main() -> ExitCode {
         Command::New { dir } => new::run(&dir),
         Command::Add { source, dir } => add::run(&source, dir.as_deref()),
         Command::Package { dir } => package::run(&package::resolve_component_dir(dir.as_deref())),
+        Command::Generate { subcommand } => match subcommand {
+            GenerateCommand::Component {
+                name,
+                dir,
+                flat,
+                no_js,
+                no_css,
+                island,
+            } => generate::run(&name, dir.as_deref(), flat, no_js, no_css, island),
+        },
         Command::Check { dir } => {
             let dir = dir.unwrap_or_else(|| PathBuf::from("."));
             check::run(&dir)
