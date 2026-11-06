@@ -11,6 +11,10 @@ export { hide } from "./actions/hide.js";
 export { addClass } from "./actions/add-class.js";
 export { removeClass } from "./actions/remove-class.js";
 export { send } from "./actions/send.js";
+export { get } from "./actions/get.js";
+export { post } from "./actions/post.js";
+export { request } from "./actions/request.js";
+export { bridgeRequest } from "./bridge.js";
 export { preventDefault } from "./modifiers/prevent-default.js";
 export { stopPropagation } from "./modifiers/stop-propagation.js";
 export { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.js";
@@ -22,6 +26,9 @@ import { hide } from "./actions/hide.js";
 import { addClass } from "./actions/add-class.js";
 import { removeClass } from "./actions/remove-class.js";
 import { send } from "./actions/send.js";
+import { get } from "./actions/get.js";
+import { post } from "./actions/post.js";
+import { request } from "./actions/request.js";
 import { preventDefault } from "./modifiers/prevent-default.js";
 import { stopPropagation } from "./modifiers/stop-propagation.js";
 import { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.js";
@@ -38,7 +45,10 @@ export const registry = {
     hide,
     "add-class": addClass,
     "remove-class": removeClass,
-    send
+    send,
+    get,
+    post,
+    request
   },
   modifiers: {
     "prevent-default": preventDefault,

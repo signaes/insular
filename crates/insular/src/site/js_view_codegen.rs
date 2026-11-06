@@ -319,6 +319,7 @@ fn salt_arg_value(arg: &SaltArg) -> Value {
         SaltArg::Strings(list) => {
             Value::List(list.iter().map(|s| Value::from(s.clone())).collect())
         }
+        SaltArg::Object(s) => Value::from(s.clone()),
     }
 }
 

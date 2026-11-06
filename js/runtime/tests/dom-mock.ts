@@ -553,6 +553,25 @@ export class MockElement extends MockNode {
     return null;
   }
 
+  insertAdjacentHTML(position: string, html: string): void {
+    const container = new MockRawContainer(html);
+
+    switch (position) {
+      case "beforebegin":
+        this.parentNode?.insertBefore(container, this);
+        break;
+      case "afterbegin":
+        this.insertBefore(container, this.firstChild);
+        break;
+      case "beforeend":
+        this.appendChild(container);
+        break;
+      case "afterend":
+        this.parentNode?.insertBefore(container, this.nextSibling);
+        break;
+    }
+  }
+
   cloneNode(deep = false): MockElement {
     const copy = new MockElement(this.tagName);
 

@@ -497,6 +497,7 @@ fn salt_arg_value(arg: &SaltArg) -> crate::Value {
         SaltArg::Strings(list) => {
             crate::Value::List(list.iter().map(|s| crate::Value::from(s.clone())).collect())
         }
+        SaltArg::Object(s) => crate::Value::from(s.clone()),
     }
 }
 

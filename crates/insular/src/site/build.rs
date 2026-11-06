@@ -1687,6 +1687,39 @@ mod tests {
     }
 
     #[test]
+    fn salt_bridge_bundle_is_emitted_and_linked() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "pages/index.html",
+            r#"<!DOCTYPE html><html><body>
+<button @click="get('/partials/menu.html', '#menu', 'innerHTML')">Menu</button>
+</body></html>"#,
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let usage = SaltUsage {
+            actions: BTreeSet::from(["get".to_string()]),
+            modifiers: BTreeSet::new(),
+        };
+        let bundle_name = salt_assets::bundle_name(&usage);
+        assert!(report.out.join(&bundle_name).exists());
+
+        let bundle = std::fs::read_to_string(report.out.join(&bundle_name)).unwrap();
+        assert!(bundle.contains("function get("));
+        assert!(bundle.contains("function bridgeRequest("));
+        assert!(!bundle.contains("function post("));
+
+        let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(html.contains(&bundle_name));
+        assert!(html.contains("data-insular-salt-click"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn salt_inside_island_emits_bundle_and_view_attribute() {
         let dir = make_temp();
         write_file(

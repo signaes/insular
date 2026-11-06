@@ -109,6 +109,15 @@ pub fn generate_bundle(usage: &SaltUsage) -> String {
         parts.push(include_salt_module("targets.js"));
     }
 
+    const BRIDGE_ACTIONS: &[&str] = &["get", "post", "request"];
+    if usage
+        .actions
+        .iter()
+        .any(|a| BRIDGE_ACTIONS.contains(&a.as_str()))
+    {
+        parts.push(include_salt_module("bridge.js"));
+    }
+
     for action in &usage.actions {
         let path = format!("actions/{action}.js");
         parts.push(include_salt_module(&path));
@@ -189,6 +198,10 @@ fn include_salt_module(relative_path: &str) -> String {
             include_str!("../../../../js/salt/dist/actions/remove-class.js")
         }
         "actions/send.js" => include_str!("../../../../js/salt/dist/actions/send.js"),
+        "actions/get.js" => include_str!("../../../../js/salt/dist/actions/get.js"),
+        "actions/post.js" => include_str!("../../../../js/salt/dist/actions/post.js"),
+        "actions/request.js" => include_str!("../../../../js/salt/dist/actions/request.js"),
+        "bridge.js" => include_str!("../../../../js/salt/dist/bridge.js"),
         "modifiers/prevent-default.js" => {
             include_str!("../../../../js/salt/dist/modifiers/prevent-default.js")
         }
@@ -340,6 +353,27 @@ mod tests {
 
         assert!(bundle.contains("function toggle("));
         assert!(!bundle.contains("function send("));
+    }
+
+    #[test]
+    fn generate_bundle_includes_bridge_when_used() {
+        let usage = SaltUsage {
+            actions: BTreeSet::from(["get".to_string()]),
+            modifiers: BTreeSet::new(),
+        };
+        let bundle = generate_bundle(&usage);
+
+        assert!(bundle.contains("function bridgeRequest("));
+        assert!(bundle.contains("function get("));
+        assert!(!bundle.contains("function post("));
+    }
+
+    #[test]
+    fn collect_usage_finds_bridge_actions() {
+        let html = r##"<button data-insular-salt-click='{"m":[],"f":[],"a":["get","/url","#target"]}'>x</button>"##;
+        let usage = collect_usage(html);
+
+        assert_eq!(usage.actions, BTreeSet::from(["get".to_string()]));
     }
 
     #[test]

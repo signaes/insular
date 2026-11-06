@@ -78,7 +78,8 @@ impl From<&crate::Slots> for AnalyzedSlots {
     }
 }
 
-/// A salt action argument: either a string literal or an array of strings.
+/// A salt action argument: either a string literal, an array of strings, or a
+/// JSON object literal.
 #[derive(Debug, Clone)]
 pub enum SaltArg {
     /// A single string literal.
@@ -86,6 +87,9 @@ pub enum SaltArg {
 
     /// An array of string literals.
     Strings(Vec<String>),
+
+    /// A JSON object literal, stored as a valid JSON string.
+    Object(String),
 }
 
 /// A salt action parsed from an `@event` attribute value.

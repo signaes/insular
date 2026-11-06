@@ -946,6 +946,9 @@ impl<'a> Analyzer<'a> {
             ("add-class", 2),
             ("remove-class", 2),
             ("send", 2),
+            ("get", 1),
+            ("post", 1),
+            ("request", 1),
         ];
 
         let Some((_, min_args)) = ALLOWED_ACTIONS.iter().find(|(n, _)| *n == name) else {
@@ -1011,7 +1014,81 @@ impl<'a> Analyzer<'a> {
             return Some(SaltArg::Strings(items));
         }
 
+        if token.starts_with('{') {
+            if !token.ends_with('}') {
+                self.diagnostics.push(self.diagnostic(
+                    &span.unwrap_or_default(),
+                    "salt object argument must end with `}`",
+                ));
+                return None;
+            }
+            return self.parse_salt_object(token, span);
+        }
+
         self.parse_salt_string(token, span).map(SaltArg::String)
+    }
+
+    fn parse_salt_object(&mut self, token: &str, span: &Option<mrk_html::Span>) -> Option<SaltArg> {
+        // Convert single-quoted strings inside the object to double-quoted
+        // strings so the result is valid JSON.
+        let mut out = String::with_capacity(token.len());
+        let mut chars = token.chars().peekable();
+        let mut in_string: Option<char> = None;
+
+        while let Some(ch) = chars.next() {
+            if let Some(quote) = in_string {
+                if ch == '\\' {
+                    if let Some(next) = chars.next() {
+                        if quote == '\'' && next == '\'' {
+                            out.push('\'');
+                        } else {
+                            out.push('\\');
+                            out.push(next);
+                        }
+                    } else {
+                        self.diagnostics.push(self.diagnostic(
+                            &span.unwrap_or_default(),
+                            "unterminated string in salt object argument",
+                        ));
+                        return None;
+                    }
+                    continue;
+                }
+                if ch == quote {
+                    in_string = None;
+                    out.push('"');
+                    continue;
+                }
+                out.push(ch);
+                continue;
+            }
+
+            match ch {
+                '\'' | '"' => {
+                    in_string = Some(ch);
+                    out.push('"');
+                }
+                _ => out.push(ch),
+            }
+        }
+
+        if in_string.is_some() {
+            self.diagnostics.push(self.diagnostic(
+                &span.unwrap_or_default(),
+                "unterminated string in salt object argument",
+            ));
+            return None;
+        }
+
+        if crate::json::decode(&out).is_err() {
+            self.diagnostics.push(self.diagnostic(
+                &span.unwrap_or_default(),
+                "salt object argument must be valid JSON",
+            ));
+            return None;
+        }
+
+        Some(SaltArg::Object(out))
     }
 
     fn parse_salt_string(&mut self, token: &str, span: &Option<mrk_html::Span>) -> Option<String> {
@@ -1315,8 +1392,8 @@ fn split_salt_args(source: &str) -> Vec<&str> {
 
         match ch {
             '\'' | '"' => in_string = Some(ch),
-            '[' => depth += 1,
-            ']' => depth -= 1,
+            '[' | '{' => depth += 1,
+            ']' | '}' => depth -= 1,
             ',' if depth == 0 => {
                 tokens.push(&source[start..i]);
                 start = i + 1;
@@ -1631,6 +1708,70 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("unknown salt action"));
+    }
+
+    #[test]
+    fn salt_bridge_get_action_parses() {
+        let template = analyze(
+            r#"<button @mouseover="get('/preview.html', '#tooltip', 'innerHTML')">x</button>"#,
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        let action = el.salt[0].action.as_ref().unwrap();
+        assert_eq!(action.name, "get");
+        assert_eq!(action.args.len(), 3);
+    }
+
+    #[test]
+    fn salt_bridge_post_action_parses() {
+        let template = analyze(
+            r#"<form @submit.prevent-default="post('/api/contact', '#result')">x</form>"#,
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        let action = el.salt[0].action.as_ref().unwrap();
+        assert_eq!(action.name, "post");
+        assert_eq!(action.args.len(), 2);
+    }
+
+    #[test]
+    fn salt_bridge_request_action_parses_object() {
+        let template = analyze(
+            r#"<button @click="request({'method': 'DELETE', 'url': '/api/items/1'})">x</button>"#,
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        let action = el.salt[0].action.as_ref().unwrap();
+        assert_eq!(action.name, "request");
+        assert_eq!(action.args.len(), 1);
+
+        let SaltArg::Object(obj) = &action.args[0] else {
+            panic!("expected object argument");
+        };
+        assert!(obj.contains("\"method\""));
+        assert!(obj.contains("\"DELETE\""));
+    }
+
+    #[test]
+    fn salt_bridge_request_rejects_invalid_json() {
+        let err = analyze(
+            r#"<button @click="request({'method': 'DELETE', 'url': })">x</button>"#,
+            Path::new("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("valid JSON"));
     }
 
     #[test]

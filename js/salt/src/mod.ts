@@ -12,6 +12,10 @@ export { hide } from "./actions/hide.ts";
 export { addClass } from "./actions/add-class.ts";
 export { removeClass } from "./actions/remove-class.ts";
 export { send } from "./actions/send.ts";
+export { get } from "./actions/get.ts";
+export { post } from "./actions/post.ts";
+export { request } from "./actions/request.ts";
+export { bridgeRequest } from "./bridge.ts";
 export { preventDefault } from "./modifiers/prevent-default.ts";
 export { stopPropagation } from "./modifiers/stop-propagation.ts";
 export { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.ts";
@@ -24,6 +28,9 @@ import { hide } from "./actions/hide.ts";
 import { addClass } from "./actions/add-class.ts";
 import { removeClass } from "./actions/remove-class.ts";
 import { send } from "./actions/send.ts";
+import { get } from "./actions/get.ts";
+import { post } from "./actions/post.ts";
+import { request } from "./actions/request.ts";
 import { preventDefault } from "./modifiers/prevent-default.ts";
 import { stopPropagation } from "./modifiers/stop-propagation.ts";
 import { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.ts";
@@ -42,6 +49,9 @@ export const registry: Registry = {
     "add-class": addClass,
     "remove-class": removeClass,
     send,
+    get,
+    post,
+    request,
   },
   modifiers: {
     "prevent-default": preventDefault,
