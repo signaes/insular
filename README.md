@@ -10,7 +10,7 @@ An HTML component library for Rust.
 
 Install the CLI from this repository. The `server` feature enables the
 `dev` and `gallery` commands; without it you get `new`, `check`, `build`,
-`test`, `generate`, `package`, and `add`.
+`test`, and `component` (with `generate`, `package`, `add`, `clone`).
 
 ```sh
 # Full CLI with dev server and component gallery
@@ -44,13 +44,16 @@ page will reload automatically.
 - `insular test [components-dir] [--update]` — run snapshot tests for
   components, comparing rendered HTML, generated JS views, and salt bundles to
   committed `.snapshot.{html,js,salt.js}` files.
-- `insular generate component <name> [--dir <dir>] [--flat] [--no-js]
-  [--no-css] [--island] [--ts]` — scaffold a new component. Use `--ts` to emit a
-  TypeScript sibling instead of JavaScript.
-- `insular package [component-dir]` — package a versioned component for
-  distribution.
-- `insular add <url-or-path> [--dir <components-dir>]` — add a versioned
-  component from a URL or local path.
+- `insular component <subcommand>` — component lifecycle commands:
+  - `insular component generate <name> [--dir <dir>] [--flat] [--no-js]
+    [--no-css] [--island] [--ts]` — scaffold a new component. Use `--ts` to emit
+    a TypeScript sibling instead of JavaScript.
+  - `insular component package [component-dir]` — package a versioned component
+    for distribution.
+  - `insular component add <url-or-path> [--dir <components-dir>]` — add a
+    versioned component from a URL or local path.
+  - `insular component clone <url-or-path> [--dir <components-dir>]` — vendor a
+    component for local editing (planned).
 
 ## Site structure
 
@@ -129,7 +132,7 @@ components/
 ```
 
 Flat files take precedence if both exist. Directory components are the default
-shape produced by `insular generate component`.
+shape produced by `insular component generate`.
 
 ### TypeScript siblings
 
@@ -143,9 +146,9 @@ components/card/
 └── card.css
 ```
 
-`insular build` and `insular package` transpile `.ts` to `.js` using
+`insular build` and `insular component package` transpile `.ts` to `.js` using
 `oxc_transformer` before the browser sees it. If both `.ts` and `.js` siblings
-exist, `.ts` wins and a warning is printed. Use `insular generate component card --ts`
+exist, `.ts` wins and a warning is printed. Use `insular component generate card --ts`
 to scaffold a TypeScript sibling.
 
 ### Imports
@@ -391,9 +394,9 @@ components/button/
         └── button.js
 ```
 
-Use `insular package` inside `components/button/` to publish a version, and
-`insular add https://example.com/components/button` to vendor it into another
-project. Hashes are verified on every add.
+Use `insular component package` inside `components/button/` to publish a version,
+and `insular component add https://example.com/components/button` to vendor it
+into another project. Hashes are verified on every add.
 
 ## Using as a Rust library
 
