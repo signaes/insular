@@ -45,7 +45,8 @@ page will reload automatically.
   components, comparing rendered HTML, generated JS views, and salt bundles to
   committed `.snapshot.{html,js,salt.js}` files.
 - `insular generate component <name> [--dir <dir>] [--flat] [--no-js]
-  [--no-css] [--island]` — scaffold a new component.
+  [--no-css] [--island] [--ts]` — scaffold a new component. Use `--ts` to emit a
+  TypeScript sibling instead of JavaScript.
 - `insular package [component-dir]` — package a versioned component for
   distribution.
 - `insular add <url-or-path> [--dir <components-dir>]` — add a versioned
@@ -68,7 +69,7 @@ my-site/
 │   └── card/             # or a directory component
 │       ├── card.html
 │       ├── card.css
-│       ├── card.js
+│       ├── card.js       # or card.ts, compiled to card.js at build time
 │       ├── card.preview.json
 │       └── tests/
 │           ├── default.test.json
@@ -123,12 +124,29 @@ components/
 └── card/
     ├── card.html          # directory component
     ├── card.css
-    ├── card.js
+    ├── card.js            # or card.ts, compiled to JS at build time
     └── card.preview.json
 ```
 
 Flat files take precedence if both exist. Directory components are the default
 shape produced by `insular generate component`.
+
+### TypeScript siblings
+
+A component or island can ship behavior as TypeScript instead of JavaScript.
+Name the sibling file `.ts` instead of `.js`:
+
+```
+components/card/
+├── card.html
+├── card.ts
+└── card.css
+```
+
+`insular build` and `insular package` transpile `.ts` to `.js` using
+`oxc_transformer` before the browser sees it. If both `.ts` and `.js` siblings
+exist, `.ts` wins and a warning is printed. Use `insular generate component card --ts`
+to scaffold a TypeScript sibling.
 
 ### Imports
 
@@ -298,7 +316,8 @@ Mark a component invocation as an island to hydrate it in the browser:
 <card :island="user-card" user="{{ user }}"></card>
 ```
 
-If `components/card/card.js` exists, the build emits `out/islands/user-card.js`,
+If `components/card/card.js` or `components/card/card.ts` exists, the build
+emits `out/islands/user-card.js` (compiling TypeScript on the fly),
 `out/islands/user-card.view.js` (generated from the template), and links the
 runtime. The JS module exports an Elm-style `init`, `update`, `view`, and
 optional `listen`/`subscriptions`.
@@ -354,7 +373,7 @@ components/button/
 ├── manifest.json          # { "name": "button", "version": "1.0.0" }
 ├── button.html            # current development source
 ├── button.css
-├── button.js
+├── button.js              # or button.ts; package compiles TS to JS
 └── dist/
     └── v1.0.0/
         ├── manifest.json  # includes SHA-256 hashes
@@ -369,8 +388,9 @@ project. Hashes are verified on every add.
 
 ## Using as a Rust library
 
-`insular-core` and `insular` have no third-party dependencies and can be used
-from other Rust projects:
+`insular-core` has no third-party dependencies. `insular` uses `oxc_*` crates
+for TypeScript-to-JavaScript compilation and can be used from other Rust
+projects:
 
 ```toml
 [dependencies]
