@@ -1489,6 +1489,7 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `pages/blog/[slug].json` contains duplicate `params.slug` values | `insular check` runs | error naming the duplicate value |
 | `pages/blog/[slug].html` and `pages/blog/about.html` both exist | `insular build` runs | error: dynamic route collides with static page |
 | `params.slug` contains `/` or `..` | `insular check` runs | error: invalid slug value |
+| `pages/blog/[slug].json` has `props.cover = "/img/cover.png"` and the template uses `<img src="{{ static(cover) }}">` | `insular build` runs | the rendered `src` points to the hashed static URL |
 
 ### 9.22 Sitemap and robots (T15.3)
 
