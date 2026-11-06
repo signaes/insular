@@ -25,6 +25,7 @@ npm run check-size
 cd "$repo_root/js/salt"
 npm run typecheck
 npm test
+npm run check-size
 cd "$repo_root"
 
 # Validate the CLI against a freshly scaffolded site so the workspace root

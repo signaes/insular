@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+# Budgets for the salt modules that may ship to the browser.
+# The generated out/salt.js is tree-shaken, so this measures the worst-case
+# bundle when every built-in action, modifier, and filter is used.
+RAW_BUDGET=12288     # 12 KiB
+GZIP_BUDGET=5120     # 5 KiB
+
+MODULES=(
+  dist/core.js
+  dist/targets.js
+  dist/filters/keyboard.js
+  dist/actions/toggle.js
+  dist/actions/show.js
+  dist/actions/hide.js
+  dist/actions/add-class.js
+  dist/actions/remove-class.js
+  dist/actions/send.js
+  dist/modifiers/prevent-default.js
+  dist/modifiers/stop-propagation.js
+  dist/modifiers/stop-immediate-propagation.js
+  dist/mod.js
+)
+
+raw_total=0
+for f in "${MODULES[@]}"; do
+  if [[ ! -f "$f" ]]; then
+    echo "error: missing salt module $f" >&2
+    exit 1
+  fi
+  size=$(wc -c < "$f")
+  raw_total=$((raw_total + size))
+done
+
+gzip_total=0
+for f in "${MODULES[@]}"; do
+  size=$(gzip -c "$f" | wc -c)
+  gzip_total=$((gzip_total + size))
+done
+
+echo "salt bundle size: ${raw_total} bytes raw, ${gzip_total} bytes gzipped"
+
+fail=0
+if (( raw_total > RAW_BUDGET )); then
+  echo "error: raw size ${raw_total} exceeds budget ${RAW_BUDGET}" >&2
+  fail=1
+fi
+if (( gzip_total > GZIP_BUDGET )); then
+  echo "error: gzipped size ${gzip_total} exceeds budget ${GZIP_BUDGET}" >&2
+  fail=1
+fi
+
+if (( fail == 0 )); then
+  echo "salt bundle size OK (raw budget ${RAW_BUDGET}, gzip budget ${GZIP_BUDGET})"
+fi
+
+exit $fail

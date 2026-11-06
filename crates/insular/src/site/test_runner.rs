@@ -34,6 +34,9 @@ pub struct Fixture {
     /// Absolute path to the expected JS view snapshot.
     pub js_snapshot_path: PathBuf,
 
+    /// Absolute path to the expected salt bundle snapshot.
+    pub salt_snapshot_path: PathBuf,
+
     /// Props to pass to the component.
     pub props: Props,
 
@@ -167,6 +170,30 @@ pub fn run(root: &Path, update: bool) -> Result<Vec<Failure>, String> {
                     }
                 }
             }
+
+            // Salt bundle snapshots are generated whenever the rendered HTML
+            // contains salt bindings. This catches regressions in the bundle
+            // that the build emits for client-side interactivity.
+            let salt_usage = super::salt_assets::collect_usage(&rendered_html);
+            if !salt_usage.is_empty() {
+                let bundle = super::salt_assets::generate_bundle(&salt_usage);
+                if fixture.salt_snapshot_path.is_file() || update {
+                    match check_snapshot(&fixture.salt_snapshot_path, &bundle, update) {
+                        SnapshotOutcome::Match => {}
+                        outcome => failures.push(Failure {
+                            component: entry.name.clone(),
+                            fixture: fixture.name.clone(),
+                            kind: "salt",
+                            snapshot_path: fixture.salt_snapshot_path.clone(),
+                            outcome,
+                            message: format!(
+                                "Salt bundle snapshot mismatch for {} / {}",
+                                entry.name, fixture.name
+                            ),
+                        }),
+                    }
+                }
+            }
         }
     }
 
@@ -198,6 +225,7 @@ fn discover_fixtures(
         let fixture_name = stem.strip_suffix(".test").unwrap_or(&stem).to_string();
         let html_snapshot = tests_dir.join(format!("{fixture_name}.snapshot.html"));
         let js_snapshot = tests_dir.join(format!("{fixture_name}.snapshot.js"));
+        let salt_snapshot = tests_dir.join(format!("{fixture_name}.snapshot.salt.js"));
 
         let source = std::fs::read_to_string(&path)
             .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -208,6 +236,7 @@ fn discover_fixtures(
             test_path: path,
             html_snapshot_path: html_snapshot,
             js_snapshot_path: js_snapshot,
+            salt_snapshot_path: salt_snapshot,
             props: spec.props,
             slots: spec.slots,
             js: spec.js,
@@ -449,5 +478,64 @@ mod tests {
 
         let failures = run(&dir, false).unwrap();
         assert!(failures.is_empty());
+    }
+
+    #[test]
+    fn run_generates_salt_bundle_snapshot_when_salt_is_used() {
+        let dir = temp_dir();
+        write_file(
+            &dir.join("dropdown.html"),
+            r#"<div><button @click.prevent-default="toggle('.menu', 'open')">Open</button><div class="menu">Items</div></div>"#,
+        );
+        write_file(
+            &dir.join("tests/dropdown/default.test.json"),
+            r#"{"js":false}"#,
+        );
+        write_file(
+            &dir.join("tests/dropdown/default.snapshot.html"),
+            r#"<div><button data-insular-salt-click='{"m":["prevent-default"],"f":[],"a":["toggle",".menu","open"]}'>Open</button><div class="menu">Items</div></div>"#,
+        );
+
+        let failures = run(&dir, true).unwrap();
+        assert!(failures.is_empty());
+
+        let salt_snapshot =
+            fs::read_to_string(dir.join("tests/dropdown/default.snapshot.salt.js")).unwrap();
+        assert!(salt_snapshot.contains("function toggle("));
+        assert!(salt_snapshot.contains("function preventDefault("));
+        assert!(salt_snapshot.contains("\"toggle\": toggle"));
+        assert!(salt_snapshot.contains("mount(document, saltRegistry)"));
+    }
+
+    #[test]
+    fn run_reports_salt_bundle_mismatch() {
+        let dir = temp_dir();
+        write_file(
+            &dir.join("dropdown.html"),
+            r#"<div><button @click="toggle('.menu', 'open')">Open</button></div>"#,
+        );
+        write_file(
+            &dir.join("tests/dropdown/default.test.json"),
+            r#"{"js":false}"#,
+        );
+        write_file(
+            &dir.join("tests/dropdown/default.snapshot.html"),
+            r#"<div><button data-insular-salt-click="{&quot;a&quot;:[&quot;toggle&quot;,&quot;.menu&quot;,&quot;open&quot;],&quot;f&quot;:[],&quot;m&quot;:[]}">Open</button></div>"#,
+        );
+        write_file(
+            &dir.join("tests/dropdown/default.snapshot.salt.js"),
+            "// stale bundle\n",
+        );
+
+        let failures = run(&dir, false).unwrap();
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].component, "dropdown");
+        assert_eq!(failures[0].fixture, "default");
+        assert_eq!(failures[0].kind, "salt");
+        assert!(
+            matches!(failures[0].outcome, SnapshotOutcome::Mismatch { .. }),
+            "expected mismatch, got {:?}",
+            failures[0].outcome
+        );
     }
 }

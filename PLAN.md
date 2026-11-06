@@ -1278,6 +1278,7 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 |---|---|---|
 | `components/button/tests/default.test.json` exists with `props` | `insular test` runs | the component renders and compares to `default.snapshot.html` |
 | `components/button/tests/primary.test.json` exists with `props` and `"js": true` | `insular test` runs | both `primary.snapshot.html` and `primary.snapshot.js` are checked |
+| `components/dropdown/tests/default.test.json` exists and the template uses `@click` | `insular test` runs | `default.snapshot.html` is checked and `default.snapshot.salt.js` is generated and compared |
 | `components/card.tests/default.test.json` sets `"js": false` | `insular test --update` runs | only the HTML snapshot is generated; JS codegen errors are ignored |
 | a snapshot exists but the rendered output differs | `insular test` runs | a diagnostic shows the file path and a line-by-line diff |
 | a snapshot is missing | `insular test` runs | a diagnostic names the missing file and suggests `--update` |
@@ -1374,6 +1375,7 @@ Status: **done** (2026-11-04).
 | M8.2 — Static-shell view codegen | Rust codegen that emits a static `view(model, send)` ESM module from a component template | Done |
 | M8.3 — Directive-aware view codegen | `:if`, `:else-if`/`:else`, `:each`, `:html`, `{{ }}` in generated views | Done |
 | M8.4 — Island asset pipeline | Build emits `out/islands/<name>.{view.js,js,css}` and injects `<link>`/`<script>` tags for pages that use `:island="<name>"` | Done |
+| M8.5 — Salt interactivity layer | Lightweight client-only interactivity (`@event` bindings, tree-shaken `out/salt.js`, size budget, build snapshots) | Done |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
@@ -1471,6 +1473,8 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 84 | Remove `:text` directive (2026-11-05) | `:text` removed; interpolation (`{{ }}`) covers the same case | Lean-ness audit; reduces directive surface |
 | 85 | Salt inside island templates (2026-11-05) | Deferred to a later version | Avoid coupling salt and JS view codegen in v1 |
 | 86 | Salt filter whitespace (2026-11-05) | Filter lists in `@event[filter1,filter2]` must not contain spaces because they live inside the HTML attribute name parsed by `mrk-html` | Required by the parser; keeps the compact attribute-name syntax |
+| 87 | Salt bundle snapshots (2026-11-05) | `insular test` emits `<name>.snapshot.salt.js` for fixtures whose rendered HTML uses salt bindings | Catches regressions in the build-time bundle generator with the same fixture props used for HTML/JS snapshots |
+| 88 | Salt size budget (2026-11-05) | Worst-case full salt bundle budget: 12 KiB raw, 5 KiB gzipped; checked by `js/salt/scripts/check-size.sh` | Keeps the standalone salt runtime lean; tree-shaking means real pages are usually smaller |
 
 ---
 
@@ -2162,3 +2166,12 @@ The build scans rendered pages, collects the used actions and modifiers, and emi
 
 - **Remove `:text`.** Interpolation (`{{ }}`) covers the same use case.
 - **Keep `:html`** as the explicit raw escape hatch.
+
+### 19.13 Testing and size budget
+
+- The salt runtime has its own Vitest suite under `js/salt/tests/`.
+- The generated `out/salt.js` bundle is validated by the Rust build pipeline:
+  - `salt_assets::generate_bundle` produces valid JavaScript (parsed with `oxc_parser`).
+  - The bundle runs to completion under Deno with a minimal DOM mock.
+  - A size budget is enforced by `js/salt/scripts/check-size.sh` (12 KiB raw, 5 KiB gzipped for the worst-case full bundle).
+- `insular test` generates `.snapshot.salt.js` for any fixture whose rendered HTML contains salt bindings, catching regressions in the bundle generator.
