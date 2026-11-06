@@ -136,7 +136,16 @@ fn html_template(name: &str) -> String {
 }
 
 fn css_template(name: &str) -> String {
-    format!(".{name} {{\n  /* component styles */\n}}\n")
+    format!(
+        ".{name} {{\n\
+         border: 1px solid var(--{name}-border-color, var(--color-border));\n\
+         box-shadow: 0 0 0 0 var(--{name}-shadow-color, rgba(0, 0, 0, 0));\n\
+         color: var(--{name}-color, var(--color-text-primary));\n\
+         background-color: var(--{name}-bg, var(--color-surface-primary));\n\
+         border-radius: var(--{name}-radius, var(--radius-md));\n\
+         padding: var(--{name}-padding, var(--spacing-md));\n\
+         font-size: var(--{name}-font-size, var(--font-size-md));\n}}\n"
+    )
 }
 
 fn plain_js_template(name: &str) -> String {
@@ -252,6 +261,20 @@ mod tests {
         let err =
             generate_component("my-card", &dir, false, false, false, false, false).unwrap_err();
         assert!(err.contains("already exists"));
+    }
+
+    #[test]
+    fn generated_css_uses_token_convention() {
+        let dir = temp_dir();
+        generate_component("my-card", &dir, false, false, false, false, false).unwrap();
+
+        let css = std::fs::read_to_string(dir.join("my-card/my-card.css")).unwrap();
+        assert!(css.contains("--my-card-color"));
+        assert!(css.contains("var(--color-text-primary)"));
+        assert!(css.contains("--my-card-bg"));
+        assert!(css.contains("var(--color-surface-primary)"));
+        assert!(css.contains("--my-card-border-color"));
+        assert!(css.contains("var(--color-border)"));
     }
 
     #[test]

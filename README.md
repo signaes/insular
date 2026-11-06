@@ -103,6 +103,8 @@ optional.
 | `layout` | `null` | Default layout name for pages. |
 | `url_style` | `"pretty"` | `"pretty"` (`/about/`) or `"file"` (`/about.html`). |
 | `prop_check` | `"strict"` | `"strict"` reports unknown page props; `"lenient"` does not. |
+| `theme` | `[]` | Array of CSS file paths linked into every page. |
+| `aliases` | `{}` | Global component aliases, e.g. `{"shadcn-button": "components/shadcn/button"}`. |
 
 ### Pages, sidecars, and data
 
@@ -291,6 +293,80 @@ Set the default layout in `insular.json` or per-page via the sidecar:
 ```
 
 A full-document page (`<!DOCTYPE html>`) cannot use a layout.
+
+## Design-system theming and white-labeling
+
+Insular uses a three-layer token model so components can be shared across
+projects while each site controls the final look.
+
+- **Primitive tokens** live in the site: `--color-action-primary`,
+  `--spacing-md`, `--radius-md`, etc.
+- **Semantic tokens** also live in the site and map primitives to meaning:
+  `--color-text-primary`, `--color-surface-primary`, `--color-border`, etc.
+- **Component tokens** live in each component and fall back to semantic tokens.
+
+`insular component generate card` emits CSS like:
+
+```css
+.card {
+  color: var(--card-color, var(--color-text-primary));
+  background-color: var(--card-bg, var(--color-surface-primary));
+  border: 1px solid var(--card-border-color, var(--color-border));
+  border-radius: var(--card-radius, var(--radius-md));
+  padding: var(--card-padding, var(--spacing-md));
+  font-size: var(--card-font-size, var(--font-size-md));
+}
+```
+
+A site defines the semantic layer in a theme file:
+
+```css
+/* themes/acme.css */
+:root {
+  --color-text-primary: #212529;
+  --color-surface-primary: #ffffff;
+  --color-border: #dee2e6;
+  --spacing-md: 1rem;
+  --radius-md: 0.5rem;
+  --font-size-md: 1rem;
+}
+```
+
+Link the theme into every page from `insular.json`:
+
+```json
+{
+  "theme": ["themes/acme.css"]
+}
+```
+
+To white-label the same components for another brand, create a second theme
+file and swap the config:
+
+```css
+/* themes/brand-b.css */
+:root {
+  --color-text-primary: #f8f9fa;
+  --color-surface-primary: #0f172a;
+  --color-border: #334155;
+  --spacing-md: 1.25rem;
+  --radius-md: 0.25rem;
+  --font-size-md: 0.9375rem;
+}
+```
+
+Per-component overrides are still possible by defining the component token
+anywhere after the theme link:
+
+```css
+.card {
+  --card-radius: 1rem;
+}
+```
+
+The component gallery also supports theme switching. Place theme CSS files in
+`themes/` next to the components directory and the toolbar will appear on each
+component preview page, setting `data-theme` and linking the selected file.
 
 ## Expressions
 

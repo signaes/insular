@@ -30,6 +30,13 @@ pub struct SiteConfig {
     /// the site root. `load()` resolves these to absolute paths before storing
     /// them in the returned config.
     pub aliases: BTreeMap<String, PathBuf>,
+
+    /// Site theme CSS files declared in `insular.json`.
+    ///
+    /// Each path is resolved to an absolute path relative to the site root by
+    /// `load()`. The files are linked into every rendered page in the order
+    /// declared.
+    pub theme: Vec<PathBuf>,
 }
 
 impl Default for SiteConfig {
@@ -41,6 +48,7 @@ impl Default for SiteConfig {
             prop_check: PropCheck::Strict,
             site: Value::Map(BTreeMap::new()),
             aliases: BTreeMap::new(),
+            theme: Vec::new(),
         }
     }
 }
@@ -123,6 +131,7 @@ pub fn load(root: &Path) -> Result<SiteConfig, ConfigError> {
     let source = std::fs::read_to_string(&path).map_err(|err| ConfigError::Io(format!("{err}")))?;
     let mut config = parse(&source)?;
     config.aliases = resolve_aliases(root, &config.aliases)?;
+    config.theme = resolve_theme_paths(root, &config.theme)?;
     Ok(config)
 }
 
@@ -152,6 +161,33 @@ fn resolve_aliases(
 
 /// Normalize a path by resolving `.` and `..` segments without touching the
 /// filesystem.
+fn resolve_theme_paths(root: &Path, theme: &[PathBuf]) -> Result<Vec<PathBuf>, ConfigError> {
+    let mut out = Vec::with_capacity(theme.len());
+    for (index, path) in theme.iter().enumerate() {
+        if path.is_absolute() {
+            return Err(ConfigError::InvalidValue {
+                field: format!("theme[{index}]"),
+                message: "must be a relative path".to_string(),
+            });
+        }
+        if path.components().any(|c| c.as_os_str() == "..") {
+            return Err(ConfigError::InvalidValue {
+                field: format!("theme[{index}]"),
+                message: "must not contain `..`".to_string(),
+            });
+        }
+        let resolved = normalize_path(&root.join(path));
+        if !resolved.starts_with(root) {
+            return Err(ConfigError::InvalidValue {
+                field: format!("theme[{index}]"),
+                message: format!("`{}` resolves outside the site root", path.display()),
+            });
+        }
+        out.push(resolved);
+    }
+    Ok(out)
+}
+
 fn normalize_path(path: &Path) -> PathBuf {
     let mut stack: Vec<std::ffi::OsString> = Vec::new();
 
@@ -218,6 +254,10 @@ fn parse(source: &str) -> Result<SiteConfig, ConfigError> {
 
     if let Some(value) = map.remove("aliases") {
         config.aliases = parse_aliases(&value)?;
+    }
+
+    if let Some(value) = map.remove("theme") {
+        config.theme = parse_theme(&value)?;
     }
 
     if let Some((key, _)) = map.iter().next() {
@@ -335,6 +375,27 @@ fn parse_aliases(value: &Value) -> Result<BTreeMap<String, PathBuf>, ConfigError
     Ok(out)
 }
 
+fn parse_theme(value: &Value) -> Result<Vec<PathBuf>, ConfigError> {
+    let Value::List(list) = value else {
+        return Err(ConfigError::InvalidValue {
+            field: "theme".to_string(),
+            message: "must be an array".to_string(),
+        });
+    };
+
+    let mut out = Vec::with_capacity(list.len());
+    for (index, item) in list.iter().enumerate() {
+        let Value::Str(path) = item else {
+            return Err(ConfigError::InvalidValue {
+                field: format!("theme[{index}]"),
+                message: "must be a string".to_string(),
+            });
+        };
+        out.push(PathBuf::from(path.as_ref()));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,6 +479,51 @@ mod tests {
         let config = load(&dir).unwrap();
         assert!(config.aliases["shadcn-button"].is_absolute());
         assert!(config.aliases["shadcn-button"].starts_with(&dir));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_theme_array() {
+        let config = parse(r#"{"theme": ["themes/primitives.css", "themes/acme.css"]}"#).unwrap();
+        assert_eq!(
+            config.theme,
+            vec![
+                PathBuf::from("themes/primitives.css"),
+                PathBuf::from("themes/acme.css"),
+            ]
+        );
+    }
+
+    #[test]
+    fn theme_must_be_an_array() {
+        let err = parse(r#"{"theme": "themes/acme.css"}"#).unwrap_err();
+        assert!(matches!(err, ConfigError::InvalidValue { .. }));
+        assert!(err.to_string().contains("must be an array"));
+    }
+
+    #[test]
+    fn theme_entries_must_be_strings() {
+        let err = parse(r#"{"theme": ["themes/a.css", 1]}"#).unwrap_err();
+        assert!(matches!(err, ConfigError::InvalidValue { .. }));
+        assert!(err.to_string().contains("theme[1]"));
+    }
+
+    #[test]
+    fn load_resolves_theme_paths_relative_to_root() {
+        let dir = std::env::temp_dir().join("insular-config-theme-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("insular.json"),
+            r#"{"theme": ["themes/primitives.css", "themes/acme.css"]}"#,
+        )
+        .unwrap();
+
+        let config = load(&dir).unwrap();
+        assert_eq!(config.theme.len(), 2);
+        assert!(config.theme[0].is_absolute());
+        assert!(config.theme[0].starts_with(&dir));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

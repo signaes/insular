@@ -40,4 +40,24 @@ test.describe('component gallery pages', () => {
     await expect(page.locator('.preview:has-text("About team")')).toBeVisible();
     await expect(page.locator('.preview:has-text("Home team")')).toBeVisible();
   });
+
+  test('component page shows theme toolbar when themes exist', async ({ page }) => {
+    await page.goto('/component/components/button/button.html');
+
+    const select = page.locator('.theme-toolbar select');
+    await expect(select).toBeVisible();
+    await expect(select.locator('option[value="default"]')).toHaveCount(1);
+    await expect(select.locator('option[value="dark"]')).toHaveCount(1);
+  });
+
+  test('selecting a theme sets data-theme and links the css', async ({ page }) => {
+    await page.goto('/component/components/button/button.html');
+
+    await page.selectOption('.theme-toolbar select', 'dark');
+    await page.waitForURL(/\?theme=dark/);
+
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    const link = page.locator('link[rel="stylesheet"][href="/css/themes/dark.css"]');
+    await expect(link).toHaveAttribute('href', '/css/themes/dark.css');
+  });
 });

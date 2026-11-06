@@ -13,7 +13,7 @@ use std::sync::Arc;
 use axum::{
     Extension, Router,
     body::Body,
-    extract::{Path as AxumPath, State},
+    extract::{Path as AxumPath, Query, State},
     http::{Response, StatusCode, header},
     response::sse::{Event, Sse},
     routing::get,
@@ -250,6 +250,7 @@ async fn index_handler(State(state): State<GalleryState>) -> Response<Body> {
 async fn component_handler(
     State(state): State<GalleryState>,
     AxumPath(path): AxumPath<String>,
+    Query(params): Query<std::collections::BTreeMap<String, String>>,
 ) -> Response<Body> {
     let file_path = state.dir.join(&path);
     if !file_path.starts_with(state.dir.as_path()) {
@@ -260,7 +261,10 @@ async fn component_handler(
         return not_found_response();
     }
 
-    let preview = render_component_preview(&state.dir, &file_path, &path);
+    let theme = params.get("theme").cloned();
+    let themes = discover_themes(&state.dir);
+    let preview =
+        render_component_preview(&state.dir, &file_path, &path, theme.as_deref(), &themes);
     let mut html = preview.html;
     let mut generated_assets = preview.generated_assets;
     let sibling_assets = preview.sibling_assets;
@@ -571,7 +575,13 @@ fn plan_island_assets(
 ///
 /// This is a synchronous helper so that `insular::Template` (which contains
 /// `Rc<ComponentDef>`) never lives inside the async handler future.
-fn render_component_preview(dir: &Path, file_path: &Path, path: &str) -> ComponentPreview {
+fn render_component_preview(
+    dir: &Path,
+    file_path: &Path,
+    path: &str,
+    selected_theme: Option<&str>,
+    themes: &[(String, String)],
+) -> ComponentPreview {
     let variants = insular::site::components::list_preview_variants(file_path);
     let relative = path.replace('\\', "/");
     let group = insular::site::components::component_group(&relative);
@@ -634,18 +644,55 @@ fn render_component_preview(dir: &Path, file_path: &Path, path: &str) -> Compone
 
     body.push_str(&diagnostics_html);
 
-    let mut html = String::from(
-        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">\
+    let theme_link = selected_theme
+        .and_then(|stem| themes.iter().find(|(s, _)| s == stem))
+        .map(|(_, relative)| format!("<link rel=\"stylesheet\" href=\"/css/{relative}\">\n"))
+        .unwrap_or_default();
+
+    let theme_attrs = selected_theme
+        .map(|stem| format!(" data-theme=\"{}\"", html_escape(stem)))
+        .unwrap_or_default();
+
+    let theme_toolbar = if themes.is_empty() {
+        String::new()
+    } else {
+        let mut options = String::from("<option value=\"\">Theme: default</option>\n");
+        for (stem, _) in themes {
+            let selected = if selected_theme == Some(stem.as_str()) {
+                " selected"
+            } else {
+                ""
+            };
+            options.push_str(&format!(
+                "<option value=\"{}\"{selected}>{}</option>\n",
+                html_escape(stem),
+                html_escape(stem)
+            ));
+        }
+        format!(
+            "<form class=\"theme-toolbar\"><label>Theme \
+\
+             <select onchange=\"window.location.search = this.value ? `?theme=${{this.value}}` : ''\">\n\
+             {options}</select></label></form>\n"
+        )
+    };
+
+    let mut html = String::from("<!DOCTYPE html><html lang=\"en\"");
+    html.push_str(&theme_attrs);
+    html.push_str(
+        "><head><meta charset=\"utf-8\">\
          <title>Component Gallery</title><style>",
     );
     html.push_str(GALLERY_CSS);
     html.push_str("</style>");
     html.push_str(&css_link);
+    html.push_str(&theme_link);
     html.push_str("</head><body><header>");
     html.push_str(&format!(
         "<nav><a href=\"/\">Gallery</a> / <span>{}</span></nav>\n",
         html_escape(&relative)
     ));
+    html.push_str(&theme_toolbar);
     html.push_str(&format!("<h1>{}</h1>", html_escape(&relative)));
     html.push_str(&format!(
         "<p class=\"meta\">group: {} · <a href=\"/raw/{relative}\">raw source</a></p>\n",
@@ -711,6 +758,45 @@ fn render_component_preview(dir: &Path, file_path: &Path, path: &str) -> Compone
         asset_diagnostics,
         salt_usage,
     }
+}
+
+/// Discover CSS theme files under `<root>/themes/`.
+///
+/// Returns a list of `(stem, root-relative path)` pairs sorted by path.
+pub(crate) fn discover_themes(root: &Path) -> Vec<(String, String)> {
+    let themes_dir = root.join("themes");
+    if !themes_dir.is_dir() {
+        return Vec::new();
+    }
+
+    let mut themes = Vec::new();
+    let mut entries: Vec<std::path::PathBuf> = std::fs::read_dir(&themes_dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension().and_then(|e| e.to_str()) == Some("css")
+                && !p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s.starts_with('.'))
+        })
+        .collect();
+    entries.sort();
+
+    for path in entries {
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let relative = insular::site::components::relative_path(root, &path).unwrap_or_default();
+        themes.push((stem, relative));
+    }
+
+    themes
 }
 
 /// Group components by their directory path for the index page.
@@ -819,6 +905,9 @@ h1 { margin: 0 0 0.5rem; }
 h2 { margin: 1.5rem 0 0.75rem; font-size: 1.25rem; }
 nav a { color: var(--accent); text-decoration: none; }
 .meta { color: var(--muted); margin: 0; }
+.theme-toolbar { margin: 0.75rem 0; }
+.theme-toolbar label { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--muted); font-size: 0.875rem; }
+.theme-toolbar select { font: inherit; padding: 0.25rem 0.5rem; border: 1px solid var(--border); border-radius: 0.25rem; background: var(--bg); color: var(--fg); }
 .group { margin-bottom: 1.5rem; }
 .group h2 { margin: 0 0 0.5rem; font-size: 1rem; text-transform: uppercase; color: var(--muted); }
 .group ul { list-style: none; margin: 0; padding: 0; }
@@ -854,6 +943,7 @@ nav a { color: var(--accent); text-decoration: none; }
 mod tests {
     use super::*;
     use axum::body::to_bytes;
+    use std::collections::BTreeMap;
 
     fn temp_dir() -> PathBuf {
         use std::sync::atomic::{AtomicU64, Ordering};
@@ -953,6 +1043,7 @@ mod tests {
         let response = component_handler(
             State(GalleryState::new(&dir)),
             AxumPath("button.html".to_string()),
+            Query(BTreeMap::new()),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -972,6 +1063,7 @@ mod tests {
         let response = component_handler(
             State(GalleryState::new(&dir)),
             AxumPath("missing.html".to_string()),
+            Query(BTreeMap::new()),
         )
         .await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
@@ -1027,6 +1119,7 @@ mod tests {
         let response = component_handler(
             State(GalleryState::new(&dir)),
             AxumPath("button.html".to_string()),
+            Query(BTreeMap::new()),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -1034,6 +1127,69 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let text = String::from_utf8(body.to_vec()).unwrap();
         assert!(text.contains("<link rel=\"stylesheet\" href=\"/css/button.css\">"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn discover_themes_finds_css_files() {
+        let dir = temp_dir();
+        write_file(&dir.join("themes/acme.css"), ":root{--a:1}");
+        write_file(&dir.join("themes/branding.css"), ":root{--b:2}");
+        write_file(&dir.join("themes/README.md"), "notes");
+
+        let themes = discover_themes(&dir);
+        assert_eq!(themes.len(), 2);
+        assert_eq!(themes[0].0, "acme");
+        assert_eq!(themes[1].0, "branding");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn component_handler_shows_theme_toolbar() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>Hi</button>");
+        write_file(&dir.join("themes/acme.css"), ":root{--a:1}");
+        write_file(&dir.join("themes/branding.css"), ":root{--b:2}");
+
+        let response = component_handler(
+            State(GalleryState::new(&dir)),
+            AxumPath("button.html".to_string()),
+            Query(BTreeMap::new()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(text.contains("<form class=\"theme-toolbar\">"));
+        assert!(text.contains("value=\"acme\""));
+        assert!(text.contains("value=\"branding\""));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn component_handler_applies_selected_theme() {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button>Hi</button>");
+        write_file(&dir.join("themes/acme.css"), ":root{--a:1}");
+
+        let mut params = BTreeMap::new();
+        params.insert("theme".to_string(), "acme".to_string());
+        let response = component_handler(
+            State(GalleryState::new(&dir)),
+            AxumPath("button.html".to_string()),
+            Query(params),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(text.contains("data-theme=\"acme\""));
+        assert!(text.contains("<link rel=\"stylesheet\" href=\"/css/themes/acme.css\">"));
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -1057,6 +1213,7 @@ mod tests {
         let response = component_handler(
             State(GalleryState::new(&dir)),
             AxumPath("button/button.html".to_string()),
+            Query(BTreeMap::new()),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -1086,6 +1243,7 @@ mod tests {
         let response = component_handler(
             State(GalleryState::new(&dir)),
             AxumPath("aliased-demo/aliased-demo.html".to_string()),
+            Query(BTreeMap::new()),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -1116,6 +1274,7 @@ mod tests {
         let response = component_handler(
             State(GalleryState::new(rel)),
             AxumPath("aliased-demo/aliased-demo.html".to_string()),
+            Query(BTreeMap::new()),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -1139,6 +1298,7 @@ mod tests {
         let response = component_handler(
             State(GalleryState::new(&dir)),
             AxumPath("button/button.html".to_string()),
+            Query(BTreeMap::new()),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -1170,6 +1330,7 @@ mod tests {
         let response = component_handler(
             State(state.clone()),
             AxumPath("button/button.html".to_string()),
+            Query(BTreeMap::new()),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -1205,6 +1366,7 @@ mod tests {
         let _ = component_handler(
             State(state.clone()),
             AxumPath("button/button.html".to_string()),
+            Query(BTreeMap::new()),
         )
         .await;
 

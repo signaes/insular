@@ -1516,7 +1516,7 @@ Status: **done** (2026-11-04).
 | M8.3 — Directive-aware view codegen | `:if`, `:else-if`/`:else`, `:each`, `:html`, `{{ }}` in generated views | Done |
 | M8.4 — Island asset pipeline | Build emits `out/islands/<name>.{view.js,js,css}` and injects `<link>`/`<script>` tags for pages that use `:island="<name>"` | Done |
 | M8.5 — Salt interactivity layer | Lightweight client-only interactivity (`@event` bindings, tree-shaken `out/salt.js`, size budget, build snapshots) | Done |
-| M10 — Design-system theming | CSS-variable token convention, `theme` config, gallery theme switcher, white-label component workflow | Not started |
+| M10 — Design-system theming | CSS-variable token convention, `theme` config, gallery theme switcher, white-label component workflow | Done |
 | M11 — Nested component directories and aliasing | `alias` attribute, `aliases` map in `insular.json`, path-preserving asset output, tag collision detection | Not started |
 
 ### M9 — CLI improvements
@@ -1534,10 +1534,10 @@ Status: **not started**.
 
 | Ticket | Work | Acceptance |
 |---|---|---|
-| T10.1 | `theme` field in `insular.json` — array of CSS file paths that are auto-linked into every page | §9.17 theme-linking rows pass; missing files produce a diagnostic |
-| T10.2 | Component token convention — `insular component generate` emits CSS that references `var(--<component>-<property>, var(--<semantic>-<token>))` fallbacks | Generated components render correctly with and without site theme overrides |
-| T10.3 | Gallery theme switcher — discover CSS files in `themes/` and add a toolbar that sets `data-theme`/`data-brand` and reloads the preview | §9.17 gallery theme rows pass |
-| T10.4 | Document white-labeling workflow: site theme files, component token conventions, and sharing components across brands | README section exists and the worked example uses CSS variables |
+| [x] T10.1 | `theme` field in `insular.json` — array of CSS file paths that are auto-linked into every page | §9.17 theme-linking rows pass; missing files produce a diagnostic |
+| [x] T10.2 | Component token convention — `insular component generate` emits CSS that references `var(--<component>-<property>, var(--<semantic>-<token>))` fallbacks | Generated components render correctly with and without site theme overrides |
+| [x] T10.3 | Gallery theme switcher — discover CSS files in `themes/` and add a toolbar that sets `data-theme`/`data-brand` and reloads the preview | §9.17 gallery theme rows pass |
+| [x] T10.4 | Document white-labeling workflow: site theme files, component token conventions, and sharing components across brands | README section exists and the worked example uses CSS variables |
 
 ### M11 — Nested component directories and aliasing
 
@@ -2067,8 +2067,8 @@ Current status:
 - [x] `insular component generate` scaffold.
 - [x] T9.1 — `insular component clone`.
 - [ ] M11 — Nested component directories and aliasing (T11.1–T11.5) **(active)**.
-- [ ] M10 — Design-system theming (T10.1–T10.4).
-- [ ] T9.2 — `insular test` polish.
+- [x] M10 — Design-system theming (T10.1–T10.4).
+- [ ] T9.2 — `insular test` polish **(active)**.
 - [ ] M9 — CLI improvements (complete).
 
 Steps:

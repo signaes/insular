@@ -606,6 +606,45 @@ impl Site {
         let mut component_assets_to_copy: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
         let mut component_js_assets_to_compile: BTreeMap<PathBuf, component_assets::SiblingJs> =
             BTreeMap::new();
+
+        let mut theme_links = String::new();
+        let mut theme_files_to_copy: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+        for path in &self.config.theme {
+            let relative = match path.strip_prefix(&self.root) {
+                Ok(rel) => rel,
+                Err(_) => {
+                    diagnostics.push(Diagnostic::new(
+                        path,
+                        1,
+                        1,
+                        format!("theme path `{}` is outside the site root", path.display()),
+                    ));
+                    continue;
+                }
+            };
+            if !path.is_file() {
+                diagnostics.push(Diagnostic::new(
+                    relative,
+                    1,
+                    1,
+                    format!("theme file `{}` does not exist", relative.display()),
+                ));
+                continue;
+            }
+            let href = format!("/{}", relative.to_string_lossy().replace('\\', "/"));
+            theme_links.push_str(&format!("<link rel=\"stylesheet\" href=\"{href}\">\n"));
+            let dst = out.join(relative);
+            if !insert_output_path(&mut output_paths, &dst) {
+                diagnostics.push(Diagnostic::new(
+                    relative,
+                    1,
+                    1,
+                    format!("output collision at `{}`", dst.display()),
+                ));
+            } else {
+                theme_files_to_copy.insert(dst, path.clone());
+            }
+        }
         for (island_defs, regular_defs) in &page_components {
             let (css_stems, js_stems) =
                 component_assets::regular_asset_stems(island_defs, regular_defs, &components_root);
@@ -656,6 +695,15 @@ impl Site {
 
         std::fs::create_dir_all(&out)
             .map_err(|err| SiteError::Io(format!("cannot create out: {err}")))?;
+
+        for (dst, src) in &theme_files_to_copy {
+            if let Some(parent) = dst.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
+            }
+            std::fs::copy(src, dst)
+                .map_err(|err| SiteError::Io(format!("cannot copy theme file: {err}")))?;
+        }
 
         for (dst, src) in &component_assets_to_copy {
             if let Some(parent) = dst.parent() {
@@ -709,6 +757,12 @@ impl Site {
                     &js_tags,
                     "/components/",
                 )
+            };
+
+            let html = if theme_links.is_empty() {
+                html
+            } else {
+                inject_theme_links(&html, &theme_links)
             };
 
             let html = if names.is_empty() {
@@ -910,6 +964,21 @@ pub struct BuildReport {
 
     /// Absolute output directory.
     pub out: PathBuf,
+}
+
+/// Inject pre-built theme `<link>` tags into a rendered page.
+///
+/// The tags are inserted before `</head>` if present, otherwise prepended to
+/// the HTML.
+fn inject_theme_links(html: &str, theme_links: &str) -> String {
+    let mut result = html.to_string();
+    let head_lower = result.to_ascii_lowercase();
+    if let Some(pos) = head_lower.find("</head>") {
+        result.insert_str(pos, theme_links);
+    } else {
+        result.insert_str(0, theme_links);
+    }
+    result
 }
 
 fn is_full_document(template: &Template) -> bool {
@@ -1258,6 +1327,114 @@ mod tests {
             output_path_for_page(Path::new("pages/about.html"), UrlStyle::File),
             PathBuf::from("about.html")
         );
+    }
+
+    #[test]
+    fn theme_links_are_injected_into_every_page() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"theme": ["themes/acme.css"]}"#);
+        write_file(&dir, "themes/acme.css", ":root { --color: red; }");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<html><head></head><body><p>Home</p></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains(r#"<link rel="stylesheet" href="/themes/acme.css">"#));
+        assert!(
+            output
+                .find("<link rel=\"stylesheet\" href=\"/themes/acme.css\">")
+                .unwrap()
+                < output.find("</head>").unwrap()
+        );
+        assert!(report.out.join("themes/acme.css").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn multiple_theme_links_preserve_declared_order() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "insular.json",
+            r#"{"theme": ["themes/primitives.css", "themes/acme.css"]}"#,
+        );
+        write_file(&dir, "themes/primitives.css", ":root { --a: 1; }");
+        write_file(&dir, "themes/acme.css", ":root { --b: 2; }");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<html><head></head><body><p>Home</p></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        let primitives_pos = output.find("/themes/primitives.css").unwrap();
+        let acme_pos = output.find("/themes/acme.css").unwrap();
+        assert!(primitives_pos < acme_pos);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn generated_component_renders_with_and_without_theme_overrides() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"theme": ["themes/acme.css"]}"#);
+        write_file(
+            &dir,
+            "themes/acme.css",
+            ":root { --color-text-primary: #f90; }",
+        );
+        write_file(
+            &dir,
+            "components/my-card/my-card.html",
+            "<div class=\"my-card\"><p>{{ message }}</p></div>",
+        );
+        write_file(
+            &dir,
+            "components/my-card/my-card.css",
+            ".my-card { color: var(--my-card-color, var(--color-text-primary)); }",
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/my-card/my-card.html\"><my-card message=\"hi\"></my-card>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains("<link rel=\"stylesheet\" href=\"/themes/acme.css\">"));
+        assert!(
+            output.contains("<link rel=\"stylesheet\" href=\"/components/my-card/my-card.css\">")
+        );
+        assert!(output.contains("<div class=\"my-card\"><p>hi</p></div>"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_theme_file_produces_diagnostic() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"theme": ["themes/missing.css"]}"#);
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+        let message = err.to_string();
+        assert!(message.contains("themes/missing.css"));
+        assert!(message.contains("does not exist"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
