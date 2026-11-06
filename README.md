@@ -336,8 +336,17 @@ any element:
 
 Salt actions include `toggle`, `show`, `hide`, `add-class`, `remove-class`, and
 `send`. Bridge actions (`get`, `post`, `request`) fetch HTML from the server and
-swap it into a target. The build emits a tree-shaken `salt-<hash>.js` bundle
-containing only the features used on that page.
+swap it into a target. Selectors can be scoped relative to the triggering
+element with `scope(kind, selector?)`:
+
+```html
+<button @click="toggle(scope('parent', '.menu'), 'open')">
+  Open parent menu
+</button>
+```
+
+The build emits a tree-shaken `salt-<hash>.js` bundle containing only the
+features used on that page.
 
 ## Snapshot testing
 
@@ -422,7 +431,7 @@ let html = ui::Greeting::new().name("Insular").render();
 - `examples/site` — a complete static site with layouts, data, components,
   slots, `:each`, and `:island`.
 - `examples/gallery` — a component gallery with salt interactions (switch,
-  checkbox, dialog, bridge) and preview variants.
+  checkbox, dialog, bridge, scope) and preview variants.
 - `examples/app` — a Rust binary that renders components with the 0.2
   `components!` macro.
 
