@@ -221,7 +221,10 @@ fn registry_and_mount(usage: &SaltUsage) -> String {
   }},
   matches
 }};
-mount(document, saltRegistry);"#,
+mount(document, saltRegistry);
+document.addEventListener("insular:render", (event) => {{
+  mount(event.target, saltRegistry);
+}});"#,
         actions = actions.join(",\n"),
         modifiers = modifiers.join(",\n")
     )
@@ -376,8 +379,19 @@ class MockElement {{
 }}
 class MockDocument {{
   body = new MockElement('body');
+  addEventListener(type, handler) {{
+    const list = this._listeners.get(type) ?? [];
+    list.push(handler);
+    this._listeners.set(type, list);
+  }}
+  removeEventListener(type, handler) {{
+    const list = this._listeners.get(type) ?? [];
+    const idx = list.indexOf(handler);
+    if (idx >= 0) list.splice(idx, 1);
+  }}
   querySelectorAll() {{ return []; }}
 }}
+MockDocument.prototype._listeners = new Map();
 globalThis.document = new MockDocument();
 globalThis.CustomEvent = class {{
   constructor(type, init = {{}}) {{ this.type = type; this.detail = init.detail; this.bubbles = init.bubbles ?? false; this.cancelable = init.cancelable ?? false; }}

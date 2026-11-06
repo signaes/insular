@@ -1663,6 +1663,36 @@ mod tests {
         let bundle = std::fs::read_to_string(report.out.join("salt.js")).unwrap();
         assert!(bundle.contains("function toggle("));
         assert!(!bundle.contains("function send("));
+        assert!(bundle.contains("insular:render"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn salt_inside_island_emits_bundle_and_view_attribute() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "components/counter.html",
+            "<button @click=\"toggle('.counter','active')\">Toggle</button>",
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/counter.html\">\n<!DOCTYPE html><html><head></head><body><counter :island=\"counter\"></counter></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("salt.js").exists());
+
+        let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(html.contains("data-insular-salt-click"));
+        assert!(html.contains("salt.js"));
+
+        let view = std::fs::read_to_string(report.out.join("islands/counter.view.js")).unwrap();
+        assert!(view.contains("data-insular-salt-click"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

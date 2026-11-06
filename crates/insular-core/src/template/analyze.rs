@@ -693,13 +693,6 @@ impl<'a> Analyzer<'a> {
         let (default_slot, named_slots) = self.extract_slots(&el.children)?;
         self.validate_slots(&default_slot, &named_slots, def);
 
-        if island.is_some() && template_contains_salt(&def.template) {
-            self.diagnostics.push(self.diagnostic(
-                &el.span,
-                "salt bindings inside island templates are not supported",
-            ));
-        }
-
         Ok(Some(Node::Component(ComponentCall {
             def: Rc::clone(def),
             props,
@@ -1336,36 +1329,6 @@ fn split_salt_args(source: &str) -> Vec<&str> {
     tokens
 }
 
-fn template_contains_salt(template: &Template) -> bool {
-    template.roots.iter().any(node_contains_salt)
-}
-
-fn node_contains_salt(node: &Node) -> bool {
-    match node {
-        Node::Element(el) => {
-            if !el.salt.is_empty() {
-                return true;
-            }
-            el.children.iter().any(node_contains_salt)
-        }
-        Node::Component(call) => {
-            if !call.salt.is_empty() {
-                return true;
-            }
-            if template_contains_salt(&call.def.template) {
-                return true;
-            }
-            if call.default_slot.iter().any(node_contains_salt) {
-                return true;
-            }
-            call.named_slots
-                .values()
-                .any(|nodes| nodes.iter().any(node_contains_salt))
-        }
-        _ => false,
-    }
-}
-
 fn node_span(_node: &Node) -> mrk_html::Span {
     // The analyzed AST does not carry source spans, so we return an empty span.
     // Diagnostic line/column therefore falls back to (1, 1) for these checks.
@@ -1690,7 +1653,7 @@ mod tests {
     }
 
     #[test]
-    fn salt_inside_island_template_is_an_error() {
+    fn salt_inside_island_template_is_allowed() {
         let dir = make_temp();
         write_file(
             &dir,
@@ -1703,12 +1666,21 @@ mod tests {
             r#"<link rel="insular-import" href="./card.html"><card :island="c"></card>"#,
         );
 
-        let err = analyze(
+        let template = analyze(
             &std::fs::read_to_string(dir.join("page.html")).unwrap(),
             &dir.join("page.html"),
         )
-        .unwrap_err();
-        assert!(err.to_string().contains("island templates"));
+        .unwrap();
+
+        let Node::Component(call) = &template.roots[0] else {
+            panic!("expected component call");
+        };
+        assert_eq!(call.island, Some("c".to_string()));
+        let has_salt = matches!(
+            &call.def.template.roots[0],
+            Node::Element(el) if !el.salt.is_empty()
+        );
+        assert!(has_salt);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

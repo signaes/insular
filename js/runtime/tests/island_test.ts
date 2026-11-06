@@ -16,7 +16,7 @@ import {
   on,
   task,
 } from "../src/island.ts";
-import { MockDocument, MockElement } from "./dom-mock.ts";
+import { MockCustomEvent, MockDocument, MockElement } from "./dom-mock.ts";
 
 function asDoc(doc: MockDocument): Document {
   return doc as unknown as Document;
@@ -271,4 +271,42 @@ test("multiple islands mount independently", () => {
 
   assertEquals(rootA.textContent, "A");
   assertEquals(rootB.textContent, "B");
+});
+
+test("createIsland dispatches insular:render after initial render and re-render", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  const calls: Element[] = [];
+
+  (globalThis as unknown as Record<string, unknown>).CustomEvent =
+    MockCustomEvent as unknown as typeof CustomEvent;
+  root.addEventListener("insular:render", (event) => {
+    calls.push(event.target as Element);
+  });
+
+  interface Props {}
+  interface Model {
+    count: number;
+  }
+  type Msg = { type: "inc" };
+
+  const module: IslandModule<Props, Model, Msg> = {
+    init: () => [{ count: 0 }, none()],
+    update: (_msg, model) => [{ count: model.count + 1 }, none()],
+    view: (model, send) =>
+      h(
+        "button",
+        { onclick: () => send({ type: "inc" }) },
+        String(model.count),
+      ),
+  };
+
+  createIsland(module, asElement(root), {}, asDoc(doc));
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].tagName, "DIV");
+
+  const button = root.querySelector("button") as MockElement;
+  button.dispatchEvent(new Event("click"));
+  assertEquals(calls.length, 2);
+  assertEquals(calls[1].tagName, "DIV");
 });

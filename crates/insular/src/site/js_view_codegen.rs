@@ -12,7 +12,8 @@ use std::fmt::Write;
 use insular_core::Value;
 use insular_core::expr::{Expr, PathSegment};
 use insular_core::template::ast::{
-    AttrChunk, Attribute, ComponentCall, Directive, Element, Node, Template, TextChunk,
+    AttrChunk, Attribute, ComponentCall, Directive, Element, Node, SaltArg, SaltBinding, Template,
+    TextChunk,
 };
 
 /// Error produced while generating a JavaScript view.
@@ -130,9 +131,6 @@ fn write_node(
     indent: usize,
 ) -> Result<(), JsCodegenError> {
     match node {
-        Node::Element(el) if !el.salt.is_empty() => Err(JsCodegenError::UnsupportedNode {
-            what: "salt bindings inside island templates",
-        }),
         Node::Element(el) => write_element(out, el, scope, indent),
         Node::Text(chunks) => write_text(out, chunks, scope),
         Node::Comment(_) => Err(JsCodegenError::UnsupportedNode { what: "comment" }),
@@ -197,14 +195,14 @@ fn write_element(
     let mut body = if let Some(expr) = html_expr {
         let mut inner = String::new();
         write!(&mut inner, "h({}, ", js_string_literal(&el.name)).unwrap();
-        write_props(&mut inner, &el.attributes, &body_scope)?;
+        write_props(&mut inner, &el.attributes, &el.salt, &body_scope)?;
         write!(&mut inner, ", raw({})", expr_to_js(&expr, &body_scope)).unwrap();
         write!(&mut inner, ")").unwrap();
         inner
     } else {
         let mut inner = String::new();
         write!(&mut inner, "h({}, ", js_string_literal(&el.name)).unwrap();
-        write_props(&mut inner, &el.attributes, &body_scope)?;
+        write_props(&mut inner, &el.attributes, &el.salt, &body_scope)?;
         write!(&mut inner, ", ").unwrap();
         write_children(&mut inner, &el.children, &body_scope, indent + 1)?;
         write!(&mut inner, ")").unwrap();
@@ -243,9 +241,10 @@ fn write_element(
 fn write_props(
     out: &mut String,
     attributes: &[Attribute],
+    salt: &[SaltBinding],
     scope: &Scope,
 ) -> Result<(), JsCodegenError> {
-    if attributes.is_empty() {
+    if attributes.is_empty() && salt.is_empty() {
         write!(out, "{{}}").unwrap();
         return Ok(());
     }
@@ -261,9 +260,66 @@ fn write_props(
         write_attr_value(out, &attr.value, scope)?;
     }
 
+    for binding in salt {
+        if !attributes.is_empty() {
+            write!(out, ", ").unwrap();
+        }
+
+        write!(
+            out,
+            "\"data-insular-salt-{event}\": {value}",
+            event = binding.event,
+            value = js_string_literal(&salt_binding_value(binding))
+        )
+        .unwrap();
+    }
+
     write!(out, " }}").unwrap();
 
     Ok(())
+}
+
+fn salt_binding_value(binding: &SaltBinding) -> String {
+    let m = Value::List(
+        binding
+            .modifiers
+            .iter()
+            .map(|s| Value::from(s.clone()))
+            .collect(),
+    );
+
+    let f = Value::List(
+        binding
+            .filters
+            .iter()
+            .map(|s| Value::from(s.clone()))
+            .collect(),
+    );
+
+    let mut a_items = Vec::new();
+    if let Some(action) = &binding.action {
+        a_items.push(Value::from(action.name.clone()));
+        for arg in &action.args {
+            a_items.push(salt_arg_value(arg));
+        }
+    }
+    let a = Value::List(a_items);
+
+    let mut map = BTreeMap::new();
+    map.insert("m".to_string(), m);
+    map.insert("f".to_string(), f);
+    map.insert("a".to_string(), a);
+
+    insular_core::json::encode(&Value::Map(map))
+}
+
+fn salt_arg_value(arg: &SaltArg) -> Value {
+    match arg {
+        SaltArg::String(s) => Value::from(s.clone()),
+        SaltArg::Strings(list) => {
+            Value::List(list.iter().map(|s| Value::from(s.clone())).collect())
+        }
+    }
 }
 
 fn write_attr_value(
@@ -854,6 +910,18 @@ mod tests {
 
         assert!(js.contains("truthy(get(model, \"a\")) ? h(\"p\", {}, \"A\")"));
         assert!(!js.contains("truthy(get(model, \"a\")) ? truthy(get(model, \"a\"))"));
+    }
+
+    #[test]
+    fn salt_binding_renders_as_data_attribute() {
+        let template =
+            analyze_component(r#"<button @click="toggle('.menu','open')">Open</button>"#);
+        let js = generate_view(&template).unwrap();
+
+        assert!(js.contains("data-insular-salt-click"));
+        assert!(js.contains("toggle"));
+        assert!(js.contains(".menu"));
+        assert!(js.contains("open"));
     }
 
     #[test]

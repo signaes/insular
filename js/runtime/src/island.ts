@@ -166,6 +166,7 @@ export function createIsland<Props, Model, Msg>(
     }
 
     state.prevView = view;
+    root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
   };
 
   const refreshListeners = () => {
