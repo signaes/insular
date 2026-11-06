@@ -21,9 +21,15 @@ struct CloneResult {
     target_dir: String,
 }
 
-/// Run `insular component clone <url-or-path> [--dir <components-dir>]`.
-pub fn run(source: &str, components_dir: &Path, dry_run: bool, out: Output) -> ExitCode {
-    if let Err(err) = clone_component(source, components_dir, dry_run, out) {
+/// Run `insular component clone <url-or-path> [--dir <components-dir>] [--as <name>]`.
+pub fn run(
+    source: &str,
+    components_dir: &Path,
+    as_name: Option<&str>,
+    dry_run: bool,
+    out: Output,
+) -> ExitCode {
+    if let Err(err) = clone_component(source, components_dir, as_name, dry_run, out) {
         out.error(&err);
         return ExitCode::FAILURE;
     }
@@ -34,13 +40,19 @@ pub fn run(source: &str, components_dir: &Path, dry_run: bool, out: Output) -> E
 fn clone_component(
     source: &str,
     components_dir: &Path,
+    as_name: Option<&str>,
     dry_run: bool,
     out: Output,
 ) -> Result<(), String> {
     let source = Source::parse(source)?;
     let resolved = resolve_manifests(&source)?;
-    let name = resolved.name;
+    let original_name = resolved.name;
+    let name = as_name.unwrap_or(&original_name).to_string();
     let version = resolved.version;
+
+    if let Some(as_name) = as_name {
+        crate::add::validate_as_name(as_name)?;
+    }
 
     let target_dir = components_dir.join(&name);
     if target_dir.exists() {
@@ -55,32 +67,38 @@ fn clone_component(
             .map_err(|err| format!("cannot create `{}`: {err}", target_dir.display()))?;
     }
 
-    let html_name = format!("{name}.html");
-    let css_name = format!("{name}.css");
-    let ts_name = format!("{name}.ts");
-    let js_name = format!("{name}.js");
+    let src_html_name = format!("{original_name}.html");
+    let src_css_name = format!("{original_name}.css");
+    let src_ts_name = format!("{original_name}.ts");
+    let src_js_name = format!("{original_name}.js");
+    let out_html_name = format!("{name}.html");
+    let out_css_name = format!("{name}.css");
+    let out_ts_name = format!("{name}.ts");
+    let out_js_name = format!("{name}.js");
 
     if dry_run {
-        let _ = source.fetch_root_file(&html_name)?;
-        let _ = source.fetch_root_file(&css_name)?;
-        let _ = source.fetch_root_file(&ts_name)?;
-        let _ = source.fetch_root_file(&js_name)?;
+        let _ = source.fetch_root_file(&src_html_name)?;
+        let _ = source.fetch_root_file(&src_css_name)?;
+        let _ = source.fetch_root_file(&src_ts_name)?;
+        let _ = source.fetch_root_file(&src_js_name)?;
     } else {
-        write_if_present(&source, &target_dir, &html_name)?;
-        write_if_present(&source, &target_dir, &css_name)?;
+        write_if_present(&source, &target_dir, &src_html_name, &out_html_name)?;
+        write_if_present(&source, &target_dir, &src_css_name, &out_css_name)?;
 
-        let ts_bytes = source.fetch_root_file(&ts_name)?;
-        let js_bytes = source.fetch_root_file(&js_name)?;
+        let ts_bytes = source.fetch_root_file(&src_ts_name)?;
+        let js_bytes = source.fetch_root_file(&src_js_name)?;
 
         match (ts_bytes, js_bytes) {
             (Some(ts), Some(_)) => {
                 if matches!(out, Output::Text) {
-                    eprintln!("warning: both `{ts_name}` and `{js_name}` exist; using `{ts_name}`");
+                    eprintln!(
+                        "warning: both `{src_ts_name}` and `{src_js_name}` exist; using `{src_ts_name}`"
+                    );
                 }
-                write_file(&target_dir, &ts_name, &ts)?;
+                write_file(&target_dir, &out_ts_name, &ts)?;
             }
-            (Some(ts), None) => write_file(&target_dir, &ts_name, &ts)?,
-            (None, Some(js)) => write_file(&target_dir, &js_name, &js)?,
+            (Some(ts), None) => write_file(&target_dir, &out_ts_name, &ts)?,
+            (None, Some(js)) => write_file(&target_dir, &out_js_name, &js)?,
             (None, None) => {}
         }
     }
@@ -103,9 +121,14 @@ fn clone_component(
     Ok(())
 }
 
-fn write_if_present(source: &Source, target_dir: &Path, file_name: &str) -> Result<(), String> {
-    if let Some(bytes) = source.fetch_root_file(file_name)? {
-        write_file(target_dir, file_name, &bytes)?;
+fn write_if_present(
+    source: &Source,
+    target_dir: &Path,
+    source_name: &str,
+    output_name: &str,
+) -> Result<(), String> {
+    if let Some(bytes) = source.fetch_root_file(source_name)? {
+        write_file(target_dir, output_name, &bytes)?;
     }
     Ok(())
 }
@@ -160,6 +183,7 @@ mod tests {
         clone_component(
             &format!("{}/v1.0.0", source_dir.display()),
             &components_dir,
+            None,
             false,
             Output::Text,
         )
@@ -195,6 +219,7 @@ mod tests {
         clone_component(
             &format!("{}/v1.0.0", source_dir.display()),
             &components_dir,
+            None,
             false,
             Output::Text,
         )
@@ -220,6 +245,7 @@ mod tests {
         clone_component(
             &format!("{}/v1.0.0", source_dir.display()),
             &components_dir,
+            None,
             false,
             Output::Text,
         )
@@ -241,11 +267,69 @@ mod tests {
         let err = clone_component(
             &format!("{}/v1.0.0", source_dir.display()),
             &components_dir,
+            None,
             false,
             Output::Text,
         )
         .unwrap_err();
 
         assert!(err.contains("already exists"));
+    }
+
+    #[test]
+    fn clones_component_with_as_name() {
+        let source_dir = temp_dir();
+        let components_dir = temp_dir();
+
+        source_with_version_manifest(&source_dir);
+        write_file_helper(&source_dir, "button.html", "<button>Click me</button>");
+        write_file_helper(&source_dir, "button.css", "button { color: red; }");
+        write_file_helper(&source_dir, "button.ts", "export function init() {}");
+
+        clone_component(
+            &format!("{}/v1.0.0", source_dir.display()),
+            &components_dir,
+            Some("shadcn-button"),
+            false,
+            Output::Text,
+        )
+        .unwrap();
+
+        assert!(components_dir.join("shadcn-button").is_dir());
+        assert!(!components_dir.join("button").exists());
+        assert_eq!(
+            std::fs::read_to_string(components_dir.join("shadcn-button/shadcn-button.html"))
+                .unwrap(),
+            "<button>Click me</button>"
+        );
+        assert_eq!(
+            std::fs::read_to_string(components_dir.join("shadcn-button/shadcn-button.css"))
+                .unwrap(),
+            "button { color: red; }"
+        );
+        assert_eq!(
+            std::fs::read_to_string(components_dir.join("shadcn-button/shadcn-button.ts")).unwrap(),
+            "export function init() {}"
+        );
+    }
+
+    #[test]
+    fn clone_as_rejects_invalid_name() {
+        let source_dir = temp_dir();
+        let components_dir = temp_dir();
+
+        source_with_version_manifest(&source_dir);
+        write_file_helper(&source_dir, "button.html", "");
+
+        let err = clone_component(
+            &format!("{}/v1.0.0", source_dir.display()),
+            &components_dir,
+            Some("button/collides"),
+            false,
+            Output::Text,
+        )
+        .unwrap_err();
+
+        assert!(err.contains("invalid `--as` name"));
     }
 }

@@ -49,10 +49,12 @@ page will reload automatically.
     `--ts` to emit a TypeScript sibling instead of JavaScript.
   - `insular component package [component-dir] [--bump [<version>]] [--dry-run]`
     — package a versioned component for distribution.
-  - `insular component add <url-or-path> [--dir <components-dir>] [--dry-run]`
-    — add a versioned component from a URL or local path.
-  - `insular component clone <url-or-path> [--dir <components-dir>] [--dry-run]`
-    — clone a versioned component into an editable local fork.
+  - `insular component add <url-or-path> [--dir <components-dir>] [--as <name>]
+    [--dry-run]` — add a versioned component from a URL or local path. Use
+    `--as` to install it under a different local directory name.
+  - `insular component clone <url-or-path> [--dir <components-dir>] [--as <name>]
+    [--dry-run]` — clone a versioned component into an editable local fork.
+    Use `--as` to rename the fork, including its files and manifest.
 
 Most commands accept a global `--json` flag for machine-readable output, and
 commands that mutate files accept `--dry-run` so agents and scripts can preview
@@ -486,6 +488,20 @@ Use `insular component package` inside `components/button/` to publish a version
 `insular component add https://example.com/components/button` to vendor it into
 another project, and `insular component clone` to fork it locally for editing.
 Hashes are verified on every add.
+
+If the vendored component's name collides with a local component, install it
+under a different local name:
+
+```sh
+insular component add https://example.com/components/button --as shadcn-button
+```
+
+This creates `components/shadcn-button/` while preserving the original manifest
+name. The imported tag can then be renamed with the `as` attribute if desired:
+
+```html
+<link rel="insular-import" href="../components/shadcn-button" as="ui-button">
+```
 
 ## Using as a Rust library
 

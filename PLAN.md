@@ -1442,6 +1442,15 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `components/about/team.html` and `components/home/team.html` both exist, imported as `as="about-team"` and `as="home-team"` | `insular build` runs | both render and their CSS files do not collide |
 | an alias key shadows an existing file path | `insular build` runs | alias wins; a warning is emitted |
 
+### 9.19 Component lifecycle `--as` flags
+
+| Given | When | Then |
+|---|---|---|
+| `insular component add <url> --as shadcn-button` | the component manifest name is `button` | installed into `components/shadcn-button/`; lock entry is `shadcn-button@<version>`; manifest still names `button` |
+| `insular component add <url> --as shadcn-button` and `components/shadcn-button/manifest.json` already exists as a local component | `insular component add` runs | error: local name collision |
+| `insular component clone <url> --as shadcn-button` | the component source name is `button` | cloned into `components/shadcn-button/` with files renamed to `shadcn-button.{html,css,js/ts}` |
+| `insular component add <url> --as button` | `button` is a standard HTML element | error: invalid `--as` name |
+
 ---
 
 ## 10. Milestones and tickets
@@ -1682,6 +1691,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 94 | Salt size budget bump (2026-11-06) | Worst-case full salt bundle budget raised from 12 KiB raw / 5 KiB gzipped to 14 KiB raw / 7 KiB gzipped to accommodate the new bridge sublayer | Bridge adds ~4.5 KiB raw and ~2 KiB gzipped; budget still tracked by `js/salt/scripts/check-size.sh` |
 | 95 | Salt scope helper (2026-11-06) | `scope(kind, selector?)` is a first-class salt target with kinds `parent`, `closest`, `children`, `siblings`; encoded as `{"_salt_scope":{"kind":"...","selector":"..."}}` and resolved at runtime via a per-kind registry | User-requested architecture round; keeps selector scoping explicit and tree-shakeable |
 | 96 | Salt size budget second bump (2026-11-06) | Worst-case full salt bundle budget raised from 14 KiB raw / 7 KiB gzipped to 20 KiB raw / 10 KiB gzipped to accommodate scope helpers and the X-Insular-Bridge header | Scope modules add ~2.9 KiB raw and ~1.4 KiB gzipped; budget still tracked by `js/salt/scripts/check-size.sh` |
+| 97 | `--as` flag for `component add`/`clone` (2026-11-06) | `insular component add <source> --as <name>` installs into `components/<name>/` and uses `<name>` in the lock while preserving the original manifest name; `insular component clone <source> --as <name>` renames the fork, its files, and its manifest name | Lets users vendor or fork components under a different local identity without manual renaming |
 | 97 | Salt bridge request header (2026-11-06) | Every bridge fetch sends `X-Insular-Bridge: 1`, merged with (and overridable by) custom headers from `request` | Lets backends optimize responses when they know the caller is an Insular bridge request |
 | 98 | Versioned components (2026-11-06) | Add `:version` directive and versioned directory-component convention; multiple versions of a component can coexist | Enables `insular component add`/`package` and version pinning without renaming tags |
 | 99 | Versioned component local layout (2026-11-06) | Root files (`<name>.html`, `.css`, `.js`) are the development source of truth; `insular component package` copies them to `dist/v<version>/` | Matches remote published layout while keeping local edits simple |

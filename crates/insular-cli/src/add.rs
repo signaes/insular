@@ -33,9 +33,15 @@ struct AddDependency {
     source: String,
 }
 
-/// Run `insular component add <url-or-path> [--dir <components-dir>]`.
-pub fn run(source: &str, components_dir: &Path, dry_run: bool, out: Output) -> ExitCode {
-    if let Err(err) = add_component(source, components_dir, dry_run, out) {
+/// Run `insular component add <url-or-path> [--dir <components-dir>] [--as <name>]`.
+pub fn run(
+    source: &str,
+    components_dir: &Path,
+    as_name: Option<&str>,
+    dry_run: bool,
+    out: Output,
+) -> ExitCode {
+    if let Err(err) = add_component(source, components_dir, as_name, dry_run, out) {
         out.error(&err);
         return ExitCode::FAILURE;
     }
@@ -46,6 +52,7 @@ pub fn run(source: &str, components_dir: &Path, dry_run: bool, out: Output) -> E
 fn add_component(
     source: &str,
     components_dir: &Path,
+    as_name: Option<&str>,
     dry_run: bool,
     out: Output,
 ) -> Result<(), String> {
@@ -53,7 +60,7 @@ fn add_component(
     let mut lock = LockFile::load(&lock_path)?;
     let mut ctx = Context::new(components_dir);
 
-    let resolution = install(source, None, &mut lock, &mut ctx, dry_run)?;
+    let resolution = install(source, as_name, None, &mut lock, &mut ctx, dry_run)?;
 
     if !dry_run {
         lock.save(&lock_path)?;
@@ -120,6 +127,7 @@ struct Resolution {
 
 fn install(
     source: &str,
+    as_name: Option<&str>,
     parent: Option<&str>,
     lock: &mut LockFile,
     ctx: &mut Context,
@@ -128,7 +136,7 @@ fn install(
     let source = Source::parse(source)?;
 
     if let Some(parent_key) = parent {
-        if let Some(entry) = find_existing_by_source(lock, &source) {
+        if let Some(entry) = find_existing_by_source(lock, &source, as_name) {
             add_dependent(lock, &entry.key, parent_key);
             return Ok(Resolution {
                 name: entry.name,
@@ -152,7 +160,11 @@ fn install(
     ctx.visited.push(source.canonical());
 
     let resolved = resolve_manifests(&source)?;
-    let name = resolved.name;
+    let original_name = resolved.name;
+    let name = as_name.unwrap_or(&original_name).to_string();
+    if let Some(as_name) = as_name {
+        validate_as_name(as_name)?;
+    }
     let version = resolved.version;
     let component_hash = resolved.component_hash;
     let files = resolved.files;
@@ -212,12 +224,12 @@ fn install(
 
     let root_manifest_path = component_dir.join("manifest.json");
     let root_manifest = format!(
-        "{{\"name\":{name:?},\"version\":{version:?}{deps}}}",
+        "{{\"name\":{original_name:?},\"version\":{version:?}{deps}}}",
         deps = dependencies_json(&dependencies)
     );
 
     let version_manifest = VersionManifest {
-        name: name.clone(),
+        name: original_name.clone(),
         version: version.clone(),
         hash: component_hash.clone(),
         files: files.clone(),
@@ -237,7 +249,7 @@ fn install(
 
     let mut dep_resolutions = Vec::new();
     for dep_url in &dependencies {
-        let dep = install(dep_url, Some(&key), lock, ctx, dry_run)?;
+        let dep = install(dep_url, None, Some(&key), lock, ctx, dry_run)?;
         dep_resolutions.push(dep);
     }
 
@@ -279,6 +291,11 @@ fn install(
     })
 }
 
+pub(crate) fn validate_as_name(name: &str) -> Result<(), String> {
+    insular_core::template::analyze::validate_tag_name(name)
+        .map_err(|message| format!("invalid `--as` name `{name}`: {message}"))
+}
+
 fn check_local_collision(components_dir: &Path, name: &str, lock: &LockFile) -> Result<(), String> {
     let component_dir = components_dir.join(name);
     if !component_dir.join("manifest.json").is_file() {
@@ -296,9 +313,15 @@ fn check_local_collision(components_dir: &Path, name: &str, lock: &LockFile) -> 
     ))
 }
 
-fn find_existing_by_source(lock: &LockFile, source: &Source) -> Option<ExistingEntry> {
+fn find_existing_by_source(
+    lock: &LockFile,
+    source: &Source,
+    as_name: Option<&str>,
+) -> Option<ExistingEntry> {
     lock.components.values().find_map(|entry| {
-        if entry.source == source.canonical() {
+        let source_matches = entry.source == source.canonical();
+        let name_matches = as_name.is_none_or(|name| entry.name == name);
+        if source_matches && name_matches {
             Some(ExistingEntry {
                 key: LockFile::key(&entry.name, &entry.version),
                 name: entry.name.clone(),
@@ -780,6 +803,7 @@ mod tests {
         add_component(
             &source_dir.to_string_lossy(),
             &components_dir,
+            None,
             false,
             Output::Text,
         )
@@ -827,6 +851,7 @@ mod tests {
         add_component(
             &source_dir.to_string_lossy(),
             &components_dir,
+            None,
             false,
             Output::Text,
         )
@@ -834,6 +859,7 @@ mod tests {
         add_component(
             &source_dir.to_string_lossy(),
             &components_dir,
+            None,
             false,
             Output::Text,
         )
@@ -873,6 +899,7 @@ mod tests {
         let err = add_component(
             &source_dir.to_string_lossy(),
             &components_dir,
+            None,
             false,
             Output::Text,
         )
@@ -914,6 +941,7 @@ mod tests {
         let err = add_component(
             &source_dir.to_string_lossy(),
             &components_dir,
+            None,
             false,
             Output::Text,
         )
@@ -975,6 +1003,7 @@ mod tests {
         add_component(
             &registry.join("button").to_string_lossy(),
             &components_dir,
+            None,
             false,
             Output::Text,
         )
@@ -1039,7 +1068,133 @@ mod tests {
         );
         write_file(&registry, "b/dist/v1.0.0/b.html", "b");
 
-        let err = add_component(&a_url, &components_dir, false, Output::Text).unwrap_err();
+        let err = add_component(&a_url, &components_dir, None, false, Output::Text).unwrap_err();
         assert!(err.contains("circular dependency"));
+    }
+
+    #[test]
+    fn installs_component_with_as_name() {
+        let source_dir = temp_dir();
+        let components_dir = temp_dir();
+
+        let files_hash = hash_of("");
+        let component_hash = compute_component_hash(&BTreeMap::from([(
+            "button.html".to_string(),
+            files_hash.clone(),
+        )]));
+
+        write_file(
+            &source_dir,
+            "manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(
+            &source_dir,
+            "dist/v1.0.0/manifest.json",
+            &format!(
+                r#"{{"name":"button","version":"1.0.0","hash":"{component_hash}","files":{{"button.html":"{files_hash}"}}}}"#
+            ),
+        );
+        write_file(&source_dir, "dist/v1.0.0/button.html", "");
+
+        add_component(
+            &source_dir.to_string_lossy(),
+            &components_dir,
+            Some("shadcn-button"),
+            false,
+            Output::Text,
+        )
+        .unwrap();
+
+        assert!(components_dir.join("shadcn-button/manifest.json").is_file());
+        assert!(
+            components_dir
+                .join("shadcn-button/dist/v1.0.0/button.html")
+                .is_file()
+        );
+        assert!(!components_dir.join("button").exists());
+
+        let manifest =
+            std::fs::read_to_string(components_dir.join("shadcn-button/manifest.json")).unwrap();
+        assert!(manifest.contains("\"name\":\"button\""));
+
+        let lock = LockFile::load(&LockFile::path_in(&components_dir)).unwrap();
+        assert!(lock.components.contains_key("shadcn-button@1.0.0"));
+    }
+
+    #[test]
+    fn add_as_rejects_invalid_name() {
+        let source_dir = temp_dir();
+        let components_dir = temp_dir();
+
+        let files_hash = hash_of("");
+        let component_hash = compute_component_hash(&BTreeMap::from([(
+            "button.html".to_string(),
+            files_hash.clone(),
+        )]));
+
+        write_file(
+            &source_dir,
+            "manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(
+            &source_dir,
+            "dist/v1.0.0/manifest.json",
+            &format!(
+                r#"{{"name":"button","version":"1.0.0","hash":"{component_hash}","files":{{"button.html":"{files_hash}"}}}}"#
+            ),
+        );
+        write_file(&source_dir, "dist/v1.0.0/button.html", "");
+
+        let err = add_component(
+            &source_dir.to_string_lossy(),
+            &components_dir,
+            Some("button/collides"),
+            false,
+            Output::Text,
+        )
+        .unwrap_err();
+
+        assert!(err.contains("invalid `--as` name"));
+    }
+
+    #[test]
+    fn add_as_rejects_existing_local_directory() {
+        let source_dir = temp_dir();
+        let components_dir = temp_dir();
+
+        let files_hash = hash_of("");
+        let component_hash = compute_component_hash(&BTreeMap::from([(
+            "button.html".to_string(),
+            files_hash.clone(),
+        )]));
+
+        write_file(
+            &source_dir,
+            "manifest.json",
+            r#"{"name":"button","version":"1.0.0"}"#,
+        );
+        write_file(
+            &source_dir,
+            "dist/v1.0.0/manifest.json",
+            &format!(
+                r#"{{"name":"button","version":"1.0.0","hash":"{component_hash}","files":{{"button.html":"{files_hash}"}}}}"#
+            ),
+        );
+        write_file(&source_dir, "dist/v1.0.0/button.html", "");
+        std::fs::create_dir_all(components_dir.join("shadcn-button")).unwrap();
+        write_file(&components_dir.join("shadcn-button"), "manifest.json", "{}");
+
+        let err = add_component(
+            &source_dir.to_string_lossy(),
+            &components_dir,
+            Some("shadcn-button"),
+            false,
+            Output::Text,
+        )
+        .unwrap_err();
+
+        assert!(err.contains("already exists locally"));
     }
 }

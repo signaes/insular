@@ -149,6 +149,10 @@ enum ComponentCommand {
         #[arg(short, long)]
         dir: Option<PathBuf>,
 
+        /// Local name for the installed component.
+        #[arg(short, long)]
+        as_name: Option<String>,
+
         /// Describe the installation without writing any files.
         #[arg(long)]
         dry_run: bool,
@@ -212,6 +216,10 @@ enum ComponentCommand {
         #[arg(short, long)]
         dir: Option<PathBuf>,
 
+        /// Local name for the cloned component.
+        #[arg(short, long)]
+        as_name: Option<String>,
+
         /// Describe the clone without writing any files.
         #[arg(long)]
         dry_run: bool,
@@ -228,9 +236,16 @@ fn main() -> ExitCode {
             ComponentCommand::Add {
                 source,
                 dir,
+                as_name,
                 dry_run,
             } => match dir::resolve_components_dir(dir.as_deref(), true, Path::new(".")) {
-                Ok(components_dir) => add::run(&source, &components_dir, dry_run, output),
+                Ok(components_dir) => add::run(
+                    &source,
+                    &components_dir,
+                    as_name.as_deref(),
+                    dry_run,
+                    output,
+                ),
                 Err(err) => {
                     output.error(&err);
                     ExitCode::FAILURE
@@ -271,9 +286,16 @@ fn main() -> ExitCode {
             ComponentCommand::Clone {
                 source,
                 dir,
+                as_name,
                 dry_run,
             } => match dir::resolve_components_dir(dir.as_deref(), true, Path::new(".")) {
-                Ok(components_dir) => clone::run(&source, &components_dir, dry_run, output),
+                Ok(components_dir) => clone::run(
+                    &source,
+                    &components_dir,
+                    as_name.as_deref(),
+                    dry_run,
+                    output,
+                ),
                 Err(err) => {
                     output.error(&err);
                     ExitCode::FAILURE
