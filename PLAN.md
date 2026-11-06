@@ -1281,7 +1281,7 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `components/dropdown/tests/default.test.json` exists and the template uses `@click` | `insular test` runs | `default.snapshot.html` is checked and `default.snapshot.salt.js` is generated and compared |
 | `components/card.tests/default.test.json` sets `"js": false` | `insular test --update` runs | only the HTML snapshot is generated; JS codegen errors are ignored |
 | a snapshot exists but the rendered output differs | `insular test` runs | a diagnostic shows the file path and a line-by-line diff |
-| a snapshot is missing | `insular test` runs | a diagnostic names the missing file and suggests `--update` |
+| a snapshot is missing | `insular test` runs | the snapshot is created from current output and reported as created; the run succeeds |
 | snapshots are missing or stale | `insular test --update` runs | the snapshots are regenerated from current output |
 
 ### 9.10 JS view codegen (M8.2)
@@ -1478,6 +1478,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 89 | Avoid nested `if` statements (2026-11-05) | Prefer early returns, `match` arms, guard clauses, or small helpers instead of nested `if` blocks | Keeps the happy path left-aligned and readable; recorded in `AGENTS.md` Rust style rules |
 | 90 | Code review before publish (2026-11-05) | A final code-review pass is required before any publish or release tag | Catches style regressions (especially nested `if`s), verifies `AGENTS.md` review checklist, and confirms the tree is green |
 | 91 | Per-page salt bundles (2026-11-06) | Build groups pages by salt usage hash and emits one `salt-<hash>.js` per unique usage; pages with no salt load no salt code | Smaller payloads and reproducible, cache-friendly bundle names |
+| 92 | Snapshot auto-creation on first run (2026-11-06) | `insular test` creates missing snapshots from current output instead of failing; `--update` remains the way to overwrite existing snapshots | Matches Jest/insta behavior and removes the first-run friction for new fixtures |
 
 ---
 
