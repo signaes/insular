@@ -523,25 +523,30 @@ impl Site {
             }
         }
 
-        let (salt_bundle_path, salt_usage) = if any_salt {
-            let mut usage = SaltUsage::default();
-            for page in &page_salt {
-                usage.actions.extend(page.actions.iter().cloned());
-                usage.modifiers.extend(page.modifiers.iter().cloned());
+        let mut salt_bundles: BTreeMap<String, (PathBuf, SaltUsage)> = BTreeMap::new();
+        if any_salt {
+            for salt in &page_salt {
+                if salt.is_empty() {
+                    continue;
+                }
+                let hash = salt.hash();
+                if salt_bundles.contains_key(&hash) {
+                    continue;
+                }
+                let name = salt_assets::bundle_name(salt);
+                let path = out.join(&name);
+                if !insert_output_path(&mut output_paths, &path) {
+                    diagnostics.push(Diagnostic::new(
+                        Path::new(&name),
+                        1,
+                        1,
+                        format!("output collision at `{}`", path.display()),
+                    ));
+                    continue;
+                }
+                salt_bundles.insert(hash, (path, salt.clone()));
             }
-            let path = out.join("salt.js");
-            if !insert_output_path(&mut output_paths, &path) {
-                diagnostics.push(Diagnostic::new(
-                    Path::new("salt.js"),
-                    1,
-                    1,
-                    format!("output collision at `{}`", path.display()),
-                ));
-            }
-            (Some(path), usage)
-        } else {
-            (None, SaltUsage::default())
-        };
+        }
 
         if !diagnostics.is_empty() {
             return Err(SiteError::Diagnostics(diagnostics));
@@ -580,16 +585,21 @@ impl Site {
             let html = if salt.is_empty() {
                 html
             } else {
-                salt_assets::inject_salt_script(&html)
+                let hash = salt.hash();
+                let src = salt_bundles
+                    .get(&hash)
+                    .map(|(path, _)| format!("/{}", path.file_name().unwrap().to_string_lossy()))
+                    .unwrap_or_else(|| "/salt.js".to_string());
+                salt_assets::inject_salt_script(&html, &src)
             };
 
             std::fs::write(&path, html)
                 .map_err(|err| SiteError::Io(format!("cannot write page: {err}")))?;
         }
 
-        if let Some(path) = salt_bundle_path {
-            let bundle = salt_assets::generate_bundle(&salt_usage);
-            std::fs::write(&path, bundle)
+        for (path, usage) in salt_bundles.values() {
+            let bundle = salt_assets::generate_bundle(usage);
+            std::fs::write(path, bundle)
                 .map_err(|err| SiteError::Io(format!("cannot write salt bundle: {err}")))?;
         }
 
@@ -1658,12 +1668,20 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
-        assert!(report.out.join("salt.js").exists());
+        let usage = SaltUsage {
+            actions: BTreeSet::from(["toggle".to_string()]),
+            modifiers: BTreeSet::new(),
+        };
+        let bundle_name = salt_assets::bundle_name(&usage);
+        assert!(report.out.join(&bundle_name).exists());
 
-        let bundle = std::fs::read_to_string(report.out.join("salt.js")).unwrap();
+        let bundle = std::fs::read_to_string(report.out.join(&bundle_name)).unwrap();
         assert!(bundle.contains("function toggle("));
         assert!(!bundle.contains("function send("));
         assert!(bundle.contains("insular:render"));
+
+        let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(html.contains(&bundle_name));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1685,14 +1703,72 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
-        assert!(report.out.join("salt.js").exists());
+        let usage = SaltUsage {
+            actions: BTreeSet::from(["toggle".to_string()]),
+            modifiers: BTreeSet::new(),
+        };
+        let bundle_name = salt_assets::bundle_name(&usage);
+        assert!(report.out.join(&bundle_name).exists());
 
         let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
         assert!(html.contains("data-insular-salt-click"));
-        assert!(html.contains("salt.js"));
+        assert!(html.contains(&bundle_name));
 
         let view = std::fs::read_to_string(report.out.join("islands/counter.view.js")).unwrap();
         assert!(view.contains("data-insular-salt-click"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn per_page_salt_bundles_are_shared_by_usage() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "pages/toggle.html",
+            "<!DOCTYPE html><html><body>\n<button @click=\"toggle('.menu', 'open')\">Menu</button>\n</body></html>",
+        );
+        write_file(
+            &dir,
+            "pages/send.html",
+            "<!DOCTYPE html><html><body>\n<button @click=\"send('.menu', 'open')\">Send</button>\n</body></html>",
+        );
+        write_file(
+            &dir,
+            "pages/toggle-copy.html",
+            "<!DOCTYPE html><html><body>\n<button @click=\"toggle('.menu', 'open')\">Menu</button>\n</body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let toggle_usage = SaltUsage {
+            actions: BTreeSet::from(["toggle".to_string()]),
+            modifiers: BTreeSet::new(),
+        };
+        let send_usage = SaltUsage {
+            actions: BTreeSet::from(["send".to_string()]),
+            modifiers: BTreeSet::new(),
+        };
+        let toggle_bundle = salt_assets::bundle_name(&toggle_usage);
+        let send_bundle = salt_assets::bundle_name(&send_usage);
+
+        assert_ne!(toggle_bundle, send_bundle);
+        assert!(report.out.join(&toggle_bundle).exists());
+        assert!(report.out.join(&send_bundle).exists());
+
+        let toggle_html = std::fs::read_to_string(report.out.join("toggle/index.html")).unwrap();
+        assert!(toggle_html.contains(&toggle_bundle));
+        assert!(!toggle_html.contains(&send_bundle));
+
+        let toggle_copy_html =
+            std::fs::read_to_string(report.out.join("toggle-copy/index.html")).unwrap();
+        assert!(toggle_copy_html.contains(&toggle_bundle));
+        assert!(!toggle_copy_html.contains(&send_bundle));
+
+        let send_html = std::fs::read_to_string(report.out.join("send/index.html")).unwrap();
+        assert!(send_html.contains(&send_bundle));
+        assert!(!send_html.contains(&toggle_bundle));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1709,10 +1785,21 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
-        assert!(!report.out.join("salt.js").exists());
+        let entries: Vec<_> = std::fs::read_dir(&report.out)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.path()
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.starts_with("salt-"))
+                    .unwrap_or(false)
+            })
+            .collect();
+        assert!(entries.is_empty());
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
-        assert!(!output.contains("salt.js"));
+        assert!(!output.contains("salt-"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

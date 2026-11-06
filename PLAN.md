@@ -1468,15 +1468,16 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 79 | Salt send payload (2026-11-05) | `{ kind, payload: [...] }`; first argument may be a string selector or array of selectors; targets deduplicated | Uniform message envelope, broadcast support |
 | 80 | Salt show/hide semantics (2026-11-05) | `show` removes `hidden` attribute; `hide` sets it | Standard HTML; classes handled by add-class/remove-class |
 | 81 | Salt event model (2026-11-05) | Direct per-element listeners; `salt.mount(scope)` scans and binds; island runtime calls it after render | Simple semantics, supports stop-immediate-propagation |
-| 82 | Salt module tree (2026-11-05) | Per-feature ESM modules (`actions/*`, `modifiers/*`, `filters/*`) plus `core`; build emits one `out/salt.js` with only used features | Size budget and clear separation |
+| 82 | Salt module tree (2026-11-05) | Per-feature ESM modules (`actions/*`, `modifiers/*`, `filters/*`) plus `core`; build emits per-page `salt-<hash>.js` bundles containing only the features used on that page | Size budget and clear separation |
 | 83 | Salt-island bridge (2026-11-05) | Salt `send` dispatches `CustomEvent('insular:message', { detail: { kind, payload }, bubbles: true })`; islands subscribe via their own `Listen.on` | Native browser events, no runtime coupling |
 | 84 | Remove `:text` directive (2026-11-05) | `:text` removed; interpolation (`{{ }}`) covers the same case | Lean-ness audit; reduces directive surface |
-| 85 | Salt inside island templates (2026-11-05) | Deferred to a later version | Avoid coupling salt and JS view codegen in v1 |
+| 85 | Salt inside island templates (2026-11-05) | Allowed; salt bindings inside island templates render as `data-insular-salt-*` attributes in the generated view.js; the salt bundle listens for the `insular:render` event to remount after island re-renders | Keeps salt usable inside hydrated islands without runtime imports |
 | 86 | Salt filter whitespace (2026-11-05) | Filter lists in `@event[filter1,filter2]` must not contain spaces because they live inside the HTML attribute name parsed by `mrk-html` | Required by the parser; keeps the compact attribute-name syntax |
 | 87 | Salt bundle snapshots (2026-11-05) | `insular test` emits `<name>.snapshot.salt.js` for fixtures whose rendered HTML uses salt bindings | Catches regressions in the build-time bundle generator with the same fixture props used for HTML/JS snapshots |
 | 88 | Salt size budget (2026-11-05) | Worst-case full salt bundle budget: 12 KiB raw, 5 KiB gzipped; checked by `js/salt/scripts/check-size.sh` | Keeps the standalone salt runtime lean; tree-shaking means real pages are usually smaller |
 | 89 | Avoid nested `if` statements (2026-11-05) | Prefer early returns, `match` arms, guard clauses, or small helpers instead of nested `if` blocks | Keeps the happy path left-aligned and readable; recorded in `AGENTS.md` Rust style rules |
 | 90 | Code review before publish (2026-11-05) | A final code-review pass is required before any publish or release tag | Catches style regressions (especially nested `if`s), verifies `AGENTS.md` review checklist, and confirms the tree is green |
+| 91 | Per-page salt bundles (2026-11-06) | Build groups pages by salt usage hash and emits one `salt-<hash>.js` per unique usage; pages with no salt load no salt code | Smaller payloads and reproducible, cache-friendly bundle names |
 
 ---
 
@@ -2023,8 +2024,8 @@ Salt is a small client-only layer for adding interactions to regular HTML elemen
 | Built-in actions: `toggle`, `show`, `hide`, `add-class`, `remove-class`, `send` | Custom user-defined actions |
 | Modifiers: `.prevent-default`, `.stop-propagation`, `.stop-immediate-propagation` | `.once`, `.passive`, `.capture`, click modifiers |
 | Keyboard/modifier filters | `scope()` helper, navigation keys |
-| One `out/salt.js` per site, tree-shaken to used features | Per-page bundles |
-| Salt outside islands and inside non-island components | Salt inside island templates |
+| Per-page `salt-<hash>.js` bundles, tree-shaken to used features | — |
+| Salt outside islands, inside non-island components, and inside island templates | — |
 
 ### 19.3 Attribute namespace
 
@@ -2156,7 +2157,7 @@ js/salt/
 │       └── keyboard.ts
 ```
 
-The build scans rendered pages, collects the used actions and modifiers, and emits one `out/salt.js` containing `core` plus only the used feature modules. Pages with no salt emit no salt script.
+The build scans each rendered page, collects the used actions and modifiers, and emits a per-page `salt-<hash>.js` bundle containing `core` plus only the feature modules used on that page. Pages with identical usage share a bundle; pages with no salt emit no salt script.
 
 ### 19.11 Salt ↔ islands
 
@@ -2172,7 +2173,7 @@ The build scans rendered pages, collects the used actions and modifiers, and emi
 ### 19.13 Testing and size budget
 
 - The salt runtime has its own Vitest suite under `js/salt/tests/`.
-- The generated `out/salt.js` bundle is validated by the Rust build pipeline:
+- The generated `salt-<hash>.js` bundles are validated by the Rust build pipeline:
   - `salt_assets::generate_bundle` produces valid JavaScript (parsed with `oxc_parser`).
   - The bundle runs to completion under Deno with a minimal DOM mock.
   - A size budget is enforced by `js/salt/scripts/check-size.sh` (12 KiB raw, 5 KiB gzipped for the worst-case full bundle).

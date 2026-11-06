@@ -2,8 +2,9 @@
 //!
 //! Salt is a lightweight client-only interactivity layer. The build scans each
 //! rendered page for `data-insular-salt-*` attributes, collects the actions and
-//! modifiers that are actually used, and emits a single tree-shaken
-//! `out/salt.js` bundle. Pages without salt do not load any salt code.
+//! modifiers that are actually used, and emits one or more tree-shaken
+//! `salt-<hash>.js` bundles. Pages with identical usage share a bundle; pages
+//! without salt do not load any salt code.
 
 use std::collections::BTreeSet;
 
@@ -23,6 +24,30 @@ impl SaltUsage {
     /// Return `true` when no salt features are used.
     pub fn is_empty(&self) -> bool {
         self.actions.is_empty() && self.modifiers.is_empty()
+    }
+
+    /// Return a stable, deterministic hash of this usage.
+    ///
+    /// The hash is used to name the per-page salt bundle so that pages with
+    /// identical usage share a single file. `BTreeSet` iteration is sorted, so
+    /// the resulting name is deterministic without depending on insertion
+    /// order.
+    pub fn hash(&self) -> String {
+        let mut hasher = Fnv1a64::new();
+
+        for action in &self.actions {
+            hasher.write(action.as_bytes());
+            hasher.write(b",");
+        }
+
+        hasher.write(b"|");
+
+        for modifier in &self.modifiers {
+            hasher.write(modifier.as_bytes());
+            hasher.write(b",");
+        }
+
+        format!("{:016x}", hasher.finish())
     }
 }
 
@@ -99,14 +124,19 @@ pub fn generate_bundle(usage: &SaltUsage) -> String {
     parts.join("\n")
 }
 
-/// Inject a `<script type="module" src="/salt.js"></script>` tag before
+/// Return the file name for the salt bundle that serves the given usage.
+pub fn bundle_name(usage: &SaltUsage) -> String {
+    format!("salt-{}.js", usage.hash())
+}
+
+/// Inject a `<script type="module" src="<src>"></script>` tag before
 /// `</body>` when the page uses salt.
-pub fn inject_salt_script(html: &str) -> String {
-    let tag = r#"<script type="module" src="/salt.js"></script>"#;
+pub fn inject_salt_script(html: &str, src: &str) -> String {
+    let tag = format!(r#"<script type="module" src="{src}"></script>"#);
     let body_lower = html.to_ascii_lowercase();
     if let Some(pos) = body_lower.find("</body>") {
         let mut result = html.to_string();
-        result.insert_str(pos, tag);
+        result.insert_str(pos, &tag);
         result
     } else {
         format!("{html}{tag}")
@@ -198,6 +228,37 @@ fn strip_module_borders(source: &str) -> String {
         .join("\n")
 }
 
+/// Stable 64-bit FNV-1a hasher.
+///
+/// This is used instead of the standard library hasher so that salt bundle
+/// names stay identical across Rust toolchain versions, keeping builds
+/// byte-reproducible.
+struct Fnv1a64 {
+    state: u64,
+}
+
+impl Fnv1a64 {
+    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0100_0000_01b3;
+
+    fn new() -> Self {
+        Self {
+            state: Self::OFFSET_BASIS,
+        }
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.state ^= u64::from(*byte);
+            self.state = self.state.wrapping_mul(Self::PRIME);
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        self.state
+    }
+}
+
 fn registry_and_mount(usage: &SaltUsage) -> String {
     let mut actions = Vec::new();
     for action in &usage.actions {
@@ -284,8 +345,33 @@ mod tests {
     #[test]
     fn inject_salt_script_places_tag_before_closing_body() {
         let html = "<html><body><p>hi</p></body></html>";
-        let out = inject_salt_script(html);
-        assert!(out.contains(r#"<script type="module" src="/salt.js"></script></body>"#));
+        let out = inject_salt_script(html, "/salt-abc.js");
+        assert!(out.contains(r#"<script type="module" src="/salt-abc.js"></script></body>"#));
+    }
+
+    #[test]
+    fn usage_hash_is_deterministic() {
+        let a = SaltUsage {
+            actions: BTreeSet::from(["toggle".to_string(), "show".to_string()]),
+            modifiers: BTreeSet::from(["prevent-default".to_string()]),
+        };
+        let b = SaltUsage {
+            actions: BTreeSet::from(["show".to_string(), "toggle".to_string()]),
+            modifiers: BTreeSet::from(["prevent-default".to_string()]),
+        };
+
+        assert_eq!(a.hash(), b.hash());
+    }
+
+    #[test]
+    fn bundle_name_contains_hash() {
+        let usage = SaltUsage {
+            actions: BTreeSet::from(["toggle".to_string()]),
+            modifiers: BTreeSet::new(),
+        };
+
+        assert!(bundle_name(&usage).starts_with("salt-"));
+        assert!(bundle_name(&usage).ends_with(".js"));
     }
 
     #[test]
