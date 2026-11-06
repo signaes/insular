@@ -312,7 +312,7 @@ async fn component_handler(
         let salt_bundle = salt_assets::generate_bundle(&preview.salt_usage);
         let salt_script = format!(
             "<script type=\"module\">{}</script>",
-            html_escape(&salt_bundle)
+            escape_inline_script(&salt_bundle)
         );
         let body_lower = html.to_ascii_lowercase();
         if let Some(pos) = body_lower.find("</body>") {
@@ -706,6 +706,32 @@ pub(crate) fn html_escape(value: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('\"', "&quot;")
+}
+
+/// Escape a JavaScript payload so it can be embedded inside an inline
+/// `<script>` element without being interpreted as HTML markup.
+///
+/// The only sequences that can break out of a script block are `</script>`
+/// (case-insensitive) and `<!--`; escaping them is sufficient because the
+/// browser's HTML parser runs before the JS parser.
+pub(crate) fn escape_inline_script(js: &str) -> String {
+    let lower = js.to_ascii_lowercase();
+    let mut out = String::with_capacity(js.len());
+    let mut i = 0;
+    while i < js.len() {
+        if lower[i..].starts_with("</script>") {
+            out.push_str("<\\/script>");
+            i += "</script>".len();
+        } else if lower[i..].starts_with("<!--") {
+            out.push_str("<\\!--");
+            i += "<!--".len();
+        } else {
+            let c = js[i..].chars().next().expect("non-empty substring");
+            out.push(c);
+            i += c.len_utf8();
+        }
+    }
+    out
 }
 
 /// Live-reload overlay script for `insular gallery`.
