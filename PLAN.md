@@ -1541,7 +1541,7 @@ Status: **not started**.
 
 ### M11 — Nested component directories and aliasing
 
-Status: **not started**.
+Status: **in progress**.
 
 | Ticket | Work | Acceptance |
 |---|---|---|
@@ -2066,10 +2066,10 @@ Current status:
 - [x] Versioned components, `:version` directive, `insular component package`, `insular component add`.
 - [x] `insular component generate` scaffold.
 - [x] T9.1 — `insular component clone`.
+- [ ] M11 — Nested component directories and aliasing (T11.1–T11.5) **(active)**.
+- [ ] M10 — Design-system theming (T10.1–T10.4).
 - [ ] T9.2 — `insular test` polish.
 - [ ] M9 — CLI improvements (complete).
-- [ ] M10 — Design-system theming (T10.1–T10.4).
-- [ ] M11 — Nested component directories and aliasing (T11.1–T11.5).
 
 Steps:
 
