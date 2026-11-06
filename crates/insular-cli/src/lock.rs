@@ -1,6 +1,6 @@
 //! The `insular.lock.json` format and operations.
 //!
-//! The lock file records every component installed via `insular add`, its source
+//! The lock file records every component installed via `insular component add`, its source
 //! URL, version, component hash and which other installed components depend on
 //! it. It also stores the dependency graph so `remove` and `clear` can find
 //! orphans.

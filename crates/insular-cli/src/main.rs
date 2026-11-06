@@ -42,31 +42,10 @@ enum Command {
         dir: PathBuf,
     },
 
-    /// Add a versioned component from a URL or local path.
-    Add {
-        /// URL or local path to the component.
-        source: String,
-
-        /// Directory to install the component into. Defaults to ./components.
-        #[arg(short, long)]
-        dir: Option<PathBuf>,
-    },
-
-    /// Package the current version of a component for distribution.
-    Package {
-        /// Component directory. Defaults to the current directory.
-        dir: Option<PathBuf>,
-
-        /// Bump the component version before packaging.
-        /// If no value is given, prompts for the new version.
-        #[arg(long, value_name = "VERSION")]
-        bump: Option<Option<String>>,
-    },
-
-    /// Generate scaffolding for an insular artifact.
-    Generate {
+    /// Component lifecycle commands: add, package, generate, clone.
+    Component {
         #[command(subcommand)]
-        subcommand: GenerateCommand,
+        subcommand: ComponentCommand,
     },
 
     /// Check a site or component tree for problems.
@@ -131,9 +110,30 @@ enum Command {
 }
 
 #[derive(Subcommand)]
-enum GenerateCommand {
+enum ComponentCommand {
+    /// Add a versioned component from a URL or local path.
+    Add {
+        /// URL or local path to the component.
+        source: String,
+
+        /// Directory to install the component into. Defaults to ./components.
+        #[arg(short, long)]
+        dir: Option<PathBuf>,
+    },
+
+    /// Package the current version of a component for distribution.
+    Package {
+        /// Component directory. Defaults to the current directory.
+        dir: Option<PathBuf>,
+
+        /// Bump the component version before packaging.
+        /// If no value is given, prompts for the new version.
+        #[arg(long, value_name = "VERSION")]
+        bump: Option<Option<String>>,
+    },
+
     /// Generate a new component scaffold.
-    Component {
+    Generate {
         /// Name of the component. Used as the tag stem and file names.
         name: String,
 
@@ -168,12 +168,12 @@ fn main() -> ExitCode {
 
     match cli.command {
         Command::New { dir } => new::run(&dir),
-        Command::Add { source, dir } => add::run(&source, dir.as_deref()),
-        Command::Package { dir, bump } => {
-            package::run(&package::resolve_component_dir(dir.as_deref()), bump)
-        }
-        Command::Generate { subcommand } => match subcommand {
-            GenerateCommand::Component {
+        Command::Component { subcommand } => match subcommand {
+            ComponentCommand::Add { source, dir } => add::run(&source, dir.as_deref()),
+            ComponentCommand::Package { dir, bump } => {
+                package::run(&package::resolve_component_dir(dir.as_deref()), bump)
+            }
+            ComponentCommand::Generate {
                 name,
                 dir,
                 flat,

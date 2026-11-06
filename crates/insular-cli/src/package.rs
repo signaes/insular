@@ -1,4 +1,4 @@
-//! The `insular package` command.
+//! The `insular component package` command.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use sha2::{Digest, Sha256};
 
-/// Run `insular package [component-dir]`.
+/// Run `insular component package [component-dir]`.
 pub fn run(component_dir: &Path, bump: Option<Option<String>>) -> ExitCode {
     if let Err(err) = package_component(component_dir, bump) {
         eprintln!("error: {err}");

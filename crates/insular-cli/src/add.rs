@@ -1,4 +1,4 @@
-//! The `insular add` command.
+//! The `insular component add` command.
 //!
 //! Resolves a component from a URL or local path, verifies file hashes,
 //! recursively installs declared dependencies, and updates
@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 
 use crate::lock::LockFile;
 
-/// Run `insular add <url-or-path> [--dir <components-dir>]`.
+/// Run `insular component add <url-or-path> [--dir <components-dir>]`.
 pub fn run(source: &str, components_dir: Option<&Path>) -> ExitCode {
     let components_dir = components_dir.unwrap_or_else(|| Path::new("components"));
 

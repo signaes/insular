@@ -1,9 +1,9 @@
-//! The `insular generate` command.
+//! The `insular component generate` command.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// Run `insular generate component <name>`.
+/// Run `insular component generate <name>`.
 pub fn run(
     name: &str,
     components_dir: Option<&Path>,
