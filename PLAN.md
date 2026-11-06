@@ -1508,6 +1508,10 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `components/card/card.js` contains a string literal `"/img/logo.png"` | `insular build` runs | the emitted JS points to `logo.<hash>.png` |
 | the same `static/` tree is built twice | `insular build` runs twice | hashes and `dist/assets.json` are byte-identical |
 | a page references `/img/missing.png` | `insular check` runs | error naming the missing file and the referencing page |
+| a page has `<img src="{{ static('img/logo.png') }}">` | `insular build` runs | the rendered `src` points to the hashed static URL |
+| `components/button.css` exists and a page has `<link href="{{ components('button.css') }}">` | `insular build` runs | the rendered `href` points to `/components/button.<hash>.css` |
+| a page has `<a href="{{ root('/about') }}">` | `insular build` runs | the rendered `href` is `/about/` (pretty URL) or `/about.html` (file URL) |
+| a page uses `{{ static('img/missing.png') }}` | `insular check` runs | error naming the missing file and the referencing page |
 
 ### 9.24 Data collections (T15.2)
 
@@ -1671,7 +1675,7 @@ Status: **not started**.
 | T15.1 | Dynamic file-based routes: `pages/<path>/[param].html` with a JSON sidecar that drives page generation | §9.21 dynamic-route rows pass; every required sidecar validation has a diagnostic test |
 | T15.2 | Data collections: `collections/<name>/<record>.json` exposed as `collections.<name>` in templates | §9.24 collection rows pass; records sort by filename; malformed records produce diagnostics |
 | T15.3 | Sitemap and robots generation: `dist/sitemap.xml` and `dist/robots.txt` from `site.url` and `site.sitemap.exclude` | §9.22 sitemap rows pass; missing `site.url` skips generation with a warning |
-| T15.4 | Content-hashed static assets: hash `static/` files, rewrite references in HTML/component CSS/JS, emit `dist/assets.json` | §9.23 asset-hashing rows pass; two identical builds produce identical hashes and manifest |
+| T15.4 | Content-hashed static assets: hash `static/` files, rewrite references in HTML/component CSS/JS, emit `dist/assets.json`; add `static()`, `components()`, and `root()` path helpers | §9.23 asset-hashing rows pass; two identical builds produce identical hashes and manifest; path helpers resolve to correct output URLs |
 
 ---
 
@@ -1800,7 +1804,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 114 | Path 1 static-site scope expansion (2026-11-06) | v0.1 adds dynamic `[param]` routes with JSON sidecars, data collections, content-hashed static assets, and sitemap/robots generation; Markdown stays scope OFF for v0.1 but its design is captured in §18 before path 2 begins | Keeps the static-site path competitive while finishing the core architecture before revisiting content formats |
 | 115 | Dynamic route data source (2026-11-06) | The sidecar is a JSON array of `{ params, props? }` entries next to the template; collections are optional and can drive routes via a future shorthand | No frontmatter or JS build step is required for dynamic pages |
 | 116 | `site.url` location (2026-11-06) | `site.url` lives inside the existing `site` prop bag in `insular.json`; sitemap/robots use it and skip generation when absent | Reuses the existing config object instead of adding a new top-level key |
-| 117 | Asset hashing scope (2026-11-06) | All `static/` files are content-hashed; references are rewritten in rendered HTML, component CSS siblings, and component JS siblings; `dist/assets.json` records the mapping | Cache-friendly assets without changing the authoring model |
+| 117 | Asset hashing scope (2026-11-06) | All `static/` files are content-hashed; references are rewritten in rendered HTML, component CSS siblings, and component JS siblings; `dist/assets.json` records the mapping; `static()`, `components()`, and `root()` path helpers resolve at build time | Cache-friendly assets without changing the authoring model |
 
 ---
 
