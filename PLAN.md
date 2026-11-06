@@ -50,6 +50,7 @@ The name is deliberate: components are **islands** of markup. Phase 2 will attac
 | Tooling | `insular new`, `insular check`, `insular build`, `insular dev`, `insular gallery`, `insular test`, `insular component` (`generate`, `package`, `add`, `clone`) |
 | Tests | Golden fixtures for the interpreter and for whole-site builds |
 | Islands | `:island="name"` stamps `data-insular-island` + `data-insular-props` JSON; no JS shipped |
+| Theming | CSS-variable token convention; `theme` array in `insular.json`; gallery theme switcher (M10) |
 
 ### Scope ON for 0.2 (typed builders)
 
@@ -1418,6 +1419,17 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | any generated file already exists | command runs | error naming the existing file; nothing is overwritten |
 | a generated directory component is built or previewed | `insular test --update` then `insular test` runs | the default fixture snapshot passes |
 
+### 9.17 Design-system theming (M10)
+
+| Given | When | Then |
+|---|---|---|
+| `insular.json` contains `theme: ["themes/acme.css"]` | `insular build` runs | every rendered page links `/themes/acme.css` in `<head>` before `</head>` |
+| `insular.json` contains `theme: ["themes/primitives.css", "themes/acme.css"]` | `insular build` runs | both files are linked in the order declared |
+| a component CSS rule uses `var(--button-bg, var(--color-action-primary))` | the site theme defines `--color-action-primary` but not `--button-bg` | the rendered component uses the `--color-action-primary` fallback value |
+| a component CSS rule uses `var(--button-bg)` | the site theme defines `--button-bg: #f90` | the rendered component uses `#f90` |
+| the gallery serves components and `themes/` contains two or more CSS files | the user selects a theme from the gallery toolbar | the preview reloads with `data-theme` set to the selected file stem |
+| a theme file is edited while `insular dev` is running | the watcher detects the change | the browser reloads |
+
 ---
 
 ## 10. Milestones and tickets
@@ -1492,6 +1504,7 @@ Status: **done** (2026-11-04).
 | M8.3 — Directive-aware view codegen | `:if`, `:else-if`/`:else`, `:each`, `:html`, `{{ }}` in generated views | Done |
 | M8.4 — Island asset pipeline | Build emits `out/islands/<name>.{view.js,js,css}` and injects `<link>`/`<script>` tags for pages that use `:island="<name>"` | Done |
 | M8.5 — Salt interactivity layer | Lightweight client-only interactivity (`@event` bindings, tree-shaken `out/salt.js`, size budget, build snapshots) | Done |
+| M10 — Design-system theming | CSS-variable token convention, `theme` config, gallery theme switcher, white-label component workflow | Not started |
 
 ### M9 — CLI improvements
 
@@ -1501,6 +1514,17 @@ Status: **in progress**.
 |---|---|---|
 | T9.1 | `insular component clone <url-or-path> [--dir <components-dir>]` — vendor a component and keep its TypeScript source (if any) instead of the compiled JavaScript | Cloned component is writable; `.ts` siblings are preserved when the source ships them; no hash verification; no lock-file entry; fails if `components/<name>/` already exists |
 | T9.2 | `insular test` polish — fixture discovery, snapshot auto-creation, diagnostics, and `--update` behavior documented and hardened | §9.14 acceptance rows pass; missing snapshots are created on first run; stale snapshots show a line-by-line diff |
+
+### M10 — Design-system theming
+
+Status: **not started**.
+
+| Ticket | Work | Acceptance |
+|---|---|---|
+| T10.1 | `theme` field in `insular.json` — array of CSS file paths that are auto-linked into every page | §9.17 theme-linking rows pass; missing files produce a diagnostic |
+| T10.2 | Component token convention — `insular component generate` emits CSS that references `var(--<component>-<property>, var(--<semantic>-<token>))` fallbacks | Generated components render correctly with and without site theme overrides |
+| T10.3 | Gallery theme switcher — discover CSS files in `themes/` and add a toolbar that sets `data-theme`/`data-brand` and reloads the preview | §9.17 gallery theme rows pass |
+| T10.4 | Document white-labeling workflow: site theme files, component token conventions, and sharing components across brands | README section exists and the worked example uses CSS variables |
 
 The analyzer and interpreter built in M1 are the foundation of M5; codegen must not duplicate them. Nothing in M0–M4 may add a dependency or a syntax that 0.2 would have to break.
 
@@ -1624,6 +1648,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 108 | Component name validation (2026-11-06) | Generated names must not be empty, contain whitespace/path separators, start with `insular-`, or collide with standard HTML elements or reserved names (`slot`, `template`) | Prevents generating unimportable or invalid components |
 | 109 | Component command prefix (2026-11-06) | `add`, `package`, `generate`, and `clone` are nested under `insular component`; no flat aliases or deprecations | Groups component lifecycle commands in one namespace; no published users to break |
 | 110 | `insular component clone` semantics (2026-11-06) | Clone copies root development files (`<name>.html`, `.css`, `.ts`/`.js`) into `components/<name>/` as an editable fork; no hash verification; no `insular.lock.json` entry; fails if target directory exists | Clone is a writable fork, not a vendored dependency; verification and lock tracking belong to `add` |
+| 111 | Design-system token model (2026-11-06) | Site owns primitive and semantic tokens; components own component tokens with semantic fallbacks; W3C DTCG JSON tokens are Phase 2; Phase 1 uses hand-written CSS variables | Lets components be shared via `add`/`clone` without requiring every site to define every component token, while still enabling white-label theming |
 
 ---
 
@@ -2017,6 +2042,7 @@ Current status:
 - [x] T9.1 — `insular component clone`.
 - [ ] T9.2 — `insular test` polish.
 - [ ] M9 — CLI improvements (complete).
+- [ ] M10 — Design-system theming (T10.1–T10.4).
 
 Steps:
 
