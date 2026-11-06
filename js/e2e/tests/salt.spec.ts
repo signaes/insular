@@ -52,4 +52,30 @@ test.describe('salt interactivity in gallery', () => {
     await domClick(dialog.locator('text=Close'));
     await expect(dialog).not.toHaveClass(/open/);
   });
+
+  test('bridge get loads partial into target', async ({ page }) => {
+    await page.goto('/component/components/bridge-demo/bridge-demo.html');
+
+    const target = page.locator('#bridge-demo-target');
+    await expect(target).toBeEmpty();
+
+    await domClick(page.locator('.bridge-demo button'));
+    await expect(target.locator('.bridge-demo-loaded')).toBeVisible();
+    await expect(target).toContainText('Loaded from bridge!');
+  });
+
+  test('bridge get sends X-Insular-Bridge header', async ({ page }) => {
+    let bridgeHeader: string | null = null;
+
+    await page.route('/__gallery_bridge/partial.html', async (route, request) => {
+      bridgeHeader = await request.headerValue('X-Insular-Bridge');
+      await route.continue();
+    });
+
+    await page.goto('/component/components/bridge-demo/bridge-demo.html');
+    await domClick(page.locator('.bridge-demo button'));
+    await page.locator('#bridge-demo-target .bridge-demo-loaded').waitFor();
+
+    expect(bridgeHeader).toBe('1');
+  });
 });

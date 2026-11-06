@@ -112,6 +112,7 @@ async fn run_async(dir: &Path, port: u16, open: bool) -> ExitCode {
         .route("/__gallery_events__", get(sse_handler))
         .route("/__gallery_overlay__", get(overlay_script_handler))
         .route("/__gallery_islands/{*path}", get(island_asset_handler))
+        .route("/__gallery_bridge/{*path}", get(bridge_handler))
         .route("/", get(index_handler))
         .route("/css/{*path}", get(css_handler))
         .route("/raw/{*path}", get(raw_handler))
@@ -400,6 +401,26 @@ async fn css_handler(
     match tokio::fs::read_to_string(&file_path).await {
         Ok(source) => Response::builder()
             .header(header::CONTENT_TYPE, "text/css")
+            .body(Body::from(source))
+            .unwrap(),
+        Err(_) => not_found_response(),
+    }
+}
+
+/// Serve a bridge test partial from the `bridge/` directory.
+async fn bridge_handler(
+    State(state): State<GalleryState>,
+    AxumPath(path): AxumPath<String>,
+) -> Response<Body> {
+    let bridge_dir = state.dir.join("bridge");
+    let file_path = bridge_dir.join(&path);
+    if !file_path.starts_with(bridge_dir.as_path()) {
+        return forbidden_response();
+    }
+
+    match tokio::fs::read_to_string(&file_path).await {
+        Ok(source) => Response::builder()
+            .header(header::CONTENT_TYPE, "text/html")
             .body(Body::from(source))
             .unwrap(),
         Err(_) => not_found_response(),
