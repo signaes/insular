@@ -1797,7 +1797,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 111 | Design-system token model (2026-11-06) | Site owns primitive and semantic tokens; components own component tokens with semantic fallbacks; W3C DTCG JSON tokens are Phase 2; Phase 1 uses hand-written CSS variables | Lets components be shared via `add`/`clone` without requiring every site to define every component token, while still enabling white-label theming |
 | 112 | Nested component naming (2026-11-06) | Tags stay flat by default; explicit namespacing via `alias` attribute on imports and a global `aliases` map in `insular.json`; nested component assets preserve their source directory structure in output URLs | Keeps imports backward compatible while allowing organized design-system folders; avoids magic path-based tags and asset collisions |
 | 113 | Component update and downgrade (2026-11-06) | `insular component update <path> [--version]` and `insular component downgrade <path> --version`; `update --all` plans and confirms; both refuse local modifications, verify hashes, and support `--force`; dependents' lock graph edges are migrated to the new version | Safe, auditable lifecycle management for vendored components with explicit downgrade semantics |
-| 114 | Path 1 static-site scope expansion (2026-11-06) | v0.1 adds dynamic `[param]` routes with JSON sidecars, data collections, content-hashed static assets, and sitemap/robots generation; Markdown stays scope OFF until after path 2 is stable | Keeps the static-site path competitive while finishing the core architecture before revisiting content formats |
+| 114 | Path 1 static-site scope expansion (2026-11-06) | v0.1 adds dynamic `[param]` routes with JSON sidecars, data collections, content-hashed static assets, and sitemap/robots generation; Markdown stays scope OFF for v0.1 but its design is captured in §18 before path 2 begins | Keeps the static-site path competitive while finishing the core architecture before revisiting content formats |
 | 115 | Dynamic route data source (2026-11-06) | The sidecar is a JSON array of `{ params, props? }` entries next to the template; collections are optional and can drive routes via a future shorthand | No frontmatter or JS build step is required for dynamic pages |
 | 116 | `site.url` location (2026-11-06) | `site.url` lives inside the existing `site` prop bag in `insular.json`; sitemap/robots use it and skip generation when absent | Reuses the existing config object instead of adding a new top-level key |
 | 117 | Asset hashing scope (2026-11-06) | All `static/` files are content-hashed; references are rewritten in rendered HTML, component CSS siblings, and component JS siblings; `dist/assets.json` records the mapping | Cache-friendly assets without changing the authoring model |
@@ -2243,9 +2243,10 @@ These are not currently scheduled. Ideas that have been implemented (e.g. `insul
 - Arithmetic and string concatenation in expressions.
 - Literal `<template>` / `<slot>` passthrough (`:literal`).
 - Localization / message catalogs and multi-language routing.
-- Markdown, frontmatter, drafts, scheduled publishing, collections, and pagination.
-- Sitemap, RSS, and Open Graph generation.
-- CSS scoping, critical CSS extraction, asset manifests, hashing.
+- Markdown and frontmatter (design captured below; implementation deferred until after path 2 is stable).
+- Drafts, scheduled publishing, and pagination.
+- RSS and Open Graph generation.
+- CSS scoping and critical CSS extraction.
 - Incremental builds.
 - Custom per-directory 404 pages and redirect files.
 - Minification mode.
@@ -2258,6 +2259,46 @@ These are not currently scheduled. Ideas that have been implemented (e.g. `insul
 - Custom user-defined salt actions.
 - Salt click modifiers (`@click[shift]`).
 - Visual screenshot regression testing (Chromatic-style) for gallery/component previews.
+
+### Markdown and frontmatter design (deferred)
+
+Markdown is **scope OFF for v0.1**. This subsection captures the design so path 2 does not have to revisit it.
+
+**File placement**
+
+- `pages/<path>.md` renders as a page, like `.html` pages.
+- `collections/<name>/<record>.md` renders as a collection record.
+- Markdown files may not live inside `components/`.
+
+**Frontmatter**
+
+- YAML between `---` fences at the top of the file.
+- Frontmatter keys become props in the page/record bag.
+- A `layout` key selects a layout, identical to the sidecar `layout` key.
+- A `content` key in frontmatter is reserved and overwritten by the rendered body.
+
+**Body rendering**
+
+- The body is rendered to HTML using a CommonMark subset plus tables and fenced code blocks.
+- Raw HTML in Markdown is escaped by default (matches the escaped-by-default invariant).
+- The rendered HTML is injected as a `content` prop.
+- A page template renders it with `:html`: `<article :html="content"></article>`.
+
+**Parser location**
+
+- To preserve the "no third-party dependencies in `insular-core`" invariant, the Markdown parser lives in `insular-cli` or a future `insular-markdown` crate, not in `insular-core`.
+- `insular-core` treats Markdown-derived content as pre-rendered raw HTML passed through `:html`.
+
+**Security and reproducibility**
+
+- No embedded scripts or arbitrary HTML unless explicitly escaped via `:html`.
+- Parser output is deterministic: no timestamps, no platform-specific whitespace.
+
+**Diagnostics**
+
+- Invalid YAML frontmatter produces a `file:line:col` diagnostic.
+- Unsupported Markdown constructs produce warnings, not errors, in v0.1.
+- Missing `layout` referenced by frontmatter is a compile error.
 
 ---
 
