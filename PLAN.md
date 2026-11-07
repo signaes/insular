@@ -1,7 +1,7 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) in design.
-**Date:** 2026-11-07 (revision 25 — Path 2 design drafted).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) in design, pages-as-views added.
+**Date:** 2026-11-07 (revision 26 — Path 2 design updated with pages-as-views).
 **Current milestone:** M17 — Path 2: Rust backend integration (design phase).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
@@ -1723,7 +1723,9 @@ Path 2 is the second product surface of `insular`: a library API that lets any R
 | Area | Included |
 |---|---|
 | Component loading | Load components from a directory tree (`components/` by default) with the same flat/directory/versioned conventions as Path 1 |
-| Rendering | Render a component by tag/name or by file path, returning `String` HTML or `Vec<mrk::Node>` |
+| Page loading | Load `pages/` templates and render them as views, with a props bag supplied at request time |
+| Layout support | Path-2 page rendering respects `layouts/` and the same layout-selection rules as Path 1 (config default, explicit override, `null` to opt out) |
+| Rendering | Render a component by tag/name, a page by path/name, or an arbitrary template file, returning `String` HTML or `Vec<mrk::Node>` |
 | Props | Pass an untyped `Value`/`Props` bag; support the same expression language as Path 1 |
 | Imports | `<link rel="insular-import" href="...">` inside templates resolves relative to the template file or against configured aliases |
 | Assets (metadata) | Expose each component's CSS/JS sibling paths so the server can build its own `<head>` / response |
@@ -1735,7 +1737,8 @@ Path 2 is the second product surface of `insular`: a library API that lets any R
 | Area | Excluded |
 |---|---|
 | Static site generation | Already Path 1 / `Site` |
-| Layouts as a site feature | `layouts/` and page-sidecar layout selection are Path 1 concepts; a backend can wrap fragments in its own templates |
+| Page sidecars | Props are supplied by the caller; `pages/<stem>.json` is ignored in Path 2 |
+| Dynamic routes | The backend framework owns routing; Path 2 renders one page per call |
 | Asset pipeline | No hashing, bundling, or serving of CSS/JS; the backend decides how to serve assets |
 | Dev server / live reload | Already in `insular dev` / `insular gallery` |
 | HTTP request/response helpers | No request context injection, form parsing, or session binding in `insular` |
@@ -1745,14 +1748,17 @@ Path 2 is the second product surface of `insular`: a library API that lets any R
 ```rust
 use insular::{ComponentLibrary, Props, Value};
 
-let lib = ComponentLibrary::load("./components")?;
+let lib = ComponentLibrary::load("./")?; // loads components/, pages/, layouts/ if present
 let props = Props::from(Value::from_json(r#"{"title":"Hi"}"#)?);
 
-// Fragment as HTML string
+// Component fragment as HTML string
 let html: String = lib.render("card", &props)?;
 
-// Fragment as mrk nodes
+// Component fragment as mrk nodes
 let nodes = lib.render_nodes("card", &props)?;
+
+// Page as a view (respects layouts/ and injects page.url/page.path metadata)
+let html = lib.render_page("about", &props)?;
 
 // Render an arbitrary template file
 let html = lib.render_file("./views/email.html", &props)?;
@@ -1762,21 +1768,24 @@ let html = lib.render_file("./views/email.html", &props)?;
 
 | # | Question | Options | Recommendation |
 |---|---|---|---|
-| D1 | Entry-point type name | `ComponentLibrary`, `ViewEngine`, `Renderer`, extend `Site` | `ComponentLibrary` — it signals "components only, no pages" |
+| D1 | Entry-point type name | `ComponentLibrary`, `ViewEngine`, `Renderer`, extend `Site` | `ViewEngine` now that pages are also first-class views |
 | D2 | Component lookup | By tag name (requires a registry) or by file path | By tag name for ergonomics; `render_file` for one-offs |
 | D3 | Asset exposure | Return raw paths, pre-built `<link>`/`<script>` strings, or a struct | Struct with helper methods (`to_link_tags()`, `to_script_tags()`) |
 | D4 | Islands/salt in backend responses | Auto-stamp required runtime metadata, or leave to caller | Expose metadata; caller decides whether to hydrate |
-| D5 | Aliases | Reuse `insular.json` aliases or accept aliases in `ComponentLibrary::load` | Accept both: `ComponentLibrary::load(root)` reads `insular.json` if present; `ComponentLibrary::builder()` allows overrides |
+| D5 | Aliases | Reuse `insular.json` aliases or accept aliases in the loader | Accept both: `ViewEngine::load(root)` reads `insular.json` if present; `ViewEngine::builder()` allows overrides |
+| D6 | Page lookup | By logical path (`about`), by file path (`pages/about.html`), or both | By logical path; `render_page_file` for one-offs |
+| D7 | Layout override for pages | Via a prop key, an explicit parameter, or only config default | Explicit `layout: Option<&str>` parameter on `render_page`; `None` uses config default |
 
 #### Tickets
 
 | Ticket | Work | Acceptance |
 |---|---|---|
-| T17.1 | `ComponentLibrary` loader: index `components/` (flat, directory, nested, versioned) and build a tag → `ComponentDef` registry | Existing component discovery tests pass against the new registry |
-| T17.2 | `ComponentLibrary::render(tag, props)` → `String` and `render_nodes(tag, props)` → `Vec<mrk::Node>` | Renders a simple imported component with props; diagnostics carry `file:line:col` |
-| T17.3 | `ComponentLibrary::render_file(path, props)` for one-off templates | Renders a template that uses `<link rel="insular-import">` resolved relative to the file |
+| T17.1 | `ViewEngine` loader: index `components/` (flat, directory, nested, versioned) and build a tag → `ComponentDef` registry | Existing component discovery tests pass against the new registry |
+| T17.2 | `ViewEngine::render(tag, props)` → `String` and `render_nodes(tag, props)` → `Vec<mrk::Node>` | Renders a simple imported component with props; diagnostics carry `file:line:col` |
+| T17.3 | `ViewEngine::render_file(path, props)` for one-off templates | Renders a template that uses `<link rel="insular-import">` resolved relative to the file |
 | T17.4 | Asset metadata API: list CSS/JS siblings for a component, plus required island/salt modules for a rendered fragment | A backend can construct a complete HTML document around a fragment |
-| T17.5 | Integration example: `examples/backend-axum/` showing a minimal Axum app that renders an insular component per route | Builds and runs with `cargo run`; one route returns a full HTML document with linked assets |
+| T17.5 | `ViewEngine::render_page(name, props)` and `render_page_file(path, props)` with `layouts/` support | Renders a page through the configured layout; missing layout is an error; full-document pages refuse layouts |
+| T17.6 | Integration example: `examples/backend-axum/` showing a minimal Axum app that renders an insular page per route | Builds and runs with `cargo run`; one route returns a full HTML document with linked assets |
 
 ---
 
@@ -1907,6 +1916,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 115 | Dynamic route data source (2026-11-06) | The sidecar is a JSON array of `{ params, props? }` entries next to the template; collections are optional and can drive routes via a future shorthand | No frontmatter or JS build step is required for dynamic pages |
 | 116 | `site.url` location (2026-11-06) | `site.url` lives inside the existing `site` prop bag in `insular.json`; sitemap/robots use it and skip generation when absent | Reuses the existing config object instead of adding a new top-level key |
 | 117 | Asset hashing scope (2026-11-06) | All `static/` files are content-hashed; references are rewritten in rendered HTML, component CSS siblings, and component JS siblings; `dist/assets.json` records the mapping; `static()`, `components()`, and `root()` path helpers resolve at build time | Cache-friendly assets without changing the authoring model |
+| 119 | Path 2 pages-as-views (2026-11-07) | Path 2 (M17) supports rendering `pages/` templates as backend views, with props supplied at request time and `layouts/` respected; page sidecars and dynamic routes are excluded because the backend owns routing and data | User-requested backend integration: endpoints return rendered pages with a props bag |
 
 ---
 
