@@ -18,10 +18,12 @@ doc = false
 [features]
 default = ["server"]
 server = ["dep:axum", "dep:tokio", "dep:notify", "dep:tokio-stream", "dep:futures-util"]
+lsp = ["dep:insular-lsp"]
 
 [dependencies]
 insular = { workspace = true }
 insular-core = { workspace = true }
+insular-lsp = { workspace = true, optional = true }
 clap = { workspace = true }
 clap_complete = { workspace = true }
 sha2 = { workspace = true }

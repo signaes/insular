@@ -48,6 +48,8 @@ page will reload automatically.
 - `insular completions <shell>` — print a shell completion script for `bash`,
   `zsh`, `fish`, `powershell`, or `elvish`. Redirect the output to the
   appropriate completion directory for your shell.
+- `insular lsp` — start the Language Server Protocol server over stdio
+  (requires the `lsp` feature: `cargo install --path crates/insular-cli --features lsp`).
 - `insular component <subcommand>` — component lifecycle commands:
   - `insular component generate <name> [--dir <dir>] [--flat] [--no-js]
     [--no-css] [--island] [--ts] [--dry-run]` — scaffold a new component. Use
@@ -666,6 +668,7 @@ cargo run
 - `crates/insular` — facade, site model, and `ViewEngine`.
 - `crates/insular-macros` — the `components!` macro (0.2).
 - `crates/insular-cli` — `insular` binary.
+- `crates/insular-lsp` — `insular-lsp` Language Server Protocol binary (optional, separate install).
 - `js/runtime` — TypeScript island runtime.
 - `js/salt` — TypeScript salt interactivity layer.
 - `examples/site`, `examples/gallery`, `examples/app`, `examples/backend-axum`.

@@ -1,0 +1,21 @@
+[package]
+name = "insular-lsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Language Server Protocol implementation for insular templates"
+publish = false
+
+[[bin]]
+name = "insular-lsp"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+tokio = { workspace = true }
+tower-lsp = { workspace = true }
+lsp-types = { workspace = true }

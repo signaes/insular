@@ -145,6 +145,10 @@ enum Command {
         /// Shell to generate completions for.
         shell: Shell,
     },
+
+    /// Start the Language Server Protocol server.
+    #[cfg(feature = "lsp")]
+    Lsp,
 }
 
 #[derive(Subcommand)]
@@ -469,5 +473,10 @@ fn main() -> ExitCode {
             }
         },
         Command::Completions { shell } => completions::run(shell, output),
+        #[cfg(feature = "lsp")]
+        Command::Lsp => {
+            insular_lsp::run_blocking();
+            ExitCode::SUCCESS
+        }
     }
 }
