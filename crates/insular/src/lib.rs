@@ -8,6 +8,7 @@
 #![deny(missing_docs)]
 
 pub use crate::site::{BuildOptions, BuildReport, Site, SiteError};
+pub use crate::view_engine::{ComponentAssets, ViewEngine, ViewEngineError};
 pub use insular_core::{
     Diagnostic, JsonError, PageAnalysis, Props, Slots, Template, TemplateError, Value, ValueError,
 };
@@ -21,6 +22,8 @@ pub use mrk::{Attribute, Element, Node, Renderable, attr, el, nodes, render};
 pub mod site;
 
 pub mod ts_compile;
+
+pub mod view_engine;
 
 /// Render a value to its escaped text representation.
 pub fn value_text(value: &Value) -> String {

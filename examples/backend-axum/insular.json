@@ -1,0 +1,7 @@
+{
+  "site": {
+    "title": "Insular Backend",
+    "base_url": "http://localhost:3000"
+  },
+  "layout": "base"
+}

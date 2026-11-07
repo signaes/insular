@@ -1698,7 +1698,7 @@ fn inject_theme_links(html: &str, theme_links: &str) -> String {
     result
 }
 
-fn is_full_document(template: &Template) -> bool {
+pub(crate) fn is_full_document(template: &Template) -> bool {
     for root in template.nodes(&BTreeMap::new(), &Slots::default()) {
         match root {
             mrk::Node::Raw(text) => {
@@ -2055,7 +2055,7 @@ fn normalize_path(path: &Path) -> PathBuf {
     result
 }
 
-fn posix_path(path: &Path) -> String {
+pub(crate) fn posix_path(path: &Path) -> String {
     path.components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>()

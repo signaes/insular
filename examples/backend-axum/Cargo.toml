@@ -1,0 +1,12 @@
+[package]
+name = "backend-axum"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+
+[dependencies]
+insular = { path = "../../crates/insular" }
+axum = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }

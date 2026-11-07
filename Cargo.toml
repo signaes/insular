@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/*", "examples/app"]
+members = ["crates/*", "examples/app", "examples/backend-axum"]
 default-members = ["crates/insular-core", "crates/insular"]
 resolver = "3"
 

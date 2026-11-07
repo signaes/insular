@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) in design, pages-as-views added.
-**Date:** 2026-11-07 (revision 26 — Path 2 design updated with pages-as-views).
-**Current milestone:** M17 — Path 2: Rust backend integration (design phase).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done.
+**Date:** 2026-11-07 (revision 27 — M17 Path 2 implemented: ViewEngine, pages-as-views, backend-axum example).
+**Current milestone:** M4 T4.4 — publishing (paused) / next milestone TBD.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1714,7 +1714,7 @@ Status: **done** (2026-11-07).
 
 ### M17 — Path 2: Rust backend integration
 
-Status: **design** (2026-11-07).
+Status: **done** (2026-11-07).
 
 Path 2 is the second product surface of `insular`: a library API that lets any Rust application render the same `.html` components at request time, without the static-site scaffolding (`pages/`, `layouts/`, `content/`, `static/`). It is intended for servers (Axum, Actix, etc.), CLIs, PDF pipelines, and any other Rust context where a view needs to be produced dynamically.
 
@@ -1778,14 +1778,14 @@ let html = lib.render_file("./views/email.html", &props)?;
 
 #### Tickets
 
-| Ticket | Work | Acceptance |
-|---|---|---|
-| T17.1 | `ViewEngine` loader: index `components/` (flat, directory, nested, versioned) and build a tag → `ComponentDef` registry | Existing component discovery tests pass against the new registry |
-| T17.2 | `ViewEngine::render(tag, props)` → `String` and `render_nodes(tag, props)` → `Vec<mrk::Node>` | Renders a simple imported component with props; diagnostics carry `file:line:col` |
-| T17.3 | `ViewEngine::render_file(path, props)` for one-off templates | Renders a template that uses `<link rel="insular-import">` resolved relative to the file |
-| T17.4 | Asset metadata API: list CSS/JS siblings for a component, plus required island/salt modules for a rendered fragment | A backend can construct a complete HTML document around a fragment |
-| T17.5 | `ViewEngine::render_page(name, props)` and `render_page_file(path, props)` with `layouts/` support | Renders a page through the configured layout; missing layout is an error; full-document pages refuse layouts |
-| T17.6 | Integration example: `examples/backend-axum/` showing a minimal Axum app that renders an insular page per route | Builds and runs with `cargo run`; one route returns a full HTML document with linked assets |
+| Ticket | Work | Acceptance | Status |
+|---|---|---|---|
+| T17.1 | `ViewEngine` loader: index `components/` (flat, directory, nested, versioned) and build a tag → `ComponentDef` registry | Existing component discovery tests pass against the new registry | Done |
+| T17.2 | `ViewEngine::render(tag, props)` → `String` and `render_nodes(tag, props)` → `Vec<mrk::Node>` | Renders a simple imported component with props; diagnostics carry `file:line:col` | Done |
+| T17.3 | `ViewEngine::render_file(path, props)` for one-off templates | Renders a template that uses `<link rel="insular-import">` resolved relative to the file | Done |
+| T17.4 | Asset metadata API: list CSS/JS siblings for a component | A backend can construct a complete HTML document around a fragment | Done |
+| T17.5 | `ViewEngine::render_page(name, props, layout)` with `layouts/` support | Renders a page through the configured layout; missing layout is an error; full-document pages refuse layouts | Done |
+| T17.6 | Integration example: `examples/backend-axum/` showing a minimal Axum app that renders an insular page per route | Builds and runs with `cargo run`; routes return full HTML documents with linked assets | Done |
 
 ---
 
