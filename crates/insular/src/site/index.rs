@@ -26,6 +26,9 @@ pub struct SiteIndex {
     /// build step can produce diagnostics with file paths.
     pub collections: BTreeMap<String, BTreeMap<PathBuf, String>>,
 
+    /// Markdown content pages keyed by root-relative path.
+    pub content: BTreeMap<PathBuf, ContentEntry>,
+
     /// Static files keyed by root-relative path.
     pub static_files: BTreeMap<PathBuf, PathBuf>,
 }
@@ -35,6 +38,16 @@ pub struct SiteIndex {
 pub struct PageEntry {
     /// Root-relative path to the `.html` file.
     pub html_path: PathBuf,
+
+    /// Contents of the optional `<stem>.json` sidecar, if present.
+    pub sidecar: Option<String>,
+}
+
+/// A markdown content page and its optional sidecar file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContentEntry {
+    /// Root-relative path to the `.md` file.
+    pub md_path: PathBuf,
 
     /// Contents of the optional `<stem>.json` sidecar, if present.
     pub sidecar: Option<String>,
@@ -133,6 +146,7 @@ pub fn index(root: &Path) -> Result<SiteIndex, IndexError> {
     let mut site = SiteIndex::default();
 
     index_pages(root, &mut site)?;
+    index_content(root, &mut site)?;
     index_layouts(root, &mut site);
     index_data(root, &mut site)?;
     index_collections(root, &mut site)?;
@@ -201,6 +215,52 @@ fn index_pages(root: &Path, site: &mut SiteIndex) -> Result<(), IndexError> {
         {
             return Err(IndexError::OrphanSidecar {
                 path: html_relative.with_extension("json"),
+            });
+        }
+    }
+
+    Ok(())
+}
+
+fn index_content(root: &Path, site: &mut SiteIndex) -> Result<(), IndexError> {
+    let content_dir = root.join("content");
+    if !content_dir.exists() {
+        return Ok(());
+    }
+
+    let mut sidecars: BTreeMap<PathBuf, String> = BTreeMap::new();
+    let mut pages: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+
+    for entry in walk_sorted(&content_dir) {
+        let path = entry.path();
+        let relative = strip_prefix(&path, root);
+
+        if is_dotfile(&relative) {
+            continue;
+        }
+
+        if path.extension().and_then(|e| e.to_str()) == Some("md") {
+            pages.insert(relative.clone(), path);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("json") {
+            let md_relative = relative.with_extension("md");
+            sidecars.insert(md_relative, path.to_string_lossy().into_owned());
+        }
+    }
+
+    for (relative, md_path) in pages {
+        let sidecar = sidecars
+            .get(&relative)
+            .cloned()
+            .map(|path| std::fs::read_to_string(&path).unwrap_or_default());
+
+        site.content
+            .insert(relative, ContentEntry { md_path, sidecar });
+    }
+
+    for md_relative in sidecars.keys() {
+        if !site.content.contains_key(md_relative) {
+            return Err(IndexError::OrphanSidecar {
+                path: md_relative.with_extension("json"),
             });
         }
     }

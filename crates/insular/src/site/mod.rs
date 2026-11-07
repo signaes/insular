@@ -9,6 +9,7 @@ pub mod config;
 pub mod index;
 pub mod island_assets;
 pub mod js_view_codegen;
+pub mod markdown;
 pub mod pipeline;
 pub mod props;
 pub mod salt_assets;

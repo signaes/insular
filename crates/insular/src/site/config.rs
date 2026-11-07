@@ -37,6 +37,9 @@ pub struct SiteConfig {
     /// `load()`. The files are linked into every rendered page in the order
     /// declared.
     pub theme: Vec<PathBuf>,
+
+    /// Whether to emit a `.md` companion file for every rendered page.
+    pub markdown_output: bool,
 }
 
 impl Default for SiteConfig {
@@ -49,6 +52,7 @@ impl Default for SiteConfig {
             site: Value::Map(BTreeMap::new()),
             aliases: BTreeMap::new(),
             theme: Vec::new(),
+            markdown_output: false,
         }
     }
 }
@@ -260,6 +264,10 @@ fn parse(source: &str) -> Result<SiteConfig, ConfigError> {
         config.theme = parse_theme(&value)?;
     }
 
+    if let Some(value) = map.remove("markdown_output") {
+        config.markdown_output = parse_bool(&value, "markdown_output")?;
+    }
+
     if let Some((key, _)) = map.iter().next() {
         return Err(ConfigError::UnknownKey(key.clone()));
     }
@@ -373,6 +381,16 @@ fn parse_aliases(value: &Value) -> Result<BTreeMap<String, PathBuf>, ConfigError
         out.insert(key.clone(), PathBuf::from(path.as_ref()));
     }
     Ok(out)
+}
+
+fn parse_bool(value: &Value, field: &str) -> Result<bool, ConfigError> {
+    match value {
+        Value::Bool(b) => Ok(*b),
+        _ => Err(ConfigError::InvalidValue {
+            field: field.to_string(),
+            message: "must be a boolean".to_string(),
+        }),
+    }
 }
 
 fn parse_theme(value: &Value) -> Result<Vec<PathBuf>, ConfigError> {
@@ -507,6 +525,19 @@ mod tests {
         let err = parse(r#"{"theme": ["themes/a.css", 1]}"#).unwrap_err();
         assert!(matches!(err, ConfigError::InvalidValue { .. }));
         assert!(err.to_string().contains("theme[1]"));
+    }
+
+    #[test]
+    fn parses_markdown_output() {
+        let config = parse(r#"{"markdown_output": true}"#).unwrap();
+        assert!(config.markdown_output);
+    }
+
+    #[test]
+    fn markdown_output_must_be_boolean() {
+        let err = parse(r#"{"markdown_output": "yes"}"#).unwrap_err();
+        assert!(matches!(err, ConfigError::InvalidValue { .. }));
+        assert!(err.to_string().contains("must be a boolean"));
     }
 
     #[test]

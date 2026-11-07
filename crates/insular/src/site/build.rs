@@ -95,7 +95,7 @@ pub struct Site {
     collections: BTreeMap<String, Vec<Value>>,
 }
 
-pub(crate) use crate::site::pipeline::render::RenderTask;
+pub(crate) use crate::site::pipeline::render::{RenderSource, RenderTask};
 
 /// A single route parsed from a dynamic route sidecar.
 struct DynamicRoute {
@@ -116,7 +116,7 @@ impl Site {
     pub fn load(root: &Path) -> Result<Self, SiteError> {
         let config = crate::site::config::load(root)?;
         let index = crate::site::index::index(root)?;
-        let collections = parse_collections(&index)?;
+        let collections = parse_collections(root, &index, config.url_style, &config.site)?;
 
         Ok(Self {
             root: root.to_path_buf(),
@@ -172,34 +172,90 @@ impl Site {
         };
 
         for task in tasks {
-            let page_path = self.root.join(&task.template_path);
-            let Ok(source) = self.read_file(&page_path) else {
-                continue;
-            };
-            let page_analysis = match Template::parse_page_with_aliases(
-                &source,
-                &page_path,
-                &self.config.aliases,
-            ) {
-                Ok(analysis) => analysis,
-                Err(_) => continue,
-            };
-            self.check_template_assets(
-                &page_analysis.template,
-                &task.template_path,
-                &manifest,
-                diagnostics,
-            );
-
-            if let Some(name) = self.config.layout.as_ref() {
-                let layout_path = self.root.join("layouts").join(format!("{name}.html"));
-                let layout_relative = self.strip_root(&layout_path);
-                if let Ok(layout) =
-                    Template::parse_file_with_aliases(&layout_path, &self.config.aliases)
-                {
-                    self.check_template_assets(&layout, &layout_relative, &manifest, diagnostics);
+            match task.source {
+                crate::site::pipeline::render::RenderSource::Html => {
+                    self.check_html_asset_references(task, &manifest, diagnostics);
+                }
+                crate::site::pipeline::render::RenderSource::Markdown => {
+                    self.check_markdown_asset_references(task, &manifest, diagnostics);
                 }
             }
+        }
+    }
+
+    fn check_html_asset_references(
+        &self,
+        task: &RenderTask,
+        manifest: &crate::site::assets::AssetManifest,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        let page_path = self.root.join(&task.template_path);
+        let Ok(source) = self.read_file(&page_path) else {
+            return;
+        };
+        let page_analysis =
+            match Template::parse_page_with_aliases(&source, &page_path, &self.config.aliases) {
+                Ok(analysis) => analysis,
+                Err(_) => return,
+            };
+        self.check_template_assets(
+            &page_analysis.template,
+            &task.template_path,
+            manifest,
+            diagnostics,
+        );
+
+        if let Some(name) = self.config.layout.as_ref() {
+            let layout_path = self.root.join("layouts").join(format!("{name}.html"));
+            let layout_relative = self.strip_root(&layout_path);
+            if let Ok(layout) =
+                Template::parse_file_with_aliases(&layout_path, &self.config.aliases)
+            {
+                self.check_template_assets(&layout, &layout_relative, manifest, diagnostics);
+            }
+        }
+    }
+
+    fn check_markdown_asset_references(
+        &self,
+        task: &RenderTask,
+        manifest: &crate::site::assets::AssetManifest,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        let md_path = self.root.join(&task.template_path);
+        let Ok(source) = self.read_file(&md_path) else {
+            return;
+        };
+        let parsed = match crate::site::markdown::parse(&source, &md_path) {
+            Ok(parsed) => parsed,
+            Err(_) => return,
+        };
+
+        let sidecar_value = match self
+            .parse_sidecar_layout_from_source(&task.logical_path, task.sidecar.as_deref())
+        {
+            Ok(value) => value,
+            Err(_) => return,
+        };
+
+        let props = match self.markdown_props(&task.logical_path, &parsed, &sidecar_value) {
+            Ok(props) => props,
+            Err(_) => return,
+        };
+
+        let asset_functions =
+            crate::site::assets::AssetFunctions::new(manifest.clone(), self.config.url_style);
+        crate::site::markdown::rewrite_urls(&parsed.body_markdown, |url| {
+            asset_functions.rewrite_markdown_url(url, &props)
+        });
+
+        for missing in asset_functions.take_missing() {
+            diagnostics.push(Diagnostic::new(
+                &task.template_path,
+                1,
+                1,
+                format!("missing static asset `{missing}`"),
+            ));
         }
     }
 
@@ -325,6 +381,17 @@ impl Site {
     }
 
     fn check_page(&self, task: &RenderTask, diagnostics: &mut Vec<Diagnostic>) {
+        match task.source {
+            crate::site::pipeline::render::RenderSource::Html => {
+                self.check_html_page(task, diagnostics)
+            }
+            crate::site::pipeline::render::RenderSource::Markdown => {
+                self.check_markdown_page(task, diagnostics)
+            }
+        }
+    }
+
+    fn check_html_page(&self, task: &RenderTask, diagnostics: &mut Vec<Diagnostic>) {
         let entry = PageEntry {
             html_path: self.root.join(&task.template_path),
             sidecar: task.sidecar.clone(),
@@ -430,6 +497,80 @@ impl Site {
                             .into_iter()
                             .map(|d| self.strip_root_diagnostic(d)),
                     );
+                }
+            }
+        }
+    }
+
+    fn check_markdown_page(&self, task: &RenderTask, diagnostics: &mut Vec<Diagnostic>) {
+        let md_path = self.root.join(&task.template_path);
+        let md_source = match self.read_file(&md_path) {
+            Ok(source) => source,
+            Err(err) => {
+                diagnostics.push(err);
+                return;
+            }
+        };
+
+        let parsed = match crate::site::markdown::parse(&md_source, &md_path) {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                diagnostics.push(err);
+                return;
+            }
+        };
+
+        let sidecar_value = match self
+            .parse_sidecar_layout_from_source(&task.logical_path, task.sidecar.as_deref())
+        {
+            Ok(value) => value,
+            Err(err) => {
+                diagnostics.push(err);
+                return;
+            }
+        };
+
+        let props = match self.markdown_props(&task.logical_path, &parsed, &sidecar_value) {
+            Ok(props) => props,
+            Err(err) => {
+                diagnostics.push(self.prop_error_diagnostic(&task.logical_path, err));
+                return;
+            }
+        };
+
+        if self.config.prop_check == PropCheck::Strict {
+            if let Ok(Some(layout_name)) = crate::site::pipeline::render::select_markdown_layout(
+                &parsed,
+                &sidecar_value,
+                self.config.layout.as_ref(),
+                &md_path,
+            ) {
+                let layout_path = self
+                    .root
+                    .join("layouts")
+                    .join(format!("{layout_name}.html"));
+                let layout_relative = self.strip_root(&layout_path);
+                match Template::parse_file_with_aliases(&layout_path, &self.config.aliases) {
+                    Ok(layout) => {
+                        diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
+                    }
+                    Err(err) => {
+                        diagnostics.push(Diagnostic::new(
+                            &task.logical_path,
+                            1,
+                            1,
+                            format!(
+                                "missing layout `{}` at `{}`",
+                                layout_name,
+                                layout_relative.display()
+                            ),
+                        ));
+                        diagnostics.extend(
+                            err.diagnostics
+                                .into_iter()
+                                .map(|d| self.strip_root_diagnostic(d)),
+                        );
+                    }
                 }
             }
         }
@@ -946,6 +1087,15 @@ impl Site {
 
             std::fs::write(&path, html)
                 .map_err(|err| SiteError::Io(format!("cannot write page: {err}")))?;
+
+            if self.config.markdown_output {
+                if let Some(body) = page.markdown_body {
+                    let md_path = path.with_extension("md");
+                    std::fs::write(&md_path, body).map_err(|err| {
+                        SiteError::Io(format!("cannot write markdown page: {err}"))
+                    })?;
+                }
+            }
         }
 
         if !options.dry_run {
@@ -999,6 +1149,16 @@ impl Site {
                 logical_path: page_path.clone(),
                 template_path: page_path.clone(),
                 sidecar: entry.sidecar.clone(),
+                source: RenderSource::Html,
+            });
+        }
+
+        for (page_path, entry) in &self.index.content {
+            tasks.push(RenderTask {
+                logical_path: page_path.clone(),
+                template_path: page_path.clone(),
+                sidecar: entry.sidecar.clone(),
+                source: RenderSource::Markdown,
             });
         }
 
@@ -1020,6 +1180,7 @@ impl Site {
                     logical_path,
                     template_path: page_path.clone(),
                     sidecar: Some(build_synthetic_sidecar(&route)),
+                    source: RenderSource::Html,
                 });
             }
         }
@@ -1032,12 +1193,20 @@ impl Site {
         page_path: &Path,
         entry: &PageEntry,
     ) -> Result<SidecarValue, Diagnostic> {
+        self.parse_sidecar_layout_from_source(page_path, entry.sidecar.as_deref())
+    }
+
+    pub(crate) fn parse_sidecar_layout_from_source(
+        &self,
+        page_path: &Path,
+        sidecar: Option<&str>,
+    ) -> Result<SidecarValue, Diagnostic> {
         let mut value = SidecarValue {
             layout: None,
             object: Value::Map(BTreeMap::new()),
         };
 
-        if let Some(source) = &entry.sidecar {
+        if let Some(source) = sidecar {
             let parsed = insular_core::json::decode(source).map_err(|err| {
                 Diagnostic::new(page_path, 1, 1, format!("sidecar JSON error: {err}"))
             })?;
@@ -1096,6 +1265,41 @@ impl Site {
         )
     }
 
+    pub(crate) fn markdown_props(
+        &self,
+        page_path: &Path,
+        parsed: &crate::site::markdown::ParsedMarkdown,
+        sidecar_value: &SidecarValue,
+    ) -> Result<insular_core::Props, PropError> {
+        let url = page_url(page_path, self.config.url_style, &self.config.site);
+        let mut page_map = BTreeMap::new();
+        page_map.insert("path".to_string(), Value::from(posix_path(page_path)));
+        page_map.insert("url".to_string(), Value::from(url));
+        page_map.insert("content".to_string(), Value::from(parsed.body_html.clone()));
+        page_map.insert(
+            "markdown".to_string(),
+            Value::from(parsed.body_markdown.clone()),
+        );
+        let page = Value::Map(page_map);
+
+        let mut merged = parsed.frontmatter.clone();
+        if let Value::Map(map) = &sidecar_value.object {
+            for (key, value) in map {
+                merged.insert(key.clone(), value.clone());
+            }
+        }
+        let sidecar_source = insular_core::json::encode(&Value::Map(merged));
+
+        prop_ops::merge(
+            &self.config.site,
+            &self.index.data,
+            &self.collections,
+            Some(&sidecar_source),
+            page,
+            page_path,
+        )
+    }
+
     pub(crate) fn read_file(&self, path: &Path) -> Result<String, Diagnostic> {
         std::fs::read_to_string(path).map_err(|err| {
             Diagnostic::new(
@@ -1130,7 +1334,12 @@ pub(crate) struct SidecarValue {
     object: Value,
 }
 
-fn parse_collections(index: &SiteIndex) -> Result<BTreeMap<String, Vec<Value>>, SiteError> {
+fn parse_collections(
+    _root: &Path,
+    index: &SiteIndex,
+    url_style: UrlStyle,
+    site: &Value,
+) -> Result<BTreeMap<String, Vec<Value>>, SiteError> {
     let mut collections: BTreeMap<String, Vec<Value>> = BTreeMap::new();
 
     for (name, records) in &index.collections {
@@ -1157,6 +1366,58 @@ fn parse_collections(index: &SiteIndex) -> Result<BTreeMap<String, Vec<Value>>, 
             parsed.push(value);
         }
         collections.insert(name.clone(), parsed);
+    }
+
+    for (relative, entry) in &index.content {
+        let Some(collection_name) = relative
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+        else {
+            continue;
+        };
+
+        let md_source = std::fs::read_to_string(&entry.md_path).map_err(|err| {
+            SiteError::Diagnostics(vec![Diagnostic::new(
+                relative,
+                1,
+                1,
+                format!("cannot read markdown content page: {err}"),
+            )])
+        })?;
+
+        let parsed = crate::site::markdown::parse(&md_source, relative).map_err(|err| {
+            SiteError::Diagnostics(vec![Diagnostic::new(
+                relative,
+                err.line,
+                err.column,
+                err.message,
+            )])
+        })?;
+
+        let mut record = parsed.frontmatter;
+        record.insert(
+            "url".to_string(),
+            Value::from(page_url(relative, url_style, site)),
+        );
+        record.insert("path".to_string(), Value::from(posix_path(relative)));
+        record.insert("content".to_string(), Value::from(parsed.body_html));
+
+        collections
+            .entry(collection_name.to_string())
+            .or_default()
+            .push(Value::Map(record));
+    }
+
+    for records in collections.values_mut() {
+        records.sort_by(|a, b| match (a, b) {
+            (Value::Map(a_map), Value::Map(b_map)) => {
+                let a_path = a_map.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                let b_path = b_map.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                a_path.cmp(b_path)
+            }
+            _ => std::cmp::Ordering::Equal,
+        });
     }
 
     Ok(collections)
@@ -1470,8 +1731,8 @@ fn page_url(page_path: &Path, url_style: UrlStyle, site: &Value) -> String {
 }
 
 pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
-    let relative = page_path.strip_prefix("pages").unwrap_or(page_path);
-    let relative_str = posix_path(relative).trim_start_matches('/').to_string();
+    let relative = strip_page_source_prefix(page_path);
+    let relative_str = posix_path(&relative).trim_start_matches('/').to_string();
     let file_name = Path::new(&relative_str)
         .file_name()
         .and_then(|s| s.to_str());
@@ -1486,6 +1747,8 @@ pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
                 format!("/{}", relative_str.strip_suffix("index.html").unwrap_or(""))
             } else if let Some(stem) = relative_str.strip_suffix(".html") {
                 format!("/{stem}/")
+            } else if let Some(stem) = relative_str.strip_suffix(".md") {
+                format!("/{stem}/")
             } else {
                 format!("/{relative_str}/")
             }
@@ -1493,6 +1756,9 @@ pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
         UrlStyle::File => {
             if relative_str == "index.html" {
                 "/".to_string()
+            } else if relative_str.ends_with(".md") {
+                let stem = relative_str.strip_suffix(".md").unwrap_or(&relative_str);
+                format!("/{stem}.html")
             } else {
                 format!("/{relative_str}")
             }
@@ -1500,9 +1766,17 @@ pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
     }
 }
 
+fn strip_page_source_prefix(page_path: &Path) -> PathBuf {
+    page_path
+        .strip_prefix("pages")
+        .or_else(|_| page_path.strip_prefix("content"))
+        .unwrap_or(page_path)
+        .to_path_buf()
+}
+
 pub(crate) fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> PathBuf {
-    let relative = page_path.strip_prefix("pages").unwrap_or(page_path);
-    let relative_str = posix_path(relative);
+    let relative = strip_page_source_prefix(page_path);
+    let relative_str = posix_path(&relative);
     let relative_str = relative_str.trim_start_matches('/');
     let file_name = Path::new(relative_str).file_name().and_then(|s| s.to_str());
 
@@ -1516,6 +1790,8 @@ pub(crate) fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> Pat
                 PathBuf::from(relative_str)
             } else if let Some(stem) = relative_str.strip_suffix(".html") {
                 PathBuf::from(stem).join("index.html")
+            } else if let Some(stem) = relative_str.strip_suffix(".md") {
+                PathBuf::from(stem).join("index.html")
             } else {
                 PathBuf::from(relative_str).join("index.html")
             }
@@ -1523,6 +1799,9 @@ pub(crate) fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> Pat
         UrlStyle::File => {
             if relative_str == "index.html" {
                 PathBuf::from("index.html")
+            } else if relative_str.ends_with(".md") {
+                PathBuf::from(relative_str.strip_suffix(".md").unwrap_or(relative_str))
+                    .with_extension("html")
             } else {
                 PathBuf::from(relative_str)
             }
@@ -3571,6 +3850,156 @@ mod tests {
                 .iter()
                 .any(|m| m.contains("missing asset `components('btn.css')`"))
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn markdown_page_renders_with_frontmatter_and_body() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "content/blog/hello.md",
+            "---\ntitle: Hello\n---\n\n# Hello\n",
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<p>{{ collections.blog[0].title }}</p>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let html = std::fs::read_to_string(report.out.join("blog/hello/index.html")).unwrap();
+        assert!(html.contains("<h1>Hello</h1>"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn markdown_page_uses_layout_and_content_slot() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "content/about.md",
+            "---\nlayout: base\n---\n\nAbout us\n",
+        );
+        write_file(
+            &dir,
+            "layouts/base.html",
+            "<html><body><slot></slot></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let html = std::fs::read_to_string(report.out.join("about/index.html")).unwrap();
+        assert!(html.contains("<p>About us</p>"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn markdown_relative_asset_url_is_rewritten() {
+        let dir = make_temp();
+        write_file(&dir, "static/img/hero.jpg", "bytes");
+        write_file(&dir, "content/post.md", "# Post\n\n![Alt](img/hero.jpg)\n");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let html = std::fs::read_to_string(report.out.join("post/index.html")).unwrap();
+        let hashed = hashed_asset_url(&report.out, "/static/img/hero.jpg").unwrap();
+        assert!(html.contains(&hashed));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn markdown_static_helper_url_is_rewritten() {
+        let dir = make_temp();
+        write_file(&dir, "static/img/hero.jpg", "bytes");
+        write_file(
+            &dir,
+            "content/post.md",
+            "# Post\n\n![Alt](static('img/hero.jpg'))\n",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let html = std::fs::read_to_string(report.out.join("post/index.html")).unwrap();
+        let hashed = hashed_asset_url(&report.out, "/static/img/hero.jpg").unwrap();
+        assert!(html.contains(&hashed));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_markdown_asset_is_reported_by_check() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "content/post.md",
+            "# Post\n\n![Alt](img/missing.jpg)\n",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let diagnostics = site.check();
+        let messages: Vec<String> = diagnostics.into_iter().map(|d| d.message).collect();
+        assert!(messages.iter().any(|m| m.contains("missing static asset")));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn markdown_output_emits_companion_for_markdown_and_html_pages() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"markdown_output":true}"#);
+        write_file(
+            &dir,
+            "content/blog/hello.md",
+            "---\ntitle: Hello\n---\n\n# Hello\n",
+        );
+        write_file(&dir, "pages/about.html", "<h1>About</h1>");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let md = std::fs::read_to_string(report.out.join("blog/hello/index.md")).unwrap();
+        assert_eq!(md.trim(), "# Hello");
+
+        let html_md = std::fs::read_to_string(report.out.join("about/index.md")).unwrap();
+        assert!(html_md.contains("# About"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn content_subdirectory_becomes_collection() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "content/blog/first.md",
+            "---\ntitle: First\n---\n\nFirst post\n",
+        );
+        write_file(
+            &dir,
+            "content/blog/second.md",
+            "---\ntitle: Second\n---\n\nSecond post\n",
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<p>{{ collections.blog[0].title }}</p><p>{{ collections.blog[1].title }}</p>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert_eq!(output, "<p>First</p><p>Second</p>");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

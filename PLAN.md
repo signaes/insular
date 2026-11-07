@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12/M13/M14 done; M15 done (dynamic routes, data collections, sitemap/robots, content-hashed assets).
-**Date:** 2026-11-06 (revision 21 — M15 T15.4 implemented).
-**Current milestone:** M15 — static-site enhancements (dynamic routes, collections, sitemap/robots, asset hashing).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12/M13/M14/M15 done; M16 done.
+**Date:** 2026-11-07 (revision 23 — M16 Markdown support implemented).
+**Current milestone:** M16 — Markdown content pages (frontmatter, layouts, collections, optional `.md` output).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -40,7 +40,7 @@ The name is deliberate: components are **islands** of markup. v0.1 ships a light
 |---|---|
 | Authoring | `.html` pages, layouts, and components; relative imports; custom-element tags |
 | Composition | Default + named slots with fallback content, fragments, multiple roots |
-| Data | Page sidecars (`pages/about.json`), `data/*.json`, `collections/`, `site` config object, untyped `Value` tree |
+| Data | Page sidecars (`pages/about.json`), `data/*.json`, `collections/`, `content/*.md`, `site` config object, untyped `Value` tree |
 | Directives | `:each`, `:if`, `:else-if`, `:else`, `:html`, `:island` |
 | Interpolation | `{{ expr }}` in text and attribute values |
 | Layouts | `layouts/<name>.html` wrapping page content through slots |
@@ -65,7 +65,6 @@ The name is deliberate: components are **islands** of markup. v0.1 ships a light
 
 ### Scope OFF for v0.1
 
-- Markdown and frontmatter. Sites contain HTML pages and JSON data only.
 - CSS bundling or minification. Component `.css` siblings and `static/` are emitted as-is after hashing.
 - JavaScript minification or bundling beyond per-page salt bundles and per-island view modules.
 - Typed prop structs generated from declarations. Props are untyped values.
@@ -81,7 +80,6 @@ The name is deliberate: components are **islands** of markup. v0.1 ships a light
 
 ### Scope OFF for 0.2 (and later)
 
-- Markdown and frontmatter (revisit after path 2 is stable).
 - A full JavaScript framework runtime. Islands and salt remain lightweight, opt-in client layers.
 
 ### Non-negotiable invariants
@@ -103,8 +101,9 @@ The name is deliberate: components are **islands** of markup. v0.1 ships a light
 |---|---|
 | **Component** | One `.html` file with a filename-derived tag name. Interpreted in v0.1; also compiled to a Rust builder type in 0.2. |
 | **Snippet** | A component used purely for structure (no props, no slots). Same mechanism, no special case. |
-| **Page** | A `.html` file under `pages/`, rendered to one output document. |
+| **Page** | A `.html` file under `pages/` or a `.md` file under `content/`, rendered to one output document. |
 | **Layout** | `layouts/<name>.html`, a component-like wrapper that receives page content through slots. |
+| **Content page** | A `.md` file under `content/` with optional YAML frontmatter, parsed to HTML and rendered through a layout. |
 | **Site** | A directory with `pages/` (and optionally `layouts/`, `data/`, `static/`, `insular.json`). |
 | **Sidecar** | `pages/<stem>.json`, the JSON object of page props. |
 | **Data prop** | `data/<stem>.json`, injected on every page and layout under the prop name `<stem>`. |
@@ -1525,6 +1524,25 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `collections/blog/post.json` is a top-level array | `insular check` runs | error: collection record must be an object |
 | `data/nav.json` and `collections/nav/` both exist | `insular build` runs | both `data.nav` and `collections.nav` are available independently |
 
+### 9.25 Markdown content pages (M16)
+
+| Given | When | Then |
+|---|---|---|
+| `content/blog/hello.md` exists with frontmatter `title: Hello` and markdown body | `insular build` runs | `dist/blog/hello/index.html` exists; `page.title` is `"Hello"`; `page.content` is the rendered HTML body |
+| `content/blog/hello.md` exists without frontmatter | `insular build` runs | `page.content` is the rendered HTML; all other props are `Null` |
+| `content/blog/hello.md` has frontmatter `layout: post` | `insular build` runs | `layouts/post.html` wraps the page; `page.content` fills a slot or `:html` binding |
+| `content/blog/hello.md` has no `layout` and `insular.json` sets `layout: base` | `insular build` runs | `layouts/base.html` wraps the page |
+| `content/blog/hello.md` has frontmatter `layout: null` and config sets `layout: base` | `insular build` runs | page renders with no layout |
+| `content/blog/hello.md` has a sidecar `content/blog/hello.json` with `author: Ada` | `insular build` runs | `page.author` is `"Ada"`; sidecar values override frontmatter values with the same key |
+| `content/blog/hello.md` references `![Alt](static('img/hero.jpg'))` | `insular build` runs | the image `src` is rewritten to the hashed static URL |
+| `content/blog/hello.md` references `![Alt](img/hero.jpg)` and `static/img/hero.jpg` exists | `insular build` runs | the image `src` is rewritten to the hashed static URL |
+| `content/blog/hello.md` references `![Alt](img/missing.jpg)` | `insular check` runs | error naming the missing file and the markdown source |
+| `insular.json` sets `markdown_output: true` and `content/blog/hello.md` exists | `insular build` runs | `dist/blog/hello/index.html` exists and `dist/blog/hello/index.md` exists with the original markdown body |
+| `insular.json` sets `markdown_output: true` and `pages/about.html` exists | `insular build` runs | `dist/about/index.html` exists and `dist/about/index.md` exists with a best-effort markdown rendering of the page body |
+| `content/blog/` contains two or more `.md` files | a template iterates `collections.blog` | records appear sorted by filename, each record contains frontmatter fields plus `url`, `path`, and `content` |
+| `content/blog/hello.md` has malformed YAML frontmatter | `insular check` runs | error with `file:line:col` pointing at the frontmatter |
+| `content/blog/hello.md` has a top-level HTML block | `insular build` runs | the HTML is preserved in `page.content`; it is not escaped |
+
 ---
 
 ## 10. Milestones and tickets
@@ -1680,6 +1698,20 @@ Status: **done**.
 | T15.3 | Sitemap and robots generation: `dist/sitemap.xml` and `dist/robots.txt` from `site.url` and `site.sitemap.exclude` | §9.22 sitemap rows pass; missing `site.url` skips generation with a warning |
 | T15.4 | Content-hashed static assets: hash `static/` files, rewrite references in HTML/component CSS/JS, emit `dist/assets.json`; add `static()`, `components()`, and `root()` path helpers | §9.23 asset-hashing rows pass; two identical builds produce identical hashes and manifest; path helpers resolve to correct output URLs |
 
+### M16 — Markdown content pages
+
+Status: **done** (2026-11-07).
+
+| Ticket | Work | Acceptance |
+|---|---|---|
+| T16.1 | Markdown indexing: discover `.md` files under `content/`, parse YAML frontmatter, and produce render tasks alongside `pages/` | §9.25 indexing rows pass; malformed frontmatter produces a `file:line:col` diagnostic | Done |
+| T16.2 | Markdown-to-HTML rendering: CommonMark + tables + strikethrough + tasklists via `pulldown-cmark`; preserve raw HTML blocks; expose `page.content` (HTML) and `page.markdown` (raw body) | §9.25 rendering rows pass; raw HTML blocks are not escaped | Done |
+| T16.3 | Layout selection for content pages: frontmatter `layout`, then `insular.json` default, then JSON sidecar override; `layout: null` opts out | §9.25 layout rows pass | Done |
+| T16.4 | Asset references in markdown: rewrite `static(...)` expressions and plain relative paths that resolve inside `static/` through the asset manifest | §9.25 asset rows pass; missing files produce diagnostics | Done |
+| T16.5 | Auto-collections from `content/` directories: each immediate subdirectory becomes a collection of its markdown pages | §9.25 collection rows pass; records sorted by filename | Done |
+| T16.6 | Optional `.md` output: when `markdown_output: true`, emit a `.md` sibling for every rendered page (markdown body for `.md` sources, best-effort HTML-to-markdown for `.html` sources) | §9.25 markdown-output rows pass | Done |
+| T16.7 | Update `insular check`, `insular dev`, and `insular new` scaffolds to include `content/` | `insular check` validates markdown; `insular dev` rebuilds on markdown edits; `insular new` creates a sample `content/` page | Done |
+
 ---
 
 ## 11. Decisions log
@@ -1804,7 +1836,8 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 111 | Design-system token model (2026-11-06) | Site owns primitive and semantic tokens; components own component tokens with semantic fallbacks; W3C DTCG JSON tokens are Phase 2; Phase 1 uses hand-written CSS variables | Lets components be shared via `add`/`clone` without requiring every site to define every component token, while still enabling white-label theming |
 | 112 | Nested component naming (2026-11-06) | Tags stay flat by default; explicit namespacing via `alias` attribute on imports and a global `aliases` map in `insular.json`; nested component assets preserve their source directory structure in output URLs | Keeps imports backward compatible while allowing organized design-system folders; avoids magic path-based tags and asset collisions |
 | 113 | Component update and downgrade (2026-11-06) | `insular component update <path> [--version]` and `insular component downgrade <path> --version`; `update --all` plans and confirms; both refuse local modifications, verify hashes, and support `--force`; dependents' lock graph edges are migrated to the new version | Safe, auditable lifecycle management for vendored components with explicit downgrade semantics |
-| 114 | Path 1 static-site scope expansion (2026-11-06) | v0.1 adds dynamic `[param]` routes with JSON sidecars, data collections, content-hashed static assets, and sitemap/robots generation; Markdown stays scope OFF for v0.1 but its design is captured in §18 before path 2 begins | Keeps the static-site path competitive while finishing the core architecture before revisiting content formats |
+| 114 | Path 1 static-site scope expansion (2026-11-06) | v0.1 adds dynamic `[param]` routes with JSON sidecars, data collections, content-hashed static assets, and sitemap/robots generation; Markdown was scope OFF but is re-enabled as M16 (see #118) | Keeps the static-site path competitive; Markdown support is required for real-world content sites |
+| 118 | Markdown support scope (2026-11-07) | Markdown and YAML frontmatter are scope ON for v0.1 as M16: `content/*.md` files, CommonMark + tables/strikethrough/tasklists, optional `.md` output, auto-collections from `content/` subdirectories | User-requested content authoring; supports LLM-readable output and blog-style collections without JSON sidecars |
 | 115 | Dynamic route data source (2026-11-06) | The sidecar is a JSON array of `{ params, props? }` entries next to the template; collections are optional and can drive routes via a future shorthand | No frontmatter or JS build step is required for dynamic pages |
 | 116 | `site.url` location (2026-11-06) | `site.url` lives inside the existing `site` prop bag in `insular.json`; sitemap/robots use it and skip generation when absent | Reuses the existing config object instead of adding a new top-level key |
 | 117 | Asset hashing scope (2026-11-06) | All `static/` files are content-hashed; references are rewritten in rendered HTML, component CSS siblings, and component JS siblings; `dist/assets.json` records the mapping; `static()`, `components()`, and `root()` path helpers resolve at build time | Cache-friendly assets without changing the authoring model |
@@ -1840,7 +1873,7 @@ If a new question appears, add it here with a recommended default and the ticket
 | A failed analysis truncates a good site | Broken deploys | Analysis completes before cleaning and before the first write; an analysis error leaves `out` untouched |
 | The site layer and the interpreter drift | Pages rendering differently from components | One analyzer and one interpreter; site tests assert on `Site::build`, never a second render path |
 | URL mapping collisions overwrite pages | Silent data loss | Two sources mapping to one output is a build error naming both |
-| Scope creep toward a full SSG | v0.1 never ships | §2 OFF list is explicit: no Markdown, no frontmatter; collections, dynamic routes, and asset hashing are in scope; new ideas go to §18 |
+| Scope creep toward a full SSG | v0.1 never ships | §2 OFF list is explicit; collections, dynamic routes, asset hashing, and Markdown are in scope with bounded tickets; new ideas go to §18 |
 | The dev server grows into an app framework | Bloat and support burden | `dev` serves `out/` and reloads; `gallery` never executes user logic |
 | Untyped props hide mistakes | Blank spots in the built HTML | Strict page/layout prop checking, the `null`-means-supplied convention, and preview props |
 | Attribute namespace collisions | Surprising output | Colon directives; reserved-name errors; HTML-tag stem rejection |
@@ -2250,7 +2283,6 @@ These are not currently scheduled. Ideas that have been implemented (e.g. `insul
 - Arithmetic and string concatenation in expressions.
 - Literal `<template>` / `<slot>` passthrough (`:literal`).
 - Localization / message catalogs and multi-language routing.
-- Markdown and frontmatter (design captured below; implementation deferred until after path 2 is stable).
 - Drafts, scheduled publishing, and pagination.
 - RSS and Open Graph generation.
 - CSS scoping and critical CSS extraction.
@@ -2267,47 +2299,7 @@ These are not currently scheduled. Ideas that have been implemented (e.g. `insul
 - Salt click modifiers (`@click[shift]`).
 - Visual screenshot regression testing (Chromatic-style) for gallery/component previews.
 
-### Markdown and frontmatter design (deferred)
 
-Markdown is **scope OFF for v0.1**. This subsection captures the design so path 2 does not have to revisit it.
-
-**File placement**
-
-- `pages/<path>.md` renders as a page, like `.html` pages.
-- `collections/<name>/<record>.md` renders as a collection record.
-- Markdown files may not live inside `components/`.
-
-**Frontmatter**
-
-- YAML between `---` fences at the top of the file.
-- Frontmatter keys become props in the page/record bag.
-- A `layout` key selects a layout, identical to the sidecar `layout` key.
-- A `content` key in frontmatter is reserved and overwritten by the rendered body.
-
-**Body rendering**
-
-- The body is rendered to HTML using a CommonMark subset plus tables and fenced code blocks.
-- Raw HTML in Markdown is escaped by default (matches the escaped-by-default invariant).
-- The rendered HTML is injected as a `content` prop.
-- A page template renders it with `:html`: `<article :html="content"></article>`.
-
-**Parser location**
-
-- To preserve the "no third-party dependencies in `insular-core`" invariant, the Markdown parser lives in `insular-cli` or a future `insular-markdown` crate, not in `insular-core`.
-- `insular-core` treats Markdown-derived content as pre-rendered raw HTML passed through `:html`.
-
-**Security and reproducibility**
-
-- No embedded scripts or arbitrary HTML unless explicitly escaped via `:html`.
-- Parser output is deterministic: no timestamps, no platform-specific whitespace.
-
-**Diagnostics**
-
-- Invalid YAML frontmatter produces a `file:line:col` diagnostic.
-- Unsupported Markdown constructs produce warnings, not errors, in v0.1.
-- Missing `layout` referenced by frontmatter is a compile error.
-
----
 
 ## Appendix A — Syntax quick reference
 

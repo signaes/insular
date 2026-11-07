@@ -87,6 +87,7 @@ fn create_scaffold(dir: &Path) -> std::io::Result<()> {
     write_file(dir, "static/style.css", STATIC_STYLE_CSS)?;
     write_file(dir, ".gitignore", GITIGNORE)?;
     write_file(dir, "README.md", README_MD)?;
+    std::fs::create_dir_all(dir.join("content"))?;
 
     Ok(())
 }

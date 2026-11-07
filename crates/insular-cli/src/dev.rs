@@ -169,6 +169,7 @@ async fn watch_loop(state: &Arc<RwLock<DevState>>, event_tx: broadcast::Sender<D
     let paths = [
         "pages",
         "layouts",
+        "content",
         "data",
         "components",
         "static",

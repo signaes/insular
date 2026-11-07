@@ -65,6 +65,16 @@ impl std::fmt::Display for ValueError {
 impl std::error::Error for ValueError {}
 
 impl Value {
+    /// Return the string payload if this value is a string.
+    ///
+    /// Returns `None` for all other variants.
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Value::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+
     /// Look up a key in a map value.
     ///
     /// Returns `None` when the value is not a map or the key is absent.

@@ -217,6 +217,73 @@ impl AssetFunctions {
     pub fn take_missing(&self) -> Vec<String> {
         self.missing.borrow_mut().drain(..).collect()
     }
+
+    /// Rewrite a URL found inside a markdown link or image.
+    ///
+    /// Absolute URLs, anchors, and mail/tel links are left unchanged. Insular
+    /// helper calls such as `static('img/hero.jpg')` are evaluated. Plain
+    /// relative paths are resolved against `static/` and rewritten to their
+    /// hashed URLs when the file exists; otherwise the reference is recorded
+    /// as missing.
+    pub fn rewrite_markdown_url(
+        &self,
+        url: &str,
+        props: &std::collections::BTreeMap<String, Value>,
+    ) -> String {
+        if Self::is_absolute_url(url) {
+            return url.to_string();
+        }
+
+        if Self::looks_like_helper(url) {
+            if let Some(value) = self.eval_url_expression(url, props) {
+                return value;
+            }
+            self.missing.borrow_mut().push(url.to_string());
+            return url.to_string();
+        }
+
+        let logical = self.static_logical_for_relative_url(url);
+        if let Some(hashed) = self.manifest.urls.get(&logical) {
+            return hashed.clone();
+        }
+
+        self.missing.borrow_mut().push(logical);
+        url.to_string()
+    }
+
+    fn is_absolute_url(url: &str) -> bool {
+        url.starts_with("http://")
+            || url.starts_with("https://")
+            || url.starts_with("//")
+            || url.starts_with('#')
+            || url.starts_with("mailto:")
+            || url.starts_with("tel:")
+    }
+
+    fn looks_like_helper(url: &str) -> bool {
+        url.starts_with("static(") || url.starts_with("components(") || url.starts_with("root(")
+    }
+
+    fn eval_url_expression(&self, url: &str, props: &BTreeMap<String, Value>) -> Option<String> {
+        let expr = insular_core::expr::parse(url).ok()?;
+        let value = insular_core::expr::eval_with_functions(&expr, props, &BTreeMap::new(), self);
+        match value {
+            Value::Str(s) => Some(s.into_owned()),
+            _ => None,
+        }
+    }
+
+    fn static_logical_for_relative_url(&self, url: &str) -> String {
+        let trimmed = url.trim_start_matches("./").replace('\\', "/");
+        let rest = if let Some(stripped) = trimmed.strip_prefix("/static/") {
+            stripped
+        } else if let Some(stripped) = trimmed.strip_prefix("static/") {
+            stripped
+        } else {
+            &trimmed
+        };
+        format!("/static/{}", normalize_path_arg(rest))
+    }
 }
 
 impl ExprFunctions for AssetFunctions {
