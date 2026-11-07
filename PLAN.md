@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12/M13/M14/M15 done; M16 done.
-**Date:** 2026-11-07 (revision 23 — M16 Markdown support implemented).
-**Current milestone:** M16 — Markdown content pages (frontmatter, layouts, collections, optional `.md` output).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done.
+**Date:** 2026-11-07 (revision 24 — M10 status reconciled, M16 done).
+**Current milestone:** Path 2 — Rust backend integration (design phase).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1633,14 +1633,14 @@ Status: **done**.
 
 ### M10 — Design-system theming
 
-Status: **not started**.
+Status: **done** (2026-11-07).
 
 | Ticket | Work | Acceptance |
 |---|---|---|
-| [x] T10.1 | `theme` field in `insular.json` — array of CSS file paths that are auto-linked into every page | §9.17 theme-linking rows pass; missing files produce a diagnostic |
-| [x] T10.2 | Component token convention — `insular component generate` emits CSS that references `var(--<component>-<property>, var(--<semantic>-<token>))` fallbacks | Generated components render correctly with and without site theme overrides |
-| [x] T10.3 | Gallery theme switcher — discover CSS files in `themes/` and add a toolbar that sets `data-theme`/`data-brand` and reloads the preview | §9.17 gallery theme rows pass |
-| [x] T10.4 | Document white-labeling workflow: site theme files, component token conventions, and sharing components across brands | README section exists and the worked example uses CSS variables |
+| [x] T10.1 | `theme` field in `insular.json` — array of CSS file paths that are auto-linked into every page | §9.17 theme-linking rows pass; missing files produce a diagnostic | Done |
+| [x] T10.2 | Component token convention — `insular component generate` emits CSS that references `var(--<component>-<property>, var(--<semantic>-<token>))` fallbacks | Generated components render correctly with and without site theme overrides | Done |
+| [x] T10.3 | Gallery theme switcher — discover CSS files in `themes/` and add a toolbar that sets `data-theme`/`data-brand` and reloads the preview | §9.17 gallery theme rows pass | Done |
+| [x] T10.4 | Document white-labeling workflow: site theme files, component token conventions, and sharing components across brands | README section exists and the worked example uses CSS variables | Done |
 
 ### M11 — Nested component directories and aliasing
 
