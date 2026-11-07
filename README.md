@@ -84,6 +84,18 @@ insular completions zsh > /usr/share/zsh/site-functions/_insular
 insular completions fish > ~/.config/fish/completions/insular.fish
 ```
 
+### Editor support (LSP)
+
+Install the optional Language Server Protocol binary:
+
+```sh
+cargo install --path crates/insular-cli --features lsp
+```
+
+Then configure your editor to run `insular lsp` for `html` files inside an
+insular project. The server currently initializes over stdio and will gain
+diagnostics, completion, and go-to-definition in later milestones.
+
 ## Site structure
 
 A site is a directory with this layout:
@@ -126,7 +138,8 @@ directory are optional.
   "out": "dist",
   "layout": "base",
   "url_style": "pretty",
-  "prop_check": "strict"
+  "prop_check": "strict",
+  "markdown_output": false
 }
 ```
 
@@ -139,6 +152,7 @@ directory are optional.
 | `prop_check` | `"strict"` | `"strict"` reports unknown page props; `"lenient"` does not. |
 | `theme` | `[]` | Array of CSS file paths linked into every page. |
 | `aliases` | `{}` | Global component aliases, e.g. `{"shadcn-button": "components/shadcn/button"}`. |
+| `markdown_output` | `false` | When `true`, also emits a `.md` companion for every HTML page. |
 
 ### Pages, sidecars, content, and data
 
@@ -149,6 +163,24 @@ directory are optional.
 - Props are merged: `site` < `data/*` < sidecar < injected `page`.
 
 The `page` prop is `{ "path": "pages/about.html", "url": "/about/" }`.
+
+### Asset helpers
+
+Use expression helpers to reference hashed assets and page URLs. Each takes a
+single string path relative to the relevant root:
+
+```html
+<img src="{{ static('images/logo.png') }}">
+<link rel="stylesheet" href="{{ components('button/button.css') }}">
+<a href="{{ root('about') }}">About</a>
+```
+
+- `static(path)` — resolve a file under `static/` to its content-hashed URL.
+- `components(path)` — resolve a file under `components/` to its content-hashed URL.
+- `root(page)` — resolve a page path to its site URL (`about` → `/about/`).
+
+Relative paths in Markdown images/links and image `src` attributes are also
+rewritten automatically.
 
 ## Authoring components
 
@@ -299,6 +331,8 @@ Directive attributes are consumed at compile time and never appear in output.
 | `:html` | `<div :html="trusted"></div>` | Replaces children with raw HTML. |
 | `:island` | `<card :island="user-card">` | Stamps `data-insular-island` and `data-insular-props` for JS hydration. |
 | `:version` | `<button :version="2.0.0">` | Uses a pinned version of a versioned component. |
+| `:bridge` | `<a href="/about" :bridge>` | Turns the link/form into a salt bridge request (link or form only). |
+| `:bridge-stream` | `<div :bridge-stream="/events">` | Enables Server-Sent Events on the element. |
 
 `:each` also supports an index: `:each="(item, i) in items"`.
 
@@ -456,15 +490,47 @@ any element:
 ```
 
 Salt actions include `toggle`, `show`, `hide`, `add-class`, `remove-class`, and
-`send`. Bridge actions (`get`, `post`, `request`) fetch HTML from the server and
-swap it into a target. Selectors can be scoped relative to the triggering
-element with `scope(kind, selector?)`:
+`send`. The `send(selector, kind, ...payload)` action dispatches a custom event
+`Insular.salt:{kind}` with `{kind, payload: [...]}` to the matched elements;
+other salt handlers can listen for those events.
+
+Bridge actions (`get`, `post`, `put`, `delete`, `patch`, `request`) fetch HTML
+or JSON from the server and swap the response into a target. Use them in salt
+bindings or mark an anchor or form with `:bridge` so normal navigation submits
+via fetch instead:
+
+```html
+<a href="/about" :bridge>About</a>
+
+<button @click="get('/about', '.content', 'innerHTML')">Load about</button>
+<div class="content">…</div>
+```
+
+`request(config)` accepts an object with `method`, `url`, `headers`, `body`,
+`target`, and `swap`. All bridge requests send the `X-Insular-Bridge: 1` header
+so backends can optimize insular-specific responses.
+
+For server-sent events, use `:bridge-stream` or `stream(url, target?, swap?)`:
+
+```html
+<div :bridge-stream="/events">Waiting for events…</div>
+```
+
+Selectors can be scoped relative to the triggering element with
+`scope(kind, selector?)`. Available scopes are `scope('parent')`,
+`scope('siblings', selector)`, `scope('children', selector)`, and
+`scope('closest', selector)`:
 
 ```html
 <button @click="toggle(scope('parent', '.menu'), 'open')">
   Open parent menu
 </button>
 ```
+
+Keyboard events support filters: `@keydown[esc]`, `@keydown[ctrl, s]`. Add
+behavior modifiers as separate attributes: `@click.prevent-default`,
+`@click.stop-propagation`, `@click.stop-immediate-propagation`. A binding with
+only modifiers and no action is valid.
 
 The build emits a tree-shaken `salt-<hash>.js` bundle containing only the
 features used on that page.
@@ -641,7 +707,7 @@ let html = ui::Greeting::new().name("Insular").render();
   `components!` macro.
 - `examples/backend-axum` — an Axum server that renders insular pages and
   components at request time through `ViewEngine`, serves island runtime/view
-  assets and salt bundles, and supports `X-Insular-Partial` fragment responses.
+  assets and salt bundles, and supports `X-Insular-Component` fragment responses.
 
 Build the site example:
 
