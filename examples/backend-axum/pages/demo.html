@@ -1,0 +1,7 @@
+<link rel="insular-import" href="../components/counter.html">
+<h1>{{ title }}</h1>
+<counter :island="counter" count="{{ 5 }}"></counter>
+<button @click="toggle('.menu', 'open')">Toggle menu</button>
+<div class="menu" hidden>
+  <p>This menu is toggled by salt.</p>
+</div>

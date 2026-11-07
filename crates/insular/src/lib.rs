@@ -8,7 +8,9 @@
 #![deny(missing_docs)]
 
 pub use crate::site::{BuildOptions, BuildReport, Site, SiteError};
-pub use crate::view_engine::{ComponentAssets, ViewEngine, ViewEngineError};
+pub use crate::view_engine::{
+    ComponentAssets, RenderMetadata, SaltUsage, ViewEngine, ViewEngineError,
+};
 pub use insular_core::{
     Diagnostic, JsonError, PageAnalysis, Props, Slots, Template, TemplateError, Value, ValueError,
 };

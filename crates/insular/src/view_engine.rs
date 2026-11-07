@@ -7,14 +7,17 @@
 //! framework-neutral: it returns `String` HTML or `Vec<mrk::Node>`, leaving
 //! HTTP responses and asset serving to the caller.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use insular_core::{Diagnostic, Props, Template, TemplateError, Value};
 
+pub use crate::site::salt_assets::SaltUsage;
+
 use crate::site::components::ComponentEntry;
 use crate::site::config::{ConfigError, SiteConfig};
 use crate::site::index::{ContentEntry, PageEntry};
+use crate::site::js_view_codegen::{JsCodegenError, generate_view};
 
 /// Errors that can occur while loading or rendering through `ViewEngine`.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +42,9 @@ pub enum ViewEngineError {
 
     /// One or more diagnostics from rendering.
     Diagnostics(Vec<Diagnostic>),
+
+    /// JavaScript view generation failed for an island component.
+    JsCodegen(JsCodegenError),
 }
 
 impl std::fmt::Display for ViewEngineError {
@@ -50,6 +56,7 @@ impl std::fmt::Display for ViewEngineError {
             ViewEngineError::NotFound { kind, name } => {
                 write!(f, "{kind} `{name}` not found")
             }
+            ViewEngineError::JsCodegen(err) => write!(f, "{err}"),
             ViewEngineError::Diagnostics(diagnostics) => {
                 for diagnostic in diagnostics {
                     writeln!(
@@ -84,6 +91,34 @@ impl From<crate::site::index::IndexError> for ViewEngineError {
 impl From<TemplateError> for ViewEngineError {
     fn from(err: TemplateError) -> Self {
         ViewEngineError::Template(err)
+    }
+}
+
+impl From<JsCodegenError> for ViewEngineError {
+    fn from(err: JsCodegenError) -> Self {
+        ViewEngineError::JsCodegen(err)
+    }
+}
+
+/// Client-side asset requirements discovered from a rendered fragment.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RenderMetadata {
+    /// Island names stamped in the rendered output.
+    pub islands: BTreeSet<String>,
+
+    /// Salt feature usage found in the rendered output.
+    pub salt: SaltUsage,
+}
+
+impl RenderMetadata {
+    /// Merge another metadata bag into this one.
+    pub fn merge(&mut self, other: &RenderMetadata) {
+        self.islands.extend(other.islands.iter().cloned());
+        self.salt.actions.extend(other.salt.actions.iter().cloned());
+        self.salt
+            .modifiers
+            .extend(other.salt.modifiers.iter().cloned());
+        self.salt.scopes.extend(other.salt.scopes.iter().cloned());
     }
 }
 
@@ -133,8 +168,19 @@ impl ViewEngine {
     /// The component is discovered from `components/` and its imports are
     /// resolved relative to the component file or against configured aliases.
     pub fn render(&self, tag: &str, props: &Props) -> Result<String, ViewEngineError> {
-        let nodes = self.render_nodes(tag, props)?;
-        Ok(crate::render_nodes(&nodes))
+        let (html, _) = self.render_with_metadata(tag, props)?;
+        Ok(html)
+    }
+
+    /// Render a component by tag name and also report client-side asset
+    /// requirements.
+    pub fn render_with_metadata(
+        &self,
+        tag: &str,
+        props: &Props,
+    ) -> Result<(String, RenderMetadata), ViewEngineError> {
+        let (nodes, meta) = self.render_nodes_with_metadata(tag, props)?;
+        Ok((crate::render_nodes(&nodes), meta))
     }
 
     /// Render a component by tag name to a list of `mrk::Node`.
@@ -143,6 +189,17 @@ impl ViewEngine {
         tag: &str,
         props: &Props,
     ) -> Result<Vec<mrk::Node>, ViewEngineError> {
+        let (nodes, _) = self.render_nodes_with_metadata(tag, props)?;
+        Ok(nodes)
+    }
+
+    /// Render a component by tag name to a list of `mrk::Node` and also
+    /// report client-side asset requirements.
+    pub fn render_nodes_with_metadata(
+        &self,
+        tag: &str,
+        props: &Props,
+    ) -> Result<(Vec<mrk::Node>, RenderMetadata), ViewEngineError> {
         let entry = self
             .components
             .get(tag)
@@ -153,7 +210,9 @@ impl ViewEngine {
 
         let template = Template::parse_file_with_aliases(&entry.html_path, &self.config.aliases)?;
         let ctx = insular_core::template::render::Context::default();
-        Ok(template.nodes_with_context(props, &insular_core::Slots::default(), &ctx))
+        let nodes = template.nodes_with_context(props, &insular_core::Slots::default(), &ctx);
+        let meta = metadata_from_nodes(&nodes);
+        Ok((nodes, meta))
     }
 
     /// Render an arbitrary template file to an HTML string.
@@ -161,8 +220,19 @@ impl ViewEngine {
     /// Imports inside the file resolve relative to the file or against
     /// configured aliases.
     pub fn render_file(&self, path: &Path, props: &Props) -> Result<String, ViewEngineError> {
-        let nodes = self.render_file_nodes(path, props)?;
-        Ok(crate::render_nodes(&nodes))
+        let (html, _) = self.render_file_with_metadata(path, props)?;
+        Ok(html)
+    }
+
+    /// Render an arbitrary template file and also report client-side asset
+    /// requirements.
+    pub fn render_file_with_metadata(
+        &self,
+        path: &Path,
+        props: &Props,
+    ) -> Result<(String, RenderMetadata), ViewEngineError> {
+        let (nodes, meta) = self.render_file_nodes_with_metadata(path, props)?;
+        Ok((crate::render_nodes(&nodes), meta))
     }
 
     /// Render an arbitrary template file to a list of `mrk::Node`.
@@ -171,9 +241,22 @@ impl ViewEngine {
         path: &Path,
         props: &Props,
     ) -> Result<Vec<mrk::Node>, ViewEngineError> {
+        let (nodes, _) = self.render_file_nodes_with_metadata(path, props)?;
+        Ok(nodes)
+    }
+
+    /// Render an arbitrary template file to a list of `mrk::Node` and also
+    /// report client-side asset requirements.
+    pub fn render_file_nodes_with_metadata(
+        &self,
+        path: &Path,
+        props: &Props,
+    ) -> Result<(Vec<mrk::Node>, RenderMetadata), ViewEngineError> {
         let template = Template::parse_file_with_aliases(path, &self.config.aliases)?;
         let ctx = insular_core::template::render::Context::default();
-        Ok(template.nodes_with_context(props, &insular_core::Slots::default(), &ctx))
+        let nodes = template.nodes_with_context(props, &insular_core::Slots::default(), &ctx);
+        let meta = metadata_from_nodes(&nodes);
+        Ok((nodes, meta))
     }
 
     /// Render a page by logical name to an HTML string.
@@ -188,8 +271,20 @@ impl ViewEngine {
         props: &Props,
         layout: Option<Option<&str>>,
     ) -> Result<String, ViewEngineError> {
-        let nodes = self.render_page_nodes(name, props, layout)?;
-        Ok(crate::render_nodes(&nodes))
+        let (html, _) = self.render_page_with_metadata(name, props, layout)?;
+        Ok(html)
+    }
+
+    /// Render a page by logical name and also report client-side asset
+    /// requirements.
+    pub fn render_page_with_metadata(
+        &self,
+        name: &str,
+        props: &Props,
+        layout: Option<Option<&str>>,
+    ) -> Result<(String, RenderMetadata), ViewEngineError> {
+        let (nodes, meta) = self.render_page_nodes_with_metadata(name, props, layout)?;
+        Ok((crate::render_nodes(&nodes), meta))
     }
 
     /// Render a page by logical name to a list of `mrk::Node`.
@@ -199,6 +294,18 @@ impl ViewEngine {
         props: &Props,
         layout: Option<Option<&str>>,
     ) -> Result<Vec<mrk::Node>, ViewEngineError> {
+        let (nodes, _) = self.render_page_nodes_with_metadata(name, props, layout)?;
+        Ok(nodes)
+    }
+
+    /// Render a page by logical name to a list of `mrk::Node` and also
+    /// report client-side asset requirements.
+    pub fn render_page_nodes_with_metadata(
+        &self,
+        name: &str,
+        props: &Props,
+        layout: Option<Option<&str>>,
+    ) -> Result<(Vec<mrk::Node>, RenderMetadata), ViewEngineError> {
         let page_relative = PathBuf::from(format!("pages/{name}.html"));
         let page_path = self.root.join(&page_relative);
         if !page_path.is_file() {
@@ -239,7 +346,7 @@ impl ViewEngine {
 
         let ctx = insular_core::template::render::Context::default();
 
-        if let Some(name) = layout_name {
+        let nodes = if let Some(name) = layout_name {
             if crate::site::build::is_full_document(&page_analysis.template) {
                 return Err(ViewEngineError::Diagnostics(vec![Diagnostic::new(
                     &page_relative,
@@ -281,14 +388,17 @@ impl ViewEngine {
                 default: body,
                 named,
             };
-            Ok(layout.nodes_with_context(&page_props, &slots, &ctx))
+            layout.nodes_with_context(&page_props, &slots, &ctx)
         } else {
-            Ok(page_analysis.template.nodes_with_context(
+            page_analysis.template.nodes_with_context(
                 &page_props,
                 &insular_core::Slots::default(),
                 &ctx,
-            ))
-        }
+            )
+        };
+
+        let meta = metadata_from_nodes(&nodes);
+        Ok((nodes, meta))
     }
 
     /// Render a markdown content page by logical name to an HTML string.
@@ -303,8 +413,20 @@ impl ViewEngine {
         props: &Props,
         layout: Option<Option<&str>>,
     ) -> Result<String, ViewEngineError> {
-        let nodes = self.render_content_nodes(name, props, layout)?;
-        Ok(crate::render_nodes(&nodes))
+        let (html, _) = self.render_content_with_metadata(name, props, layout)?;
+        Ok(html)
+    }
+
+    /// Render a markdown content page by logical name and also report
+    /// client-side asset requirements.
+    pub fn render_content_with_metadata(
+        &self,
+        name: &str,
+        props: &Props,
+        layout: Option<Option<&str>>,
+    ) -> Result<(String, RenderMetadata), ViewEngineError> {
+        let (nodes, meta) = self.render_content_nodes_with_metadata(name, props, layout)?;
+        Ok((crate::render_nodes(&nodes), meta))
     }
 
     /// Render a markdown content page by logical name to a list of `mrk::Node`.
@@ -314,6 +436,18 @@ impl ViewEngine {
         props: &Props,
         layout: Option<Option<&str>>,
     ) -> Result<Vec<mrk::Node>, ViewEngineError> {
+        let (nodes, _) = self.render_content_nodes_with_metadata(name, props, layout)?;
+        Ok(nodes)
+    }
+
+    /// Render a markdown content page by logical name to a list of `mrk::Node`
+    /// and also report client-side asset requirements.
+    pub fn render_content_nodes_with_metadata(
+        &self,
+        name: &str,
+        props: &Props,
+        layout: Option<Option<&str>>,
+    ) -> Result<(Vec<mrk::Node>, RenderMetadata), ViewEngineError> {
         let content_relative = PathBuf::from(format!("content/{name}.md"));
         let content_path = self.root.join(&content_relative);
         if !content_path.is_file() {
@@ -369,7 +503,7 @@ impl ViewEngine {
             .map(mrk_html::to_mrk)
             .collect::<Vec<_>>();
 
-        if let Some(name) = layout_name {
+        let nodes = if let Some(name) = layout_name {
             let layout_path = self.root.join("layouts").join(format!("{name}.html"));
             let layout = match Template::parse_file_with_aliases(&layout_path, &self.config.aliases)
             {
@@ -390,10 +524,13 @@ impl ViewEngine {
                 default: body_nodes,
                 named: BTreeMap::new(),
             };
-            Ok(layout.nodes_with_context(&content_props, &slots, &ctx))
+            layout.nodes_with_context(&content_props, &slots, &ctx)
         } else {
-            Ok(body_nodes)
-        }
+            body_nodes
+        };
+
+        let meta = metadata_from_nodes(&nodes);
+        Ok((nodes, meta))
     }
 
     fn content_props(
@@ -586,6 +723,52 @@ impl ViewEngine {
     /// The indexed markdown content pages.
     pub fn content(&self) -> &BTreeMap<PathBuf, ContentEntry> {
         &self.content
+    }
+
+    /// Generate a client-side `view.js` module for an island component.
+    ///
+    /// The source of truth for the markup is the component's `.html` template;
+    /// this helper turns that template into a JavaScript view function used by
+    /// the island runtime.
+    pub fn island_view_js(&self, tag: &str) -> Result<String, ViewEngineError> {
+        let entry = self
+            .components
+            .get(tag)
+            .ok_or_else(|| ViewEngineError::NotFound {
+                kind: "component",
+                name: tag.to_string(),
+            })?;
+
+        let template = Template::parse_file_with_aliases(&entry.html_path, &self.config.aliases)?;
+        Ok(generate_view(template.analyzed())?)
+    }
+
+    /// Return the CSS and JS sibling paths for an island component.
+    pub fn island_assets(&self, tag: &str) -> Result<ComponentAssets, ViewEngineError> {
+        let entry = self
+            .components
+            .get(tag)
+            .ok_or_else(|| ViewEngineError::NotFound {
+                kind: "component",
+                name: tag.to_string(),
+            })?;
+
+        let (css, js) = crate::site::island_assets::island_sibling_assets(&entry.html_path);
+        let js_path = js.map(|sibling| sibling.path().to_path_buf());
+
+        Ok(ComponentAssets { css, js: js_path })
+    }
+
+    /// Generate a tree-shaken salt bundle for the requested usage.
+    pub fn salt_bundle(&self, usage: &SaltUsage) -> String {
+        crate::site::salt_assets::generate_bundle(usage)
+    }
+}
+
+fn metadata_from_nodes(nodes: &[mrk::Node]) -> RenderMetadata {
+    RenderMetadata {
+        islands: crate::site::island_assets::collect_island_names_from_nodes(nodes),
+        salt: crate::site::salt_assets::collect_usage_from_nodes(nodes),
     }
 }
 
@@ -1138,5 +1321,122 @@ mod tests {
             .unwrap();
 
         assert_eq!(html, "<article><h1>About</h1>\n</article>");
+    }
+
+    #[test]
+    fn render_with_metadata_reports_island() {
+        let root = temp_root();
+        write(
+            root.join("components/counter.html"),
+            "<span>{{ count }}</span>",
+        );
+        write(
+            root.join("components/counter.js"),
+            "export function init() {}",
+        );
+        write(
+            root.join("pages/index.html"),
+            r#"<link rel="insular-import" href="../components/counter.html"><counter :island="counter" count="{{ 0 }}"></counter>"#,
+        );
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let (html, meta) = engine
+            .render_page_with_metadata("index", &BTreeMap::new(), None)
+            .unwrap();
+
+        assert!(html.contains("data-insular-island=\"counter\""));
+        assert!(meta.islands.contains("counter"));
+        assert!(meta.salt.is_empty());
+    }
+
+    #[test]
+    fn render_with_metadata_reports_salt() {
+        let root = temp_root();
+        write(
+            root.join("pages/index.html"),
+            r#"<button @click="toggle('.menu', 'open')">Toggle</button><div class="menu"></div>"#,
+        );
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let (html, meta) = engine
+            .render_page_with_metadata("index", &BTreeMap::new(), None)
+            .unwrap();
+
+        assert!(html.contains("data-insular-salt-click"));
+        assert!(meta.salt.actions.contains("toggle"));
+        assert!(meta.islands.is_empty());
+    }
+
+    #[test]
+    fn render_nodes_with_metadata_returns_nodes_and_metadata() {
+        let root = temp_root();
+        write(
+            root.join("pages/index.html"),
+            r#"<button @click="show('.menu')">Show</button>"#,
+        );
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let (nodes, meta) = engine
+            .render_page_nodes_with_metadata("index", &BTreeMap::new(), None)
+            .unwrap();
+
+        assert!(!nodes.is_empty());
+        assert!(meta.salt.actions.contains("show"));
+    }
+
+    #[test]
+    fn island_view_js_generates_view_module() {
+        let root = temp_root();
+        write(
+            root.join("components/counter.html"),
+            "<span>{{ count }}</span>",
+        );
+        write(
+            root.join("components/counter.js"),
+            "export function init() {}",
+        );
+        write(
+            root.join("pages/index.html"),
+            r#"<link rel="insular-import" href="../components/counter.html"><counter :island="counter" count="{{ 0 }}"></counter>"#,
+        );
+
+        let engine = ViewEngine::load(&root).unwrap();
+        engine
+            .render_page_with_metadata("index", &BTreeMap::new(), None)
+            .unwrap();
+        let js = engine.island_view_js("counter").unwrap();
+
+        assert!(js.contains("export default function view"));
+    }
+
+    #[test]
+    fn island_assets_returns_sibling_paths_for_island() {
+        let root = temp_root();
+        write(root.join("components/counter.html"), "<span></span>");
+        write(root.join("components/counter.css"), ".counter{}");
+        write(root.join("components/counter.js"), "export {}");
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let assets = engine.island_assets("counter").unwrap();
+
+        assert_eq!(assets.css, Some(root.join("components/counter.css")));
+        assert_eq!(assets.js, Some(root.join("components/counter.js")));
+    }
+
+    #[test]
+    fn salt_bundle_includes_used_action() {
+        let root = temp_root();
+        write(
+            root.join("pages/index.html"),
+            r#"<button @click="toggle('.menu', 'open')">Toggle</button>"#,
+        );
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let (_, meta) = engine
+            .render_page_with_metadata("index", &BTreeMap::new(), None)
+            .unwrap();
+        let bundle = engine.salt_bundle(&meta.salt);
+
+        assert!(bundle.contains("function toggle"));
     }
 }

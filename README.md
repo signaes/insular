@@ -570,12 +570,35 @@ let html = engine.render_page("about", &props, None)?;
 - `component_assets(tag)` returns the co-located CSS and JS paths for a
   component, with helpers to build `<link>` and `<script type="module">` tags.
 
+For pages and components that use islands or salt, the `*_with_metadata`
+variants also return a `RenderMetadata` bag:
+
+```rust
+let (html, meta) = engine.render_page_with_metadata("demo", &props, None)?;
+
+for name in &meta.islands {
+    // /islands/{name}.view.js  -> engine.island_view_js(name)
+    // /islands/{name}.js       -> engine.island_assets(name).js
+    // /islands/{name}.css      -> engine.island_assets(name).css
+}
+
+if !meta.salt.is_empty() {
+    let bundle = engine.salt_bundle(&meta.salt);
+    // serve at /salt/{hash}.js and inject with salt_assets::inject_salt_script
+}
+```
+
 `render_page` and `render_content` both inject `site`, `data/*`, and
 `collections` into the props bag, so the same templates work in a backend as
 in a static site.
 
-See `examples/backend-axum` for a complete Axum server that serves pages and
-links component assets.
+For htmx-style partials, a salt bridge request can include the header
+`X-Insular-Partial: true`. The backend endpoint then returns a component
+fragment (`engine.render(...)`) instead of a full page.
+
+See `examples/backend-axum` for a complete Axum server that serves pages,
+island runtime modules, generated view modules, salt bundles, and partial
+responses.
 
 ### Typed builders (v0.2)
 
@@ -601,7 +624,8 @@ let html = ui::Greeting::new().name("Insular").render();
 - `examples/app` — a Rust binary that renders components with the 0.2
   `components!` macro.
 - `examples/backend-axum` — an Axum server that renders insular pages and
-  components at request time through `ViewEngine`.
+  components at request time through `ViewEngine`, serves island runtime/view
+  assets and salt bundles, and supports `X-Insular-Partial` fragment responses.
 
 Build the site example:
 

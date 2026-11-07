@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done.
-**Date:** 2026-11-07 (revision 28 — M18 done: ViewEngine markdown/collections support).
-**Current milestone:** M4 T4.4 — publishing (paused) / next milestone TBD.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done.
+**Date:** 2026-11-07 (revision 29 — M19 done: islands/salt in dynamic backend responses).
+**Current milestone:** M19 — islands/salt in dynamic backend responses.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1837,6 +1837,57 @@ let nodes = engine.render_content_nodes("blog/hello", &props, None)?;
 #### Notes for the next milestone (islands/salt in dynamic responses)
 
 For salt `get`/`request` actions against a backend endpoint, consider adding a directive or helper so the request can ask for a **partial** (a component fragment or a page slot) instead of the full page HTML. This lets an endpoint reuse the same view for both full-page and htmx-style partial responses.
+
+### M19 — Islands/salt in dynamic backend responses
+
+Status: **done**.
+
+M19 extends Path 2 so a backend can render pages and components that use islands and salt, know exactly which client assets are required, and serve them. It also seeds the partial-response convention used by salt bridge actions.
+
+#### Scope ON for M19
+
+| Area | Included |
+|---|---|
+| Metadata | `ViewEngine` returns `RenderMetadata` (island names + salt usage) alongside rendered HTML/nodes |
+| Asset helpers | `island_view_js(name)`, `island_assets(name)`, and `salt_bundle(usage)` on `ViewEngine` |
+| Tag injection | Document use of `island_assets::inject_island_assets` and `salt_assets::inject_salt_script` in backends |
+| Partial convention | `X-Insular-Partial` header; backend example returns a component fragment instead of a full page when the header is present |
+| Example | `examples/backend-axum` serves island runtime modules, generated view modules, sibling assets, and a partial endpoint |
+
+#### Scope OFF for M19
+
+| Area | Excluded |
+|---|---|
+| Built-in HTTP server | `insular` crate stays framework-neutral; asset serving lives in the backend example |
+| Framework responses | No `axum::IntoResponse` or similar in `insular` |
+| Asset hashing | Backends serve assets by island name; hashing is a future optimization |
+
+#### API additions
+
+```rust
+use insular::{RenderMetadata, SaltUsage, ViewEngine};
+
+let engine = ViewEngine::load("./")?;
+let (html, meta) = engine.render_page_with_metadata("index", &props, None)?;
+
+// Serve these from the backend:
+//   /islands/{name}.view.js   -> engine.island_view_js(name)
+//   /islands/{name}.css       -> engine.island_assets(name).css
+//   /islands/{name}.js        -> engine.island_assets(name).js
+//   /islands/runtime.js       -> island_assets::RUNTIME_MODULES
+//   /salt/{hash}              -> engine.salt_bundle(&meta.salt)
+```
+
+For partials, a salt bridge request sends `X-Insular-Partial: true`; the backend endpoint returns `engine.render("card", &props)?` instead of a full page.
+
+#### Tickets
+
+| Ticket | Work | Acceptance | Status |
+|---|---|---|---|
+| T19.1 | Add `RenderMetadata` and `render_*_with_metadata` methods | `render_page_with_metadata` returns HTML plus island names and salt usage | Done |
+| T19.2 | Add `island_view_js`, `island_assets`, and `salt_bundle` helpers | Backend can generate every asset referenced by `RenderMetadata` | Done |
+| T19.3 | Update `examples/backend-axum` to serve island/salt assets and a partial endpoint | `curl -H "X-Insular-Partial: true" http://localhost:3000/card` returns a fragment | Done |
+| T19.4 | Tests and docs | Unit tests for metadata; README/PLAN.md updated | Done |
 
 ---
 

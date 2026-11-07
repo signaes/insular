@@ -1,0 +1,10 @@
+.counter {
+  border: 1px solid #ddd;
+  border-radius: 0.5rem;
+  padding: 1rem;
+  max-width: 20rem;
+}
+
+.counter p {
+  margin-top: 0;
+}
