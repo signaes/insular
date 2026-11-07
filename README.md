@@ -2,9 +2,11 @@
 
 An HTML component library for Rust.
 
-- **v0.1**: static-site generator over `.html` pages, layouts, and components.
-- **0.2**: typed Rust builders compiled from the same templates, plus a
-  client-side island runtime and a lightweight `salt` interactivity layer.
+- **v0.1**: static-site generator over `.html` pages, layouts, and components,
+  plus a lightweight client runtime for islands and the `salt` sprinkle
+  interactivity layer.
+- **v0.2**: typed Rust builders compiled from the same templates, and the same
+  components rendered from inside a Rust backend through `ViewEngine`.
 
 ## Quick start
 
@@ -89,14 +91,17 @@ my-site/
 │       └── tests/
 │           ├── default.test.json
 │           └── default.snapshot.html
+├── content/              # .md pages rendered through a layout
+│   └── posts/
+│       └── hello.md
 ├── data/                 # JSON files exposed as props
 │   └── nav.json
 └── static/               # copied verbatim into the output
     └── style.css
 ```
 
-Only `pages/` is required. `insular.json` and every other directory are
-optional.
+Only `pages/` or `content/` is required. `insular.json` and every other
+directory are optional.
 
 ### `insular.json`
 
@@ -115,15 +120,16 @@ optional.
 | `site` | `{}` | Injected as the `site` prop on every page. |
 | `out` | `"dist"` | Output directory, relative to the site root. |
 | `layout` | `null` | Default layout name for pages. |
-| `url_style` | `"pretty"` | `"pretty"` (`/about/`) or `"file" (`/about.html`). |
+| `url_style` | `"pretty"` | `"pretty"` (`/about/`) or `"file"` (`/about.html`). |
 | `prop_check` | `"strict"` | `"strict"` reports unknown page props; `"lenient"` does not. |
 | `theme` | `[]` | Array of CSS file paths linked into every page. |
 | `aliases` | `{}` | Global component aliases, e.g. `{"shadcn-button": "components/shadcn/button"}`. |
 
-### Pages, sidecars, and data
+### Pages, sidecars, content, and data
 
 - `pages/index.html` becomes a page.
 - `pages/index.json` is the optional sidecar with page-specific props.
+- `content/posts/hello.md` becomes a page rendered through the configured layout.
 - `data/nav.json` is exposed as the `nav` prop on every page and layout.
 - Props are merged: `site` < `data/*` < sidecar < injected `page`.
 
@@ -516,7 +522,9 @@ name. The imported tag can then be renamed with the `as` attribute if desired:
 
 `insular-core` has no third-party dependencies. `insular` uses `oxc_*` crates
 for TypeScript-to-JavaScript compilation and can be used from other Rust
-projects:
+projects.
+
+### Static site builds
 
 ```toml
 [dependencies]
@@ -529,6 +537,38 @@ use insular::{Site, BuildOptions};
 let site = Site::load(std::path::Path::new("my-site"))?;
 site.build(&BuildOptions { out: None, clean: true })?;
 ```
+
+### Backend rendering with `ViewEngine`
+
+`ViewEngine` lets a Rust backend render the same HTML components and pages at
+request time. It is framework-neutral: it returns HTML strings or
+`Vec<mrk::Node>`, leaving HTTP responses and asset serving to the caller.
+
+```rust
+use insular::{Value, ViewEngine};
+use std::collections::BTreeMap;
+
+let engine = ViewEngine::load(std::path::Path::new("my-site"))?;
+
+let mut props = BTreeMap::new();
+props.insert("title".to_string(), Value::from("Hello"));
+
+let html = engine.render_page("about", &props, None)?;
+```
+
+- `render(tag, props)` renders a component by tag name.
+- `render_page(name, props, layout)` renders a page through a layout.
+  - `None` uses the default layout from `insular.json`.
+  - `Some(Some("name"))` forces a specific layout.
+  - `Some(None)` disables the layout.
+- `render_file(path, props)` renders an arbitrary template file.
+- `component_assets(tag)` returns the co-located CSS and JS paths for a
+  component, with helpers to build `<link>` and `<script type="module">` tags.
+
+See `examples/backend-axum` for a complete Axum server that serves pages and
+links component assets.
+
+### Typed builders (v0.2)
 
 With the `macros` feature you can compile templates into typed builders:
 
@@ -551,6 +591,8 @@ let html = ui::Greeting::new().name("Insular").render();
   checkbox, dialog, bridge, scope) and preview variants.
 - `examples/app` — a Rust binary that renders components with the 0.2
   `components!` macro.
+- `examples/backend-axum` — an Axum server that renders insular pages and
+  components at request time through `ViewEngine`.
 
 Build the site example:
 
@@ -564,15 +606,22 @@ Serve the gallery example:
 insular gallery examples/gallery --open
 ```
 
+Run the backend example:
+
+```sh
+cd examples/backend-axum
+cargo run
+```
+
 ## Repository structure
 
 - `crates/insular-core` — `Value`, analyzer, and interpreter.
-- `crates/insular` — facade and site model.
+- `crates/insular` — facade, site model, and `ViewEngine`.
 - `crates/insular-macros` — the `components!` macro (0.2).
 - `crates/insular-cli` — `insular` binary.
 - `js/runtime` — TypeScript island runtime.
 - `js/salt` — TypeScript salt interactivity layer.
-- `examples/site`, `examples/gallery`, `examples/app`.
+- `examples/site`, `examples/gallery`, `examples/app`, `examples/backend-axum`.
 
 ## License
 
