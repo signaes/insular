@@ -1459,6 +1459,9 @@ impl<'a, 's> Analyzer<'a, 's> {
             ("get", 1),
             ("post", 1),
             ("request", 1),
+            ("get-component", 1),
+            ("post-component", 1),
+            ("put-component", 1),
         ];
 
         let Some((_, min_args)) = ALLOWED_ACTIONS.iter().find(|(n, _)| *n == action.name) else {

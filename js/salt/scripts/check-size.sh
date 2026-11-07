@@ -28,6 +28,9 @@ MODULES=(
   dist/actions/get.js
   dist/actions/post.js
   dist/actions/request.js
+  dist/actions/get-component.js
+  dist/actions/post-component.js
+  dist/actions/put-component.js
   dist/modifiers/prevent-default.js
   dist/modifiers/stop-propagation.js
   dist/modifiers/stop-immediate-propagation.js

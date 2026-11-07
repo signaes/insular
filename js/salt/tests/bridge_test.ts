@@ -16,6 +16,9 @@ import { resolveTargets } from "../src/targets.ts";
 import { get } from "../src/actions/get.ts";
 import { post } from "../src/actions/post.ts";
 import { request } from "../src/actions/request.ts";
+import { getComponent } from "../src/actions/get-component.ts";
+import { postComponent } from "../src/actions/post-component.ts";
+import { putComponent } from "../src/actions/put-component.ts";
 
 class MockFormData {
   constructor(readonly element: MockElement) {}
@@ -257,4 +260,63 @@ test("request action parses JSON options", async () => {
   assertEquals(calls[0].url, "/api/items/1");
   assertEquals(calls[0].init.method, "DELETE");
   assertEquals(calls[0].headers["X-Insular-Bridge"], "1");
+});
+
+test("getComponent action sends X-Insular-Component header", async () => {
+  const doc = setup();
+  const calls = mockFetch({ ok: true, text: "<p>ok</p>" });
+
+  const panel = doc.createElement("div");
+  panel.setAttribute("class", "panel");
+  doc.body.appendChild(panel);
+
+  const button = doc.createElement("button");
+  const event = clickEvent(button);
+
+  getComponent(event, ["/card.html", ".panel", "innerHTML"]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].init.method, "GET");
+  assertEquals(calls[0].headers["X-Insular-Bridge"], "1");
+  assertEquals(calls[0].headers["X-Insular-Component"], "true");
+});
+
+test("postComponent action sends FormData and X-Insular-Component header", async () => {
+  const doc = setup();
+  const calls = mockFetch({ ok: true, text: "<p>ok</p>" });
+
+  const form = new MockHTMLFormElement();
+  form.setAttribute("class", "contact");
+  doc.body.appendChild(form);
+
+  const event = clickEvent(form);
+  postComponent(event, ["/api/contact", ".contact", "innerHTML"]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].init.method, "POST");
+  assertEquals(calls[0].init.body instanceof MockFormData, true);
+  assertEquals(calls[0].headers["X-Insular-Bridge"], "1");
+  assertEquals(calls[0].headers["X-Insular-Component"], "true");
+});
+
+test("putComponent action sends X-Insular-Component header", async () => {
+  const doc = setup();
+  const calls = mockFetch({ ok: true, text: "<p>ok</p>" });
+
+  const panel = doc.createElement("div");
+  panel.setAttribute("class", "panel");
+  doc.body.appendChild(panel);
+
+  const button = doc.createElement("button");
+  const event = clickEvent(button);
+
+  putComponent(event, ["/api/items/1", ".panel", "innerHTML"]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].init.method, "PUT");
+  assertEquals(calls[0].headers["X-Insular-Bridge"], "1");
+  assertEquals(calls[0].headers["X-Insular-Component"], "true");
 });

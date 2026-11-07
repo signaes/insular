@@ -169,7 +169,14 @@ pub fn generate_bundle(usage: &SaltUsage) -> String {
         parts.push(include_salt_module("targets.js"));
     }
 
-    const BRIDGE_ACTIONS: &[&str] = &["get", "post", "request"];
+    const BRIDGE_ACTIONS: &[&str] = &[
+        "get",
+        "post",
+        "request",
+        "get-component",
+        "post-component",
+        "put-component",
+    ];
     if usage
         .actions
         .iter()
@@ -270,6 +277,15 @@ fn include_salt_module(relative_path: &str) -> String {
         "actions/get.js" => include_str!("../../../../js/salt/dist/actions/get.js"),
         "actions/post.js" => include_str!("../../../../js/salt/dist/actions/post.js"),
         "actions/request.js" => include_str!("../../../../js/salt/dist/actions/request.js"),
+        "actions/get-component.js" => {
+            include_str!("../../../../js/salt/dist/actions/get-component.js")
+        }
+        "actions/post-component.js" => {
+            include_str!("../../../../js/salt/dist/actions/post-component.js")
+        }
+        "actions/put-component.js" => {
+            include_str!("../../../../js/salt/dist/actions/put-component.js")
+        }
         "bridge.js" => include_str!("../../../../js/salt/dist/bridge.js"),
         "modifiers/prevent-default.js" => {
             include_str!("../../../../js/salt/dist/modifiers/prevent-default.js")
@@ -399,6 +415,9 @@ fn action_to_identifier(name: &str) -> String {
     match name {
         "add-class" => "addClass".to_string(),
         "remove-class" => "removeClass".to_string(),
+        "get-component" => "getComponent".to_string(),
+        "post-component" => "postComponent".to_string(),
+        "put-component" => "putComponent".to_string(),
         _ => name.to_string(),
     }
 }

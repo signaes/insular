@@ -15,6 +15,9 @@ export { send } from "./actions/send.ts";
 export { get } from "./actions/get.ts";
 export { post } from "./actions/post.ts";
 export { request } from "./actions/request.ts";
+export { getComponent } from "./actions/get-component.ts";
+export { postComponent } from "./actions/post-component.ts";
+export { putComponent } from "./actions/put-component.ts";
 export { bridgeRequest } from "./bridge.ts";
 export { preventDefault } from "./modifiers/prevent-default.ts";
 export { stopPropagation } from "./modifiers/stop-propagation.ts";
@@ -31,6 +34,9 @@ import { send } from "./actions/send.ts";
 import { get } from "./actions/get.ts";
 import { post } from "./actions/post.ts";
 import { request } from "./actions/request.ts";
+import { getComponent } from "./actions/get-component.ts";
+import { postComponent } from "./actions/post-component.ts";
+import { putComponent } from "./actions/put-component.ts";
 import { preventDefault } from "./modifiers/prevent-default.ts";
 import { stopPropagation } from "./modifiers/stop-propagation.ts";
 import { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.ts";
@@ -52,6 +58,9 @@ export const registry: Registry = {
     get,
     post,
     request,
+    "get-component": getComponent,
+    "post-component": postComponent,
+    "put-component": putComponent,
   },
   modifiers: {
     "prevent-default": preventDefault,

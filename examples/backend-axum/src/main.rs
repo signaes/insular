@@ -7,7 +7,7 @@
 //! * Island components are hydrated with the insular island runtime.
 //! * Salt bindings get a tree-shaken bundle served on demand.
 //! * The `/card` endpoint returns just the component fragment when the request
-//!   carries `X-Insular-Partial: true`.
+//!   carries `X-Insular-Component: true`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -57,9 +57,9 @@ fn json_to_value(value: serde_json::Value) -> Value {
     }
 }
 
-fn is_partial(headers: &HeaderMap) -> bool {
+fn is_component(headers: &HeaderMap) -> bool {
     headers
-        .get("X-Insular-Partial")
+        .get("X-Insular-Component")
         .and_then(|v| v.to_str().ok())
         .map(|v| v.eq_ignore_ascii_case("true"))
         .unwrap_or(false)
@@ -151,7 +151,7 @@ async fn demo(State(state): State<AppState>) -> Result<Html<String>, AppError> {
 }
 
 async fn card(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, AppError> {
-    if is_partial(&headers) {
+    if is_component(&headers) {
         let fragment = state
             .engine
             .render(

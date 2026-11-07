@@ -593,12 +593,13 @@ if !meta.salt.is_empty() {
 in a static site.
 
 For htmx-style partials, a salt bridge request can include the header
-`X-Insular-Partial: true`. The backend endpoint then returns a component
-fragment (`engine.render(...)`) instead of a full page.
+`X-Insular-Component: true`. The backend endpoint then returns a component
+fragment (`engine.render(...)`) instead of a full page. Use the
+`get.component(url, target?, swap?)` action as a shortcut.
 
 See `examples/backend-axum` for a complete Axum server that serves pages,
-island runtime modules, generated view modules, salt bundles, and partial
-responses.
+island runtime modules, generated view modules, salt bundles, and component
+fragment responses.
 
 ### Typed builders (v0.2)
 

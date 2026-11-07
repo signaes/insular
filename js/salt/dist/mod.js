@@ -14,6 +14,9 @@ export { send } from "./actions/send.js";
 export { get } from "./actions/get.js";
 export { post } from "./actions/post.js";
 export { request } from "./actions/request.js";
+export { getComponent } from "./actions/get-component.js";
+export { postComponent } from "./actions/post-component.js";
+export { putComponent } from "./actions/put-component.js";
 export { bridgeRequest } from "./bridge.js";
 export { preventDefault } from "./modifiers/prevent-default.js";
 export { stopPropagation } from "./modifiers/stop-propagation.js";
@@ -29,6 +32,9 @@ import { send } from "./actions/send.js";
 import { get } from "./actions/get.js";
 import { post } from "./actions/post.js";
 import { request } from "./actions/request.js";
+import { getComponent } from "./actions/get-component.js";
+import { postComponent } from "./actions/post-component.js";
+import { putComponent } from "./actions/put-component.js";
 import { preventDefault } from "./modifiers/prevent-default.js";
 import { stopPropagation } from "./modifiers/stop-propagation.js";
 import { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.js";
@@ -48,7 +54,10 @@ export const registry = {
     send,
     get,
     post,
-    request
+    request,
+    "get-component": getComponent,
+    "post-component": postComponent,
+    "put-component": putComponent
   },
   modifiers: {
     "prevent-default": preventDefault,

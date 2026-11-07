@@ -275,6 +275,29 @@ function runIslandEvent<Msg>(
   }
 }
 
+/** Set of island roots that have already been mounted. */
+const mounted = new WeakSet<Element>();
+
+async function mountOne(
+  root: Element,
+  doc: Document,
+  base: string,
+): Promise<void> {
+  const name = root.getAttribute("data-insular-island");
+
+  if (!name) {
+    return;
+  }
+
+  const propsJson = root.getAttribute("data-insular-props");
+  const props = propsJson ? JSON.parse(propsJson) : {};
+
+  const mod = await import(/* @vite-ignore */ `${base}${name}.js`);
+
+  createIsland(mod.default, root, props, doc);
+  mounted.add(root);
+}
+
 /**
  * Scan a document and mount every `[data-insular-island]` root.
  *
@@ -288,17 +311,50 @@ export async function mountAll(
   base: string = "/islands/",
 ): Promise<void> {
   for (const root of scope.querySelectorAll("[data-insular-island]")) {
-    const name = root.getAttribute("data-insular-island");
+    const el = root as Element;
 
-    if (!name) {
+    if (mounted.has(el)) {
       continue;
     }
 
-    const propsJson = root.getAttribute("data-insular-props");
-    const props = propsJson ? JSON.parse(propsJson) : {};
-
-    const mod = await import(/* @vite-ignore */ `${base}${name}.js`);
-
-    createIsland(mod.default, root as Element, props, doc);
+    await mountOne(el, doc, base);
   }
+}
+
+/**
+ * Mount only `[data-insular-island]` roots inside `scope` that are not already
+ * mounted. Useful after salt bridge swaps inject new islands into the page.
+ */
+export function mountNew(
+  scope: ParentNode = document,
+  doc: Document = document,
+  base: string = "/islands/",
+): Promise<void> {
+  return mountAll(scope, doc, base);
+}
+
+function defaultBase(): string {
+  try {
+    return new URL(".", import.meta.url).href;
+  } catch {
+    return "/islands/";
+  }
+}
+
+function listenForNewIslands(): void {
+  document.addEventListener("insular:render", (event) => {
+    const target = event.target;
+
+    if (!target || !("querySelectorAll" in target)) {
+      return;
+    }
+
+    mountNew(target as ParentNode, document, defaultBase()).catch((error) => {
+      console.error("insular: failed to mount new islands:", error);
+    });
+  });
+}
+
+if (typeof document !== "undefined") {
+  listenForNewIslands();
 }

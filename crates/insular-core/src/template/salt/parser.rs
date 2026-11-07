@@ -127,7 +127,14 @@ impl<'a> Parser<'a> {
     }
 
     fn action(&mut self) -> Result<SaltAction, ParseError> {
-        let name = self.expect_ident("salt action name")?;
+        let mut name = self.expect_ident("salt action name")?;
+
+        while self.peek() == Token::Dot {
+            self.advance();
+            name.push('-');
+            name.push_str(&self.expect_ident("salt action name")?);
+        }
+
         self.expect(Token::LParen)?;
 
         let mut args = Vec::new();
@@ -311,6 +318,13 @@ mod tests {
     fn parses_action_call() {
         let action = parse_action("send('.menu', 'close')").unwrap();
         assert_eq!(action.name, "send");
+        assert_eq!(action.args.len(), 2);
+    }
+
+    #[test]
+    fn parses_dotted_action_name() {
+        let action = parse_action("get.component('/card', '#slot')").unwrap();
+        assert_eq!(action.name, "get-component");
         assert_eq!(action.args.len(), 2);
     }
 

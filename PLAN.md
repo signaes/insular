@@ -1842,7 +1842,7 @@ For salt `get`/`request` actions against a backend endpoint, consider adding a d
 
 Status: **done**.
 
-M19 extends Path 2 so a backend can render pages and components that use islands and salt, know exactly which client assets are required, and serve them. It also seeds the partial-response convention used by salt bridge actions.
+M19 extends Path 2 so a backend can render pages and components that use islands and salt, know exactly which client assets are required, and serve them. It also seeds the component-fragment convention used by salt bridge actions.
 
 #### Scope ON for M19
 
@@ -1851,8 +1851,8 @@ M19 extends Path 2 so a backend can render pages and components that use islands
 | Metadata | `ViewEngine` returns `RenderMetadata` (island names + salt usage) alongside rendered HTML/nodes |
 | Asset helpers | `island_view_js(name)`, `island_assets(name)`, and `salt_bundle(usage)` on `ViewEngine` |
 | Tag injection | Document use of `island_assets::inject_island_assets` and `salt_assets::inject_salt_script` in backends |
-| Partial convention | `X-Insular-Partial` header; backend example returns a component fragment instead of a full page when the header is present |
-| Example | `examples/backend-axum` serves island runtime modules, generated view modules, sibling assets, and a partial endpoint |
+| Partial convention | `X-Insular-Component` header; backend example returns a component fragment instead of a full page when the header is present |
+| Example | `examples/backend-axum` serves island runtime modules, generated view modules, sibling assets, and a component-fragment endpoint |
 
 #### Scope OFF for M19
 
@@ -1878,7 +1878,7 @@ let (html, meta) = engine.render_page_with_metadata("index", &props, None)?;
 //   /salt/{hash}              -> engine.salt_bundle(&meta.salt)
 ```
 
-For partials, a salt bridge request sends `X-Insular-Partial: true`; the backend endpoint returns `engine.render("card", &props)?` instead of a full page.
+For component fragments, a salt bridge request sends `X-Insular-Component: true`; the backend endpoint returns `engine.render("card", &props)?` instead of a full page. Use `get.component(url, target?, swap?)` as a shortcut.
 
 #### Tickets
 
@@ -1886,7 +1886,7 @@ For partials, a salt bridge request sends `X-Insular-Partial: true`; the backend
 |---|---|---|---|
 | T19.1 | Add `RenderMetadata` and `render_*_with_metadata` methods | `render_page_with_metadata` returns HTML plus island names and salt usage | Done |
 | T19.2 | Add `island_view_js`, `island_assets`, and `salt_bundle` helpers | Backend can generate every asset referenced by `RenderMetadata` | Done |
-| T19.3 | Update `examples/backend-axum` to serve island/salt assets and a partial endpoint | `curl -H "X-Insular-Partial: true" http://localhost:3000/card` returns a fragment | Done |
+| T19.3 | Update `examples/backend-axum` to serve island/salt assets and a component-fragment endpoint | `curl -H "X-Insular-Component: true" http://localhost:3000/card` returns a fragment | Done |
 | T19.4 | Tests and docs | Unit tests for metadata; README/PLAN.md updated | Done |
 
 ---
@@ -2019,6 +2019,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 116 | `site.url` location (2026-11-06) | `site.url` lives inside the existing `site` prop bag in `insular.json`; sitemap/robots use it and skip generation when absent | Reuses the existing config object instead of adding a new top-level key |
 | 117 | Asset hashing scope (2026-11-06) | All `static/` files are content-hashed; references are rewritten in rendered HTML, component CSS siblings, and component JS siblings; `dist/assets.json` records the mapping; `static()`, `components()`, and `root()` path helpers resolve at build time | Cache-friendly assets without changing the authoring model |
 | 119 | Path 2 pages-as-views (2026-11-07) | Path 2 (M17) supports rendering `pages/` templates as backend views, with props supplied at request time and `layouts/` respected; page sidecars and dynamic routes are excluded because the backend owns routing and data | User-requested backend integration: endpoints return rendered pages with a props bag |
+| 120 | Component-fragment header and salt sugar (2026-11-07) | Bridge requests for component fragments use `X-Insular-Component: true`; salt provides `get.component`, `post.component`, and `put.component` shortcuts; the island runtime auto-remounts new `[data-insular-island]` roots on `insular:render` | Clear naming, shorter syntax, and first-class hydration for swapped-in partials |
 
 ---
 

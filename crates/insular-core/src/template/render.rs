@@ -1184,4 +1184,19 @@ mod tests {
         assert!(output.contains(".menu"));
         assert!(output.contains("open"));
     }
+
+    #[test]
+    fn salt_dotted_action_renders_with_hyphenated_name() {
+        let template = crate::template::analyze::analyze(
+            r#"<button @click="get.component('/card', '#slot')">Load</button>"#,
+            std::path::Path::new("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert!(output.contains("data-insular-salt-click="));
+        assert!(output.contains("get-component"));
+        assert!(output.contains("/card"));
+        assert!(output.contains("#slot"));
+    }
 }
