@@ -608,7 +608,11 @@ impl<'a, 's> Analyzer<'a, 's> {
                             }
                             scoped_locals = Some(scoped);
                         }
-                        Directive::Else | Directive::Island(_) | Directive::Version(_) => {}
+                        Directive::Bridge(_)
+                        | Directive::BridgeStream(_)
+                        | Directive::Else
+                        | Directive::Island(_)
+                        | Directive::Version(_) => {}
                     }
                 }
 
@@ -645,7 +649,11 @@ impl<'a, 's> Analyzer<'a, 's> {
                             }
                             scoped_locals = Some(scoped);
                         }
-                        Directive::Else | Directive::Island(_) | Directive::Version(_) => {}
+                        Directive::Bridge(_)
+                        | Directive::BridgeStream(_)
+                        | Directive::Else
+                        | Directive::Island(_)
+                        | Directive::Version(_) => {}
                     }
                 }
 
@@ -1056,6 +1064,10 @@ impl<'a, 's> Analyzer<'a, 's> {
             ));
         }
 
+        if directives.iter().any(|d| matches!(d, Directive::Bridge(_))) {
+            self.validate_bridge_element(el);
+        }
+
         let children = self.analyze_children(&el.children)?;
 
         Ok(Some(Node::Element(Element {
@@ -1102,6 +1114,23 @@ impl<'a, 's> Analyzer<'a, 's> {
             self.diagnostics.push(self.diagnostic(
                 &el.span,
                 "salt bindings on component invocations are not supported",
+            ));
+        }
+
+        if directives.iter().any(|d| matches!(d, Directive::Bridge(_))) {
+            self.diagnostics.push(self.diagnostic(
+                &el.span,
+                "`:bridge` is only allowed on `<a>` and `<form>` elements",
+            ));
+        }
+
+        if directives
+            .iter()
+            .any(|d| matches!(d, Directive::BridgeStream(_)))
+        {
+            self.diagnostics.push(self.diagnostic(
+                &el.span,
+                "`:bridge-stream` is only allowed on literal HTML elements",
             ));
         }
 
@@ -1352,12 +1381,37 @@ impl<'a, 's> Analyzer<'a, 's> {
             "html" => self.parse_expr_directive(value, &attr.value_span, Directive::Html),
             "island" => Ok(Directive::Island(value.to_string())),
             "version" => Ok(Directive::Version(value.to_string())),
+            "bridge" => {
+                if let Err(message) = validate_bridge_value(value) {
+                    self.diagnostics
+                        .push(self.diagnostic(&attr.value_span.unwrap_or_default(), &message));
+                }
+                Ok(Directive::Bridge(value.to_string()))
+            }
+            "bridge-stream" => {
+                if value.trim().is_empty() {
+                    self.diagnostics.push(self.diagnostic(
+                        &attr.value_span.unwrap_or_default(),
+                        "`:bridge-stream` requires a URL value",
+                    ));
+                }
+                Ok(Directive::BridgeStream(value.to_string()))
+            }
             _ => {
                 let message = format!("unknown directive `:{name}`");
                 self.diagnostics
                     .push(self.diagnostic(&attr.name_span, &message));
                 Ok(Directive::Island(String::new()))
             }
+        }
+    }
+
+    fn validate_bridge_element(&mut self, el: &mrk_html::Element) {
+        if el.name != "a" && el.name != "form" {
+            self.diagnostics.push(self.diagnostic(
+                &el.span,
+                "`:bridge` is only allowed on `<a>` and `<form>` elements",
+            ));
         }
     }
 
@@ -1672,6 +1726,24 @@ fn collect_slot_names(nodes: &[Node]) -> BTreeSet<String> {
 
 fn is_key_event(event: &str) -> bool {
     event == "keydown" || event == "keyup" || event == "keypress"
+}
+
+fn validate_bridge_value(value: &str) -> Result<(), String> {
+    let trimmed = value.trim();
+
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+
+    if trimmed.starts_with('{') {
+        match crate::json::decode(trimmed) {
+            Ok(crate::Value::Map(_)) => Ok(()),
+            Ok(_) => Err("`:bridge` JSON value must be an object".to_string()),
+            Err(err) => Err(format!("`:bridge` value is not valid JSON: {err}")),
+        }
+    } else {
+        Ok(())
+    }
 }
 
 fn is_valid_salt_filter(filter: &str) -> bool {
@@ -2136,6 +2208,83 @@ mod tests {
     fn island_on_literal_is_an_error() {
         let err = analyze("<div :island=\"x\"></div>", Path::new("page.html")).unwrap_err();
         assert!(err.to_string().contains(":island"));
+    }
+
+    #[test]
+    fn bridge_directive_on_anchor_is_allowed() {
+        let template = analyze(
+            r#"<a href="/about" :bridge>About</a>"#,
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        assert!(el.has_directive("bridge"));
+    }
+
+    #[test]
+    fn bridge_directive_on_form_is_allowed() {
+        let template = analyze(
+            r#"<form action="/search" method="get" :bridge><input name="q" /></form>"#,
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        assert!(el.has_directive("bridge"));
+    }
+
+    #[test]
+    fn bridge_directive_on_other_element_is_an_error() {
+        let err = analyze("<div :bridge></div>", Path::new("page.html")).unwrap_err();
+        assert!(err.to_string().contains(":bridge"));
+    }
+
+    #[test]
+    fn bridge_directive_on_component_invocation_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<span></span>");
+        write_file(
+            &dir,
+            "page.html",
+            r#"<link rel="insular-import" href="./card.html"><card :bridge></card>"#,
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains(":bridge"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bridge_directive_accepts_json_object_value() {
+        let template = analyze(
+            r##"<a href="/about" :bridge='{"target":"#main"}'>About</a>"##,
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        assert!(el.has_directive("bridge"));
+    }
+
+    #[test]
+    fn bridge_directive_rejects_invalid_json() {
+        let err = analyze(
+            r##"<a href="/about" :bridge='{"target"}'>About</a>"##,
+            Path::new("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains(":bridge"));
     }
 
     #[test]
@@ -2675,6 +2824,45 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("manifest"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bridge_stream_on_literal_element_is_allowed() {
+        let template = analyze(
+            r#"<div :bridge-stream="/events"></div>"#,
+            Path::new("page.html"),
+        )
+        .unwrap();
+
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        assert!(el.has_directive("bridge-stream"));
+    }
+
+    #[test]
+    fn bridge_stream_requires_url_value() {
+        let err = analyze("<div :bridge-stream></div>", Path::new("page.html")).unwrap_err();
+        assert!(err.to_string().contains(":bridge-stream"));
+    }
+
+    #[test]
+    fn bridge_stream_on_component_invocation_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<span></span>");
+        write_file(
+            &dir,
+            "page.html",
+            r#"<link rel="insular-import" href="./card.html"><card :bridge-stream="/events"></card>"#,
+        );
+
+        let err = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains(":bridge-stream"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

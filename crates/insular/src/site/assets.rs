@@ -188,6 +188,21 @@ impl AssetManifest {
     pub fn logical_urls(&self) -> &BTreeMap<String, String> {
         &self.urls
     }
+
+    /// Add processed image variant URLs to the manifest.
+    pub fn add_image_variants(&mut self, variants: &[crate::site::images::ImageVariant]) {
+        for variant in variants {
+            self.urls
+                .insert(variant.logical_url.clone(), variant.hashed_url.clone());
+        }
+    }
+
+    /// Resolve `asset('images/hero.jpg', 800, 'webp')` to its hashed URL.
+    pub fn asset_url(&self, path: &str, width: Option<u32>, format: Option<&str>) -> Option<&str> {
+        let normalized = normalize_path_arg(path);
+        let logical = asset_logical_url(&normalized, width, format)?;
+        self.urls.get(&logical).map(|s| s.as_str())
+    }
 }
 
 /// Function registry supplied to template expressions during rendering.
@@ -313,6 +328,25 @@ impl ExprFunctions for AssetFunctions {
                 let path = single_string_arg(args)?;
                 Some(Value::from(self.manifest.root_url(path, self.url_style)))
             }
+            "asset" => {
+                let path = single_string_arg(args)?;
+                let width = args.get(1).and_then(|value| match value {
+                    Value::Int(n) if *n > 0 => Some(*n as u32),
+                    Value::Float(f) if *f > 0.0 => Some(*f as u32),
+                    _ => None,
+                });
+                let format = args.get(2).and_then(|value| match value {
+                    Value::Str(s) => Some(s.as_ref()),
+                    _ => None,
+                });
+                self.manifest
+                    .asset_url(path, width, format)
+                    .map(|url| Value::from(url.to_string()))
+                    .or_else(|| {
+                        self.missing.borrow_mut().push(path.to_string());
+                        Some(Value::Null)
+                    })
+            }
             _ => None,
         }
     }
@@ -329,6 +363,57 @@ fn normalize_path_arg(path: &str) -> String {
     path.trim_start_matches('/').replace('\\', "/")
 }
 
+fn asset_logical_url(path: &str, width: Option<u32>, format: Option<&str>) -> Option<String> {
+    let trimmed = path
+        .trim_start_matches('/')
+        .strip_prefix("images/")
+        .or_else(|| path.strip_prefix("images/"))?;
+
+    let p = Path::new(trimmed);
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or(trimmed);
+    let dir = p
+        .parent()
+        .and_then(|parent| {
+            let s = posix_path(parent);
+            if s.is_empty() { None } else { Some(s) }
+        })
+        .unwrap_or_default();
+    let default = default_image_format_for_path(trimmed);
+    let ext = format.unwrap_or(default);
+
+    let prefix = if dir.is_empty() {
+        "/static/images".to_string()
+    } else {
+        format!("/static/images/{dir}")
+    };
+
+    Some(match width {
+        Some(w) => format!("{prefix}/{stem}.{w}.{ext}"),
+        None => format!("{prefix}/{stem}.{ext}"),
+    })
+}
+
+fn default_image_format_for_path(path: &str) -> &str {
+    let ext = Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    if ext == "png"
+        || ext == "gif"
+        || ext == "webp"
+        || ext == "avif"
+        || ext == "bmp"
+        || ext == "tiff"
+        || ext == "tif"
+    {
+        "png"
+    } else {
+        "jpg"
+    }
+}
+
 fn component_logical_url(relative: &Path, source_ext: &str, output_ext: &str) -> String {
     let normalized = posix_path(relative);
     let without_prefix = normalized
@@ -340,7 +425,7 @@ fn component_logical_url(relative: &Path, source_ext: &str, output_ext: &str) ->
     format!("/components/{stem}.{output_ext}")
 }
 
-fn hashed_path(relative: &Path, hash: &str) -> PathBuf {
+pub(crate) fn hashed_path(relative: &Path, hash: &str) -> PathBuf {
     let mut result = PathBuf::new();
     for component in relative.parent().unwrap_or(Path::new("")).components() {
         result.push(component.as_os_str());
@@ -367,7 +452,7 @@ fn insert_hash_into_url(url: &str, ext: &str, hash: &str) -> String {
     format!("{base}.{hash}.{ext}")
 }
 
-fn content_hash(bytes: &[u8]) -> String {
+pub(crate) fn content_hash(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     // 16 hex characters give 64 bits of the digest, enough for cache busting
     // while keeping URLs short.
@@ -382,14 +467,14 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn posix_path(path: &Path) -> String {
+pub(crate) fn posix_path(path: &Path) -> String {
     path.components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>()
         .join("/")
 }
 
-fn walk_sorted(dir: &Path) -> Vec<std::fs::DirEntry> {
+pub(crate) fn walk_sorted(dir: &Path) -> Vec<std::fs::DirEntry> {
     let mut entries = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
 
@@ -441,6 +526,83 @@ mod tests {
             manifest.rewrite_refs(input),
             r#"<img src="/static/img/logo.a1b2c3d4.png">"#
         );
+    }
+
+    #[test]
+    fn asset_url_resolves_original_variant() {
+        let mut urls = BTreeMap::new();
+        urls.insert(
+            "/static/images/hero.jpg".to_string(),
+            "/static/images/hero.a1b2c3d4.jpg".to_string(),
+        );
+        let manifest = AssetManifest {
+            urls,
+            compiled: BTreeMap::new(),
+        };
+
+        assert_eq!(
+            manifest.asset_url("images/hero.jpg", None, None),
+            Some("/static/images/hero.a1b2c3d4.jpg")
+        );
+    }
+
+    #[test]
+    fn asset_url_resolves_width_and_format_variant() {
+        let mut urls = BTreeMap::new();
+        urls.insert(
+            "/static/images/hero.800.webp".to_string(),
+            "/static/images/hero.800.a1b2c3d4.webp".to_string(),
+        );
+        let manifest = AssetManifest {
+            urls,
+            compiled: BTreeMap::new(),
+        };
+
+        assert_eq!(
+            manifest.asset_url("images/hero.jpg", Some(800), Some("webp")),
+            Some("/static/images/hero.800.a1b2c3d4.webp")
+        );
+    }
+
+    #[test]
+    fn asset_url_preserves_subdirectories() {
+        let mut urls = BTreeMap::new();
+        urls.insert(
+            "/static/images/projects/2026/cover.800.webp".to_string(),
+            "/static/images/projects/2026/cover.800.a1b2c3d4.webp".to_string(),
+        );
+        let manifest = AssetManifest {
+            urls,
+            compiled: BTreeMap::new(),
+        };
+
+        assert_eq!(
+            manifest.asset_url("images/projects/2026/cover.jpg", Some(800), Some("webp")),
+            Some("/static/images/projects/2026/cover.800.a1b2c3d4.webp")
+        );
+    }
+
+    #[test]
+    fn asset_url_returns_none_for_missing_variant() {
+        let manifest = AssetManifest {
+            urls: BTreeMap::new(),
+            compiled: BTreeMap::new(),
+        };
+
+        assert_eq!(manifest.asset_url("images/hero.jpg", None, None), None);
+    }
+
+    #[test]
+    fn asset_function_records_missing_asset() {
+        let manifest = AssetManifest {
+            urls: BTreeMap::new(),
+            compiled: BTreeMap::new(),
+        };
+        let functions = AssetFunctions::new(manifest, UrlStyle::Pretty);
+
+        let result = functions.call("asset", &[Value::from("images/missing.jpg")]);
+        assert_eq!(result, Some(Value::Null));
+        assert_eq!(functions.take_missing(), vec!["images/missing.jpg"]);
     }
 
     #[test]

@@ -18,6 +18,8 @@ export { getComponent } from "./actions/get-component.js";
 export { postComponent } from "./actions/post-component.js";
 export { putComponent } from "./actions/put-component.js";
 export { bridgeRequest } from "./bridge.js";
+export { mountBridgeLinks } from "./bridge-links.js";
+export { mountBridgeStreams } from "./bridge-stream.js";
 export { preventDefault } from "./modifiers/prevent-default.js";
 export { stopPropagation } from "./modifiers/stop-propagation.js";
 export { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.js";

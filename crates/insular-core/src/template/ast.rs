@@ -202,6 +202,12 @@ pub enum Directive {
 
     /// `:version="x.y.z"`.
     Version(String),
+
+    /// `:bridge` on an `<a>` or `<form>` element.
+    Bridge(String),
+
+    /// `:bridge-stream="url"` on any element to open an SSE connection.
+    BridgeStream(String),
 }
 
 impl Element {
@@ -222,6 +228,8 @@ impl Directive {
             Directive::Html(_) => "html",
             Directive::Island(_) => "island",
             Directive::Version(_) => "version",
+            Directive::Bridge(_) => "bridge",
+            Directive::BridgeStream(_) => "bridge-stream",
         }
     }
 }

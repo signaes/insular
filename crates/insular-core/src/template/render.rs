@@ -502,11 +502,57 @@ fn build_element_with_locals(
         attributes.push(build_salt_attribute(binding));
     }
 
+    if let Some(Directive::Bridge(value)) = el
+        .directives
+        .iter()
+        .find(|d| matches!(d, Directive::Bridge(_)))
+    {
+        let attr_name = if el.name == "a" {
+            "data-insular-bridge-link"
+        } else {
+            "data-insular-bridge-form"
+        };
+        attributes.push(
+            mrk::Attribute::new(Cow::Owned(attr_name.to_string()))
+                .value(bridge_directive_value(value)),
+        );
+    }
+
+    if let Some(Directive::BridgeStream(url)) = el
+        .directives
+        .iter()
+        .find(|d| matches!(d, Directive::BridgeStream(_)))
+    {
+        attributes.push(
+            mrk::Attribute::new(Cow::Owned("data-insular-bridge-stream".to_string()))
+                .value(url.clone()),
+        );
+    }
+
     mrk::Element {
         name: Cow::Owned(el.name.clone()),
         attributes,
         children: render_nodes_with_locals(&el.children, props, slots, locals, ctx),
     }
+}
+
+fn bridge_directive_value(raw: &str) -> String {
+    let trimmed = raw.trim();
+
+    if trimmed.is_empty() {
+        return "{}".to_string();
+    }
+
+    if trimmed.starts_with('{') {
+        return trimmed.to_string();
+    }
+
+    let mut map = BTreeMap::new();
+    map.insert(
+        "target".to_string(),
+        crate::Value::from(trimmed.to_string()),
+    );
+    json::encode(&crate::Value::Map(map))
 }
 
 fn build_salt_attribute(binding: &SaltBinding) -> mrk::Attribute {
@@ -1198,5 +1244,18 @@ mod tests {
         assert!(output.contains("get-component"));
         assert!(output.contains("/card"));
         assert!(output.contains("#slot"));
+    }
+
+    #[test]
+    fn bridge_stream_renders_data_attribute() {
+        let template = crate::template::analyze::analyze(
+            r#"<div :bridge-stream="/events"></div>"#,
+            std::path::Path::new("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert!(output.contains("data-insular-bridge-stream="));
+        assert!(output.contains("/events"));
     }
 }

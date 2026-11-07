@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done.
-**Date:** 2026-11-07 (revision 29 — M19 done: islands/salt in dynamic backend responses).
-**Current milestone:** M19 — islands/salt in dynamic backend responses.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; **M20 done**.
+**Date:** 2026-11-07 (revision 31 — M20 completed: bridge-links, view-transitions, bridge-stream, images, diagnostic snippets).
+**Current milestone:** M20 — Bridge, transitions, images, and diagnostic snippets.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1889,6 +1889,67 @@ For component fragments, a salt bridge request sends `X-Insular-Component: true`
 | T19.3 | Update `examples/backend-axum` to serve island/salt assets and a component-fragment endpoint | `curl -H "X-Insular-Component: true" http://localhost:3000/card` returns a fragment | Done |
 | T19.4 | Tests and docs | Unit tests for metadata; README/PLAN.md updated | Done |
 
+### M20 — Bridge, transitions, images, and diagnostic snippets
+
+Status: **done**.
+
+M20 adds four client-side features and one CLI quality-of-life feature. `bridge-links` turns ordinary links and forms into bridge-powered navigation. `view-transitions` wraps bridge swaps in `document.startViewTransition()` when available. `bridge-stream` pushes fragment updates from the server over SSE. `images` processes `assets/images/` into responsive, optionally modern-format variants. Diagnostic snippets print the offending source lines with every `file:line:col` error.
+
+#### Scope ON for M20
+
+| Area | Included |
+|---|---|
+| `bridge-links` | Opt-in `:bridge` directive on `<a>` and `<form>`; bridge fetch + swap; optional global intercept mode |
+| `view-transitions` | Wrap bridge swaps in `document.startViewTransition()` when supported; graceful fallback |
+| `bridge-stream` | `EventSource`-based SSE endpoint that dispatches `insular:render` fragments to selectors |
+| `images` | `assets/images/` source; resize to configured widths; emit JPEG/PNG variants plus opt-in WebP/AVIF; `asset()` helper |
+| Diagnostics | CLI prints the offending source lines, line numbers, and a caret under the error column |
+
+#### Scope OFF for M20
+
+| Area | Excluded |
+|---|---|
+| Global bridge-links by default | Global intercept is opt-in via config or body attribute, not the default |
+| AVIF by default | AVIF/WebP generation is opt-in per site because of build-time cost |
+| Image art direction | No `<picture>` element generation; only `srcset` width/format descriptors |
+| Runtime image lazy-loading | No `loading="lazy"` injection; authors control that |
+
+#### API / authoring additions
+
+```html
+<!-- Opt-in bridge link -->
+<a :bridge href="/about">About</a>
+
+<!-- Opt-in bridge form -->
+<form :bridge action="/search" method="get">
+  <input name="q" />
+</form>
+
+<!-- Image referenced via helper; build rewrites to hashed, srcset-enabled output -->
+<img src="{{ asset('images/hero.jpg') }}" alt="Hero" />
+```
+
+```json
+// insular.json
+{
+  "site": { "title": "Example" },
+  "images": {
+    "widths": [400, 800, 1200],
+    "formats": ["webp", "avif"]
+  }
+}
+```
+
+#### Tickets
+
+| Ticket | Work | Acceptance | Status |
+|---|---|---|---|
+| T20.1 | `bridge-links` module and `:bridge` directive | `<a :bridge>` and `<form :bridge>` fetch and swap without a full reload | Done |
+| T20.2 | `view-transitions` wrapper | Bridge swaps use `document.startViewTransition()` when available | Done |
+| T20.3 | `bridge-stream` SSE client | `EventSource` connection dispatches `insular:render` events to target selectors | Done |
+| T20.4 | `images` build pipeline | `assets/images/` files produce hashed variants in `dist/static/images/` and `asset()` resolves them | Done |
+| T20.5 | CLI diagnostic snippets | Every error shows the source lines and a caret at the reported column | Done |
+
 ---
 
 ## 11. Decisions log
@@ -2020,6 +2081,12 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 117 | Asset hashing scope (2026-11-06) | All `static/` files are content-hashed; references are rewritten in rendered HTML, component CSS siblings, and component JS siblings; `dist/assets.json` records the mapping; `static()`, `components()`, and `root()` path helpers resolve at build time | Cache-friendly assets without changing the authoring model |
 | 119 | Path 2 pages-as-views (2026-11-07) | Path 2 (M17) supports rendering `pages/` templates as backend views, with props supplied at request time and `layouts/` respected; page sidecars and dynamic routes are excluded because the backend owns routing and data | User-requested backend integration: endpoints return rendered pages with a props bag |
 | 120 | Component-fragment header and salt sugar (2026-11-07) | Bridge requests for component fragments use `X-Insular-Component: true`; salt provides `get.component`, `post.component`, and `put.component` shortcuts; the island runtime auto-remounts new `[data-insular-island]` roots on `insular:render` | Clear naming, shorter syntax, and first-class hydration for swapped-in partials |
+| 121 | `bridge-links` default scope (2026-11-07) | Opt-in per element with `:bridge` on `<a>` and `<form>`; a global intercept mode may be added later via config or body attribute | Safe default that never breaks external links or form semantics unexpectedly |
+| 122 | Image source directory (2026-11-07) | Source images live in `assets/images/`; optimized variants are emitted to `dist/static/images/` and referenced with `asset('images/...')` | Clear separation between processed assets and verbatim `static/` files |
+| 123 | Image output formats (2026-11-07) | JPEG/PNG variants are always generated; WebP and AVIF fallbacks are opt-in via `insular.json` `images.formats` because of build cost | Modern formats without mandating heavy native dependencies for every site |
+| 124 | `view-transitions` behavior (2026-11-07) | Bridge swaps call `document.startViewTransition()` when available; unsupported browsers fall back to immediate swap | Progressive enhancement; no polyfill required |
+| 125 | `bridge-stream` transport (2026-11-07) | Server-sent Events (`EventSource`) with a small salt action to connect and register selectors; pushed fragments trigger `insular:render` | Lighter than WebSockets for one-way server-to-client updates |
+| 126 | CLI diagnostic snippets (2026-11-07) | Errors print the offending source lines, line numbers, and a caret under the reported column | Faster debugging without opening files manually |
 
 ---
 
@@ -2100,7 +2167,7 @@ If a new question appears, add it here with a recommended default and the ticket
 |---|---|
 | `mrk-html` | no third-party crates; `mrk` (first-party) only |
 | `insular-core` | `mrk`, `mrk-html` |
-| `insular` | `insular-core`, `mrk`, `oxc_allocator`, `oxc_codegen`, `oxc_parser`, `oxc_semantic`, `oxc_span`, `oxc_transformer` |
+| `insular` | `insular-core`, `mrk`, `oxc_allocator`, `oxc_codegen`, `oxc_parser`, `oxc_semantic`, `oxc_span`, `oxc_transformer`, `image`, `ravif` |
 | `insular-macros` (0.2) | `insular-core`, `proc-macro2`, `quote` |
 | `insular-cli` | anything reasonable (`axum`, `notify`, …) |
 | dev-dependencies | prefer none; `trybuild` allowed in 0.2 |

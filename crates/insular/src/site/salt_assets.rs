@@ -21,12 +21,22 @@ pub struct SaltUsage {
 
     /// Scope kinds referenced by salt bindings.
     pub scopes: BTreeSet<String>,
+
+    /// Whether `:bridge` link/form interception is used.
+    pub bridge_links: bool,
+
+    /// Whether `:bridge-stream` SSE updates are used.
+    pub bridge_stream: bool,
 }
 
 impl SaltUsage {
     /// Return `true` when no salt features are used.
     pub fn is_empty(&self) -> bool {
-        self.actions.is_empty() && self.modifiers.is_empty() && self.scopes.is_empty()
+        self.actions.is_empty()
+            && self.modifiers.is_empty()
+            && self.scopes.is_empty()
+            && !self.bridge_links
+            && !self.bridge_stream
     }
 
     /// Return a stable, deterministic hash of this usage.
@@ -57,12 +67,25 @@ impl SaltUsage {
             hasher.write(b",");
         }
 
+        hasher.write(b"|");
+
+        if self.bridge_links {
+            hasher.write(b"bridge-links");
+        }
+
+        hasher.write(b"|");
+
+        if self.bridge_stream {
+            hasher.write(b"bridge-stream");
+        }
+
         format!("{:016x}", hasher.finish())
     }
 }
 
-/// Scan rendered HTML for `data-insular-salt-*` attributes and collect the
-/// actions and modifiers referenced by their JSON payloads.
+/// Scan rendered HTML for `data-insular-salt-*` attributes and `:bridge`
+/// bindings, collecting the client features that must be included in the salt
+/// bundle.
 pub fn collect_usage(html: &str) -> SaltUsage {
     let mut usage = SaltUsage::default();
     let prefix = "data-insular-salt-";
@@ -89,6 +112,14 @@ pub fn collect_usage(html: &str) -> SaltUsage {
         start = after_eq;
     }
 
+    if html.contains("data-insular-bridge-link") || html.contains("data-insular-bridge-form") {
+        usage.bridge_links = true;
+    }
+
+    if html.contains("data-insular-bridge-stream") {
+        usage.bridge_stream = true;
+    }
+
     usage
 }
 
@@ -113,6 +144,14 @@ fn collect_usage_from_node(node: &mrk::Node, usage: &mut SaltUsage) {
                     collect_usage_from_object(&obj, usage);
                 }
             }
+        }
+
+        if attr.key == "data-insular-bridge-link" || attr.key == "data-insular-bridge-form" {
+            usage.bridge_links = true;
+        }
+
+        if attr.key == "data-insular-bridge-stream" {
+            usage.bridge_stream = true;
         }
     }
 
@@ -165,7 +204,7 @@ pub fn generate_bundle(usage: &SaltUsage) -> String {
     parts.push(include_salt_module("filters/keyboard.js"));
     parts.push(include_salt_module("core.js"));
 
-    if !usage.actions.is_empty() {
+    if !usage.actions.is_empty() || usage.bridge_links {
         parts.push(include_salt_module("targets.js"));
     }
 
@@ -181,8 +220,19 @@ pub fn generate_bundle(usage: &SaltUsage) -> String {
         .actions
         .iter()
         .any(|a| BRIDGE_ACTIONS.contains(&a.as_str()))
+        || usage.bridge_links
     {
+        parts.push(include_salt_module("view-transitions.js"));
         parts.push(include_salt_module("bridge.js"));
+    }
+
+    if usage.bridge_links {
+        parts.push(include_salt_module("bridge-links.js"));
+    }
+
+    if usage.bridge_stream {
+        parts.push(include_salt_module("view-transitions.js"));
+        parts.push(include_salt_module("bridge-stream.js"));
     }
 
     for action in &usage.actions {
@@ -287,6 +337,9 @@ fn include_salt_module(relative_path: &str) -> String {
             include_str!("../../../../js/salt/dist/actions/put-component.js")
         }
         "bridge.js" => include_str!("../../../../js/salt/dist/bridge.js"),
+        "bridge-links.js" => include_str!("../../../../js/salt/dist/bridge-links.js"),
+        "bridge-stream.js" => include_str!("../../../../js/salt/dist/bridge-stream.js"),
+        "view-transitions.js" => include_str!("../../../../js/salt/dist/view-transitions.js"),
         "modifiers/prevent-default.js" => {
             include_str!("../../../../js/salt/dist/modifiers/prevent-default.js")
         }
@@ -392,6 +445,26 @@ fn registry_and_mount(usage: &SaltUsage) -> String {
         )
     };
 
+    let mut bridge_links_setup = String::new();
+    if usage.bridge_links {
+        bridge_links_setup = r#"mountBridgeLinks(document);
+document.addEventListener("insular:render", (event) => {
+  mountBridgeLinks(event.target);
+});
+"#
+        .to_string();
+    }
+
+    let mut bridge_stream_setup = String::new();
+    if usage.bridge_stream {
+        bridge_stream_setup = r#"mountBridgeStreams(document);
+document.addEventListener("insular:render", (event) => {
+  mountBridgeStreams(event.target);
+});
+"#
+        .to_string();
+    }
+
     format!(
         r#"{scope_registry}const saltRegistry = {{
   actions: {{
@@ -405,7 +478,9 @@ fn registry_and_mount(usage: &SaltUsage) -> String {
 mount(document, saltRegistry);
 document.addEventListener("insular:render", (event) => {{
   mount(event.target, saltRegistry);
-}});"#,
+}});
+{bridge_links_setup}
+{bridge_stream_setup}"#,
         actions = actions.join(",\n"),
         modifiers = modifiers.join(",\n")
     )
@@ -488,6 +563,8 @@ mod tests {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::new(),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
         let bundle = generate_bundle(&usage);
 
@@ -501,10 +578,13 @@ mod tests {
             actions: BTreeSet::from(["get".to_string()]),
             modifiers: BTreeSet::new(),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
         let bundle = generate_bundle(&usage);
 
         assert!(bundle.contains("function bridgeRequest("));
+        assert!(bundle.contains("function withViewTransition("));
         assert!(bundle.contains("function get("));
         assert!(!bundle.contains("function post("));
     }
@@ -515,6 +595,39 @@ mod tests {
         let usage = collect_usage(html);
 
         assert_eq!(usage.actions, BTreeSet::from(["get".to_string()]));
+    }
+
+    #[test]
+    fn collect_usage_detects_bridge_link_attributes() {
+        let html = r#"<a href="/about" data-insular-bridge-link="{}">About</a>"#;
+        let usage = collect_usage(html);
+
+        assert!(usage.bridge_links);
+        assert!(usage.actions.is_empty());
+    }
+
+    #[test]
+    fn collect_usage_detects_bridge_form_attributes() {
+        let html = r#"<form action="/search" data-insular-bridge-form="{}"></form>"#;
+        let usage = collect_usage(html);
+
+        assert!(usage.bridge_links);
+    }
+
+    #[test]
+    fn generate_bundle_includes_bridge_links_when_flag_is_set() {
+        let usage = SaltUsage {
+            actions: BTreeSet::new(),
+            modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
+            bridge_links: true,
+            bridge_stream: false,
+        };
+        let bundle = generate_bundle(&usage);
+
+        assert!(bundle.contains("function mountBridgeLinks("));
+        assert!(bundle.contains("function bridgeRequest("));
+        assert!(bundle.contains("mountBridgeLinks(document)"));
     }
 
     #[test]
@@ -530,11 +643,15 @@ mod tests {
             actions: BTreeSet::from(["toggle".to_string(), "show".to_string()]),
             modifiers: BTreeSet::from(["prevent-default".to_string()]),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
         let b = SaltUsage {
             actions: BTreeSet::from(["show".to_string(), "toggle".to_string()]),
             modifiers: BTreeSet::from(["prevent-default".to_string()]),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
 
         assert_eq!(a.hash(), b.hash());
@@ -546,6 +663,8 @@ mod tests {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::new(),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
 
         assert!(bundle_name(&usage).starts_with("salt-"));
@@ -569,6 +688,8 @@ mod tests {
                 "stop-immediate-propagation".to_string(),
             ]),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
         let bundle = generate_bundle(&usage);
 
@@ -609,6 +730,8 @@ mod tests {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::from(["prevent-default".to_string()]),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
         let bundle = generate_bundle(&usage);
 
@@ -717,6 +840,8 @@ console.log("salt-bundle-ok");
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::new(),
             scopes: BTreeSet::from(["parent".to_string(), "siblings".to_string()]),
+            bridge_links: false,
+            bridge_stream: false,
         };
         let bundle = generate_bundle(&usage);
 
@@ -814,5 +939,43 @@ console.log("registry-keys:" + Object.keys(globalThis.__insularScopeRegistry).jo
         );
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn collect_usage_detects_bridge_stream_attribute() {
+        let html = r#"<div data-insular-bridge-stream="/events"></div>"#;
+        let usage = collect_usage(html);
+
+        assert!(usage.bridge_stream);
+        assert!(usage.actions.is_empty());
+    }
+
+    #[test]
+    fn generate_bundle_includes_bridge_stream_when_flag_is_set() {
+        let usage = SaltUsage {
+            actions: BTreeSet::new(),
+            modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: true,
+        };
+        let bundle = generate_bundle(&usage);
+
+        assert!(bundle.contains("function mountBridgeStreams("));
+        assert!(bundle.contains("mountBridgeStreams(document)"));
+    }
+
+    #[test]
+    fn bridge_stream_bundle_does_not_include_bridge_links() {
+        let usage = SaltUsage {
+            actions: BTreeSet::new(),
+            modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: true,
+        };
+        let bundle = generate_bundle(&usage);
+
+        assert!(!bundle.contains("function mountBridgeLinks("));
     }
 }

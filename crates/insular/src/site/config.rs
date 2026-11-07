@@ -40,6 +40,30 @@ pub struct SiteConfig {
 
     /// Whether to emit a `.md` companion file for every rendered page.
     pub markdown_output: bool,
+
+    /// Image processing configuration.
+    pub images: ImageConfig,
+}
+
+/// Configuration for the `assets/images/` processing pipeline.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageConfig {
+    /// Target widths in pixels for generated variants.
+    pub widths: Vec<u32>,
+
+    /// Additional output formats to generate besides the default fallback.
+    ///
+    /// Supported values: `"webp"`, `"avif"`.
+    pub formats: Vec<String>,
+}
+
+impl Default for ImageConfig {
+    fn default() -> Self {
+        Self {
+            widths: vec![640, 1024, 1600],
+            formats: Vec::new(),
+        }
+    }
 }
 
 impl Default for SiteConfig {
@@ -53,6 +77,7 @@ impl Default for SiteConfig {
             aliases: BTreeMap::new(),
             theme: Vec::new(),
             markdown_output: false,
+            images: ImageConfig::default(),
         }
     }
 }
@@ -268,6 +293,10 @@ fn parse(source: &str) -> Result<SiteConfig, ConfigError> {
         config.markdown_output = parse_bool(&value, "markdown_output")?;
     }
 
+    if let Some(value) = map.remove("images") {
+        config.images = parse_images(&value)?;
+    }
+
     if let Some((key, _)) = map.iter().next() {
         return Err(ConfigError::UnknownKey(key.clone()));
     }
@@ -414,6 +443,82 @@ fn parse_theme(value: &Value) -> Result<Vec<PathBuf>, ConfigError> {
     Ok(out)
 }
 
+fn parse_images(value: &Value) -> Result<ImageConfig, ConfigError> {
+    let Value::Map(map) = value else {
+        return Err(ConfigError::InvalidValue {
+            field: "images".to_string(),
+            message: "must be an object".to_string(),
+        });
+    };
+
+    let mut config = ImageConfig::default();
+
+    if let Some(value) = map.get("widths") {
+        config.widths = parse_image_widths(value)?;
+    }
+
+    if let Some(value) = map.get("formats") {
+        config.formats = parse_image_formats(value)?;
+    }
+
+    Ok(config)
+}
+
+fn parse_image_widths(value: &Value) -> Result<Vec<u32>, ConfigError> {
+    let Value::List(list) = value else {
+        return Err(ConfigError::InvalidValue {
+            field: "images.widths".to_string(),
+            message: "must be an array of positive integers".to_string(),
+        });
+    };
+
+    let mut out = Vec::with_capacity(list.len());
+    for (index, item) in list.iter().enumerate() {
+        let width = match item {
+            Value::Int(n) if *n > 0 => *n as u32,
+            Value::Float(f) if *f > 0.0 => *f as u32,
+            _ => {
+                return Err(ConfigError::InvalidValue {
+                    field: format!("images.widths[{index}]"),
+                    message: "must be a positive integer".to_string(),
+                });
+            }
+        };
+        out.push(width);
+    }
+
+    Ok(out)
+}
+
+fn parse_image_formats(value: &Value) -> Result<Vec<String>, ConfigError> {
+    let Value::List(list) = value else {
+        return Err(ConfigError::InvalidValue {
+            field: "images.formats".to_string(),
+            message: "must be an array of strings".to_string(),
+        });
+    };
+
+    let mut out = Vec::with_capacity(list.len());
+    for (index, item) in list.iter().enumerate() {
+        let Value::Str(name) = item else {
+            return Err(ConfigError::InvalidValue {
+                field: format!("images.formats[{index}]"),
+                message: "must be a string".to_string(),
+            });
+        };
+        let lower = name.to_ascii_lowercase();
+        if lower != "webp" && lower != "avif" {
+            return Err(ConfigError::InvalidValue {
+                field: format!("images.formats[{index}]"),
+                message: "must be `webp` or `avif`".to_string(),
+            });
+        }
+        out.push(lower);
+    }
+
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -538,6 +643,42 @@ mod tests {
         let err = parse(r#"{"markdown_output": "yes"}"#).unwrap_err();
         assert!(matches!(err, ConfigError::InvalidValue { .. }));
         assert!(err.to_string().contains("must be a boolean"));
+    }
+
+    #[test]
+    fn default_image_config() {
+        let config = SiteConfig::default();
+        assert_eq!(config.images.widths, vec![640, 1024, 1600]);
+        assert!(config.images.formats.is_empty());
+    }
+
+    #[test]
+    fn parses_image_config() {
+        let config =
+            parse(r#"{"images": {"widths": [400, 800], "formats": ["webp", "avif"]}}"#).unwrap();
+        assert_eq!(config.images.widths, vec![400, 800]);
+        assert_eq!(config.images.formats, vec!["webp", "avif"]);
+    }
+
+    #[test]
+    fn image_widths_must_be_positive() {
+        let err = parse(r#"{"images": {"widths": [0]}}"#).unwrap_err();
+        assert!(matches!(err, ConfigError::InvalidValue { .. }));
+        assert!(err.to_string().contains("images.widths[0]"));
+    }
+
+    #[test]
+    fn image_formats_must_be_webp_or_avif() {
+        let err = parse(r#"{"images": {"formats": ["jpg"]}}"#).unwrap_err();
+        assert!(matches!(err, ConfigError::InvalidValue { .. }));
+        assert!(err.to_string().contains("images.formats[0]"));
+    }
+
+    #[test]
+    fn image_config_preserves_partial_keys() {
+        let config = parse(r#"{"images": {"formats": ["webp"]}}"#).unwrap();
+        assert_eq!(config.images.widths, vec![640, 1024, 1600]);
+        assert_eq!(config.images.formats, vec!["webp"]);
     }
 
     #[test]

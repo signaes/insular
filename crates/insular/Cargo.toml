@@ -22,6 +22,8 @@ mrk = { workspace = true }
 mrk-html = { workspace = true }
 sha2 = { workspace = true }
 serde_yaml = { workspace = true }
+image = { workspace = true }
+ravif = { workspace = true }
 pulldown-cmark = { workspace = true, features = ["html"] }
 oxc_allocator = "=0.96.0"
 oxc_codegen = "=0.96.0"

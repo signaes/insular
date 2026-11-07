@@ -4,6 +4,7 @@
 * @module
 */
 import { resolveTargets } from "./targets.js";
+import { withViewTransition } from "./view-transitions.js";
 /** Attribute added to a target while its bridge request is in flight. */
 const REQUESTING_ATTR = "data-insular-bridge-requesting";
 /**
@@ -32,10 +33,12 @@ export async function bridgeRequest(options) {
       throw new Error(`HTTP ${response.status}`);
     }
     const html = await response.text();
-    for (const el of targets) {
-      applySwap(el, html, swap);
-      el.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
-    }
+    withViewTransition(() => {
+      for (const el of targets) {
+        applySwap(el, html, swap);
+        el.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
+      }
+    });
   } catch (error) {
     for (const el of targets) {
       el.dispatchEvent(new CustomEvent("insular:bridge-error", {

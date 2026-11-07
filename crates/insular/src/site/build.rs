@@ -595,17 +595,20 @@ impl Site {
         };
 
         let components_root = self.root.join("components");
-        let manifest = crate::site::assets::AssetManifest::build(
+        let mut manifest = crate::site::assets::AssetManifest::build(
             &self.root,
             &components_root,
             &self.index.static_files,
         )?;
+        let image_variants = crate::site::images::process_images(&self.root, &self.config.images)?;
+        manifest.add_image_variants(&image_variants);
         let asset_functions = Rc::new(crate::site::assets::AssetFunctions::new(
             manifest.clone(),
             self.config.url_style,
         ));
 
         let mut static_queue: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let mut image_queue: Vec<(PathBuf, Vec<u8>)> = Vec::new();
         let mut output_paths: BTreeSet<PathBuf> = BTreeSet::new();
         let mut island_defs: BTreeMap<String, Rc<ComponentDef>> = BTreeMap::new();
 
@@ -650,6 +653,20 @@ impl Site {
             }
 
             static_queue.push((output_path, source.clone()));
+        }
+
+        for variant in &image_variants {
+            let output_path = out.join(&variant.output_path);
+            if !insert_output_path(&mut output_paths, &output_path) {
+                diagnostics.push(Diagnostic::new(
+                    &variant.output_path,
+                    1,
+                    1,
+                    format!("output collision at `{}`", output_path.display()),
+                ));
+                continue;
+            }
+            image_queue.push((output_path, variant.bytes.clone()));
         }
 
         let mut page_islands: Vec<BTreeSet<String>> = Vec::with_capacity(rendered_pages.len());
@@ -1005,7 +1022,7 @@ impl Site {
         if options.dry_run {
             return Ok(BuildReport {
                 pages: tasks.len(),
-                assets: self.index.static_files.len(),
+                assets: self.index.static_files.len() + image_variants.len(),
                 islands: all_islands.len(),
                 out,
             });
@@ -1117,6 +1134,16 @@ impl Site {
 
             std::fs::copy(&source, &path)
                 .map_err(|err| SiteError::Io(format!("cannot copy static file: {err}")))?;
+        }
+
+        for (path, bytes) in image_queue {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
+            }
+
+            std::fs::write(&path, bytes)
+                .map_err(|err| SiteError::Io(format!("cannot write image variant: {err}")))?;
         }
 
         for (path, asset) in island_queue {
@@ -2095,6 +2122,25 @@ mod tests {
         file.write_all(content.as_bytes()).unwrap();
     }
 
+    fn write_rgb_jpeg(dir: &Path, name: &str, width: u32, height: u32) {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+
+        let mut img = image::RgbImage::new(width, height);
+        for (x, y, pixel) in img.enumerate_pixels_mut() {
+            *pixel = image::Rgb([(x % 256) as u8, (y % 256) as u8, 128]);
+        }
+
+        let mut buf = Vec::new();
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(
+                &mut std::io::Cursor::new(&mut buf),
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
+        std::fs::write(&path, &buf).unwrap();
+    }
+
     fn hashed_asset_url(out: &Path, logical: &str) -> Option<String> {
         let content = std::fs::read_to_string(out.join("assets.json")).ok()?;
         let value = insular_core::json::decode(&content).ok()?;
@@ -2925,6 +2971,8 @@ mod tests {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::new(),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
         let bundle_name = salt_assets::bundle_name(&usage);
         assert!(report.out.join(&bundle_name).exists());
@@ -2958,6 +3006,8 @@ mod tests {
             actions: BTreeSet::from(["get".to_string()]),
             modifiers: BTreeSet::new(),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
         let bundle_name = salt_assets::bundle_name(&usage);
         assert!(report.out.join(&bundle_name).exists());
@@ -2995,6 +3045,8 @@ mod tests {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::new(),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
         let bundle_name = salt_assets::bundle_name(&usage);
         assert!(report.out.join(&bundle_name).exists());
@@ -3035,11 +3087,15 @@ mod tests {
             actions: BTreeSet::from(["toggle".to_string()]),
             modifiers: BTreeSet::new(),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
         let send_usage = SaltUsage {
             actions: BTreeSet::from(["send".to_string()]),
             modifiers: BTreeSet::new(),
             scopes: BTreeSet::new(),
+            bridge_links: false,
+            bridge_stream: false,
         };
         let toggle_bundle = salt_assets::bundle_name(&toggle_usage);
         let send_bundle = salt_assets::bundle_name(&send_usage);
@@ -3091,6 +3147,40 @@ mod tests {
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
         assert!(!output.contains("salt-"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bridge_links_emits_attribute_and_bundle() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "pages/index.html",
+            r#"<!DOCTYPE html><html><body>
+<a href="/about" :bridge>About</a>
+</body></html>"#,
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(html.contains("data-insular-bridge-link"));
+
+        let usage = SaltUsage {
+            actions: BTreeSet::new(),
+            modifiers: BTreeSet::new(),
+            scopes: BTreeSet::new(),
+            bridge_links: true,
+            bridge_stream: false,
+        };
+        let bundle_name = salt_assets::bundle_name(&usage);
+        assert!(report.out.join(&bundle_name).exists());
+
+        let bundle = std::fs::read_to_string(report.out.join(&bundle_name)).unwrap();
+        assert!(bundle.contains("function mountBridgeLinks("));
+        assert!(bundle.contains("function bridgeRequest("));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3747,6 +3837,52 @@ mod tests {
         let hashed = hashed_asset_url(&report.out, "/static/logo.png").unwrap();
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
         assert!(output.contains(&format!(r#"src="{hashed}""#)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn asset_helper_rewrites_to_hashed_image_url() {
+        let dir = make_temp();
+        write_rgb_jpeg(&dir, "assets/images/hero.jpg", 100, 50);
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<img src=\"{{ asset('images/hero.jpg') }}\">",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let hashed = hashed_asset_url(&report.out, "/static/images/hero.jpg").unwrap();
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains(&format!(r#"src="{hashed}""#)));
+        assert!(report.out.join(hashed.trim_start_matches('/')).exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn image_config_generates_width_and_format_variants() {
+        let dir = make_temp();
+        write_rgb_jpeg(&dir, "assets/images/hero.jpg", 100, 50);
+        write_file(
+            &dir,
+            "insular.json",
+            r#"{"images": {"widths": [50], "formats": ["webp"]}}"#,
+        );
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let original = hashed_asset_url(&report.out, "/static/images/hero.jpg").unwrap();
+        let resized = hashed_asset_url(&report.out, "/static/images/hero.50.jpg").unwrap();
+        let webp = hashed_asset_url(&report.out, "/static/images/hero.50.webp").unwrap();
+
+        assert!(report.out.join(original.trim_start_matches('/')).exists());
+        assert!(report.out.join(resized.trim_start_matches('/')).exists());
+        assert!(report.out.join(webp.trim_start_matches('/')).exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

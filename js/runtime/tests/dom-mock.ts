@@ -335,6 +335,12 @@ export class MockElement extends MockNode {
     return `<${tag}${attrs}>${this.innerHTML}</${tag}>`;
   }
 
+  set outerHTML(html: string) {
+    if (this.parentNode) {
+      this.parentNode.replaceChild(new MockRawContainer(html), this);
+    }
+  }
+
   get children(): MockElement[] {
     return this.childNodes.filter((child) => child instanceof MockElement) as MockElement[];
   }

@@ -19,6 +19,8 @@ export { getComponent } from "./actions/get-component.ts";
 export { postComponent } from "./actions/post-component.ts";
 export { putComponent } from "./actions/put-component.ts";
 export { bridgeRequest } from "./bridge.ts";
+export { mountBridgeLinks } from "./bridge-links.ts";
+export { mountBridgeStreams } from "./bridge-stream.ts";
 export { preventDefault } from "./modifiers/prevent-default.ts";
 export { stopPropagation } from "./modifiers/stop-propagation.ts";
 export { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.ts";
