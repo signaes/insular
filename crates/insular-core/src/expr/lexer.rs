@@ -149,6 +149,10 @@ impl<'a> Lexer<'a> {
                     self.advance();
                     self.push(Token::RBracket);
                 }
+                ',' => {
+                    self.advance();
+                    self.push(Token::Comma);
+                }
                 '"' | '\'' => self.read_string(ch)?,
                 '0'..='9' => self.read_number(),
                 'a'..='z' | 'A'..='Z' | '_' => self.read_ident(),

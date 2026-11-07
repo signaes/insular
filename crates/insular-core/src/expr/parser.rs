@@ -165,7 +165,15 @@ impl<'a> Parser<'a> {
                 self.advance();
                 Ok(Expr::Literal(value))
             }
-            Some(Token::Ident(_)) => self.parse_path(),
+            Some(Token::Ident(name)) => {
+                let name = name.clone();
+                self.advance();
+                if self.peek() == Some(&Token::LParen) {
+                    self.parse_call(name)
+                } else {
+                    self.parse_path_from_name(name)
+                }
+            }
             Some(Token::LParen) => {
                 self.advance();
                 let expr = self.parse_expr()?;
@@ -180,22 +188,28 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_path(&mut self) -> Result<Expr, ParseError> {
-        let mut segments = Vec::new();
+    fn parse_call(&mut self, name: String) -> Result<Expr, ParseError> {
+        self.expect(Token::LParen)?;
 
-        match self.peek() {
-            Some(Token::Ident(name)) => {
-                segments.push(PathSegment::Ident(name.clone()));
-                self.advance();
+        let mut args = Vec::new();
+        if self.peek() != Some(&Token::RParen) {
+            loop {
+                args.push(self.parse_expr()?);
+                if self.peek() == Some(&Token::Comma) {
+                    self.advance();
+                } else {
+                    break;
+                }
             }
-            Some(token) => {
-                return Err(ParseError::UnexpectedToken {
-                    token: token.clone(),
-                    expected: "an identifier".to_string(),
-                });
-            }
-            None => return Err(ParseError::UnexpectedEnd),
         }
+
+        self.expect(Token::RParen)?;
+        Ok(Expr::Call { name, args })
+    }
+
+    fn parse_path_from_name(&mut self, name: String) -> Result<Expr, ParseError> {
+        let mut segments = Vec::new();
+        segments.push(PathSegment::Ident(name));
 
         while self.peek() == Some(&Token::Dot) || self.peek() == Some(&Token::LBracket) {
             if self.peek() == Some(&Token::Dot) {

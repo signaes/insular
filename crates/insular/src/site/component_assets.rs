@@ -229,25 +229,21 @@ pub fn regular_asset_stems(
 
 /// Inject regular component `<link>` and `<script>` tags into a rendered page.
 ///
-/// `css_stems` and `js_stems` are asset stems such as `button` or
-/// `about/team`. `base_path` is the URL prefix for component assets (e.g.
-/// `/components/`). It must end with a slash.
+/// `css_urls` and `js_urls` are already-resolved hashed asset URLs such as
+/// `/components/button.a1b2c3d4.css`.
 pub fn inject_component_assets(
     html: &str,
-    css_stems: &BTreeSet<String>,
-    js_stems: &BTreeSet<String>,
-    base_path: &str,
+    css_urls: &BTreeSet<String>,
+    js_urls: &BTreeSet<String>,
 ) -> String {
     let mut css_links = String::new();
-    for stem in css_stems {
-        css_links.push_str(&format!(
-            "<link rel=\"stylesheet\" href=\"{base_path}{stem}.css\">\n"
-        ));
+    for url in css_urls {
+        css_links.push_str(&format!("<link rel=\"stylesheet\" href=\"{url}\">\n"));
     }
 
     let mut js_scripts = String::new();
-    for stem in js_stems {
-        js_scripts.push_str(&format!("<script src=\"{base_path}{stem}.js\"></script>\n"));
+    for url in js_urls {
+        js_scripts.push_str(&format!("<script src=\"{url}\"></script>\n"));
     }
 
     let mut result = html.to_string();
@@ -361,34 +357,32 @@ mod tests {
     #[test]
     fn inject_component_assets_inserts_tags() {
         let mut css = BTreeSet::new();
-        css.insert("button".to_string());
+        css.insert("/components/button.a1b2c3d4.css".to_string());
         let mut js = BTreeSet::new();
-        js.insert("card".to_string());
+        js.insert("/components/card.e5f6a7b8.js".to_string());
 
         let output = inject_component_assets(
             "<!DOCTYPE html><html><head></head><body></body></html>",
             &css,
             &js,
-            "/components/",
         );
 
-        assert!(output.contains(r#"href="/components/button.css""#));
-        assert!(output.contains(r#"src="/components/card.js""#));
+        assert!(output.contains(r#"href="/components/button.a1b2c3d4.css""#));
+        assert!(output.contains(r#"src="/components/card.e5f6a7b8.js""#));
     }
 
     #[test]
-    fn inject_component_assets_uses_nested_stems() {
+    fn inject_component_assets_uses_nested_urls() {
         let mut css = BTreeSet::new();
-        css.insert("about/team".to_string());
+        css.insert("/components/about/team.a1b2c3d4.css".to_string());
 
         let output = inject_component_assets(
             "<!DOCTYPE html><html><head></head><body></body></html>",
             &css,
             &BTreeSet::new(),
-            "/components/",
         );
 
-        assert!(output.contains(r#"href="/components/about/team.css""#));
+        assert!(output.contains(r#"href="/components/about/team.a1b2c3d4.css""#));
     }
 
     fn temp_dir() -> PathBuf {

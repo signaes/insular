@@ -38,6 +38,15 @@ pub enum Expr {
 
     /// Null-coalescing operator.
     Coalesce(Box<Expr>, Box<Expr>),
+
+    /// A function call such as `static('img/logo.png')`.
+    Call {
+        /// Function name.
+        name: String,
+
+        /// Arguments, evaluated left-to-right.
+        args: Vec<Expr>,
+    },
 }
 
 /// One segment of a path expression.
@@ -82,6 +91,11 @@ impl Expr {
             | Expr::Coalesce(left, right) => {
                 left.collect_roots(names);
                 right.collect_roots(names);
+            }
+            Expr::Call { args, .. } => {
+                for arg in args {
+                    arg.collect_roots(names);
+                }
             }
         }
     }

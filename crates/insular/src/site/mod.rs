@@ -1,6 +1,7 @@
 //! Static-site model: loads a directory of pages, layouts, data, and static
 //! assets, then checks or builds the site.
 
+pub mod assets;
 pub mod build;
 pub mod component_assets;
 pub mod components;

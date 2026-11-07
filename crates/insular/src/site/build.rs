@@ -153,11 +153,185 @@ impl Site {
             }
         };
 
-        for task in tasks {
-            self.check_page(&task, &mut diagnostics);
+        for task in &tasks {
+            self.check_page(task, &mut diagnostics);
         }
 
+        self.check_asset_references(&tasks, &mut diagnostics);
+
         diagnostics
+    }
+
+    fn check_asset_references(&self, tasks: &[RenderTask], diagnostics: &mut Vec<Diagnostic>) {
+        let components_root = self.root.join("components");
+        let manifest = match crate::site::assets::AssetManifest::build(
+            &self.root,
+            &components_root,
+            &self.index.static_files,
+        ) {
+            Ok(manifest) => manifest,
+            Err(err) => {
+                diagnostics.push(Diagnostic::new(
+                    &self.root,
+                    1,
+                    1,
+                    format!("cannot build asset manifest: {err}"),
+                ));
+                return;
+            }
+        };
+
+        for task in tasks {
+            let page_path = self.root.join(&task.template_path);
+            let Ok(source) = self.read_file(&page_path) else {
+                continue;
+            };
+            let page_analysis = match Template::parse_page_with_aliases(
+                &source,
+                &page_path,
+                &self.config.aliases,
+            ) {
+                Ok(analysis) => analysis,
+                Err(_) => continue,
+            };
+            self.check_template_assets(
+                &page_analysis.template,
+                &task.template_path,
+                &manifest,
+                diagnostics,
+            );
+
+            if let Some(name) = self.config.layout.as_ref() {
+                let layout_path = self.root.join("layouts").join(format!("{name}.html"));
+                let layout_relative = self.strip_root(&layout_path);
+                if let Ok(layout) =
+                    Template::parse_file_with_aliases(&layout_path, &self.config.aliases)
+                {
+                    self.check_template_assets(&layout, &layout_relative, &manifest, diagnostics);
+                }
+            }
+        }
+    }
+
+    fn check_template_assets(
+        &self,
+        template: &Template,
+        path: &Path,
+        manifest: &crate::site::assets::AssetManifest,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        use insular_core::template::ast::{AttrChunk, Directive, Node, TextChunk};
+
+        let mut queue: Vec<&Node> = template.analyzed().roots.iter().collect();
+        while let Some(node) = queue.pop() {
+            match node {
+                Node::Element(el) => {
+                    for directive in &el.directives {
+                        if let Directive::Each { expr, .. }
+                        | Directive::If(expr)
+                        | Directive::ElseIf(expr)
+                        | Directive::Html(expr) = directive
+                        {
+                            Self::check_expr_assets(expr, path, manifest, diagnostics);
+                        }
+                    }
+                    for attr in &el.attributes {
+                        for chunk in &attr.value {
+                            if let AttrChunk::Expr(expr) = chunk {
+                                Self::check_expr_assets(expr, path, manifest, diagnostics);
+                            }
+                        }
+                    }
+                    queue.extend(el.children.iter());
+                }
+                Node::Component(cc) => {
+                    for attr in &cc.forwarded {
+                        for chunk in &attr.value {
+                            if let AttrChunk::Expr(expr) = chunk {
+                                Self::check_expr_assets(expr, path, manifest, diagnostics);
+                            }
+                        }
+                    }
+                    for chunks in cc.props.values() {
+                        for chunk in chunks {
+                            if let AttrChunk::Expr(expr) = chunk {
+                                Self::check_expr_assets(expr, path, manifest, diagnostics);
+                            }
+                        }
+                    }
+                    for directive in &cc.directives {
+                        if let Directive::Each { expr, .. }
+                        | Directive::If(expr)
+                        | Directive::ElseIf(expr)
+                        | Directive::Html(expr) = directive
+                        {
+                            Self::check_expr_assets(expr, path, manifest, diagnostics);
+                        }
+                    }
+                    queue.extend(cc.default_slot.iter());
+                    for children in cc.named_slots.values() {
+                        queue.extend(children.iter());
+                    }
+                }
+                Node::Text(chunks) => {
+                    for chunk in chunks {
+                        if let TextChunk::Expr(expr) = chunk {
+                            Self::check_expr_assets(expr, path, manifest, diagnostics);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn check_expr_assets(
+        expr: &insular_core::expr::Expr,
+        path: &Path,
+        manifest: &crate::site::assets::AssetManifest,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        use insular_core::Value;
+        use insular_core::expr::Expr;
+
+        match expr {
+            Expr::Call { name, args } => {
+                if (name.as_str() == "static" || name.as_str() == "components") && args.len() == 1 {
+                    if let Expr::Literal(Value::Str(arg)) = &args[0] {
+                        let exists = match name.as_str() {
+                            "static" => manifest.static_url(arg).is_some(),
+                            "components" => manifest.component_url(arg).is_some(),
+                            _ => true,
+                        };
+                        if !exists {
+                            diagnostics.push(Diagnostic::new(
+                                path,
+                                1,
+                                1,
+                                format!("missing asset `{name}('{arg}')`"),
+                            ));
+                        }
+                    }
+                }
+                for arg in args {
+                    Self::check_expr_assets(arg, path, manifest, diagnostics);
+                }
+            }
+            Expr::Not(inner) => Self::check_expr_assets(inner, path, manifest, diagnostics),
+            Expr::Or(left, right)
+            | Expr::And(left, right)
+            | Expr::Eq(left, right)
+            | Expr::Ne(left, right)
+            | Expr::Lt(left, right)
+            | Expr::Le(left, right)
+            | Expr::Gt(left, right)
+            | Expr::Ge(left, right)
+            | Expr::Coalesce(left, right) => {
+                Self::check_expr_assets(left, path, manifest, diagnostics);
+                Self::check_expr_assets(right, path, manifest, diagnostics);
+            }
+            _ => {}
+        }
     }
 
     fn check_page(&self, task: &RenderTask, diagnostics: &mut Vec<Diagnostic>) {
@@ -293,170 +467,204 @@ impl Site {
             }
         };
 
+        let components_root = self.root.join("components");
+        let manifest = crate::site::assets::AssetManifest::build(
+            &self.root,
+            &components_root,
+            &self.index.static_files,
+        )?;
+        let asset_functions = Rc::new(crate::site::assets::AssetFunctions::new(
+            manifest.clone(),
+            self.config.url_style,
+        ));
+
         let mut render_queue: Vec<(PathBuf, String)> = Vec::new();
         let mut static_queue: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut output_paths: BTreeSet<PathBuf> = BTreeSet::new();
         let mut island_defs: BTreeMap<String, Rc<ComponentDef>> = BTreeMap::new();
         let mut page_components: Vec<PageComponentDefs> = Vec::new();
 
-        for task in &tasks {
-            let entry = PageEntry {
-                html_path: self.root.join(&task.template_path),
-                sidecar: task.sidecar.clone(),
-            };
+        insular_core::expr::with_functions(Box::new((*asset_functions).clone()), || {
+            for task in &tasks {
+                asset_functions.clear_missing();
+                let entry = PageEntry {
+                    html_path: self.root.join(&task.template_path),
+                    sidecar: task.sidecar.clone(),
+                };
 
-            let sidecar_value = match self.parse_sidecar_layout(&task.logical_path, &entry) {
-                Ok(value) => value,
-                Err(err) => {
-                    diagnostics.push(err);
-                    continue;
+                let sidecar_value = match self.parse_sidecar_layout(&task.logical_path, &entry) {
+                    Ok(value) => value,
+                    Err(err) => {
+                        diagnostics.push(err);
+                        continue;
+                    }
+                };
+
+                let props = match self.page_props(&task.logical_path, &entry, &sidecar_value) {
+                    Ok(props) => props,
+                    Err(err) => {
+                        diagnostics.push(self.prop_error_diagnostic(&task.logical_path, err));
+                        continue;
+                    }
+                };
+
+                let page_source = match self.read_file(&self.root.join(&task.template_path)) {
+                    Ok(source) => source,
+                    Err(err) => {
+                        diagnostics.push(err);
+                        continue;
+                    }
+                };
+
+                let page_origin = self.root.join(&task.template_path);
+                let page_analysis = match Template::parse_page_with_aliases(
+                    &page_source,
+                    &page_origin,
+                    &self.config.aliases,
+                ) {
+                    Ok(analysis) => analysis,
+                    Err(err) => {
+                        diagnostics.extend(
+                            err.diagnostics
+                                .into_iter()
+                                .map(|d| self.strip_root_diagnostic(d)),
+                        );
+                        continue;
+                    }
+                };
+
+                if self.config.prop_check == PropCheck::Strict {
+                    diagnostics.extend(prop_ops::check(
+                        &page_analysis.template,
+                        &props,
+                        &task.logical_path,
+                    ));
                 }
-            };
 
-            let props = match self.page_props(&task.logical_path, &entry, &sidecar_value) {
-                Ok(props) => props,
-                Err(err) => {
-                    diagnostics.push(self.prop_error_diagnostic(&task.logical_path, err));
-                    continue;
-                }
-            };
+                let (page_island_defs, mut page_regular_defs) =
+                    component_assets::collect_component_defs(page_analysis.template.analyzed());
+                island_defs.extend(page_island_defs.clone());
 
-            let page_source = match self.read_file(&self.root.join(&task.template_path)) {
-                Ok(source) => source,
-                Err(err) => {
-                    diagnostics.push(err);
-                    continue;
-                }
-            };
+                let layout_name: Option<&String> = match sidecar_value.layout.as_ref() {
+                    Some(Some(name)) => Some(name),
+                    Some(None) => None,
+                    None => self.config.layout.as_ref(),
+                };
 
-            let page_origin = self.root.join(&task.template_path);
-            let page_analysis = match Template::parse_page_with_aliases(
-                &page_source,
-                &page_origin,
-                &self.config.aliases,
-            ) {
-                Ok(analysis) => analysis,
-                Err(err) => {
-                    diagnostics.extend(
-                        err.diagnostics
-                            .into_iter()
-                            .map(|d| self.strip_root_diagnostic(d)),
-                    );
-                    continue;
-                }
-            };
-
-            if self.config.prop_check == PropCheck::Strict {
-                diagnostics.extend(prop_ops::check(
-                    &page_analysis.template,
-                    &props,
-                    &task.logical_path,
-                ));
-            }
-
-            let (page_island_defs, mut page_regular_defs) =
-                component_assets::collect_component_defs(page_analysis.template.analyzed());
-            island_defs.extend(page_island_defs.clone());
-
-            let layout_name: Option<&String> = match sidecar_value.layout.as_ref() {
-                Some(Some(name)) => Some(name),
-                Some(None) => None,
-                None => self.config.layout.as_ref(),
-            };
-
-            if layout_name.is_none() && !page_analysis.named_slots.is_empty() {
-                diagnostics.push(Diagnostic::new(
-                    &task.logical_path,
-                    1,
-                    1,
-                    "page has top-level `<template slot=\"...\">` but no layout is selected",
-                ));
-                continue;
-            }
-
-            let output = if let Some(name) = layout_name {
-                if is_full_document(&page_analysis.template) {
+                if layout_name.is_none() && !page_analysis.named_slots.is_empty() {
                     diagnostics.push(Diagnostic::new(
                         &task.logical_path,
                         1,
                         1,
-                        "full-document pages cannot use a layout",
+                        "page has top-level `<template slot=\"...\">` but no layout is selected",
                     ));
                     continue;
                 }
 
-                let layout_path = self.root.join("layouts").join(format!("{name}.html"));
-                let layout_relative = self.strip_root(&layout_path);
-                let layout =
-                    match Template::parse_file_with_aliases(&layout_path, &self.config.aliases) {
-                        Ok(layout) => {
-                            let (layout_island_defs, layout_regular_defs) =
-                                component_assets::collect_component_defs(layout.analyzed());
-                            island_defs.extend(layout_island_defs);
-                            page_regular_defs.extend(layout_regular_defs);
-                            layout
-                        }
-                        Err(err) => {
-                            diagnostics.push(Diagnostic::new(
-                                &task.logical_path,
-                                1,
-                                1,
-                                format!(
-                                    "missing layout `{}` at `{}`",
-                                    name,
-                                    layout_relative.display()
-                                ),
-                            ));
-                            diagnostics.extend(
-                                err.diagnostics
-                                    .into_iter()
-                                    .map(|d| self.strip_root_diagnostic(d)),
-                            );
-                            continue;
-                        }
+                let output = if let Some(name) = layout_name {
+                    if is_full_document(&page_analysis.template) {
+                        diagnostics.push(Diagnostic::new(
+                            &task.logical_path,
+                            1,
+                            1,
+                            "full-document pages cannot use a layout",
+                        ));
+                        continue;
+                    }
+
+                    let layout_path = self.root.join("layouts").join(format!("{name}.html"));
+                    let layout_relative = self.strip_root(&layout_path);
+                    let layout =
+                        match Template::parse_file_with_aliases(&layout_path, &self.config.aliases)
+                        {
+                            Ok(layout) => {
+                                let (layout_island_defs, layout_regular_defs) =
+                                    component_assets::collect_component_defs(layout.analyzed());
+                                island_defs.extend(layout_island_defs);
+                                page_regular_defs.extend(layout_regular_defs);
+                                layout
+                            }
+                            Err(err) => {
+                                diagnostics.push(Diagnostic::new(
+                                    &task.logical_path,
+                                    1,
+                                    1,
+                                    format!(
+                                        "missing layout `{}` at `{}`",
+                                        name,
+                                        layout_relative.display()
+                                    ),
+                                ));
+                                diagnostics.extend(
+                                    err.diagnostics
+                                        .into_iter()
+                                        .map(|d| self.strip_root_diagnostic(d)),
+                                );
+                                continue;
+                            }
+                        };
+
+                    if self.config.prop_check == PropCheck::Strict {
+                        diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
+                    }
+
+                    let body = page_analysis.template.nodes(&props, &Slots::default());
+                    let mut named = BTreeMap::new();
+
+                    for name in page_analysis.named_slots.keys() {
+                        named.insert(name.clone(), page_analysis.named_slot_nodes(name, &props));
+                    }
+
+                    let slots = Slots {
+                        default: body,
+                        named,
                     };
-
-                if self.config.prop_check == PropCheck::Strict {
-                    diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
-                }
-
-                let body = page_analysis.template.nodes(&props, &Slots::default());
-                let mut named = BTreeMap::new();
-
-                for name in page_analysis.named_slots.keys() {
-                    named.insert(name.clone(), page_analysis.named_slot_nodes(name, &props));
-                }
-
-                let slots = Slots {
-                    default: body,
-                    named,
+                    layout.render(&props, &slots)
+                } else {
+                    page_analysis.template.render(&props, &Slots::default())
                 };
-                layout.render(&props, &slots)
-            } else {
-                page_analysis.template.render(&props, &Slots::default())
-            };
 
-            let output_path = out.join(output_path_for_page(
-                &task.logical_path,
-                self.config.url_style,
-            ));
-
-            if !insert_output_path(&mut output_paths, &output_path) {
-                diagnostics.push(Diagnostic::new(
+                let output_path = out.join(output_path_for_page(
                     &task.logical_path,
-                    1,
-                    1,
-                    format!("output collision at `{}`", output_path.display()),
+                    self.config.url_style,
                 ));
-                continue;
-            }
 
-            render_queue.push((output_path, output));
-            page_components.push((page_island_defs, page_regular_defs));
-        }
+                if !insert_output_path(&mut output_paths, &output_path) {
+                    diagnostics.push(Diagnostic::new(
+                        &task.logical_path,
+                        1,
+                        1,
+                        format!("output collision at `{}`", output_path.display()),
+                    ));
+                    continue;
+                }
+
+                render_queue.push((output_path, output));
+                page_components.push((page_island_defs, page_regular_defs));
+
+                for missing in asset_functions.take_missing() {
+                    diagnostics.push(Diagnostic::new(
+                        &task.logical_path,
+                        1,
+                        1,
+                        format!("missing static asset `{missing}`"),
+                    ));
+                }
+            }
+        });
 
         for (relative, source) in &self.index.static_files {
-            let output_path = out.join(static_output_path(relative));
+            let logical = format!("/{}", posix_path(relative));
+            let Some(hashed_url) = manifest.logical_urls().get(&logical) else {
+                diagnostics.push(Diagnostic::new(
+                    relative,
+                    1,
+                    1,
+                    format!("cannot hash static file `{}`", relative.display()),
+                ));
+                continue;
+            };
+            let output_path = out.join(hashed_url.trim_start_matches('/'));
 
             if !insert_output_path(&mut output_paths, &output_path) {
                 diagnostics.push(Diagnostic::new(
@@ -666,12 +874,9 @@ impl Site {
             }
         }
 
-        let components_root = self.root.join("components");
         let mut page_component_tags: Vec<(BTreeSet<String>, BTreeSet<String>)> =
             Vec::with_capacity(render_queue.len());
-        let mut component_assets_to_copy: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
-        let mut component_js_assets_to_compile: BTreeMap<PathBuf, component_assets::SiblingJs> =
-            BTreeMap::new();
+        let mut component_assets_to_write: BTreeMap<PathBuf, String> = BTreeMap::new();
 
         let mut theme_links = String::new();
         let mut theme_files_to_copy: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
@@ -714,40 +919,102 @@ impl Site {
         for (island_defs, regular_defs) in &page_components {
             let (css_stems, js_stems) =
                 component_assets::regular_asset_stems(island_defs, regular_defs, &components_root);
+            let mut css_urls: BTreeSet<String> = BTreeSet::new();
+            let mut js_urls: BTreeSet<String> = BTreeSet::new();
+
             for (stem, def) in &css_stems {
-                if let Some(src) = component_assets::sibling_assets(def).0 {
-                    let dst = out.join("components").join(format!("{stem}.css"));
-                    if !insert_output_path(&mut output_paths, &dst) {
-                        diagnostics.push(Diagnostic::new(
-                            &def.path,
-                            1,
-                            1,
-                            format!("output collision at `{}`", dst.display()),
-                        ));
-                    } else {
-                        component_assets_to_copy.insert(dst, src);
-                    }
+                let Some(url) = manifest.component_url(&format!("{stem}.css")) else {
+                    diagnostics.push(Diagnostic::new(
+                        &def.path,
+                        1,
+                        1,
+                        format!("cannot hash component CSS `{stem}.css`"),
+                    ));
+                    continue;
+                };
+                css_urls.insert(url.to_string());
+
+                let src = component_assets::sibling_assets(def).0.unwrap();
+                let dst = out.join(url.trim_start_matches('/'));
+                if !insert_output_path(&mut output_paths, &dst) {
+                    diagnostics.push(Diagnostic::new(
+                        &def.path,
+                        1,
+                        1,
+                        format!("output collision at `{}`", dst.display()),
+                    ));
+                    continue;
                 }
+                let content = match std::fs::read_to_string(&src) {
+                    Ok(content) => manifest.rewrite_refs(&content),
+                    Err(err) => {
+                        diagnostics.push(Diagnostic::new(
+                            self.strip_root(&src),
+                            1,
+                            1,
+                            format!("cannot read component CSS: {err}"),
+                        ));
+                        continue;
+                    }
+                };
+                component_assets_to_write.insert(dst, content);
             }
+
             for (stem, def) in &js_stems {
-                if let Some(js_asset) = component_assets::sibling_assets(def).1 {
-                    let dst = out.join("components").join(format!("{stem}.js"));
-                    if !insert_output_path(&mut output_paths, &dst) {
-                        diagnostics.push(Diagnostic::new(
-                            &def.path,
-                            1,
-                            1,
-                            format!("output collision at `{}`", dst.display()),
-                        ));
-                    } else {
-                        component_js_assets_to_compile.insert(dst, js_asset);
-                    }
+                let Some(url) = manifest.component_url(&format!("{stem}.js")) else {
+                    diagnostics.push(Diagnostic::new(
+                        &def.path,
+                        1,
+                        1,
+                        format!("cannot hash component JS `{stem}.js`"),
+                    ));
+                    continue;
+                };
+                js_urls.insert(url.to_string());
+
+                let js_asset = component_assets::sibling_assets(def).1.unwrap();
+                let dst = out.join(url.trim_start_matches('/'));
+                if !insert_output_path(&mut output_paths, &dst) {
+                    diagnostics.push(Diagnostic::new(
+                        &def.path,
+                        1,
+                        1,
+                        format!("output collision at `{}`", dst.display()),
+                    ));
+                    continue;
                 }
+                let js_logical = format!("/components/{stem}.js");
+                let content = if js_asset.is_typescript() {
+                    match manifest.compiled_js(&js_logical) {
+                        Some(content) => content.to_string(),
+                        None => {
+                            diagnostics.push(Diagnostic::new(
+                                self.strip_root(js_asset.path()),
+                                1,
+                                1,
+                                format!("cannot find compiled component JS for `{stem}`"),
+                            ));
+                            continue;
+                        }
+                    }
+                } else {
+                    match std::fs::read_to_string(js_asset.path()) {
+                        Ok(content) => content,
+                        Err(err) => {
+                            diagnostics.push(Diagnostic::new(
+                                self.strip_root(js_asset.path()),
+                                1,
+                                1,
+                                format!("cannot read component JS: {err}"),
+                            ));
+                            continue;
+                        }
+                    }
+                };
+                component_assets_to_write.insert(dst, manifest.rewrite_refs(&content));
             }
-            page_component_tags.push((
-                css_stems.keys().cloned().collect(),
-                js_stems.keys().cloned().collect(),
-            ));
+
+            page_component_tags.push((css_urls, js_urls));
         }
 
         if !diagnostics.is_empty() {
@@ -780,36 +1047,13 @@ impl Site {
                 .map_err(|err| SiteError::Io(format!("cannot copy theme file: {err}")))?;
         }
 
-        for (dst, src) in &component_assets_to_copy {
+        for (dst, content) in &component_assets_to_write {
             if let Some(parent) = dst.parent() {
                 std::fs::create_dir_all(parent)
                     .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
             }
-            std::fs::copy(src, dst)
-                .map_err(|err| SiteError::Io(format!("cannot copy component asset: {err}")))?;
-        }
-
-        for (dst, js_asset) in &component_js_assets_to_compile {
-            if let Some(parent) = dst.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
-            }
-
-            let content = if js_asset.is_typescript() {
-                let source = std::fs::read_to_string(js_asset.path()).map_err(|err| {
-                    SiteError::Io(format!("cannot read component TypeScript: {err}"))
-                })?;
-                crate::ts_compile::compile_typescript_to_javascript(&source, js_asset.path())
-                    .map_err(|err| {
-                        SiteError::Io(format!("cannot compile component TypeScript: {err}"))
-                    })?
-            } else {
-                std::fs::read_to_string(js_asset.path())
-                    .map_err(|err| SiteError::Io(format!("cannot read component JS: {err}")))?
-            };
-
             std::fs::write(dst, content)
-                .map_err(|err| SiteError::Io(format!("cannot write component JS: {err}")))?;
+                .map_err(|err| SiteError::Io(format!("cannot write component asset: {err}")))?;
         }
 
         for ((((path, html), names), salt), (css_tags, js_tags)) in render_queue
@@ -826,12 +1070,7 @@ impl Site {
             let html = if css_tags.is_empty() && js_tags.is_empty() {
                 html
             } else {
-                component_assets::inject_component_assets(
-                    &html,
-                    &css_tags,
-                    &js_tags,
-                    "/components/",
-                )
+                component_assets::inject_component_assets(&html, &css_tags, &js_tags)
             };
 
             let html = if theme_links.is_empty() {
@@ -863,8 +1102,15 @@ impl Site {
                 salt_assets::inject_salt_script(&html, &src)
             };
 
+            let html = manifest.rewrite_refs(&html);
+
             std::fs::write(&path, html)
                 .map_err(|err| SiteError::Io(format!("cannot write page: {err}")))?;
+        }
+
+        if !options.dry_run {
+            generate_sitemap_and_robots(&out, &self.config.site, &tasks, self.config.url_style)?;
+            manifest.write_assets_json(&out)?;
         }
 
         for (path, usage) in salt_bundles.values() {
@@ -1383,7 +1629,7 @@ fn page_url(page_path: &Path, url_style: UrlStyle, site: &Value) -> String {
     }
 }
 
-fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
+pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
     let relative = page_path.strip_prefix("pages").unwrap_or(page_path);
     let relative_str = posix_path(relative).trim_start_matches('/').to_string();
     let file_name = Path::new(&relative_str)
@@ -1444,11 +1690,163 @@ fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> PathBuf {
     }
 }
 
-fn static_output_path(relative: &Path) -> PathBuf {
-    relative
-        .strip_prefix("static")
-        .unwrap_or(relative)
-        .to_path_buf()
+/// Generate `sitemap.xml` and `robots.txt` in the output directory.
+///
+/// If `site.url` is missing, generation is skipped and a warning is printed
+/// to stderr.
+fn generate_sitemap_and_robots(
+    out: &Path,
+    site: &Value,
+    tasks: &[RenderTask],
+    url_style: UrlStyle,
+) -> Result<(), SiteError> {
+    let Some(Value::Str(base_url)) = site.get("url") else {
+        eprintln!("warning: `site.url` is missing; skipping sitemap and robots");
+        return Ok(());
+    };
+
+    let base_url = base_url.trim_end_matches('/');
+    let exclude_patterns = sitemap_exclude_patterns(site);
+
+    let mut urls: BTreeSet<String> = BTreeSet::new();
+    for task in tasks {
+        let relative_url = page_url(&task.logical_path, url_style, site);
+        let match_url = relative_url.trim_end_matches('/');
+        if exclude_patterns
+            .iter()
+            .any(|pattern| matches_glob(match_url, pattern))
+        {
+            continue;
+        }
+        urls.insert(format!("{base_url}{relative_url}"));
+    }
+
+    let mut sitemap = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
+    );
+    for url in &urls {
+        sitemap.push_str("  <url>\n    <loc>");
+        sitemap.push_str(&xml_escape(url));
+        sitemap.push_str("</loc>\n  </url>\n");
+    }
+    sitemap.push_str("</urlset>\n");
+
+    std::fs::write(out.join("sitemap.xml"), sitemap)
+        .map_err(|err| SiteError::Io(format!("cannot write sitemap: {err}")))?;
+
+    let mut robots = String::from("User-agent: *\n");
+    for pattern in &exclude_patterns {
+        if let Some(disallow) = disallow_for_robots(pattern) {
+            robots.push_str(&format!("Disallow: {disallow}\n"));
+        }
+    }
+    robots.push_str(&format!("Sitemap: {base_url}/sitemap.xml\n"));
+
+    std::fs::write(out.join("robots.txt"), robots)
+        .map_err(|err| SiteError::Io(format!("cannot write robots.txt: {err}")))?;
+
+    Ok(())
+}
+
+/// Extract the `site.sitemap.exclude` glob patterns, if any.
+fn sitemap_exclude_patterns(site: &Value) -> Vec<String> {
+    let Some(Value::Map(map)) = site.get("sitemap") else {
+        return Vec::new();
+    };
+    let Some(Value::List(list)) = map.get("exclude") else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|value| match value {
+            Value::Str(pattern) => Some(pattern.to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Simple glob matching supporting `*` (any characters except `/`) and `**`
+/// (any characters including `/`).
+fn matches_glob(path: &str, pattern: &str) -> bool {
+    matches_glob_chars(
+        path.chars().collect::<Vec<_>>().as_slice(),
+        pattern.chars().collect::<Vec<_>>().as_slice(),
+    )
+}
+
+fn matches_glob_chars(path: &[char], pattern: &[char]) -> bool {
+    let mut p = 0usize;
+    let mut s = 0usize;
+    let mut star_idx: Option<usize> = None;
+    let mut match_idx = 0usize;
+
+    while s < path.len() {
+        if p < pattern.len() && (pattern[p] == path[s] || pattern[p] == '?') {
+            p += 1;
+            s += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            if p + 1 < pattern.len() && pattern[p + 1] == '*' {
+                // `**` matches any sequence of characters, including `/`.
+                // Consume the second star and attempt to match the rest.
+                let rest = &pattern[p + 2..];
+                for end in s..=path.len() {
+                    if matches_glob_chars(&path[end..], rest) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            star_idx = Some(p);
+            match_idx = s;
+            p += 1;
+        } else if let Some(star) = star_idx {
+            if path[match_idx] == '/' {
+                // Single `*` cannot cross a path separator.
+                return false;
+            }
+            p = star + 1;
+            match_idx += 1;
+            s = match_idx;
+        } else {
+            return false;
+        }
+    }
+
+    while p < pattern.len() && pattern[p] == '*' {
+        if p + 1 < pattern.len() && pattern[p + 1] == '*' {
+            p += 2;
+        } else {
+            p += 1;
+        }
+    }
+
+    p == pattern.len()
+}
+
+/// Convert an exclude glob into a conservative `robots.txt` disallow line.
+fn disallow_for_robots(pattern: &str) -> Option<String> {
+    let trimmed = pattern.trim_start_matches('/');
+    let prefix = trimmed.split('*').next().unwrap_or(trimmed);
+    let prefix = prefix.trim_end_matches('/');
+    if prefix.is_empty() {
+        None
+    } else {
+        Some(format!("/{prefix}/"))
+    }
+}
+
+/// Escape text for XML character data.
+fn xml_escape(text: &str) -> String {
+    text.chars()
+        .map(|ch| match ch {
+            '<' => "&lt;".to_string(),
+            '>' => "&gt;".to_string(),
+            '&' => "&amp;".to_string(),
+            '"' => "&quot;".to_string(),
+            '\'' => "&apos;".to_string(),
+            _ => ch.to_string(),
+        })
+        .collect()
 }
 
 fn insert_output_path(paths: &mut BTreeSet<PathBuf>, path: &Path) -> bool {
@@ -1578,6 +1976,15 @@ mod tests {
         file.write_all(content.as_bytes()).unwrap();
     }
 
+    fn hashed_asset_url(out: &Path, logical: &str) -> Option<String> {
+        let content = std::fs::read_to_string(out.join("assets.json")).ok()?;
+        let value = insular_core::json::decode(&content).ok()?;
+        match value.get(logical)? {
+            insular_core::Value::Str(s) => Some(s.to_string()),
+            _ => None,
+        }
+    }
+
     #[test]
     fn builds_page_with_sidecar_props() {
         let dir = make_temp();
@@ -1660,7 +2067,7 @@ mod tests {
     }
 
     #[test]
-    fn static_files_are_copied() {
+    fn static_files_are_copied_with_content_hash() {
         let dir = make_temp();
         write_file(&dir, "pages/index.html", "<p>Home</p>");
         write_file(&dir, "static/style.css", "body{}");
@@ -1668,8 +2075,10 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
-        assert!(report.out.join("style.css").exists());
-        let content = std::fs::read_to_string(report.out.join("style.css")).unwrap();
+        let hashed = hashed_asset_url(&report.out, "/static/style.css").unwrap();
+        assert!(report.out.join(hashed.trim_start_matches('/')).exists());
+        let content =
+            std::fs::read_to_string(report.out.join(hashed.trim_start_matches('/'))).unwrap();
         assert_eq!(content, "body{}");
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -1781,11 +2190,11 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
+        let css_url = hashed_asset_url(&report.out, "/components/my-card/my-card.css").unwrap();
+
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
         assert!(output.contains("<link rel=\"stylesheet\" href=\"/themes/acme.css\">"));
-        assert!(
-            output.contains("<link rel=\"stylesheet\" href=\"/components/my-card/my-card.css\">")
-        );
+        assert!(output.contains(&format!("<link rel=\"stylesheet\" href=\"{css_url}\">")));
         assert!(output.contains("<div class=\"my-card\"><p>hi</p></div>"));
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -2205,14 +2614,17 @@ mod tests {
     }
 
     #[test]
-    fn static_page_collision_is_an_error() {
+    fn static_files_and_pages_with_overlapping_logical_paths_both_output() {
         let dir = make_temp();
         write_file(&dir, "pages/about.html", "<p>A</p>");
         write_file(&dir, "static/about/index.html", "B");
 
         let site = Site::load(&dir).unwrap();
-        let err = site.build(&BuildOptions::default()).unwrap_err();
-        assert!(matches!(err, SiteError::Diagnostics(_)));
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("about/index.html").exists());
+        let hashed = hashed_asset_url(&report.out, "/static/about/index.html").unwrap();
+        assert!(report.out.join(hashed.trim_start_matches('/')).exists());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2565,7 +2977,7 @@ mod tests {
     }
 
     #[test]
-    fn regular_component_sibling_assets_are_linked() {
+    fn regular_component_sibling_assets_are_linked_with_hash() {
         let dir = make_temp();
         write_file(&dir, "components/btn.html", "<button>{{ label }}</button>");
         write_file(&dir, "components/btn.css", "button { color: red; }");
@@ -2583,12 +2995,14 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
-        assert!(report.out.join("components/btn.css").exists());
-        assert!(report.out.join("components/btn.js").exists());
+        let css_url = hashed_asset_url(&report.out, "/components/btn.css").unwrap();
+        let js_url = hashed_asset_url(&report.out, "/components/btn.js").unwrap();
+        assert!(report.out.join(css_url.trim_start_matches('/')).exists());
+        assert!(report.out.join(js_url.trim_start_matches('/')).exists());
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
-        let css_count = output.matches("btn.css").count();
-        let js_count = output.matches("btn.js").count();
+        let css_count = output.matches(&css_url).count();
+        let js_count = output.matches(&js_url).count();
         assert_eq!(css_count, 1, "expected one CSS link, got {css_count}");
         assert_eq!(js_count, 1, "expected one JS script, got {js_count}");
 
@@ -2624,7 +3038,7 @@ mod tests {
     }
 
     #[test]
-    fn nested_regular_component_assets_are_linked() {
+    fn nested_regular_component_assets_are_linked_with_hash() {
         let dir = make_temp();
         write_file(&dir, "components/glyph.html", "<i>i</i>");
         write_file(&dir, "components/glyph.css", "i { color: green; }");
@@ -2645,16 +3059,17 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
-        assert!(report.out.join("components/glyph.css").exists());
+        let css_url = hashed_asset_url(&report.out, "/components/glyph.css").unwrap();
+        assert!(report.out.join(css_url.trim_start_matches('/')).exists());
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
-        assert!(output.contains("components/glyph.css"));
+        assert!(output.contains(&css_url));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn regular_component_typescript_sibling_is_compiled_to_js() {
+    fn regular_component_typescript_sibling_is_compiled_to_js_with_hash() {
         let dir = make_temp();
         write_file(&dir, "components/btn.html", "<button>{{ label }}</button>");
         write_file(&dir, "components/btn.css", "button { color: red; }");
@@ -2675,16 +3090,18 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
-        assert!(report.out.join("components/btn.css").exists());
-        assert!(report.out.join("components/btn.js").exists());
+        let css_url = hashed_asset_url(&report.out, "/components/btn.css").unwrap();
+        let js_url = hashed_asset_url(&report.out, "/components/btn.js").unwrap();
+        assert!(report.out.join(css_url.trim_start_matches('/')).exists());
+        assert!(report.out.join(js_url.trim_start_matches('/')).exists());
         assert!(!report.out.join("components/btn.ts").exists());
 
-        let js = std::fs::read_to_string(report.out.join("components/btn.js")).unwrap();
+        let js = std::fs::read_to_string(report.out.join(js_url.trim_start_matches('/'))).unwrap();
         assert!(js.contains("const label = \"hello\""));
         assert!(!js.contains(": string"));
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
-        assert!(output.contains(r#"src="/components/btn.js""#));
+        assert!(output.contains(&format!(r#"src="{js_url}""#)));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2728,7 +3145,7 @@ mod tests {
     }
 
     #[test]
-    fn nested_flat_component_assets_preserve_path() {
+    fn nested_flat_component_assets_preserve_path_with_hash() {
         let dir = make_temp();
         write_file(
             &dir,
@@ -2751,12 +3168,14 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
-        assert!(report.out.join("components/about/team.css").exists());
-        assert!(report.out.join("components/about/team.js").exists());
+        let css_url = hashed_asset_url(&report.out, "/components/about/team.css").unwrap();
+        let js_url = hashed_asset_url(&report.out, "/components/about/team.js").unwrap();
+        assert!(report.out.join(css_url.trim_start_matches('/')).exists());
+        assert!(report.out.join(js_url.trim_start_matches('/')).exists());
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
-        let css_count = output.matches("/components/about/team.css").count();
-        let js_count = output.matches("/components/about/team.js").count();
+        let css_count = output.matches(&css_url).count();
+        let js_count = output.matches(&js_url).count();
         assert_eq!(css_count, 1, "expected one CSS link, got {css_count}");
         assert_eq!(js_count, 1, "expected one JS script, got {js_count}");
 
@@ -2764,7 +3183,7 @@ mod tests {
     }
 
     #[test]
-    fn nested_directory_component_assets_preserve_path() {
+    fn nested_directory_component_assets_preserve_path_with_hash() {
         let dir = make_temp();
         write_file(
             &dir,
@@ -2795,26 +3214,15 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
-        assert!(
-            report
-                .out
-                .join("components/feedback/alert/alert.css")
-                .exists()
-        );
-        assert!(
-            report
-                .out
-                .join("components/feedback/alert/alert.js")
-                .exists()
-        );
+        let css_url =
+            hashed_asset_url(&report.out, "/components/feedback/alert/alert.css").unwrap();
+        let js_url = hashed_asset_url(&report.out, "/components/feedback/alert/alert.js").unwrap();
+        assert!(report.out.join(css_url.trim_start_matches('/')).exists());
+        assert!(report.out.join(js_url.trim_start_matches('/')).exists());
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
-        let css_count = output
-            .matches("/components/feedback/alert/alert.css")
-            .count();
-        let js_count = output
-            .matches("/components/feedback/alert/alert.js")
-            .count();
+        let css_count = output.matches(&css_url).count();
+        let js_count = output.matches(&js_url).count();
         assert_eq!(css_count, 1, "expected one CSS link, got {css_count}");
         assert_eq!(js_count, 1, "expected one JS script, got {js_count}");
 
@@ -2849,12 +3257,14 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
-        assert!(report.out.join("components/about/team.css").exists());
-        assert!(report.out.join("components/home/team.css").exists());
+        let about_css = hashed_asset_url(&report.out, "/components/about/team.css").unwrap();
+        let home_css = hashed_asset_url(&report.out, "/components/home/team.css").unwrap();
+        assert!(report.out.join(about_css.trim_start_matches('/')).exists());
+        assert!(report.out.join(home_css.trim_start_matches('/')).exists());
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
-        assert!(output.contains("/components/about/team.css"));
-        assert!(output.contains("/components/home/team.css"));
+        assert!(output.contains(&about_css));
+        assert!(output.contains(&home_css));
         assert!(!output.contains("/components/team.css"));
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -2892,15 +3302,12 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let report = site.build(&BuildOptions::default()).unwrap();
 
-        assert!(
-            report
-                .out
-                .join("components/shadcn/button/button.css")
-                .exists()
-        );
+        let css_url =
+            hashed_asset_url(&report.out, "/components/shadcn/button/button.css").unwrap();
+        assert!(report.out.join(css_url.trim_start_matches('/')).exists());
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
-        assert!(output.contains("/components/shadcn/button/button.css"));
+        assert!(output.contains(&css_url));
         assert!(output.contains("<button>Click</button>"));
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -3115,6 +3522,233 @@ mod tests {
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
         assert_eq!(output, "<p>data</p><p>collection</p>");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sitemap_and_robots_are_generated_from_site_url() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "insular.json",
+            r#"{"site": {"url": "https://example.com"}}"#,
+        );
+        write_file(&dir, "pages/about.html", "<p>About</p>");
+        write_file(&dir, "pages/blog/hello.html", "<p>Hello</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let sitemap = std::fs::read_to_string(report.out.join("sitemap.xml")).unwrap();
+        assert!(sitemap.contains("https://example.com/about/"));
+        assert!(sitemap.contains("https://example.com/blog/hello/"));
+        assert!(sitemap.starts_with("<?xml"));
+
+        let robots = std::fs::read_to_string(report.out.join("robots.txt")).unwrap();
+        assert!(robots.contains("Sitemap: https://example.com/sitemap.xml"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sitemap_excludes_patterns_and_adds_disallow_to_robots() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "insular.json",
+            r#"{"site": {"url": "https://example.com", "sitemap": {"exclude": ["/drafts/*"]}}}"#,
+        );
+        write_file(&dir, "pages/about.html", "<p>About</p>");
+        write_file(&dir, "pages/drafts/secret.html", "<p>Secret</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let sitemap = std::fs::read_to_string(report.out.join("sitemap.xml")).unwrap();
+        assert!(sitemap.contains("https://example.com/about/"));
+        assert!(!sitemap.contains("https://example.com/drafts/secret/"));
+
+        let robots = std::fs::read_to_string(report.out.join("robots.txt")).unwrap();
+        assert!(robots.contains("Disallow: /drafts/"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_site_url_skips_sitemap_and_robots() {
+        let dir = make_temp();
+        write_file(&dir, "pages/about.html", "<p>About</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(!report.out.join("sitemap.xml").exists());
+        assert!(!report.out.join("robots.txt").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_builds_produce_identical_sitemaps() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "insular.json",
+            r#"{"site": {"url": "https://example.com"}}"#,
+        );
+        write_file(&dir, "pages/about.html", "<p>About</p>");
+        write_file(&dir, "pages/blog/hello.html", "<p>Hello</p>");
+
+        let site = Site::load(&dir).unwrap();
+        site.build(&BuildOptions::default()).unwrap();
+        let first = std::fs::read_to_string(dir.join("dist/sitemap.xml")).unwrap();
+
+        site.build(&BuildOptions::default()).unwrap();
+        let second = std::fs::read_to_string(dir.join("dist/sitemap.xml")).unwrap();
+
+        assert_eq!(first, second);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn static_helper_rewrites_to_hashed_url() {
+        let dir = make_temp();
+        write_file(&dir, "static/logo.png", "PNG");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<img src=\"{{ static('logo.png') }}\">",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let hashed = hashed_asset_url(&report.out, "/static/logo.png").unwrap();
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains(&format!(r#"src="{hashed}""#)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn components_helper_rewrites_to_hashed_url() {
+        let dir = make_temp();
+        write_file(&dir, "components/btn.html", "<button>OK</button>");
+        write_file(&dir, "components/btn.css", "button { color: red; }");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/btn.html\">\n\
+             <link rel=\"stylesheet\" href=\"{{ components('btn.css') }}\">\n\
+             <btn></btn>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let hashed = hashed_asset_url(&report.out, "/components/btn.css").unwrap();
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains(&format!(r#"href="{hashed}""#)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn root_helper_resolves_page_url() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<a href=\"{{ root('about') }}\">About</a>",
+        );
+        write_file(&dir, "pages/about.html", "<p>About</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains(r#"href="/about/""#));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn assets_json_maps_logical_to_hashed_urls() {
+        let dir = make_temp();
+        write_file(&dir, "static/app.css", "body{}");
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("assets.json").exists());
+        let content = std::fs::read_to_string(report.out.join("assets.json")).unwrap();
+        assert!(content.contains("\"/static/app.css\""));
+        assert!(content.contains("\"/static/app."));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_static_asset_is_reported_by_check() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<img src=\"{{ static('missing.png') }}\">",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let diagnostics = site.check();
+        let messages: Vec<String> = diagnostics.into_iter().map(|d| d.message).collect();
+        assert!(
+            messages
+                .iter()
+                .any(|m| m.contains("missing asset `static('missing.png')`"))
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_component_asset_is_reported_by_check() {
+        let dir = make_temp();
+        write_file(&dir, "components/btn.html", "<button>OK</button>");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/btn.html\">\n\
+             <link rel=\"stylesheet\" href=\"{{ components('btn.css') }}\">",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let diagnostics = site.check();
+        let messages: Vec<String> = diagnostics.into_iter().map(|d| d.message).collect();
+        assert!(
+            messages
+                .iter()
+                .any(|m| m.contains("missing asset `components('btn.css')`"))
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn content_hashes_are_byte_reproducible() {
+        let dir = make_temp();
+        write_file(&dir, "static/app.css", "body{}");
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        site.build(&BuildOptions::default()).unwrap();
+        let first = std::fs::read_to_string(dir.join("dist/assets.json")).unwrap();
+
+        site.build(&BuildOptions::default()).unwrap();
+        let second = std::fs::read_to_string(dir.join("dist/assets.json")).unwrap();
+
+        assert_eq!(first, second);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

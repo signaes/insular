@@ -578,6 +578,14 @@ fn expr_to_js(expr: &Expr, scope: &Scope) -> String {
             expr_to_js(left, scope),
             expr_to_js(right, scope)
         ),
+        Expr::Call { name, args } => {
+            let args_js = args
+                .iter()
+                .map(|arg| expr_to_js(arg, scope))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("call_{name}({args_js})")
+        }
     }
 }
 

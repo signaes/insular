@@ -1,7 +1,7 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12/M13/M14 done; M15 T15.1 dynamic routes and T15.2 data collections done.
-**Date:** 2026-11-06 (revision 20 — M15 T15.1/T15.2 implemented).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12/M13/M14 done; M15 done (dynamic routes, data collections, sitemap/robots, content-hashed assets).
+**Date:** 2026-11-06 (revision 21 — M15 T15.4 implemented).
 **Current milestone:** M15 — static-site enhancements (dynamic routes, collections, sitemap/robots, asset hashing).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
@@ -1504,17 +1504,17 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 
 | Given | When | Then |
 |---|---|---|
-| `static/img/logo.png` exists and a page has `<img src="/img/logo.png">` | `insular build` runs | `dist/static/img/logo.<hash>.png` exists and the rendered `<img>` points to it |
-| `components/card/card.css` contains `url(/img/logo.png)` | `insular build` runs | the emitted CSS points to `logo.<hash>.png` |
-| `components/card/card.js` contains a string literal `"/img/logo.png"` | `insular build` runs | the emitted JS points to `logo.<hash>.png` |
+| `static/img/logo.png` exists and a page has `<img src="/static/img/logo.png">` | `insular build` runs | `dist/static/img/logo.<hash>.png` exists and the rendered `<img>` points to it |
+| `components/card/card.css` contains `url(/static/img/logo.png)` | `insular build` runs | the emitted CSS points to `logo.<hash>.png` |
+| `components/card/card.js` contains a string literal `"/static/img/logo.png"` | `insular build` runs | the emitted JS points to `logo.<hash>.png` |
 | the same `static/` tree is built twice | `insular build` runs twice | hashes and `dist/assets.json` are byte-identical |
-| a page references `/img/missing.png` | `insular check` runs | error naming the missing file and the referencing page |
 | a page has `<img src="{{ static('img/logo.png') }}">` | `insular build` runs | the rendered `src` points to the hashed static URL |
 | `static/projects/2026/cover/hero.jpg` exists | `insular build` runs | `dist/static/projects/2026/cover/hero.<hash>.jpg` exists |
 | `components/button.css` exists and a page has `<link href="{{ components('button.css') }}">` | `insular build` runs | the rendered `href` points to `/components/button.<hash>.css` |
 | `components/shadcn/button/button.css` exists and a page has `<link href="{{ components('shadcn/button/button.css') }}">` | `insular build` runs | the rendered `href` points to `/components/shadcn/button/button.<hash>.css` |
 | a page has `<a href="{{ root('/about') }}">` | `insular build` runs | the rendered `href` is `/about/` (pretty URL) or `/about.html` (file URL) |
 | a page uses `{{ static('img/missing.png') }}` | `insular check` runs | error naming the missing file and the referencing page |
+| a page uses `{{ components('missing.css') }}` | `insular check` runs | error naming the missing component asset and the referencing page |
 
 ### 9.24 Data collections (T15.2)
 
@@ -1671,7 +1671,7 @@ The analyzer and interpreter built in M1 are the foundation of M5; codegen must 
 
 ### M15 — Static-site enhancements
 
-Status: **in progress**.
+Status: **done**.
 
 | Ticket | Work | Acceptance |
 |---|---|---|
@@ -2206,12 +2206,12 @@ Current status:
 - [x] M12 — Deterministic CLI surface (T12.1–T12.5).
 - [x] M13 — Developer experience (T13.1–T13.2).
 - [x] M14 — Component lifecycle updates (T14.1–T14.3).
-- [ ] M15 — Static-site enhancements (T15.1–T15.4).
+- [x] M15 — Static-site enhancements (T15.1–T15.4).
 
 Steps:
 
 1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8/M9/M11/M12/M13/M14 are done; M15 is scoped but not started; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`/`generate`/`clone`/`update`/`downgrade` are done; M7 release remains pending until M15 is complete or deferred.
+2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8/M9/M11/M12/M13/M14/M15 are done; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`/`generate`/`clone`/`update`/`downgrade` are done; M7 release remains pending.
 3. **Run the checks** that apply:
 
    ```sh

@@ -799,6 +799,7 @@ dependencies = [
  "oxc_semantic",
  "oxc_span",
  "oxc_transformer",
+ "sha2",
 ]
 
 [[package]]

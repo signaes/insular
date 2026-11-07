@@ -68,4 +68,7 @@ pub enum Token {
 
     /// `]`
     RBracket,
+
+    /// `,`
+    Comma,
 }

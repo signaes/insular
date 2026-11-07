@@ -10,7 +10,7 @@ pub mod parser;
 pub mod token;
 
 pub use crate::expr::ast::{Expr, PathSegment};
-pub use crate::expr::eval::eval;
+pub use crate::expr::eval::{ExprFunctions, eval, with_functions};
 pub use crate::expr::lexer::{LexError, lex};
 pub use crate::expr::parser::{ParseError, parse};
 
