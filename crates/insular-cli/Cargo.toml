@@ -23,6 +23,7 @@ server = ["dep:axum", "dep:tokio", "dep:notify", "dep:tokio-stream", "dep:future
 insular = { workspace = true }
 insular-core = { workspace = true }
 clap = { workspace = true }
+clap_complete = { workspace = true }
 sha2 = { workspace = true }
 ureq = { workspace = true }
 serde = { workspace = true }

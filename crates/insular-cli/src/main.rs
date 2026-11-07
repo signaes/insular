@@ -11,11 +11,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use clap_complete::Shell;
 
 mod add;
 mod build_cmd;
 mod check;
 mod clone;
+mod completions;
 #[cfg(feature = "server")]
 mod dev;
 mod diagnostic;
@@ -136,6 +138,12 @@ enum Command {
         /// Open the gallery in a browser.
         #[arg(long)]
         open: bool,
+    },
+
+    /// Generate a shell completion script.
+    Completions {
+        /// Shell to generate completions for.
+        shell: Shell,
     },
 }
 
@@ -460,5 +468,6 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::Completions { shell } => completions::run(shell, output),
     }
 }

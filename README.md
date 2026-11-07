@@ -45,6 +45,9 @@ page will reload automatically.
   lock file, and snapshots.
 - `insular health [dir]` — run health checks: config, components, snapshots,
   lock file, and build readiness.
+- `insular completions <shell>` — print a shell completion script for `bash`,
+  `zsh`, `fish`, `powershell`, or `elvish`. Redirect the output to the
+  appropriate completion directory for your shell.
 - `insular component <subcommand>` — component lifecycle commands:
   - `insular component generate <name> [--dir <dir>] [--flat] [--no-js]
     [--no-css] [--island] [--ts] [--dry-run]` — scaffold a new component. Use
@@ -68,6 +71,16 @@ page will reload automatically.
 Most commands accept a global `--json` flag for machine-readable output, and
 commands that mutate files accept `--dry-run` so agents and scripts can preview
 changes before applying them.
+
+### Shell completions
+
+Generate and install completions for your shell:
+
+```sh
+insular completions bash > /usr/local/etc/bash_completion.d/insular
+insular completions zsh > /usr/share/zsh/site-functions/_insular
+insular completions fish > ~/.config/fish/completions/insular.fish
+```
 
 ## Site structure
 

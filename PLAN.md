@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; **M20 done**.
-**Date:** 2026-11-07 (revision 31 — M20 completed: bridge-links, view-transitions, bridge-stream, images, diagnostic snippets).
-**Current milestone:** M20 — Bridge, transitions, images, and diagnostic snippets.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; **M21 in progress** (shell completions done, LSP pending).
+**Date:** 2026-11-07 (revision 32 — M21 started: shell completions implemented, LSP scaffold pending).
+**Current milestone:** M21 — Shell completions and Language Server.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1949,6 +1949,60 @@ M20 adds four client-side features and one CLI quality-of-life feature. `bridge-
 | T20.3 | `bridge-stream` SSE client | `EventSource` connection dispatches `insular:render` events to target selectors | Done |
 | T20.4 | `images` build pipeline | `assets/images/` files produce hashed variants in `dist/static/images/` and `asset()` resolves them | Done |
 | T20.5 | CLI diagnostic snippets | Every error shows the source lines and a caret at the reported column | Done |
+
+---
+
+### M21 — Shell completions and Language Server
+
+Status: **in progress**.
+
+M21 adds two editor/CLI quality-of-life features. Shell completions let users generate completion scripts for common shells from the existing `clap` command tree. The Language Server provides IDE support for insular templates using the same analyzer that powers the build.
+
+#### Scope ON for M21
+
+| Area | Included |
+|---|---|
+| Shell completions | `insular completions <shell>` prints a completion script for bash, zsh, fish, PowerShell, and elvish |
+| LSP diagnostics | Publish analyzer diagnostics for open `.html` files |
+| LSP go-to-definition | Jump from a component tag to its `.html` file |
+| LSP prop autocomplete | Suggest prop names inside a component tag |
+| LSP hover | Show prop and directive documentation |
+
+#### Scope OFF for M21
+
+| Area | Excluded |
+|---|---|
+| LSP rename | Rename component tags across the project; deferred to a later milestone |
+| LSP formatting | Rely on editor HTML formatters for now |
+| LSP code actions | No quick fixes or refactorings in v1 |
+| Global bridge-links intercept | Already deferred from M20 |
+
+#### API / authoring additions
+
+```sh
+# Generate and install shell completions
+insular completions bash > /usr/local/etc/bash_completion.d/insular
+insular completions zsh > /usr/share/zsh/site-functions/_insular
+insular completions fish > ~/.config/fish/completions/insular.fish
+```
+
+```sh
+# Start the language server (stdio is the default transport)
+insular-lsp
+# or
+insular lsp
+```
+
+#### Tickets
+
+| Ticket | Work | Acceptance | Status |
+|---|---|---|---|
+| T21.1 | Shell completions command | `insular completions <shell>` prints a working completion script | Done |
+| T21.2 | LSP crate scaffold | `insular-lsp` starts and responds to `initialize` over stdio | Pending |
+| T21.3 | LSP diagnostics | Open a page with an error; editor shows it within 1 s | Pending |
+| T21.4 | Component go-to-definition | Ctrl+click a component tag jumps to its `.html` file | Pending |
+| T21.5 | Prop autocomplete | Inside `<my-comp \|`, get prop names from component analysis | Pending |
+| T21.6 | Hover for props/directives | Hover over `:bridge` or a prop shows docs | Pending |
 
 ---
 
