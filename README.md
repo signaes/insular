@@ -561,9 +561,18 @@ let html = engine.render_page("about", &props, None)?;
   - `None` uses the default layout from `insular.json`.
   - `Some(Some("name"))` forces a specific layout.
   - `Some(None)` disables the layout.
+- `render_content(name, props, layout)` renders a markdown page from
+  `content/`. Frontmatter and the optional `content/<name>.json` sidecar are
+  merged into props. The rendered body fills the layout's default slot; the
+  raw HTML and markdown are also available as `page.content` and
+  `page.markdown`.
 - `render_file(path, props)` renders an arbitrary template file.
 - `component_assets(tag)` returns the co-located CSS and JS paths for a
   component, with helpers to build `<link>` and `<script type="module">` tags.
+
+`render_page` and `render_content` both inject `site`, `data/*`, and
+`collections` into the props bag, so the same templates work in a backend as
+in a static site.
 
 See `examples/backend-axum` for a complete Axum server that serves pages and
 links component assets.

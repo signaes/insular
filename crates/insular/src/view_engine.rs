@@ -14,7 +14,7 @@ use insular_core::{Diagnostic, Props, Template, TemplateError, Value};
 
 use crate::site::components::ComponentEntry;
 use crate::site::config::{ConfigError, SiteConfig};
-use crate::site::index::PageEntry;
+use crate::site::index::{ContentEntry, PageEntry};
 
 /// Errors that can occur while loading or rendering through `ViewEngine`.
 #[derive(Debug, Clone, PartialEq)]
@@ -95,14 +95,17 @@ pub struct ViewEngine {
     components: BTreeMap<String, ComponentEntry>,
     pages: BTreeMap<PathBuf, PageEntry>,
     layouts: BTreeMap<String, PathBuf>,
+    data: BTreeMap<String, String>,
+    collections: BTreeMap<String, Vec<Value>>,
+    content: BTreeMap<PathBuf, ContentEntry>,
 }
 
 impl ViewEngine {
     /// Load a view engine from a root directory.
     ///
-    /// Discovers `components/`, `pages/`, and `layouts/` if they exist. Reads
-    /// `insular.json` for aliases, default layout, and other settings when
-    /// present; missing config uses defaults.
+    /// Discovers `components/`, `pages/`, `layouts/`, `collections/`, and
+    /// `content/` if they exist. Reads `insular.json` for aliases, default
+    /// layout, and other settings when present; missing config uses defaults.
     pub fn load(root: &Path) -> Result<Self, ViewEngineError> {
         let config = crate::site::config::load(root)?;
         let index = crate::site::index::index(root)?;
@@ -111,6 +114,7 @@ impl ViewEngine {
                 .into_iter()
                 .map(|entry| (entry.name.clone(), entry))
                 .collect();
+        let collections = parse_collections(root, &index, config.url_style, &config.site)?;
 
         Ok(Self {
             root: root.to_path_buf(),
@@ -118,6 +122,9 @@ impl ViewEngine {
             components,
             pages: index.pages,
             layouts: index.layouts,
+            data: index.data,
+            collections,
+            content: index.content,
         })
     }
 
@@ -284,6 +291,203 @@ impl ViewEngine {
         }
     }
 
+    /// Render a markdown content page by logical name to an HTML string.
+    ///
+    /// `name` is the content stem relative to `content/`, e.g. `"blog/hello"`
+    /// maps to `content/blog/hello.md`. Frontmatter and the optional
+    /// `content/<name>.json` sidecar are merged into props. The rendered body
+    /// is available as `page.content` (HTML) and `page.markdown` (raw).
+    pub fn render_content(
+        &self,
+        name: &str,
+        props: &Props,
+        layout: Option<Option<&str>>,
+    ) -> Result<String, ViewEngineError> {
+        let nodes = self.render_content_nodes(name, props, layout)?;
+        Ok(crate::render_nodes(&nodes))
+    }
+
+    /// Render a markdown content page by logical name to a list of `mrk::Node`.
+    pub fn render_content_nodes(
+        &self,
+        name: &str,
+        props: &Props,
+        layout: Option<Option<&str>>,
+    ) -> Result<Vec<mrk::Node>, ViewEngineError> {
+        let content_relative = PathBuf::from(format!("content/{name}.md"));
+        let content_path = self.root.join(&content_relative);
+        if !content_path.is_file() {
+            return Err(ViewEngineError::NotFound {
+                kind: "content",
+                name: name.to_string(),
+            });
+        }
+
+        let source = std::fs::read_to_string(&content_path).map_err(|err| {
+            ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                &content_relative,
+                1,
+                1,
+                format!("cannot read content page: {err}"),
+            )])
+        })?;
+
+        let parsed = crate::site::markdown::parse(&source, &content_relative).map_err(|err| {
+            ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                &content_relative,
+                err.line,
+                err.column,
+                err.message,
+            )])
+        })?;
+
+        let (content_props, layout_from_sidecar) =
+            self.content_props(&content_relative, &parsed, props)?;
+
+        let layout_name: Option<String> = match layout {
+            Some(Some(name)) => Some(String::from(name)),
+            Some(None) => None,
+            None => match layout_from_sidecar {
+                Some(Some(name)) => Some(name),
+                Some(None) => None,
+                None => self.config.layout.clone(),
+            },
+        };
+
+        let ctx = insular_core::template::render::Context::default();
+
+        let body_nodes = mrk_html::parse_fragment(&parsed.body_html)
+            .map_err(|err| {
+                ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                    &content_relative,
+                    1,
+                    1,
+                    format!("markdown HTML error: {err}"),
+                )])
+            })?
+            .iter()
+            .map(mrk_html::to_mrk)
+            .collect::<Vec<_>>();
+
+        if let Some(name) = layout_name {
+            let layout_path = self.root.join("layouts").join(format!("{name}.html"));
+            let layout = match Template::parse_file_with_aliases(&layout_path, &self.config.aliases)
+            {
+                Ok(layout) => layout,
+                Err(err) => {
+                    let mut diagnostics = vec![Diagnostic::new(
+                        &content_relative,
+                        1,
+                        1,
+                        format!("missing layout `{name}` at `{}`", layout_path.display()),
+                    )];
+                    diagnostics.extend(err.diagnostics);
+                    return Err(ViewEngineError::Diagnostics(diagnostics));
+                }
+            };
+
+            let slots = insular_core::Slots {
+                default: body_nodes,
+                named: BTreeMap::new(),
+            };
+            Ok(layout.nodes_with_context(&content_props, &slots, &ctx))
+        } else {
+            Ok(body_nodes)
+        }
+    }
+
+    fn content_props(
+        &self,
+        content_path: &Path,
+        parsed: &crate::site::markdown::ParsedMarkdown,
+        caller_props: &Props,
+    ) -> Result<(Props, Option<Option<String>>), ViewEngineError> {
+        for name in &["site", "page", "collections"] {
+            if caller_props.contains_key(*name) {
+                return Err(ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                    content_path,
+                    1,
+                    1,
+                    format!("reserved prop name `{name}` cannot be supplied by caller"),
+                )]));
+            }
+        }
+
+        let url = crate::site::build::url_for_page(content_path, self.config.url_style);
+        let mut page_map = BTreeMap::new();
+        page_map.insert(
+            "path".to_string(),
+            Value::from(crate::site::build::posix_path(content_path)),
+        );
+        page_map.insert("url".to_string(), Value::from(url));
+        page_map.insert("content".to_string(), Value::from(parsed.body_html.clone()));
+        page_map.insert(
+            "markdown".to_string(),
+            Value::from(parsed.body_markdown.clone()),
+        );
+        let page = Value::Map(page_map);
+
+        let mut merged_frontmatter = parsed.frontmatter.clone();
+        let sidecar_source = self
+            .content
+            .get(content_path)
+            .and_then(|e| e.sidecar.as_deref());
+        if let Some(source) = sidecar_source {
+            let sidecar = insular_core::json::decode(source).map_err(|err| {
+                ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                    content_path,
+                    1,
+                    1,
+                    format!("content sidecar JSON error: {err}"),
+                )])
+            })?;
+            let Value::Map(map) = sidecar else {
+                return Err(ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                    content_path,
+                    1,
+                    1,
+                    "content sidecar must be a JSON object",
+                )]));
+            };
+            for (key, value) in map {
+                merged_frontmatter.insert(key, value);
+            }
+        }
+
+        let layout = merged_frontmatter
+            .remove("layout")
+            .map(|value| match value {
+                Value::Null => None,
+                Value::Str(name) => Some(name.into_owned()),
+                _ => None,
+            });
+
+        let sidecar_source = if merged_frontmatter.is_empty() {
+            None
+        } else {
+            Some(insular_core::json::encode(&Value::Map(merged_frontmatter)))
+        };
+
+        let mut props = crate::site::props::merge(
+            &self.config.site,
+            &self.data,
+            &self.collections,
+            sidecar_source.as_deref(),
+            page.clone(),
+            content_path,
+        )
+        .map_err(|err| {
+            ViewEngineError::Diagnostics(vec![Diagnostic::new(content_path, 1, 1, err.to_string())])
+        })?;
+
+        for (key, value) in caller_props {
+            props.insert(key.clone(), value.clone());
+        }
+
+        props.insert("page".to_string(), page);
+        Ok((props, layout))
+    }
+
     fn page_props(&self, page_path: &Path, caller_props: &Props) -> Result<Props, ViewEngineError> {
         for name in &["site", "page", "collections"] {
             if caller_props.contains_key(*name) {
@@ -305,11 +509,25 @@ impl ViewEngine {
         page_map.insert("url".to_string(), Value::from(url));
         let page = Value::Map(page_map);
 
-        let mut props = BTreeMap::new();
-        props.insert("site".to_string(), self.config.site.clone());
+        let sidecar_source = self.pages.get(page_path).and_then(|e| e.sidecar.as_deref());
+
+        let mut props = crate::site::props::merge(
+            &self.config.site,
+            &self.data,
+            &self.collections,
+            sidecar_source,
+            page.clone(),
+            page_path,
+        )
+        .map_err(|err| {
+            ViewEngineError::Diagnostics(vec![Diagnostic::new(page_path, 1, 1, err.to_string())])
+        })?;
+
         for (key, value) in caller_props {
             props.insert(key.clone(), value.clone());
         }
+
+        // Re-insert page so injected metadata wins over caller props.
         props.insert("page".to_string(), page);
         Ok(props)
     }
@@ -354,6 +572,113 @@ impl ViewEngine {
             js: entry.js_path.clone(),
         })
     }
+
+    /// The data files exposed as props on every page and content render.
+    pub fn data(&self) -> &BTreeMap<String, String> {
+        &self.data
+    }
+
+    /// The parsed collections available to every page and content render.
+    pub fn collections(&self) -> &BTreeMap<String, Vec<Value>> {
+        &self.collections
+    }
+
+    /// The indexed markdown content pages.
+    pub fn content(&self) -> &BTreeMap<PathBuf, ContentEntry> {
+        &self.content
+    }
+}
+
+fn parse_collections(
+    _root: &Path,
+    index: &crate::site::index::SiteIndex,
+    url_style: crate::site::config::UrlStyle,
+    _site: &Value,
+) -> Result<BTreeMap<String, Vec<Value>>, ViewEngineError> {
+    let mut collections: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+
+    for (name, records) in &index.collections {
+        let mut parsed = Vec::with_capacity(records.len());
+        for (path, source) in records {
+            let value = insular_core::json::decode(source).map_err(|err| {
+                ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                    path,
+                    1,
+                    1,
+                    format!("collection record JSON error: {err}"),
+                )])
+            })?;
+
+            if !matches!(value, Value::Map(_)) {
+                return Err(ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                    path,
+                    1,
+                    1,
+                    "collection record must be a JSON object",
+                )]));
+            }
+
+            parsed.push(value);
+        }
+        collections.insert(name.clone(), parsed);
+    }
+
+    for (relative, entry) in &index.content {
+        let Some(collection_name) = relative
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+        else {
+            continue;
+        };
+
+        let md_source = std::fs::read_to_string(&entry.md_path).map_err(|err| {
+            ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                relative,
+                1,
+                1,
+                format!("cannot read markdown content page: {err}"),
+            )])
+        })?;
+
+        let parsed = crate::site::markdown::parse(&md_source, relative).map_err(|err| {
+            ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                relative,
+                err.line,
+                err.column,
+                err.message,
+            )])
+        })?;
+
+        let mut record = parsed.frontmatter;
+        record.insert(
+            "url".to_string(),
+            Value::from(crate::site::build::url_for_page(relative, url_style)),
+        );
+        record.insert(
+            "path".to_string(),
+            Value::from(crate::site::build::posix_path(relative)),
+        );
+        record.insert("content".to_string(), Value::from(parsed.body_html));
+
+        collections
+            .entry(collection_name.to_string())
+            .or_default()
+            .push(Value::Map(record));
+    }
+
+    for records in collections.values_mut() {
+        records.sort_by(|a, b| match (a, b) {
+            (Value::Map(a_map), Value::Map(b_map)) => {
+                let a_path = a_map.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                let b_path = b_map.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                a_path.cmp(b_path)
+            }
+            _ => std::cmp::Ordering::Equal,
+        });
+    }
+
+    Ok(collections)
 }
 
 /// Paths to a component's co-located CSS and JS siblings.
@@ -629,5 +954,189 @@ mod tests {
             .unwrap_err();
 
         assert!(matches!(err, ViewEngineError::Diagnostics(_)));
+    }
+
+    #[test]
+    fn data_available_in_render_page() {
+        let root = temp_root();
+        write(root.join("pages/index.html"), "<p>{{ nav.from }}</p>");
+        write(root.join("data/nav.json"), r#"{"from":"data"}"#);
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let html = engine.render_page("index", &BTreeMap::new(), None).unwrap();
+
+        assert_eq!(html, "<p>data</p>");
+    }
+
+    #[test]
+    fn collections_available_in_render_page() {
+        let root = temp_root();
+        write(
+            root.join("pages/index.html"),
+            "<p>{{ collections.blog[0].title }}</p>",
+        );
+        write(root.join("collections/blog/a.json"), r#"{"title":"A"}"#);
+        write(root.join("collections/blog/b.json"), r#"{"title":"B"}"#);
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let html = engine.render_page("index", &BTreeMap::new(), None).unwrap();
+
+        assert_eq!(html, "<p>A</p>");
+    }
+
+    #[test]
+    fn content_directory_becomes_collection() {
+        let root = temp_root();
+        write(
+            root.join("pages/index.html"),
+            "<p>{{ collections.blog[0].title }}</p>",
+        );
+        write(
+            root.join("content/blog/hello.md"),
+            "---\ntitle: Hello\n---\n\nBody.\n",
+        );
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let html = engine.render_page("index", &BTreeMap::new(), None).unwrap();
+
+        assert_eq!(html, "<p>Hello</p>");
+    }
+
+    #[test]
+    fn render_content_renders_markdown_through_layout() {
+        let root = temp_root();
+        write(root.join("layouts/base.html"), "<main><slot></slot></main>");
+        write(
+            root.join("content/about.md"),
+            "---\ntitle: About\n---\n\n# About\n\nHello.\n",
+        );
+        write(root.join("insular.json"), r#"{"layout":"base"}"#);
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let html = engine
+            .render_content("about", &BTreeMap::new(), None)
+            .unwrap();
+
+        assert_eq!(html, "<main><h1>About</h1>\n<p>Hello.</p>\n</main>");
+    }
+
+    #[test]
+    fn render_content_injects_page_props() {
+        let root = temp_root();
+        write(
+            root.join("layouts/base.html"),
+            "<h1>{{ title }}</h1><div :html=\"page.content\"></div><pre :html=\"page.markdown\"></pre>",
+        );
+        write(
+            root.join("content/hello.md"),
+            "---\ntitle: Hello\n---\n\nBody.\n",
+        );
+        write(root.join("insular.json"), r#"{"layout":"base"}"#);
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let html = engine
+            .render_content("hello", &BTreeMap::new(), None)
+            .unwrap();
+
+        assert!(html.contains("<h1>Hello</h1>"));
+        assert!(html.contains("<div><p>Body.</p>\n</div>"));
+        assert!(html.contains("<pre>"));
+        assert!(html.contains("Body."));
+        assert!(html.contains("</pre>"));
+    }
+
+    #[test]
+    fn render_content_uses_sidecar_props() {
+        let root = temp_root();
+        write(
+            root.join("layouts/base.html"),
+            "<span>{{ author }}</span><main><slot></slot></main>",
+        );
+        write(root.join("content/post.md"), "# Post\n");
+        write(root.join("content/post.json"), r#"{"author":"Ada"}"#);
+        write(root.join("insular.json"), r#"{"layout":"base"}"#);
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let html = engine
+            .render_content("post", &BTreeMap::new(), None)
+            .unwrap();
+
+        assert!(html.contains("<span>Ada</span>"));
+        assert!(html.contains("<main><h1>Post</h1>\n</main>"));
+    }
+
+    #[test]
+    fn render_content_layout_override() {
+        let root = temp_root();
+        write(root.join("layouts/base.html"), "<main><slot></slot></main>");
+        write(
+            root.join("layouts/other.html"),
+            "<article><slot></slot></article>",
+        );
+        write(root.join("content/about.md"), "# About\n");
+        write(root.join("insular.json"), r#"{"layout":"base"}"#);
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let html = engine
+            .render_content("about", &BTreeMap::new(), Some(Some("other")))
+            .unwrap();
+
+        assert_eq!(html, "<article><h1>About</h1>\n</article>");
+    }
+
+    #[test]
+    fn render_content_layout_opt_out() {
+        let root = temp_root();
+        write(root.join("layouts/base.html"), "<main><slot></slot></main>");
+        write(root.join("content/about.md"), "# About\n");
+        write(root.join("insular.json"), r#"{"layout":"base"}"#);
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let html = engine
+            .render_content("about", &BTreeMap::new(), Some(None))
+            .unwrap();
+
+        assert_eq!(html, "<h1>About</h1>\n");
+    }
+
+    #[test]
+    fn render_content_errors_on_missing_content() {
+        let root = temp_root();
+        fs::create_dir_all(root.join("content")).unwrap();
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let err = engine
+            .render_content("missing", &BTreeMap::new(), None)
+            .unwrap_err();
+
+        assert_eq!(
+            err,
+            ViewEngineError::NotFound {
+                kind: "content",
+                name: "missing".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn render_content_layout_from_frontmatter() {
+        let root = temp_root();
+        write(root.join("layouts/base.html"), "<main><slot></slot></main>");
+        write(
+            root.join("layouts/other.html"),
+            "<article><slot></slot></article>",
+        );
+        write(
+            root.join("content/about.md"),
+            "---\nlayout: other\n---\n\n# About\n",
+        );
+        write(root.join("insular.json"), r#"{"layout":"base"}"#);
+
+        let engine = ViewEngine::load(&root).unwrap();
+        let html = engine
+            .render_content("about", &BTreeMap::new(), None)
+            .unwrap();
+
+        assert_eq!(html, "<article><h1>About</h1>\n</article>");
     }
 }

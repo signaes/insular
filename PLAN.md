@@ -1,7 +1,7 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done.
-**Date:** 2026-11-07 (revision 27 — M17 Path 2 implemented: ViewEngine, pages-as-views, backend-axum example).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done.
+**Date:** 2026-11-07 (revision 28 — M18 done: ViewEngine markdown/collections support).
 **Current milestone:** M4 T4.4 — publishing (paused) / next milestone TBD.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
@@ -1786,6 +1786,57 @@ let html = lib.render_file("./views/email.html", &props)?;
 | T17.4 | Asset metadata API: list CSS/JS siblings for a component | A backend can construct a complete HTML document around a fragment | Done |
 | T17.5 | `ViewEngine::render_page(name, props, layout)` with `layouts/` support | Renders a page through the configured layout; missing layout is an error; full-document pages refuse layouts | Done |
 | T17.6 | Integration example: `examples/backend-axum/` showing a minimal Axum app that renders an insular page per route | Builds and runs with `cargo run`; routes return full HTML documents with linked assets | Done |
+
+### M18 — ViewEngine markdown/collections support
+
+Status: **done** (2026-11-07).
+
+Path 2 already supports HTML pages and components. M18 extends `ViewEngine` so a backend can also render markdown content pages and consume the same `collections` and `content` data that the static-site builder produces.
+
+#### Scope ON for M18
+
+| Area | Included |
+|---|---|
+| Collections | `ViewEngine` indexes `collections/` and `content/` and exposes them as the `collections` prop, identical to `Site` |
+| HTML page collections | `render_page` injects `collections` into the props bag |
+| Markdown content pages | New `render_content(name, props, layout)` method reads `content/<name>.md`, parses frontmatter, and renders through a layout |
+| Content props | Injected `page` prop carries `path`, `url`, `content` (rendered HTML), and `markdown` (raw body) |
+| Sidecars | `content/<name>.json` is merged into the props for a content page, same precedence as static-site markdown pages |
+| Layout selection | Same rules as `render_page`: `None` uses config default, `Some(Some(name))` forces a layout, `Some(None)` opts out |
+
+#### Scope OFF for M18
+
+| Area | Excluded |
+|---|---|
+| Asset URL rewriting in markdown | URLs in markdown bodies are emitted as-is; no `static()`/`components()` rewriting |
+| Dynamic routes | Backend owns routing; `render_content` renders one content page per call |
+| Markdown output generation | Only HTML rendering from markdown; no companion `.md` output |
+
+#### API additions
+
+```rust
+// Render a markdown content page by logical name.
+let html = engine.render_content("blog/hello", &props, None)?;
+
+// Render to mrk nodes.
+let nodes = engine.render_content_nodes("blog/hello", &props, None)?;
+```
+
+`render_page` continues to work for `pages/*.html` and now also injects `collections`.
+
+#### Tickets
+
+| Ticket | Work | Acceptance | Status |
+|---|---|---|---|
+| T18.1 | Index `collections/` and `content/` in `ViewEngine::load` | `ViewEngine` stores parsed collections and content entries | Done |
+| T18.2 | Inject `collections` (and `data/`) into `render_page` props | A page template can use `{{ collections.blog[0].title }}` and `{{ nav.from }}` | Done |
+| T18.3 | Add `render_content` and `render_content_nodes` | `content/blog/hello.md` renders through a layout with `<slot></slot>` receiving the body | Done |
+| T18.4 | Content sidecar support | `content/blog/hello.json` is merged into content page props | Done |
+| T18.5 | Tests and docs | New unit tests in `view_engine.rs`; README updated | Done |
+
+#### Notes for the next milestone (islands/salt in dynamic responses)
+
+For salt `get`/`request` actions against a backend endpoint, consider adding a directive or helper so the request can ask for a **partial** (a component fragment or a page slot) instead of the full page HTML. This lets an endpoint reuse the same view for both full-page and htmx-style partial responses.
 
 ---
 
