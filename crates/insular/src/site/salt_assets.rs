@@ -6,7 +6,7 @@
 //! `salt-<hash>.js` bundles. Pages with identical usage share a bundle; pages
 //! without salt do not load any salt code.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use insular_core::Value;
 
@@ -79,25 +79,7 @@ pub fn collect_usage(html: &str) -> SaltUsage {
             if let Some(end) = html[value_inner_start..].find(quote) {
                 let value = decode_html_entities(&html[value_inner_start..value_inner_start + end]);
                 if let Ok(Value::Map(obj)) = insular_core::json::decode(&value) {
-                    if let Some(Value::List(m)) = obj.get("m") {
-                        for modifier in m.iter().filter_map(|v| {
-                            if let Value::Str(s) = v {
-                                Some(s.as_ref())
-                            } else {
-                                None
-                            }
-                        }) {
-                            usage.modifiers.insert(modifier.to_string());
-                        }
-                    }
-                    if let Some(Value::List(a)) = obj.get("a") {
-                        if let Some(Value::Str(first)) = a.first() {
-                            usage.actions.insert(first.to_string());
-                        }
-                        for arg in a.iter().skip(1) {
-                            collect_arg_usage(arg, &mut usage);
-                        }
-                    }
+                    collect_usage_from_object(&obj, &mut usage);
                 }
                 start = value_inner_start + end + 1;
                 continue;
@@ -108,6 +90,57 @@ pub fn collect_usage(html: &str) -> SaltUsage {
     }
 
     usage
+}
+
+/// Collect salt usage from a rendered `mrk::Node` tree.
+pub fn collect_usage_from_nodes(nodes: &[mrk::Node]) -> SaltUsage {
+    let mut usage = SaltUsage::default();
+    for node in nodes {
+        collect_usage_from_node(node, &mut usage);
+    }
+    usage
+}
+
+fn collect_usage_from_node(node: &mrk::Node, usage: &mut SaltUsage) {
+    let mrk::Node::Element(el) = node else {
+        return;
+    };
+
+    for attr in &el.attributes {
+        if attr.key.starts_with("data-insular-salt-") {
+            if let mrk::AttributeType::KeyValue(_, value) = &attr.attr {
+                if let Ok(Value::Map(obj)) = insular_core::json::decode(value) {
+                    collect_usage_from_object(&obj, usage);
+                }
+            }
+        }
+    }
+
+    for child in &el.children {
+        collect_usage_from_node(child, usage);
+    }
+}
+
+fn collect_usage_from_object(obj: &BTreeMap<String, Value>, usage: &mut SaltUsage) {
+    if let Some(Value::List(m)) = obj.get("m") {
+        for modifier in m.iter().filter_map(|v| {
+            if let Value::Str(s) = v {
+                Some(s.as_ref())
+            } else {
+                None
+            }
+        }) {
+            usage.modifiers.insert(modifier.to_string());
+        }
+    }
+    if let Some(Value::List(a)) = obj.get("a") {
+        if let Some(Value::Str(first)) = a.first() {
+            usage.actions.insert(first.to_string());
+        }
+        for arg in a.iter().skip(1) {
+            collect_arg_usage(arg, usage);
+        }
+    }
 }
 
 fn collect_arg_usage(arg: &Value, usage: &mut SaltUsage) {
@@ -396,6 +429,26 @@ mod tests {
     fn collect_usage_finds_action_and_modifier() {
         let html = r#"<button data-insular-salt-click='{"m":["prevent-default"],"f":[],"a":["toggle",".menu","open"]}'>x</button>"#;
         let usage = collect_usage(html);
+
+        assert_eq!(usage.actions, BTreeSet::from(["toggle".to_string()]));
+        assert_eq!(
+            usage.modifiers,
+            BTreeSet::from(["prevent-default".to_string()])
+        );
+    }
+
+    #[test]
+    fn collect_usage_from_nodes_finds_action_and_modifier() {
+        let nodes = vec![mrk::Node::Element(mrk::Element {
+            name: std::borrow::Cow::Borrowed("button"),
+            attributes: vec![
+                mrk::Attribute::new(std::borrow::Cow::Borrowed("data-insular-salt-click"))
+                    .value(r#"{"m":["prevent-default"],"f":[],"a":["toggle",".menu","open"]}"#),
+            ],
+            children: vec![],
+        })];
+
+        let usage = collect_usage_from_nodes(&nodes);
 
         assert_eq!(usage.actions, BTreeSet::from(["toggle".to_string()]));
         assert_eq!(

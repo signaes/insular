@@ -100,6 +100,33 @@ pub fn collect_island_names(html: &str) -> BTreeSet<String> {
     names
 }
 
+/// Collect island names from a rendered `mrk::Node` tree.
+pub fn collect_island_names_from_nodes(nodes: &[mrk::Node]) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for node in nodes {
+        collect_island_names_from_node(node, &mut names);
+    }
+    names
+}
+
+fn collect_island_names_from_node(node: &mrk::Node, names: &mut BTreeSet<String>) {
+    let mrk::Node::Element(el) = node else {
+        return;
+    };
+
+    for attr in &el.attributes {
+        if attr.key == "data-insular-island" {
+            if let mrk::AttributeType::KeyValue(_, value) = &attr.attr {
+                names.insert(value.to_string());
+            }
+        }
+    }
+
+    for child in &el.children {
+        collect_island_names_from_node(child, names);
+    }
+}
+
 /// Inject island `<link>` and `<script>` tags into a rendered page.
 ///
 /// `base_path` is the URL prefix for island assets (e.g. `/islands/` or
@@ -255,5 +282,29 @@ mod tests {
             island_name_for(Path::new("button.html")),
             Some("button".to_string())
         );
+    }
+
+    #[test]
+    fn collect_island_names_from_nodes_finds_attributes() {
+        let nodes = vec![mrk::Node::Element(mrk::Element {
+            name: std::borrow::Cow::Borrowed("div"),
+            attributes: vec![
+                mrk::Attribute::new(std::borrow::Cow::Borrowed("data-insular-island"))
+                    .value("cart"),
+            ],
+            children: vec![mrk::Node::Element(mrk::Element {
+                name: std::borrow::Cow::Borrowed("span"),
+                attributes: vec![
+                    mrk::Attribute::new(std::borrow::Cow::Borrowed("data-insular-island"))
+                        .value("user"),
+                ],
+                children: vec![],
+            })],
+        })];
+
+        let names = collect_island_names_from_nodes(&nodes);
+        assert_eq!(names.len(), 2);
+        assert!(names.contains("cart"));
+        assert!(names.contains("user"));
     }
 }

@@ -6,12 +6,31 @@ use std::collections::BTreeMap;
 use mrk::Renderable;
 
 use crate::Value;
-use crate::expr::eval as eval_expr;
+use crate::expr::{ExprFunctions, NoFunctions, eval_with_functions};
 use crate::json;
 use crate::template::ast::{
     AnalyzedSlots, AttrChunk, Attribute, ComponentCall, Directive, Element, Node, SaltArg,
     SaltBinding, Template, TextChunk,
 };
+
+/// Context passed through rendering.
+///
+/// The context carries the expression function registry so that calls such as
+/// `static(...)` can resolve without relying on thread-local state.
+#[derive(Clone, Copy)]
+pub struct Context<'a> {
+    /// Function registry available to expressions during rendering.
+    pub functions: &'a dyn ExprFunctions,
+}
+
+impl Default for Context<'_> {
+    fn default() -> Self {
+        static NO_FUNCTIONS: NoFunctions = NoFunctions;
+        Self {
+            functions: &NO_FUNCTIONS,
+        }
+    }
+}
 
 /// Render a template to a string.
 pub fn render(
@@ -19,7 +38,17 @@ pub fn render(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
 ) -> String {
-    let nodes = render_nodes(&template.roots, props, slots);
+    render_with_context(template, props, slots, &Context::default())
+}
+
+/// Render a template to a string with an explicit function registry.
+pub fn render_with_context(
+    template: &Template,
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    ctx: &Context,
+) -> String {
+    let nodes = render_nodes_with_context(&template.roots, props, slots, ctx);
     nodes.iter().map(mrk::Node::render).collect()
 }
 
@@ -29,7 +58,17 @@ pub fn render_nodes(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
 ) -> Vec<mrk::Node> {
-    render_node_list(nodes, props, slots, &BTreeMap::new())
+    render_nodes_with_context(nodes, props, slots, &Context::default())
+}
+
+/// Render a sequence of analyzed nodes with an explicit function registry.
+pub fn render_nodes_with_context(
+    nodes: &[Node],
+    props: &BTreeMap<String, Value>,
+    slots: &AnalyzedSlots,
+    ctx: &Context,
+) -> Vec<mrk::Node> {
+    render_node_list(nodes, props, slots, &BTreeMap::new(), ctx)
 }
 
 fn render_node_list(
@@ -37,12 +76,13 @@ fn render_node_list(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Vec<mrk::Node> {
     let mut out = Vec::new();
     let mut i = 0;
 
     while i < nodes.len() {
-        let consumed = render_node_at(&mut out, nodes, i, props, slots, locals);
+        let consumed = render_node_at(&mut out, nodes, i, props, slots, locals, ctx);
         i += consumed.unwrap_or(1);
     }
 
@@ -56,6 +96,7 @@ fn render_node_at(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Option<usize> {
     let node = &nodes[i];
 
@@ -66,15 +107,15 @@ fn render_node_at(
             out.push(mrk::Node::Raw(format!("<!--{content}-->").into()));
         }
         Node::Text(chunks) => {
-            if let Some(text) = render_text_with_locals(chunks, props, locals) {
+            if let Some(text) = render_text_with_locals(chunks, props, locals, ctx) {
                 out.push(text);
             }
         }
         Node::Element(el) => {
             if el.name == "slot" {
-                out.extend(render_slot(el, props, slots, locals));
+                out.extend(render_slot(el, props, slots, locals, ctx));
             } else if el.has_directive("if") {
-                render_branch(out, nodes, i, props, slots, locals);
+                render_branch(out, nodes, i, props, slots, locals, ctx);
                 return Some(branch_len(nodes, i));
             } else if el.has_directive("else-if") || el.has_directive("else") {
                 // These are consumed by the leading `:if`; skip silently.
@@ -95,8 +136,9 @@ fn render_node_at(
                     expr,
                     props,
                     slots,
+                    ctx,
                 ));
-            } else if let Some(node) = render_element(el, props, slots, locals) {
+            } else if let Some(node) = render_element(el, props, slots, locals, ctx) {
                 out.push(node);
             }
         }
@@ -106,7 +148,7 @@ fn render_node_at(
                 .iter()
                 .any(|d| matches!(d, Directive::If(_)))
             {
-                render_branch(out, nodes, i, props, slots, locals);
+                render_branch(out, nodes, i, props, slots, locals, ctx);
                 return Some(branch_len(nodes, i));
             } else if call
                 .directives
@@ -131,9 +173,10 @@ fn render_node_at(
                     props,
                     slots,
                     locals,
+                    ctx,
                 ));
             } else {
-                out.extend(render_component(call, props, slots, locals));
+                out.extend(render_component(call, props, slots, locals, ctx));
             }
         }
     }
@@ -179,6 +222,7 @@ fn render_branch(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) {
     let len = branch_len(nodes, start);
 
@@ -198,7 +242,7 @@ fn render_branch(
                     Directive::ElseIf(expr) => Some(expr),
                     _ => None,
                 })
-                .map(|expr| eval_expr(expr, props, locals).is_truthy()),
+                .map(|expr| eval_with_functions(expr, props, locals, ctx.functions).is_truthy()),
             Node::Component(call) => call
                 .directives
                 .iter()
@@ -207,19 +251,19 @@ fn render_branch(
                     Directive::ElseIf(expr) => Some(expr),
                     _ => None,
                 })
-                .map(|expr| eval_expr(expr, props, locals).is_truthy()),
+                .map(|expr| eval_with_functions(expr, props, locals, ctx.functions).is_truthy()),
             _ => None,
         };
 
         if condition == Some(true) {
             match node {
                 Node::Element(el) => {
-                    if let Some(rendered) = render_element(el, props, slots, locals) {
+                    if let Some(rendered) = render_element(el, props, slots, locals, ctx) {
                         out.push(rendered);
                     }
                 }
                 Node::Component(call) => {
-                    out.extend(render_component(call, props, slots, locals));
+                    out.extend(render_component(call, props, slots, locals, ctx));
                 }
                 _ => {}
             }
@@ -233,18 +277,19 @@ fn render_element(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Option<mrk::Node> {
     if el.name == "template" {
         return Some(mrk::Node::Element(mrk::Element {
             name: Cow::Owned(el.name.clone()),
             attributes: Vec::new(),
-            children: render_nodes_with_locals(&el.children, props, slots, locals),
+            children: render_nodes_with_locals(&el.children, props, slots, locals, ctx),
         }));
     }
 
     if let Some(Directive::If(expr)) = el.directives.iter().find(|d| matches!(d, Directive::If(_)))
     {
-        if !eval_expr(expr, props, locals).is_truthy() {
+        if !eval_with_functions(expr, props, locals, ctx.functions).is_truthy() {
             return None;
         }
     }
@@ -254,15 +299,17 @@ fn render_element(
         .iter()
         .find(|d| matches!(d, Directive::Html(_)))
     {
-        let mut element = build_element_with_locals(el, props, slots, locals);
+        let mut element = build_element_with_locals(el, props, slots, locals, ctx);
         element.children = vec![mrk::Node::Raw(
-            eval_expr(expr, props, locals).to_text().into(),
+            eval_with_functions(expr, props, locals, ctx.functions)
+                .to_text()
+                .into(),
         )];
         return Some(mrk::Node::Element(element));
     }
 
     Some(mrk::Node::Element(build_element_with_locals(
-        el, props, slots, locals,
+        el, props, slots, locals, ctx,
     )))
 }
 
@@ -270,8 +317,9 @@ fn build_attribute_with_locals(
     attr: &Attribute,
     props: &BTreeMap<String, Value>,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Option<mrk::Attribute> {
-    match render_attribute_value(&attr.value, props, locals) {
+    match render_attribute_value(&attr.value, props, locals, ctx) {
         AttributeValue::Omit => None,
         AttributeValue::Bare => Some(mrk::Attribute::new(Cow::Owned(attr.name.clone()))),
         AttributeValue::String(text) => {
@@ -290,6 +338,7 @@ fn render_attribute_value(
     chunks: &[AttrChunk],
     props: &BTreeMap<String, Value>,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> AttributeValue {
     if chunks.is_empty() {
         return AttributeValue::Omit;
@@ -300,7 +349,7 @@ fn render_attribute_value(
             AttrChunk::Static(s) if s.is_empty() => return AttributeValue::Bare,
             AttrChunk::Static(s) => return AttributeValue::String(s.clone()),
             AttrChunk::Expr(expr) => {
-                let value = eval_expr(expr, props, locals);
+                let value = eval_with_functions(expr, props, locals, ctx.functions);
                 return value_to_attribute(&value);
             }
         }
@@ -311,7 +360,9 @@ fn render_attribute_value(
     for chunk in chunks {
         match chunk {
             AttrChunk::Static(s) => text.push_str(s),
-            AttrChunk::Expr(expr) => text.push_str(&eval_expr(expr, props, locals).to_text()),
+            AttrChunk::Expr(expr) => {
+                text.push_str(&eval_with_functions(expr, props, locals, ctx.functions).to_text())
+            }
         }
     }
 
@@ -337,8 +388,9 @@ fn render_each(
     expr: &crate::expr::Expr,
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
+    ctx: &Context,
 ) -> Vec<mrk::Node> {
-    let list = eval_expr(expr, props, &BTreeMap::new());
+    let list = eval_with_functions(expr, props, &BTreeMap::new(), ctx.functions);
     let Value::List(items) = list else {
         return Vec::new();
     };
@@ -352,7 +404,7 @@ fn render_each(
             locals.insert(name.to_string(), Value::Int(i as i64));
         }
 
-        if let Some(node) = render_each_item(el, props, slots, &locals) {
+        if let Some(node) = render_each_item(el, props, slots, &locals, ctx) {
             out.push(node);
         }
     }
@@ -360,6 +412,7 @@ fn render_each(
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_component_each(
     call: &ComponentCall,
     binding: &str,
@@ -368,8 +421,9 @@ fn render_component_each(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Vec<mrk::Node> {
-    let list = eval_expr(expr, props, locals);
+    let list = eval_with_functions(expr, props, locals, ctx.functions);
     let Value::List(items) = list else {
         return Vec::new();
     };
@@ -382,7 +436,7 @@ fn render_component_each(
         if let Some(name) = index {
             iteration_locals.insert(name.to_string(), Value::Int(i as i64));
         }
-        out.extend(render_component(call, props, slots, &iteration_locals));
+        out.extend(render_component(call, props, slots, &iteration_locals, ctx));
     }
 
     out
@@ -393,18 +447,19 @@ fn render_each_item(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Option<mrk::Node> {
     if el.name == "template" {
         return Some(mrk::Node::Element(mrk::Element {
             name: Cow::Owned(el.name.clone()),
             attributes: Vec::new(),
-            children: render_nodes_with_locals(&el.children, props, slots, locals),
+            children: render_nodes_with_locals(&el.children, props, slots, locals, ctx),
         }));
     }
 
     if let Some(Directive::If(expr)) = el.directives.iter().find(|d| matches!(d, Directive::If(_)))
     {
-        if !eval_expr(expr, props, locals).is_truthy() {
+        if !eval_with_functions(expr, props, locals, ctx.functions).is_truthy() {
             return None;
         }
     }
@@ -414,15 +469,17 @@ fn render_each_item(
         .iter()
         .find(|d| matches!(d, Directive::Html(_)))
     {
-        let mut element = build_element_with_locals(el, props, slots, locals);
+        let mut element = build_element_with_locals(el, props, slots, locals, ctx);
         element.children = vec![mrk::Node::Raw(
-            eval_expr(expr, props, locals).to_text().into(),
+            eval_with_functions(expr, props, locals, ctx.functions)
+                .to_text()
+                .into(),
         )];
         return Some(mrk::Node::Element(element));
     }
 
     Some(mrk::Node::Element(build_element_with_locals(
-        el, props, slots, locals,
+        el, props, slots, locals, ctx,
     )))
 }
 
@@ -431,11 +488,12 @@ fn build_element_with_locals(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> mrk::Element {
     let mut attributes = Vec::new();
 
     for attr in &el.attributes {
-        if let Some(mrk_attr) = build_attribute_with_locals(attr, props, locals) {
+        if let Some(mrk_attr) = build_attribute_with_locals(attr, props, locals, ctx) {
             attributes.push(mrk_attr);
         }
     }
@@ -447,7 +505,7 @@ fn build_element_with_locals(
     mrk::Element {
         name: Cow::Owned(el.name.clone()),
         attributes,
-        children: render_nodes_with_locals(&el.children, props, slots, locals),
+        children: render_nodes_with_locals(&el.children, props, slots, locals, ctx),
     }
 }
 
@@ -522,21 +580,25 @@ fn render_nodes_with_locals(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Vec<mrk::Node> {
-    render_node_list(nodes, props, slots, locals)
+    render_node_list(nodes, props, slots, locals, ctx)
 }
 
 fn render_text_with_locals(
     chunks: &[TextChunk],
     props: &BTreeMap<String, Value>,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Option<mrk::Node> {
     let mut text = String::new();
 
     for chunk in chunks {
         match chunk {
             TextChunk::Static(s) => text.push_str(s),
-            TextChunk::Expr(expr) => text.push_str(&eval_expr(expr, props, locals).to_text()),
+            TextChunk::Expr(expr) => {
+                text.push_str(&eval_with_functions(expr, props, locals, ctx.functions).to_text())
+            }
         }
     }
 
@@ -552,6 +614,7 @@ fn render_slot(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Vec<mrk::Node> {
     let name = el
         .attributes
@@ -560,7 +623,9 @@ fn render_slot(
         .and_then(|attr| attr.value.first())
         .map(|chunk| match chunk {
             AttrChunk::Static(s) => s.clone(),
-            AttrChunk::Expr(expr) => eval_expr(expr, props, locals).to_text(),
+            AttrChunk::Expr(expr) => {
+                eval_with_functions(expr, props, locals, ctx.functions).to_text()
+            }
         });
 
     let content = match name {
@@ -575,7 +640,7 @@ fn render_slot(
     };
 
     let fallback = content.unwrap_or_else(|| el.children.clone());
-    render_nodes_with_locals(&fallback, props, slots, locals)
+    render_nodes_with_locals(&fallback, props, slots, locals, ctx)
 }
 
 fn render_slot_content(
@@ -583,8 +648,9 @@ fn render_slot_content(
     props: &BTreeMap<String, Value>,
     slots: &AnalyzedSlots,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Vec<Node> {
-    render_nodes_with_locals(nodes, props, slots, locals)
+    render_nodes_with_locals(nodes, props, slots, locals, ctx)
         .into_iter()
         .map(Node::Raw)
         .collect()
@@ -595,32 +661,38 @@ fn render_component(
     props: &BTreeMap<String, Value>,
     outer_slots: &AnalyzedSlots,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Vec<mrk::Node> {
     let mut component_props = BTreeMap::new();
 
     for (name, chunks) in &call.props {
-        if let Some(value) = prop_value(chunks, props, locals) {
+        if let Some(value) = prop_value(chunks, props, locals, ctx) {
             component_props.insert(name.clone(), value);
         }
     }
 
     let component_slots = AnalyzedSlots {
-        default: render_slot_content(&call.default_slot, props, outer_slots, locals),
+        default: render_slot_content(&call.default_slot, props, outer_slots, locals, ctx),
         named: call
             .named_slots
             .iter()
             .map(|(name, nodes)| {
                 (
                     name.clone(),
-                    render_slot_content(nodes, props, outer_slots, locals),
+                    render_slot_content(nodes, props, outer_slots, locals, ctx),
                 )
             })
             .collect(),
     };
 
-    let mut rendered = render_nodes(&call.def.template.roots, &component_props, &component_slots);
+    let mut rendered = render_nodes_with_context(
+        &call.def.template.roots,
+        &component_props,
+        &component_slots,
+        ctx,
+    );
 
-    apply_forwarded(&mut rendered, &call.forwarded, props, locals);
+    apply_forwarded(&mut rendered, &call.forwarded, props, locals, ctx);
 
     if let Some(island) = &call.island {
         apply_island(&mut rendered, island, &component_props);
@@ -633,12 +705,15 @@ fn prop_value(
     chunks: &[AttrChunk],
     props: &BTreeMap<String, Value>,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) -> Option<Value> {
     if chunks.len() == 1 {
         match &chunks[0] {
             AttrChunk::Static(s) if s.is_empty() => return Some(Value::Bool(true)),
             AttrChunk::Static(s) => return Some(Value::from(s.clone())),
-            AttrChunk::Expr(expr) => return Some(eval_expr(expr, props, locals)),
+            AttrChunk::Expr(expr) => {
+                return Some(eval_with_functions(expr, props, locals, ctx.functions));
+            }
         }
     }
 
@@ -647,7 +722,9 @@ fn prop_value(
     for chunk in chunks {
         match chunk {
             AttrChunk::Static(s) => text.push_str(s),
-            AttrChunk::Expr(expr) => text.push_str(&eval_expr(expr, props, locals).to_text()),
+            AttrChunk::Expr(expr) => {
+                text.push_str(&eval_with_functions(expr, props, locals, ctx.functions).to_text())
+            }
         }
     }
 
@@ -659,11 +736,12 @@ fn apply_forwarded(
     forwarded: &[Attribute],
     props: &BTreeMap<String, Value>,
     locals: &BTreeMap<String, Value>,
+    ctx: &Context,
 ) {
     for node in nodes {
         if let mrk::Node::Element(el) = node {
             for attr in forwarded {
-                let value = render_attribute_value(&attr.value, props, locals);
+                let value = render_attribute_value(&attr.value, props, locals, ctx);
                 apply_forwarded_value(el, &attr.name, value);
             }
         }

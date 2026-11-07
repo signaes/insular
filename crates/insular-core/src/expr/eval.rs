@@ -1,31 +1,9 @@
 //! Expression evaluator.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use crate::Value;
 use crate::expr::ast::{Expr, PathSegment};
-
-thread_local! {
-    static FUNCTIONS: RefCell<Option<Box<dyn ExprFunctions>>> = const { RefCell::new(None) };
-}
-
-/// Install a function registry for the duration of a closure.
-///
-/// All [`eval`] calls inside `f` use the supplied registry. The registry is
-/// cleared after `f` returns, even if it panics.
-pub fn with_functions<R>(functions: Box<dyn ExprFunctions>, f: impl FnOnce() -> R) -> R {
-    struct Guard;
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            FUNCTIONS.with(|cell| *cell.borrow_mut() = None);
-        }
-    }
-
-    FUNCTIONS.with(|cell| *cell.borrow_mut() = Some(functions));
-    let _guard = Guard;
-    f()
-}
 
 /// A registry of functions available to expressions at evaluation time.
 ///
@@ -40,7 +18,7 @@ pub trait ExprFunctions {
 }
 
 /// A function registry with no available functions.
-struct NoFunctions;
+pub struct NoFunctions;
 
 impl ExprFunctions for NoFunctions {
     fn call(&self, _name: &str, _args: &[Value]) -> Option<Value> {
@@ -50,21 +28,16 @@ impl ExprFunctions for NoFunctions {
 
 /// Evaluate an expression against a props bag and optional local bindings.
 ///
-/// If a function registry was installed with [`with_functions`], calls in the
-/// expression are resolved through it; otherwise calls evaluate to `Null`.
+/// Function calls in the expression evaluate to `Null` because no function
+/// registry is supplied. Use [`eval_with_functions`] when calls such as
+/// `static(...)` or `components(...)` need to resolve.
 pub fn eval(
     expr: &Expr,
     props: &BTreeMap<String, Value>,
     locals: &BTreeMap<String, Value>,
 ) -> Value {
-    FUNCTIONS.with(|cell| {
-        let borrowed = cell.borrow();
-        if let Some(ref functions) = *borrowed {
-            eval_with_functions(expr, props, locals, functions.as_ref())
-        } else {
-            eval_with_functions(expr, props, locals, &NoFunctions)
-        }
-    })
+    static NO_FUNCTIONS: NoFunctions = NoFunctions;
+    eval_with_functions(expr, props, locals, &NO_FUNCTIONS)
 }
 
 /// Evaluate an expression with a caller-supplied function registry.

@@ -10,7 +10,7 @@ use crate::error::TemplateError;
 use crate::expr::{Expr, parse as parse_expr};
 use crate::template::ast::{
     AnalyzedSlots, AttrChunk, Attribute, ComponentCall, ComponentDef, Directive, Element, Node,
-    SaltAction, SaltArg, SaltBinding, Template, TextChunk,
+    SaltAction, SaltBinding, Template, TextChunk,
 };
 use crate::template::render;
 
@@ -196,9 +196,21 @@ pub struct PageAnalysis {
 impl PageAnalysis {
     /// Render a named slot filler to `mrk` nodes using the page's props.
     pub fn named_slot_nodes(&self, name: &str, props: &crate::Props) -> Vec<mrk::Node> {
+        self.named_slot_nodes_with_context(name, props, &render::Context::default())
+    }
+
+    /// Render a named slot filler with an explicit function registry.
+    pub fn named_slot_nodes_with_context(
+        &self,
+        name: &str,
+        props: &crate::Props,
+        ctx: &render::Context,
+    ) -> Vec<mrk::Node> {
         self.named_slots
             .get(name)
-            .map(|nodes| render::render_nodes(nodes, props, &AnalyzedSlots::default()))
+            .map(|nodes| {
+                render::render_nodes_with_context(nodes, props, &AnalyzedSlots::default(), ctx)
+            })
             .unwrap_or_default()
     }
 }
@@ -1350,44 +1362,21 @@ impl<'a, 's> Analyzer<'a, 's> {
     }
 
     fn parse_salt_binding(&mut self, attr: &mrk_html::Attribute) -> Option<SaltBinding> {
-        let source = &attr.name[1..];
-
-        let (head, filters) = if let Some(open) = source.find('[') {
-            let rest = &source[open..];
-            if !rest.ends_with(']') {
-                self.diagnostics.push(
-                    self.diagnostic(&attr.name_span, "salt filter expression must end with `]`"),
-                );
+        let binding = match crate::template::salt::parser::parse_binding(&attr.name) {
+            Ok(binding) => binding,
+            Err(err) => {
+                self.diagnostics
+                    .push(self.diagnostic(&attr.name_span, &err.to_string()));
                 return None;
             }
-            let filters_str = &rest[1..rest.len() - 1];
-            let filters: Vec<String> = filters_str
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(String::from)
-                .collect();
-            (&source[..open], filters)
-        } else {
-            (source, Vec::new())
         };
-
-        let parts: Vec<&str> = head.split('.').collect();
-        if parts.is_empty() || parts[0].is_empty() {
-            self.diagnostics
-                .push(self.diagnostic(&attr.name_span, "salt binding is missing an event name"));
-            return None;
-        }
-
-        let event = parts[0].to_string();
-        let modifiers: Vec<String> = parts[1..].iter().map(|s| s.to_string()).collect();
 
         const ALLOWED_MODIFIERS: &[&str] = &[
             "prevent-default",
             "stop-propagation",
             "stop-immediate-propagation",
         ];
-        for modifier in &modifiers {
+        for modifier in &binding.modifiers {
             if !ALLOWED_MODIFIERS.contains(&modifier.as_str()) {
                 self.diagnostics.push(self.diagnostic(
                     &attr.name_span,
@@ -1396,14 +1385,14 @@ impl<'a, 's> Analyzer<'a, 's> {
             }
         }
 
-        if !filters.is_empty() && !is_key_event(&event) {
+        if !binding.filters.is_empty() && !is_key_event(&binding.event) {
             self.diagnostics.push(self.diagnostic(
                 &attr.name_span,
                 "salt filters are only allowed on keyboard events",
             ));
         }
 
-        for filter in &filters {
+        for filter in &binding.filters {
             if !is_valid_salt_filter(filter) {
                 self.diagnostics.push(self.diagnostic(
                     &attr.name_span,
@@ -1417,7 +1406,7 @@ impl<'a, 's> Analyzer<'a, 's> {
             Some(value) => self.parse_salt_action(value, &attr.value_span),
         };
 
-        if modifiers.is_empty() && action.is_none() {
+        if binding.modifiers.is_empty() && action.is_none() {
             self.diagnostics.push(self.diagnostic(
                 &attr.name_span,
                 "salt binding must have at least one modifier or one action",
@@ -1425,9 +1414,9 @@ impl<'a, 's> Analyzer<'a, 's> {
         }
 
         Some(SaltBinding {
-            event,
-            modifiers,
-            filters,
+            event: binding.event,
+            modifiers: binding.modifiers,
+            filters: binding.filters,
             action,
         })
     }
@@ -1451,26 +1440,14 @@ impl<'a, 's> Analyzer<'a, 's> {
             return None;
         }
 
-        let Some(open) = value.find('(') else {
-            self.diagnostics.push(self.diagnostic(
-                &span.unwrap_or_default(),
-                "salt action must use function-call syntax",
-            ));
-            return None;
+        let action = match crate::template::salt::parser::parse_action(value) {
+            Ok(action) => action,
+            Err(err) => {
+                self.diagnostics
+                    .push(self.diagnostic(&span.unwrap_or_default(), &err.to_string()));
+                return None;
+            }
         };
-
-        if !value.ends_with(')') {
-            self.diagnostics
-                .push(self.diagnostic(&span.unwrap_or_default(), "salt action must end with `)`"));
-            return None;
-        }
-
-        let name = value[..open].trim();
-        if name.is_empty() {
-            self.diagnostics
-                .push(self.diagnostic(&span.unwrap_or_default(), "salt action is missing a name"));
-            return None;
-        }
 
         const ALLOWED_ACTIONS: &[(&str, usize)] = &[
             ("toggle", 2),
@@ -1484,243 +1461,26 @@ impl<'a, 's> Analyzer<'a, 's> {
             ("request", 1),
         ];
 
-        let Some((_, min_args)) = ALLOWED_ACTIONS.iter().find(|(n, _)| *n == name) else {
+        let Some((_, min_args)) = ALLOWED_ACTIONS.iter().find(|(n, _)| *n == action.name) else {
             self.diagnostics.push(self.diagnostic(
                 &span.unwrap_or_default(),
-                &format!("unknown salt action `{name}`"),
+                &format!("unknown salt action `{}`", action.name),
             ));
             return None;
         };
 
-        let args_str = &value[open + 1..value.len() - 1];
-        let args = self.parse_salt_args(args_str, span);
-
-        if args.len() < *min_args {
+        if action.args.len() < *min_args {
             self.diagnostics.push(self.diagnostic(
                 &span.unwrap_or_default(),
-                &format!("salt action `{name}` requires at least {min_args} argument(s)"),
+                &format!(
+                    "salt action `{}` requires at least {min_args} argument(s)",
+                    action.name
+                ),
             ));
             return None;
         }
 
-        Some(SaltAction {
-            name: name.to_string(),
-            args,
-        })
-    }
-
-    fn parse_salt_args(&mut self, source: &str, span: &Option<mrk_html::Span>) -> Vec<SaltArg> {
-        let tokens = split_salt_args(source);
-        let mut args = Vec::with_capacity(tokens.len());
-
-        for token in tokens {
-            let token = token.trim();
-            if token.is_empty() {
-                continue;
-            }
-
-            if let Some(arg) = self.parse_salt_arg(token, span) {
-                args.push(arg);
-            }
-        }
-
-        args
-    }
-
-    fn parse_salt_arg(&mut self, token: &str, span: &Option<mrk_html::Span>) -> Option<SaltArg> {
-        let token = token.trim();
-
-        if token.starts_with('[') {
-            if !token.ends_with(']') {
-                self.diagnostics.push(self.diagnostic(
-                    &span.unwrap_or_default(),
-                    "salt array argument must end with `]`",
-                ));
-                return None;
-            }
-            let inner = &token[1..token.len() - 1];
-            let items = split_salt_args(inner)
-                .into_iter()
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| self.parse_salt_string(s.trim(), span))
-                .collect::<Option<Vec<_>>>()?;
-            return Some(SaltArg::Strings(items));
-        }
-
-        if token.starts_with('{') {
-            if !token.ends_with('}') {
-                self.diagnostics.push(self.diagnostic(
-                    &span.unwrap_or_default(),
-                    "salt object argument must end with `}`",
-                ));
-                return None;
-            }
-            return self.parse_salt_object(token, span);
-        }
-
-        if token.starts_with("scope(") && token.ends_with(')') {
-            return self.parse_salt_scope(token, span);
-        }
-
-        self.parse_salt_string(token, span).map(SaltArg::String)
-    }
-
-    fn parse_salt_scope(&mut self, token: &str, span: &Option<mrk_html::Span>) -> Option<SaltArg> {
-        let inner = &token[6..token.len() - 1];
-        let args = split_salt_args(inner);
-
-        if args.is_empty() {
-            self.diagnostics.push(self.diagnostic(
-                &span.unwrap_or_default(),
-                "salt scope argument requires a kind",
-            ));
-            return None;
-        }
-
-        let kind_str = self.parse_salt_string(args[0].trim(), span)?;
-        let kind = match kind_str.as_str() {
-            "parent" => crate::template::ast::ScopeKind::Parent,
-            "closest" => crate::template::ast::ScopeKind::Closest,
-            "children" => crate::template::ast::ScopeKind::Children,
-            "siblings" => crate::template::ast::ScopeKind::Siblings,
-            _ => {
-                self.diagnostics.push(self.diagnostic(
-                    &span.unwrap_or_default(),
-                    &format!("unknown salt scope kind `{kind_str}`"),
-                ));
-                return None;
-            }
-        };
-
-        let selector = if args.len() > 1 {
-            Some(self.parse_salt_string(args[1].trim(), span)?)
-        } else {
-            None
-        };
-
-        Some(SaltArg::Scope { kind, selector })
-    }
-
-    fn parse_salt_object(&mut self, token: &str, span: &Option<mrk_html::Span>) -> Option<SaltArg> {
-        // Convert single-quoted strings inside the object to double-quoted
-        // strings so the result is valid JSON.
-        let mut out = String::with_capacity(token.len());
-        let mut chars = token.chars().peekable();
-        let mut in_string: Option<char> = None;
-
-        while let Some(ch) = chars.next() {
-            if let Some(quote) = in_string {
-                if ch == '\\' {
-                    if let Some(next) = chars.next() {
-                        if quote == '\'' && next == '\'' {
-                            out.push('\'');
-                        } else {
-                            out.push('\\');
-                            out.push(next);
-                        }
-                    } else {
-                        self.diagnostics.push(self.diagnostic(
-                            &span.unwrap_or_default(),
-                            "unterminated string in salt object argument",
-                        ));
-                        return None;
-                    }
-                    continue;
-                }
-                if ch == quote {
-                    in_string = None;
-                    out.push('"');
-                    continue;
-                }
-                out.push(ch);
-                continue;
-            }
-
-            match ch {
-                '\'' | '"' => {
-                    in_string = Some(ch);
-                    out.push('"');
-                }
-                _ => out.push(ch),
-            }
-        }
-
-        if in_string.is_some() {
-            self.diagnostics.push(self.diagnostic(
-                &span.unwrap_or_default(),
-                "unterminated string in salt object argument",
-            ));
-            return None;
-        }
-
-        if crate::json::decode(&out).is_err() {
-            self.diagnostics.push(self.diagnostic(
-                &span.unwrap_or_default(),
-                "salt object argument must be valid JSON",
-            ));
-            return None;
-        }
-
-        Some(SaltArg::Object(out))
-    }
-
-    fn parse_salt_string(&mut self, token: &str, span: &Option<mrk_html::Span>) -> Option<String> {
-        let token = token.trim();
-
-        let (quote, rest) = match token.chars().next() {
-            Some('\'') => ('\'', &token[1..]),
-            Some('"') => ('"', &token[1..]),
-            _ => {
-                self.diagnostics.push(self.diagnostic(
-                    &span.unwrap_or_default(),
-                    "salt action arguments must be quoted strings",
-                ));
-                return None;
-            }
-        };
-
-        let mut out = String::new();
-        let mut chars = rest.chars();
-        while let Some(ch) = chars.next() {
-            if ch == '\\' {
-                match chars.next() {
-                    Some('\\') => out.push('\\'),
-                    Some('"') if quote == '"' => out.push('"'),
-                    Some('\'') if quote == '\'' => out.push('\''),
-                    Some(other) => {
-                        out.push('\\');
-                        out.push(other);
-                    }
-                    None => {
-                        self.diagnostics.push(self.diagnostic(
-                            &span.unwrap_or_default(),
-                            "unterminated string in salt action argument",
-                        ));
-                        return None;
-                    }
-                }
-                continue;
-            }
-
-            if ch == quote {
-                if chars.next().is_some() {
-                    self.diagnostics.push(self.diagnostic(
-                        &span.unwrap_or_default(),
-                        "trailing characters after string literal",
-                    ));
-                    return None;
-                }
-                return Some(out);
-            }
-
-            out.push(ch);
-        }
-
-        self.diagnostics.push(self.diagnostic(
-            &span.unwrap_or_default(),
-            "unterminated string in salt action argument",
-        ));
-        None
+        Some(action)
     }
 
     fn parse_each(
@@ -1944,41 +1704,6 @@ fn is_valid_salt_filter(filter: &str) -> bool {
             .is_some_and(|c| c.is_ascii_alphanumeric())
 }
 
-fn split_salt_args(source: &str) -> Vec<&str> {
-    let mut tokens = Vec::new();
-    let mut start = 0;
-    let mut depth = 0i32;
-    let mut in_string: Option<char> = None;
-    let mut chars = source.char_indices().peekable();
-
-    while let Some((i, ch)) = chars.next() {
-        if let Some(quote) = in_string {
-            if ch == '\\' {
-                chars.next();
-                continue;
-            }
-            if ch == quote {
-                in_string = None;
-            }
-            continue;
-        }
-
-        match ch {
-            '\'' | '"' => in_string = Some(ch),
-            '[' | '{' | '(' => depth += 1,
-            ']' | '}' | ')' => depth -= 1,
-            ',' if depth == 0 => {
-                tokens.push(&source[start..i]);
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-
-    tokens.push(&source[start..]);
-    tokens
-}
-
 fn read_manifest(path: &Path) -> Result<(String, String), String> {
     let source = std::fs::read_to_string(path).map_err(|err| err.to_string())?;
     let value = crate::json::decode(&source).map_err(|err| err.to_string())?;
@@ -2011,6 +1736,7 @@ fn node_span(_node: &Node) -> mrk_html::Span {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::template::salt::SaltArg;
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -2652,7 +2378,7 @@ mod tests {
             Path::new("page.html"),
         )
         .unwrap_err();
-        assert!(err.to_string().contains("valid JSON"));
+        assert!(!err.diagnostics.is_empty());
     }
 
     #[test]

@@ -95,22 +95,7 @@ pub struct Site {
     collections: BTreeMap<String, Vec<Value>>,
 }
 
-/// A concrete page to render, produced from either a static page or a
-/// single entry in a dynamic route sidecar.
-struct RenderTask {
-    /// Logical path used for `page.url`, `page.path`, and output path
-    /// computation. For dynamic routes this has parameter placeholders
-    /// replaced with actual values.
-    logical_path: PathBuf,
-
-    /// Source path to the `.html` template. For dynamic routes this is the
-    /// `[param].html` template, not the substituted logical path.
-    template_path: PathBuf,
-
-    /// Synthetic sidecar object for this render, or `None` for a page without
-    /// a sidecar.
-    sidecar: Option<String>,
-}
+pub(crate) use crate::site::pipeline::render::RenderTask;
 
 /// A single route parsed from a dynamic route sidecar.
 struct DynamicRoute {
@@ -122,6 +107,11 @@ struct DynamicRoute {
 }
 
 impl Site {
+    /// The site root directory.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Load a site from a root directory.
     pub fn load(root: &Path) -> Result<Self, SiteError> {
         let config = crate::site::config::load(root)?;
@@ -454,10 +444,6 @@ impl Site {
         let out = self.root.join(out);
 
         let mut diagnostics = Vec::new();
-        type PageComponentDefs = (
-            BTreeMap<String, Rc<ComponentDef>>,
-            BTreeMap<String, Rc<ComponentDef>>,
-        );
 
         let tasks = match self.collect_render_tasks() {
             Ok(tasks) => tasks,
@@ -478,180 +464,26 @@ impl Site {
             self.config.url_style,
         ));
 
-        let mut render_queue: Vec<(PathBuf, String)> = Vec::new();
         let mut static_queue: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut output_paths: BTreeSet<PathBuf> = BTreeSet::new();
         let mut island_defs: BTreeMap<String, Rc<ComponentDef>> = BTreeMap::new();
-        let mut page_components: Vec<PageComponentDefs> = Vec::new();
 
-        insular_core::expr::with_functions(Box::new((*asset_functions).clone()), || {
-            for task in &tasks {
-                asset_functions.clear_missing();
-                let entry = PageEntry {
-                    html_path: self.root.join(&task.template_path),
-                    sidecar: task.sidecar.clone(),
-                };
+        let (rendered_pages, mut render_diagnostics) =
+            crate::site::pipeline::render::render_pages(self, &tasks, &asset_functions);
+        diagnostics.append(&mut render_diagnostics);
 
-                let sidecar_value = match self.parse_sidecar_layout(&task.logical_path, &entry) {
-                    Ok(value) => value,
-                    Err(err) => {
-                        diagnostics.push(err);
-                        continue;
-                    }
-                };
-
-                let props = match self.page_props(&task.logical_path, &entry, &sidecar_value) {
-                    Ok(props) => props,
-                    Err(err) => {
-                        diagnostics.push(self.prop_error_diagnostic(&task.logical_path, err));
-                        continue;
-                    }
-                };
-
-                let page_source = match self.read_file(&self.root.join(&task.template_path)) {
-                    Ok(source) => source,
-                    Err(err) => {
-                        diagnostics.push(err);
-                        continue;
-                    }
-                };
-
-                let page_origin = self.root.join(&task.template_path);
-                let page_analysis = match Template::parse_page_with_aliases(
-                    &page_source,
-                    &page_origin,
-                    &self.config.aliases,
-                ) {
-                    Ok(analysis) => analysis,
-                    Err(err) => {
-                        diagnostics.extend(
-                            err.diagnostics
-                                .into_iter()
-                                .map(|d| self.strip_root_diagnostic(d)),
-                        );
-                        continue;
-                    }
-                };
-
-                if self.config.prop_check == PropCheck::Strict {
-                    diagnostics.extend(prop_ops::check(
-                        &page_analysis.template,
-                        &props,
-                        &task.logical_path,
-                    ));
-                }
-
-                let (page_island_defs, mut page_regular_defs) =
-                    component_assets::collect_component_defs(page_analysis.template.analyzed());
-                island_defs.extend(page_island_defs.clone());
-
-                let layout_name: Option<&String> = match sidecar_value.layout.as_ref() {
-                    Some(Some(name)) => Some(name),
-                    Some(None) => None,
-                    None => self.config.layout.as_ref(),
-                };
-
-                if layout_name.is_none() && !page_analysis.named_slots.is_empty() {
-                    diagnostics.push(Diagnostic::new(
-                        &task.logical_path,
-                        1,
-                        1,
-                        "page has top-level `<template slot=\"...\">` but no layout is selected",
-                    ));
-                    continue;
-                }
-
-                let output = if let Some(name) = layout_name {
-                    if is_full_document(&page_analysis.template) {
-                        diagnostics.push(Diagnostic::new(
-                            &task.logical_path,
-                            1,
-                            1,
-                            "full-document pages cannot use a layout",
-                        ));
-                        continue;
-                    }
-
-                    let layout_path = self.root.join("layouts").join(format!("{name}.html"));
-                    let layout_relative = self.strip_root(&layout_path);
-                    let layout =
-                        match Template::parse_file_with_aliases(&layout_path, &self.config.aliases)
-                        {
-                            Ok(layout) => {
-                                let (layout_island_defs, layout_regular_defs) =
-                                    component_assets::collect_component_defs(layout.analyzed());
-                                island_defs.extend(layout_island_defs);
-                                page_regular_defs.extend(layout_regular_defs);
-                                layout
-                            }
-                            Err(err) => {
-                                diagnostics.push(Diagnostic::new(
-                                    &task.logical_path,
-                                    1,
-                                    1,
-                                    format!(
-                                        "missing layout `{}` at `{}`",
-                                        name,
-                                        layout_relative.display()
-                                    ),
-                                ));
-                                diagnostics.extend(
-                                    err.diagnostics
-                                        .into_iter()
-                                        .map(|d| self.strip_root_diagnostic(d)),
-                                );
-                                continue;
-                            }
-                        };
-
-                    if self.config.prop_check == PropCheck::Strict {
-                        diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
-                    }
-
-                    let body = page_analysis.template.nodes(&props, &Slots::default());
-                    let mut named = BTreeMap::new();
-
-                    for name in page_analysis.named_slots.keys() {
-                        named.insert(name.clone(), page_analysis.named_slot_nodes(name, &props));
-                    }
-
-                    let slots = Slots {
-                        default: body,
-                        named,
-                    };
-                    layout.render(&props, &slots)
-                } else {
-                    page_analysis.template.render(&props, &Slots::default())
-                };
-
-                let output_path = out.join(output_path_for_page(
-                    &task.logical_path,
-                    self.config.url_style,
+        for page in &rendered_pages {
+            let output_path = out.join(&page.output_path);
+            if !insert_output_path(&mut output_paths, &output_path) {
+                diagnostics.push(Diagnostic::new(
+                    &page.output_path,
+                    1,
+                    1,
+                    format!("output collision at `{}`", output_path.display()),
                 ));
-
-                if !insert_output_path(&mut output_paths, &output_path) {
-                    diagnostics.push(Diagnostic::new(
-                        &task.logical_path,
-                        1,
-                        1,
-                        format!("output collision at `{}`", output_path.display()),
-                    ));
-                    continue;
-                }
-
-                render_queue.push((output_path, output));
-                page_components.push((page_island_defs, page_regular_defs));
-
-                for missing in asset_functions.take_missing() {
-                    diagnostics.push(Diagnostic::new(
-                        &task.logical_path,
-                        1,
-                        1,
-                        format!("missing static asset `{missing}`"),
-                    ));
-                }
             }
-        });
+            island_defs.extend(page.island_defs.clone());
+        }
 
         for (relative, source) in &self.index.static_files {
             let logical = format!("/{}", posix_path(relative));
@@ -679,18 +511,18 @@ impl Site {
             static_queue.push((output_path, source.clone()));
         }
 
-        let mut page_islands: Vec<BTreeSet<String>> = Vec::with_capacity(render_queue.len());
+        let mut page_islands: Vec<BTreeSet<String>> = Vec::with_capacity(rendered_pages.len());
         let mut all_islands: BTreeSet<String> = BTreeSet::new();
-        let mut page_salt: Vec<SaltUsage> = Vec::with_capacity(render_queue.len());
+        let mut page_salt: Vec<SaltUsage> = Vec::with_capacity(rendered_pages.len());
         let mut any_salt = false;
-        for (_, html) in &render_queue {
-            let names = island_assets::collect_island_names(html);
+        for page in &rendered_pages {
+            let names = island_assets::collect_island_names_from_nodes(&page.nodes);
             for name in &names {
                 all_islands.insert(name.clone());
             }
             page_islands.push(names);
 
-            let salt = salt_assets::collect_usage(html);
+            let salt = salt_assets::collect_usage_from_nodes(&page.nodes);
             any_salt |= !salt.is_empty();
             page_salt.push(salt);
         }
@@ -875,7 +707,15 @@ impl Site {
         }
 
         let mut page_component_tags: Vec<(BTreeSet<String>, BTreeSet<String>)> =
-            Vec::with_capacity(render_queue.len());
+            Vec::with_capacity(rendered_pages.len());
+        type PageComponentDefs = (
+            BTreeMap<String, Rc<ComponentDef>>,
+            BTreeMap<String, Rc<ComponentDef>>,
+        );
+        let page_components: Vec<PageComponentDefs> = rendered_pages
+            .iter()
+            .map(|page| (page.island_defs.clone(), page.regular_defs.clone()))
+            .collect();
         let mut component_assets_to_write: BTreeMap<PathBuf, String> = BTreeMap::new();
 
         let mut theme_links = String::new();
@@ -1056,22 +896,22 @@ impl Site {
                 .map_err(|err| SiteError::Io(format!("cannot write component asset: {err}")))?;
         }
 
-        for ((((path, html), names), salt), (css_tags, js_tags)) in render_queue
+        for (((page, names), salt), (css_tags, js_tags)) in rendered_pages
             .into_iter()
             .zip(page_islands.into_iter())
             .zip(page_salt.into_iter())
             .zip(page_component_tags.into_iter())
         {
+            let path = out.join(&page.output_path);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
                     .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
             }
 
-            let html = if css_tags.is_empty() && js_tags.is_empty() {
-                html
-            } else {
-                component_assets::inject_component_assets(&html, &css_tags, &js_tags)
-            };
+            let mut html = page.html;
+            if !css_tags.is_empty() || !js_tags.is_empty() {
+                html = component_assets::inject_component_assets(&html, &css_tags, &js_tags);
+            }
 
             let html = if theme_links.is_empty() {
                 html
@@ -1187,7 +1027,7 @@ impl Site {
         Ok(tasks)
     }
 
-    fn parse_sidecar_layout(
+    pub(crate) fn parse_sidecar_layout(
         &self,
         page_path: &Path,
         entry: &PageEntry,
@@ -1232,7 +1072,7 @@ impl Site {
         Ok(value)
     }
 
-    fn page_props(
+    pub(crate) fn page_props(
         &self,
         page_path: &Path,
         entry: &PageEntry,
@@ -1256,7 +1096,7 @@ impl Site {
         )
     }
 
-    fn read_file(&self, path: &Path) -> Result<String, Diagnostic> {
+    pub(crate) fn read_file(&self, path: &Path) -> Result<String, Diagnostic> {
         std::fs::read_to_string(path).map_err(|err| {
             Diagnostic::new(
                 path.strip_prefix(&self.root).unwrap_or(path),
@@ -1267,15 +1107,15 @@ impl Site {
         })
     }
 
-    fn prop_error_diagnostic(&self, page_path: &Path, err: PropError) -> Diagnostic {
+    pub(crate) fn prop_error_diagnostic(&self, page_path: &Path, err: PropError) -> Diagnostic {
         Diagnostic::new(page_path, 1, 1, err.to_string())
     }
 
-    fn strip_root(&self, path: &Path) -> PathBuf {
+    pub(crate) fn strip_root(&self, path: &Path) -> PathBuf {
         path.strip_prefix(&self.root).unwrap_or(path).to_path_buf()
     }
 
-    fn strip_root_diagnostic(&self, diagnostic: Diagnostic) -> Diagnostic {
+    pub(crate) fn strip_root_diagnostic(&self, diagnostic: Diagnostic) -> Diagnostic {
         Diagnostic::new(
             self.strip_root(&diagnostic.path),
             diagnostic.line,
@@ -1285,8 +1125,8 @@ impl Site {
     }
 }
 
-struct SidecarValue {
-    layout: Option<Option<String>>,
+pub(crate) struct SidecarValue {
+    pub(crate) layout: Option<Option<String>>,
     object: Value,
 }
 
@@ -1660,7 +1500,7 @@ pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
     }
 }
 
-fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> PathBuf {
+pub(crate) fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> PathBuf {
     let relative = page_path.strip_prefix("pages").unwrap_or(page_path);
     let relative_str = posix_path(relative);
     let relative_str = relative_str.trim_start_matches('/');

@@ -3,6 +3,7 @@
 pub mod analyze;
 pub mod ast;
 pub mod render;
+pub mod salt;
 
 pub use crate::template::analyze::{PageAnalysis, validate_tag_name};
 pub use crate::template::ast::{
@@ -103,10 +104,32 @@ impl Template {
         render::render_nodes(&self.analyzed.roots, props, &analyzed_slots)
     }
 
+    /// Render the template with an explicit function registry.
+    pub fn nodes_with_context(
+        &self,
+        props: &Props,
+        slots: &Slots,
+        ctx: &render::Context,
+    ) -> Vec<mrk::Node> {
+        let analyzed_slots = AnalyzedSlots::from(slots);
+        render::render_nodes_with_context(&self.analyzed.roots, props, &analyzed_slots, ctx)
+    }
+
     /// Render the template to a string.
     pub fn render(&self, props: &Props, slots: &Slots) -> String {
         let analyzed_slots = AnalyzedSlots::from(slots);
         render::render(&self.analyzed, props, &analyzed_slots)
+    }
+
+    /// Render the template to a string with an explicit function registry.
+    pub fn render_with_context(
+        &self,
+        props: &Props,
+        slots: &Slots,
+        ctx: &render::Context,
+    ) -> String {
+        let analyzed_slots = AnalyzedSlots::from(slots);
+        render::render_with_context(&self.analyzed, props, &analyzed_slots, ctx)
     }
 
     /// Access the analyzed AST.
