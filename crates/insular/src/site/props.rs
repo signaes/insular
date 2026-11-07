@@ -6,7 +6,7 @@ use std::path::Path;
 use insular_core::{Diagnostic, JsonError, Template, Value};
 
 /// Reserved prop names that cannot come from data or sidecars.
-pub const RESERVED_PROPS: &[&str] = &["site", "page"];
+pub const RESERVED_PROPS: &[&str] = &["site", "page", "collections"];
 
 /// Errors that can occur while preparing page props.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,10 +52,12 @@ impl From<JsonError> for PropError {
 
 /// Merge props for a page.
 ///
-/// Precedence, lowest to highest: `site`, data files, page sidecar, injected `page`.
+/// Precedence, lowest to highest: `site`, data files, collections, page sidecar,
+/// injected `page`.
 pub fn merge(
     site: &Value,
     data: &BTreeMap<String, String>,
+    collections: &BTreeMap<String, Vec<Value>>,
     sidecar: Option<&str>,
     page: Value,
     page_path: &Path,
@@ -75,6 +77,12 @@ pub fn merge(
         let value = insular_core::json::decode(source)?;
         props.insert(stem.clone(), value);
     }
+
+    let mut collections_map = BTreeMap::new();
+    for (name, records) in collections {
+        collections_map.insert(name.clone(), Value::List(records.clone()));
+    }
+    props.insert("collections".to_string(), Value::Map(collections_map));
 
     if let Some(source) = sidecar {
         let value = insular_core::json::decode(source)?;
@@ -161,6 +169,7 @@ mod tests {
         let props = merge(
             &site,
             &data,
+            &BTreeMap::new(),
             Some(sidecar),
             page,
             Path::new("pages/about.html"),
@@ -181,6 +190,7 @@ mod tests {
         let props = merge(
             &Value::Map(BTreeMap::new()),
             &data,
+            &BTreeMap::new(),
             Some(r#"{"nav":{"from":"sidecar"}}"#),
             Value::Map(BTreeMap::new()),
             Path::new("pages/x.html"),
@@ -198,6 +208,7 @@ mod tests {
         let err = merge(
             &Value::Map(BTreeMap::new()),
             &data,
+            &BTreeMap::new(),
             None,
             Value::Map(BTreeMap::new()),
             Path::new("pages/x.html"),
@@ -211,6 +222,7 @@ mod tests {
     fn layout_key_is_consumed_not_a_prop() {
         let props = merge(
             &Value::Map(BTreeMap::new()),
+            &BTreeMap::new(),
             &BTreeMap::new(),
             Some(r#"{"layout":"wide"}"#),
             Value::Map(BTreeMap::new()),

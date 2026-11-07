@@ -141,6 +141,14 @@ impl<'a> Lexer<'a> {
                     self.advance();
                     self.push(Token::RParen);
                 }
+                '[' => {
+                    self.advance();
+                    self.push(Token::LBracket);
+                }
+                ']' => {
+                    self.advance();
+                    self.push(Token::RBracket);
+                }
                 '"' | '\'' => self.read_string(ch)?,
                 '0'..='9' => self.read_number(),
                 'a'..='z' | 'A'..='Z' | '_' => self.read_ident(),
@@ -341,5 +349,15 @@ mod tests {
     fn rejects_unterminated_string() {
         let err = lex("\"hi").unwrap_err();
         assert!(matches!(err, LexError::UnterminatedString { .. }));
+    }
+
+    #[test]
+    fn lexes_brackets() {
+        let tokens = lex("items[0]").unwrap();
+        assert_eq!(tokens[0], Token::Ident("items".to_string()));
+        assert_eq!(tokens[1], Token::LBracket);
+        assert_eq!(tokens[2], Token::Number(Value::Int(0)));
+        assert_eq!(tokens[3], Token::RBracket);
+        assert_eq!(tokens[4], Token::Eof);
     }
 }

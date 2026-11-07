@@ -92,6 +92,7 @@ pub struct Site {
     root: PathBuf,
     config: SiteConfig,
     index: SiteIndex,
+    collections: BTreeMap<String, Vec<Value>>,
 }
 
 /// A concrete page to render, produced from either a static page or a
@@ -125,11 +126,13 @@ impl Site {
     pub fn load(root: &Path) -> Result<Self, SiteError> {
         let config = crate::site::config::load(root)?;
         let index = crate::site::index::index(root)?;
+        let collections = parse_collections(&index)?;
 
         Ok(Self {
             root: root.to_path_buf(),
             config,
             index,
+            collections,
         })
     }
 
@@ -1000,6 +1003,7 @@ impl Site {
         prop_ops::merge(
             &self.config.site,
             &self.index.data,
+            &self.collections,
             sidecar_source,
             page,
             page_path,
@@ -1038,6 +1042,38 @@ impl Site {
 struct SidecarValue {
     layout: Option<Option<String>>,
     object: Value,
+}
+
+fn parse_collections(index: &SiteIndex) -> Result<BTreeMap<String, Vec<Value>>, SiteError> {
+    let mut collections: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+
+    for (name, records) in &index.collections {
+        let mut parsed = Vec::with_capacity(records.len());
+        for (path, source) in records {
+            let value = insular_core::json::decode(source).map_err(|err| {
+                SiteError::Diagnostics(vec![Diagnostic::new(
+                    path,
+                    1,
+                    1,
+                    format!("collection record JSON error: {err}"),
+                )])
+            })?;
+
+            if !matches!(value, Value::Map(_)) {
+                return Err(SiteError::Diagnostics(vec![Diagnostic::new(
+                    path,
+                    1,
+                    1,
+                    "collection record must be a JSON object",
+                )]));
+            }
+
+            parsed.push(value);
+        }
+        collections.insert(name.clone(), parsed);
+    }
+
+    Ok(collections)
 }
 
 fn parse_dynamic_routes(
@@ -2993,6 +3029,92 @@ mod tests {
         let site = Site::load(&dir).unwrap();
         let err = site.build(&BuildOptions::default()).unwrap_err();
         assert!(matches!(err, SiteError::Diagnostics(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn collection_records_are_available_in_templates() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "collections/blog/hello-world.json",
+            r#"{"title":"Hello"}"#,
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<p>{{ collections.blog[0].title }}</p>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert_eq!(output, "<p>Hello</p>");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn collection_records_are_sorted_by_filename() {
+        let dir = make_temp();
+        write_file(&dir, "collections/blog/b.json", r#"{"title":"B"}"#);
+        write_file(&dir, "collections/blog/a.json", r#"{"title":"A"}"#);
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<p>{{ collections.blog[0].title }}</p><p>{{ collections.blog[1].title }}</p>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert_eq!(output, "<p>A</p><p>B</p>");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn collection_record_array_is_an_error() {
+        let dir = make_temp();
+        write_file(&dir, "collections/blog/post.json", r#"[]"#);
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<p>{{ collections.blog[0].title }}</p>",
+        );
+
+        let err = match Site::load(&dir) {
+            Err(err) => err,
+            Ok(_) => panic!("expected error"),
+        };
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn data_and_collection_with_same_name_are_independent() {
+        let dir = make_temp();
+        write_file(&dir, "data/nav.json", r#"{"from":"data"}"#);
+        write_file(
+            &dir,
+            "collections/nav/item.json",
+            r#"{"from":"collection"}"#,
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<p>{{ nav.from }}</p><p>{{ collections.nav[0].from }}</p>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert_eq!(output, "<p>data</p><p>collection</p>");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

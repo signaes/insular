@@ -197,25 +197,45 @@ impl<'a> Parser<'a> {
             None => return Err(ParseError::UnexpectedEnd),
         }
 
-        while self.peek() == Some(&Token::Dot) {
-            self.advance();
+        while self.peek() == Some(&Token::Dot) || self.peek() == Some(&Token::LBracket) {
+            if self.peek() == Some(&Token::Dot) {
+                self.advance();
 
-            match self.peek() {
-                Some(Token::Ident(name)) => {
-                    segments.push(PathSegment::Ident(name.clone()));
-                    self.advance();
+                match self.peek() {
+                    Some(Token::Ident(name)) => {
+                        segments.push(PathSegment::Ident(name.clone()));
+                        self.advance();
+                    }
+                    Some(Token::Number(crate::Value::Int(i))) => {
+                        segments.push(PathSegment::Index(*i as usize));
+                        self.advance();
+                    }
+                    Some(token) => {
+                        return Err(ParseError::UnexpectedToken {
+                            token: token.clone(),
+                            expected: "an identifier or index".to_string(),
+                        });
+                    }
+                    None => return Err(ParseError::UnexpectedEnd),
                 }
-                Some(Token::Number(crate::Value::Int(i))) => {
-                    segments.push(PathSegment::Index(*i as usize));
-                    self.advance();
+            } else {
+                self.advance();
+
+                match self.peek() {
+                    Some(Token::Number(crate::Value::Int(i))) => {
+                        segments.push(PathSegment::Index(*i as usize));
+                        self.advance();
+                    }
+                    Some(token) => {
+                        return Err(ParseError::UnexpectedToken {
+                            token: token.clone(),
+                            expected: "an integer index".to_string(),
+                        });
+                    }
+                    None => return Err(ParseError::UnexpectedEnd),
                 }
-                Some(token) => {
-                    return Err(ParseError::UnexpectedToken {
-                        token: token.clone(),
-                        expected: "an identifier or index".to_string(),
-                    });
-                }
-                None => return Err(ParseError::UnexpectedEnd),
+
+                self.expect(Token::RBracket)?;
             }
         }
 
@@ -286,5 +306,24 @@ mod tests {
         let expr = parse("user.name || item.0.label").unwrap();
         let roots = expr.root_identifiers();
         assert_eq!(roots, vec!["user".to_string(), "item".to_string()]);
+    }
+
+    #[test]
+    fn parses_bracket_index() {
+        let expr = parse("collections.blog[0].title").unwrap();
+        assert_eq!(
+            expr,
+            Expr::Path(vec![
+                PathSegment::Ident("collections".to_string()),
+                PathSegment::Ident("blog".to_string()),
+                PathSegment::Index(0),
+                PathSegment::Ident("title".to_string()),
+            ])
+        );
+    }
+
+    #[test]
+    fn bracket_index_requires_integer() {
+        assert!(parse("items[foo]").is_err());
     }
 }

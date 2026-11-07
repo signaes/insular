@@ -19,6 +19,13 @@ pub struct SiteIndex {
     /// Data JSON files keyed by stem.
     pub data: BTreeMap<String, String>,
 
+    /// Collection records keyed by collection name, then by record filename.
+    ///
+    /// The outer map holds the collection; the inner map holds individual
+    /// records sorted by filename. Values are the raw JSON source so the
+    /// build step can produce diagnostics with file paths.
+    pub collections: BTreeMap<String, BTreeMap<PathBuf, String>>,
+
     /// Static files keyed by root-relative path.
     pub static_files: BTreeMap<PathBuf, PathBuf>,
 }
@@ -72,6 +79,12 @@ pub enum IndexError {
         /// Root-relative path to the data file.
         path: PathBuf,
     },
+
+    /// A collection record is not a JSON object.
+    InvalidCollectionRecord {
+        /// Root-relative path to the record.
+        path: PathBuf,
+    },
 }
 
 impl std::fmt::Display for IndexError {
@@ -102,6 +115,13 @@ impl std::fmt::Display for IndexError {
                     path.display()
                 )
             }
+            IndexError::InvalidCollectionRecord { path } => {
+                write!(
+                    f,
+                    "collection record `{}` must be a JSON object",
+                    path.display()
+                )
+            }
         }
     }
 }
@@ -115,6 +135,7 @@ pub fn index(root: &Path) -> Result<SiteIndex, IndexError> {
     index_pages(root, &mut site)?;
     index_layouts(root, &mut site);
     index_data(root, &mut site)?;
+    index_collections(root, &mut site)?;
     index_static(root, &mut site);
 
     Ok(site)
@@ -230,6 +251,47 @@ fn index_data(root: &Path, site: &mut SiteIndex) -> Result<(), IndexError> {
             let content = std::fs::read_to_string(&path).unwrap_or_default();
             site.data.insert(stem.to_string(), content);
         }
+    }
+
+    Ok(())
+}
+
+fn index_collections(root: &Path, site: &mut SiteIndex) -> Result<(), IndexError> {
+    let collections_dir = root.join("collections");
+    if !collections_dir.exists() {
+        return Ok(());
+    }
+
+    for entry in walk_sorted(&collections_dir) {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+
+        let relative = strip_prefix(&path, root);
+        if is_dotfile(&relative) {
+            continue;
+        }
+
+        let Some(collection_name) = relative
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+        else {
+            continue;
+        };
+
+        if !is_valid_identifier(collection_name) {
+            return Err(IndexError::InvalidDataStem {
+                path: relative.clone(),
+            });
+        }
+
+        let content = std::fs::read_to_string(&path).unwrap_or_default();
+        site.collections
+            .entry(collection_name.to_string())
+            .or_default()
+            .insert(relative, content);
     }
 
     Ok(())
