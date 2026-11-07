@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done.
-**Date:** 2026-11-07 (revision 24 — M10 status reconciled, M16 done).
-**Current milestone:** Path 2 — Rust backend integration (design phase).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) in design.
+**Date:** 2026-11-07 (revision 25 — Path 2 design drafted).
+**Current milestone:** M17 — Path 2: Rust backend integration (design phase).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -1711,6 +1711,72 @@ Status: **done** (2026-11-07).
 | T16.5 | Auto-collections from `content/` directories: each immediate subdirectory becomes a collection of its markdown pages | §9.25 collection rows pass; records sorted by filename | Done |
 | T16.6 | Optional `.md` output: when `markdown_output: true`, emit a `.md` sibling for every rendered page (markdown body for `.md` sources, best-effort HTML-to-markdown for `.html` sources) | §9.25 markdown-output rows pass | Done |
 | T16.7 | Update `insular check`, `insular dev`, and `insular new` scaffolds to include `content/` | `insular check` validates markdown; `insular dev` rebuilds on markdown edits; `insular new` creates a sample `content/` page | Done |
+
+### M17 — Path 2: Rust backend integration
+
+Status: **design** (2026-11-07).
+
+Path 2 is the second product surface of `insular`: a library API that lets any Rust application render the same `.html` components at request time, without the static-site scaffolding (`pages/`, `layouts/`, `content/`, `static/`). It is intended for servers (Axum, Actix, etc.), CLIs, PDF pipelines, and any other Rust context where a view needs to be produced dynamically.
+
+#### Scope ON for Path 2
+
+| Area | Included |
+|---|---|
+| Component loading | Load components from a directory tree (`components/` by default) with the same flat/directory/versioned conventions as Path 1 |
+| Rendering | Render a component by tag/name or by file path, returning `String` HTML or `Vec<mrk::Node>` |
+| Props | Pass an untyped `Value`/`Props` bag; support the same expression language as Path 1 |
+| Imports | `<link rel="insular-import" href="...">` inside templates resolves relative to the template file or against configured aliases |
+| Assets (metadata) | Expose each component's CSS/JS sibling paths so the server can build its own `<head>` / response |
+| Islands/salt metadata | Expose which island/view modules and salt features a rendered fragment requires |
+| Framework neutrality | No framework-specific response types (`axum::IntoResponse`, etc.) |
+
+#### Scope OFF for Path 2
+
+| Area | Excluded |
+|---|---|
+| Static site generation | Already Path 1 / `Site` |
+| Layouts as a site feature | `layouts/` and page-sidecar layout selection are Path 1 concepts; a backend can wrap fragments in its own templates |
+| Asset pipeline | No hashing, bundling, or serving of CSS/JS; the backend decides how to serve assets |
+| Dev server / live reload | Already in `insular dev` / `insular gallery` |
+| HTTP request/response helpers | No request context injection, form parsing, or session binding in `insular` |
+
+#### Proposed API shape
+
+```rust
+use insular::{ComponentLibrary, Props, Value};
+
+let lib = ComponentLibrary::load("./components")?;
+let props = Props::from(Value::from_json(r#"{"title":"Hi"}"#)?);
+
+// Fragment as HTML string
+let html: String = lib.render("card", &props)?;
+
+// Fragment as mrk nodes
+let nodes = lib.render_nodes("card", &props)?;
+
+// Render an arbitrary template file
+let html = lib.render_file("./views/email.html", &props)?;
+```
+
+#### Open decisions
+
+| # | Question | Options | Recommendation |
+|---|---|---|---|
+| D1 | Entry-point type name | `ComponentLibrary`, `ViewEngine`, `Renderer`, extend `Site` | `ComponentLibrary` — it signals "components only, no pages" |
+| D2 | Component lookup | By tag name (requires a registry) or by file path | By tag name for ergonomics; `render_file` for one-offs |
+| D3 | Asset exposure | Return raw paths, pre-built `<link>`/`<script>` strings, or a struct | Struct with helper methods (`to_link_tags()`, `to_script_tags()`) |
+| D4 | Islands/salt in backend responses | Auto-stamp required runtime metadata, or leave to caller | Expose metadata; caller decides whether to hydrate |
+| D5 | Aliases | Reuse `insular.json` aliases or accept aliases in `ComponentLibrary::load` | Accept both: `ComponentLibrary::load(root)` reads `insular.json` if present; `ComponentLibrary::builder()` allows overrides |
+
+#### Tickets
+
+| Ticket | Work | Acceptance |
+|---|---|---|
+| T17.1 | `ComponentLibrary` loader: index `components/` (flat, directory, nested, versioned) and build a tag → `ComponentDef` registry | Existing component discovery tests pass against the new registry |
+| T17.2 | `ComponentLibrary::render(tag, props)` → `String` and `render_nodes(tag, props)` → `Vec<mrk::Node>` | Renders a simple imported component with props; diagnostics carry `file:line:col` |
+| T17.3 | `ComponentLibrary::render_file(path, props)` for one-off templates | Renders a template that uses `<link rel="insular-import">` resolved relative to the file |
+| T17.4 | Asset metadata API: list CSS/JS siblings for a component, plus required island/salt modules for a rendered fragment | A backend can construct a complete HTML document around a fragment |
+| T17.5 | Integration example: `examples/backend-axum/` showing a minimal Axum app that renders an insular component per route | Builds and runs with `cargo run`; one route returns a full HTML document with linked assets |
 
 ---
 
