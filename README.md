@@ -8,6 +8,12 @@ An HTML component library for Rust.
 - **v0.2**: typed Rust builders compiled from the same templates, and the same
   components rendered from inside a Rust backend through `ViewEngine`.
 
+## Documentation
+
+For architecture diagrams, build-pipeline walkthroughs, and deep-dives into
+islands, salt, ViewEngine, and component distribution, see the [`docs/`](./docs)
+directory.
+
 ## Quick start
 
 Install the CLI from this repository:

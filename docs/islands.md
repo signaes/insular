@@ -1,0 +1,98 @@
+# Islands
+
+Islands are components that hydrate in the browser. They are defined in HTML
+and driven by a small Elm-style TypeScript runtime.
+
+## When to use islands
+
+Use an island when a component needs client-side state or event handling that
+would be awkward to express with Salt. Examples: a counter, a validated form,
+a tabs component that keeps state in the URL.
+
+## Declaring an island
+
+Mark a component invocation with `:island="name"`:
+
+```html
+<link rel="insular-import" href="../components/counter.html">
+
+<counter :island="page-counter" start="5"></counter>
+```
+
+The `:island` value (`page-counter`) becomes a unique instance name. The build
+stamps the rendered root with:
+
+```html
+<div data-insular-island="page-counter" data-insular-props='{"start":5}'>
+  ...
+</div>
+```
+
+## Island module contract
+
+A component can ship behavior as `components/counter/counter.js` or
+`components/counter/counter.ts`. The module must export:
+
+```typescript
+export interface Model {}
+export interface Msg {}
+
+export const init = (props: Record<string, unknown>): [Model, IslandEvent[]] => ...
+export const update = (msg: Msg, model: Model): [Model, IslandEvent[]] => ...
+export const view = (model: Model, props: Record<string, unknown>): VNode => ...
+export const listen? = (dispatch: Dispatch<Msg>) => (() => void) | void
+```
+
+`IslandEvent` is the Elm-style effect type. The runtime calls `init` on
+hydration, `update` in response to messages, and `view` to produce a virtual DOM
+that is diffed against the server-rendered HTML.
+
+## Build output
+
+For each unique island name the build emits:
+
+```mermaid
+flowchart LR
+    html[components/counter/counter.html] --> view[out/islands/page-counter.view.js]
+    ts[components/counter/counter.ts] --> js[out/islands/page-counter.js]
+    css[components/counter/counter.css] --> hashed[out/islands/page-counter.<hash>.css]
+
+    view --> page
+    js --> page
+    hashed --> page
+```
+
+The page links:
+
+```html
+<link rel="stylesheet" href="/islands/page-counter.<hash>.css">
+<script type="module" src="/islands/page-counter.js" data-island="page-counter"></script>
+<script type="module" src="/islands/page-counter.view.js"></script>
+```
+
+## Hydration flow
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant Runtime as insular runtime
+    participant Island as counter.js
+    participant View as counter.view.js
+
+    Browser->>Runtime: DOMContentLoaded
+    Runtime->>Runtime: find [data-insular-island]
+    Runtime->>Island: init(props)
+    Island-->>Runtime: model + events
+    Runtime->>View: view(model, props)
+    View-->>Runtime: VNode
+    Runtime->>Runtime: diff + patch server HTML
+    Runtime->>Island: listen(dispatch)
+    Island-->>Runtime: unsubscribe
+```
+
+## Salt inside islands
+
+Salt bindings can live inside island templates. They are emitted as data
+attributes and handled by the salt runtime after hydration. The island's
+`update` function receives salt events as messages if the runtime is configured
+to forward them.

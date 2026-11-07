@@ -1,0 +1,101 @@
+# Architecture overview
+
+`insular` is organized as a Rust workspace with a small TypeScript client
+runtime. This page shows the high-level relationships.
+
+## Crate map
+
+```mermaid
+flowchart TB
+    subgraph Workspace
+        cli[insular-cli<br/>commands & dev server]
+        lib[insular<br/>Site + ViewEngine]
+        core[insular-core<br/>parser / analyzer / renderer]
+        macros[insular-macros<br/>components! macro]
+        lsp[insular-lsp<br/>language server]
+    end
+
+    cli --> lib
+    cli --> lsp
+    lib --> core
+    macros --> core
+    lsp --> lib
+
+    core --> mrk[mrk / mrk-html<br/>markup data model]
+```
+
+## Static-site data flow
+
+```mermaid
+flowchart LR
+    pages[pages/*.html<br/>pages/*.json]
+    layouts[layouts/*.html]
+    components[components/**/*.html]
+    data[data/*.json]
+    static[static/*]
+    content[content/**/*.md]
+
+    subgraph Build
+        index[index templates]
+        analyze[analyze imports &<br/>component tags]
+        render[render pages]
+        assets[hash & copy assets]
+        salt[tree-shake salt bundle]
+        islands[emit island runtime<br/>+ generated view modules]
+    end
+
+    pages --> index
+    layouts --> index
+    components --> index
+    data --> index
+    content --> index
+
+    index --> analyze
+    analyze --> render
+    render --> assets
+    render --> salt
+    render --> islands
+
+    assets --> dist[dist/]
+    salt --> dist
+    islands --> dist
+    render --> dist
+    static --> assets
+```
+
+## Backend rendering flow
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant Axum as Rust backend (axum)
+    participant VE as ViewEngine
+    participant Core as insular-core
+
+    Browser->>Axum: GET /about
+    Axum->>VE: render_page("about", props, layout)
+    VE->>Core: parse + analyze + render
+    Core-->>VE: HTML string + RenderMetadata
+    VE-->>Axum: HTML
+    Axum-->>Browser: 200 OK + HTML
+
+    Browser->>Axum: GET /about<br/>X-Insular-Component: true
+    Axum->>VE: render("card", props)
+    VE->>Core: render component only
+    Core-->>VE: fragment HTML
+    VE-->>Axum: fragment
+    Axum-->>Browser: 200 OK + fragment
+```
+
+## Key invariants
+
+1. **Output is escaped by default.** Only `:html` and `mrk::Node::Raw` produce
+   raw output.
+2. **`insular-core` has no third-party dependencies.** It owns the parser,
+   analyzer, expression evaluator, and renderer.
+3. **Component tags resolve only from explicit imports.** An unknown tag is
+   literal HTML.
+4. **Builds are reproducible.** The same inputs produce byte-identical output
+   in sorted traversal order.
+5. **A build writes only inside `out`.** Cleaning `out` is guarded by safety
+   checks.

@@ -1,0 +1,113 @@
+# ViewEngine
+
+`ViewEngine` renders the same `.html` templates from inside a Rust program. It
+is framework-neutral: it returns HTML strings or `Vec<mrk::Node>`, leaving HTTP
+responses to the caller.
+
+## Loading
+
+```rust
+use insular::ViewEngine;
+
+let engine = ViewEngine::load(std::path::Path::new("my-site"))?;
+```
+
+`ViewEngine::load` reads `insular.json`, indexes pages/layouts/components, and
+prepares the same analyzer used by the static-site builder.
+
+## Rendering a page
+
+```rust
+use insular::Value;
+use std::collections::BTreeMap;
+
+let mut props = BTreeMap::new();
+props.insert("title".to_string(), Value::from("About"));
+
+let html = engine.render_page("about", &props, None)?;
+```
+
+The third argument controls the layout:
+
+- `None` → use the default layout from `insular.json`.
+- `Some(Some("base"))` → force the `base` layout.
+- `Some(None)` → disable the layout.
+
+## Rendering a component
+
+```rust
+let html = engine.render("card", &props)?;
+```
+
+This is useful for backend endpoints that return component fragments for salt
+bridge requests.
+
+## Metadata
+
+Pages and components that use islands or salt also produce metadata:
+
+```rust
+let (html, meta) = engine.render_page_with_metadata("demo", &props, None)?;
+
+for name in &meta.islands {
+    let view_js = engine.island_view_js(name)?;
+    let (css, js) = engine.island_assets(name);
+}
+
+if !meta.salt.is_empty() {
+    let bundle = engine.salt_bundle(&meta.salt);
+}
+```
+
+## Component fragments
+
+When a request carries `X-Insular-Component: true`, a backend can return only
+the component markup:
+
+```mermaid
+sequenceDiagram
+    participant Browser
+    participant Backend
+    participant VE as ViewEngine
+
+    Browser->>Backend: GET /card<br/>X-Insular-Component: true
+    Backend->>VE: render("card", props)
+    VE-->>Backend: fragment HTML
+    Backend-->>Browser: 200 OK + fragment
+```
+
+This pairs with the `get.component(url, target?, swap?)` salt action:
+
+```html
+<button @click="get.component('/card', '.card-slot', 'innerHTML')">
+  Load card
+</button>
+<div class="card-slot"></div>
+```
+
+## Props injection
+
+`render_page` and `render_content` automatically inject the same props as a
+static build:
+
+```mermaid
+flowchart LR
+    A[site] --> E[merged props]
+    B[data/*] --> E
+    C[collections] --> E
+    D[page/content sidecar] --> E
+    E --> F[render]
+```
+
+This means a template written for `insular build` works unchanged when rendered
+from a backend.
+
+## Asset helpers
+
+Inside templates you can use:
+
+- `static(path)` → hashed URL for a `static/` file.
+- `components(path)` → hashed URL for a `components/` file.
+- `root(page)` → site URL for a page.
+
+These helpers are resolved by the engine at render time.
