@@ -94,6 +94,32 @@ pub struct Site {
     index: SiteIndex,
 }
 
+/// A concrete page to render, produced from either a static page or a
+/// single entry in a dynamic route sidecar.
+struct RenderTask {
+    /// Logical path used for `page.url`, `page.path`, and output path
+    /// computation. For dynamic routes this has parameter placeholders
+    /// replaced with actual values.
+    logical_path: PathBuf,
+
+    /// Source path to the `.html` template. For dynamic routes this is the
+    /// `[param].html` template, not the substituted logical path.
+    template_path: PathBuf,
+
+    /// Synthetic sidecar object for this render, or `None` for a page without
+    /// a sidecar.
+    sidecar: Option<String>,
+}
+
+/// A single route parsed from a dynamic route sidecar.
+struct DynamicRoute {
+    /// Parameter values for this route, e.g. `{ "slug": "hello" }`.
+    params: BTreeMap<String, String>,
+
+    /// Extra props declared for this route.
+    props: BTreeMap<String, Value>,
+}
+
 impl Site {
     /// Load a site from a root directory.
     pub fn load(root: &Path) -> Result<Self, SiteError> {
@@ -116,15 +142,28 @@ impl Site {
     pub fn check(&self) -> Vec<Diagnostic> {
         let mut diagnostics = Vec::new();
 
-        for (page_path, entry) in &self.index.pages {
-            self.check_page(page_path, entry, &mut diagnostics);
+        let tasks = match self.collect_render_tasks() {
+            Ok(tasks) => tasks,
+            Err(err) => {
+                diagnostics.push(err);
+                return diagnostics;
+            }
+        };
+
+        for task in tasks {
+            self.check_page(&task, &mut diagnostics);
         }
 
         diagnostics
     }
 
-    fn check_page(&self, page_path: &Path, entry: &PageEntry, diagnostics: &mut Vec<Diagnostic>) {
-        let sidecar_value = match self.parse_sidecar_layout(page_path, entry) {
+    fn check_page(&self, task: &RenderTask, diagnostics: &mut Vec<Diagnostic>) {
+        let entry = PageEntry {
+            html_path: self.root.join(&task.template_path),
+            sidecar: task.sidecar.clone(),
+        };
+
+        let sidecar_value = match self.parse_sidecar_layout(&task.logical_path, &entry) {
             Ok(value) => value,
             Err(err) => {
                 diagnostics.push(err);
@@ -132,15 +171,15 @@ impl Site {
             }
         };
 
-        let props = match self.page_props(page_path, entry, &sidecar_value) {
+        let props = match self.page_props(&task.logical_path, &entry, &sidecar_value) {
             Ok(props) => props,
             Err(err) => {
-                diagnostics.push(self.prop_error_diagnostic(page_path, err));
+                diagnostics.push(self.prop_error_diagnostic(&task.logical_path, err));
                 return;
             }
         };
 
-        let page_source = match self.read_file(&self.root.join(page_path)) {
+        let page_source = match self.read_file(&self.root.join(&task.template_path)) {
             Ok(source) => source,
             Err(err) => {
                 diagnostics.push(err);
@@ -148,7 +187,7 @@ impl Site {
             }
         };
 
-        let page_origin = self.root.join(page_path);
+        let page_origin = self.root.join(&task.template_path);
         let page_analysis = match Template::parse_page_with_aliases(
             &page_source,
             &page_origin,
@@ -166,7 +205,11 @@ impl Site {
         };
 
         if self.config.prop_check == PropCheck::Strict {
-            diagnostics.extend(prop_ops::check(&page_analysis.template, &props, page_path));
+            diagnostics.extend(prop_ops::check(
+                &page_analysis.template,
+                &props,
+                &task.logical_path,
+            ));
         }
 
         let layout_name: Option<&String> = match sidecar_value.layout.as_ref() {
@@ -177,7 +220,7 @@ impl Site {
 
         if layout_name.is_none() && !page_analysis.named_slots.is_empty() {
             diagnostics.push(Diagnostic::new(
-                page_path,
+                &task.logical_path,
                 1,
                 1,
                 "page has top-level `<template slot=\"...\">` but no layout is selected",
@@ -188,7 +231,7 @@ impl Site {
         if let Some(name) = layout_name {
             if is_full_document(&page_analysis.template) {
                 diagnostics.push(Diagnostic::new(
-                    page_path,
+                    &task.logical_path,
                     1,
                     1,
                     "full-document pages cannot use a layout",
@@ -206,7 +249,7 @@ impl Site {
                 }
                 Err(err) => {
                     diagnostics.push(Diagnostic::new(
-                        page_path,
+                        &task.logical_path,
                         1,
                         1,
                         format!(
@@ -239,14 +282,27 @@ impl Site {
             BTreeMap<String, Rc<ComponentDef>>,
         );
 
+        let tasks = match self.collect_render_tasks() {
+            Ok(tasks) => tasks,
+            Err(err) => {
+                diagnostics.push(err);
+                return Err(SiteError::Diagnostics(diagnostics));
+            }
+        };
+
         let mut render_queue: Vec<(PathBuf, String)> = Vec::new();
         let mut static_queue: Vec<(PathBuf, PathBuf)> = Vec::new();
         let mut output_paths: BTreeSet<PathBuf> = BTreeSet::new();
         let mut island_defs: BTreeMap<String, Rc<ComponentDef>> = BTreeMap::new();
         let mut page_components: Vec<PageComponentDefs> = Vec::new();
 
-        for (page_path, entry) in &self.index.pages {
-            let sidecar_value = match self.parse_sidecar_layout(page_path, entry) {
+        for task in &tasks {
+            let entry = PageEntry {
+                html_path: self.root.join(&task.template_path),
+                sidecar: task.sidecar.clone(),
+            };
+
+            let sidecar_value = match self.parse_sidecar_layout(&task.logical_path, &entry) {
                 Ok(value) => value,
                 Err(err) => {
                     diagnostics.push(err);
@@ -254,15 +310,15 @@ impl Site {
                 }
             };
 
-            let props = match self.page_props(page_path, entry, &sidecar_value) {
+            let props = match self.page_props(&task.logical_path, &entry, &sidecar_value) {
                 Ok(props) => props,
                 Err(err) => {
-                    diagnostics.push(self.prop_error_diagnostic(page_path, err));
+                    diagnostics.push(self.prop_error_diagnostic(&task.logical_path, err));
                     continue;
                 }
             };
 
-            let page_source = match self.read_file(&self.root.join(page_path)) {
+            let page_source = match self.read_file(&self.root.join(&task.template_path)) {
                 Ok(source) => source,
                 Err(err) => {
                     diagnostics.push(err);
@@ -270,7 +326,7 @@ impl Site {
                 }
             };
 
-            let page_origin = self.root.join(page_path);
+            let page_origin = self.root.join(&task.template_path);
             let page_analysis = match Template::parse_page_with_aliases(
                 &page_source,
                 &page_origin,
@@ -288,7 +344,11 @@ impl Site {
             };
 
             if self.config.prop_check == PropCheck::Strict {
-                diagnostics.extend(prop_ops::check(&page_analysis.template, &props, page_path));
+                diagnostics.extend(prop_ops::check(
+                    &page_analysis.template,
+                    &props,
+                    &task.logical_path,
+                ));
             }
 
             let (page_island_defs, mut page_regular_defs) =
@@ -303,7 +363,7 @@ impl Site {
 
             if layout_name.is_none() && !page_analysis.named_slots.is_empty() {
                 diagnostics.push(Diagnostic::new(
-                    page_path,
+                    &task.logical_path,
                     1,
                     1,
                     "page has top-level `<template slot=\"...\">` but no layout is selected",
@@ -314,7 +374,7 @@ impl Site {
             let output = if let Some(name) = layout_name {
                 if is_full_document(&page_analysis.template) {
                     diagnostics.push(Diagnostic::new(
-                        page_path,
+                        &task.logical_path,
                         1,
                         1,
                         "full-document pages cannot use a layout",
@@ -335,7 +395,7 @@ impl Site {
                         }
                         Err(err) => {
                             diagnostics.push(Diagnostic::new(
-                                page_path,
+                                &task.logical_path,
                                 1,
                                 1,
                                 format!(
@@ -373,11 +433,14 @@ impl Site {
                 page_analysis.template.render(&props, &Slots::default())
             };
 
-            let output_path = out.join(output_path_for_page(page_path, self.config.url_style));
+            let output_path = out.join(output_path_for_page(
+                &task.logical_path,
+                self.config.url_style,
+            ));
 
             if !insert_output_path(&mut output_paths, &output_path) {
                 diagnostics.push(Diagnostic::new(
-                    page_path,
+                    &task.logical_path,
                     1,
                     1,
                     format!("output collision at `{}`", output_path.display()),
@@ -690,7 +753,7 @@ impl Site {
 
         if options.dry_run {
             return Ok(BuildReport {
-                pages: self.index.pages.len(),
+                pages: tasks.len(),
                 assets: self.index.static_files.len(),
                 islands: all_islands.len(),
                 out,
@@ -832,11 +895,47 @@ impl Site {
         }
 
         Ok(BuildReport {
-            pages: self.index.pages.len(),
+            pages: tasks.len(),
             assets: self.index.static_files.len(),
             islands: all_islands.len(),
             out,
         })
+    }
+
+    fn collect_render_tasks(&self) -> Result<Vec<RenderTask>, Diagnostic> {
+        let mut tasks = Vec::new();
+
+        for (page_path, entry) in &self.index.pages {
+            tasks.push(RenderTask {
+                logical_path: page_path.clone(),
+                template_path: page_path.clone(),
+                sidecar: entry.sidecar.clone(),
+            });
+        }
+
+        for (page_path, entry) in &self.index.dynamic_pages {
+            let routes = parse_dynamic_routes(page_path, &entry.sidecar)?;
+            let mut seen: BTreeSet<String> = BTreeSet::new();
+            for route in routes {
+                let key = route.canonical_key();
+                if !seen.insert(key.clone()) {
+                    return Err(Diagnostic::new(
+                        page_path,
+                        1,
+                        1,
+                        format!("duplicate dynamic route params `{key}`"),
+                    ));
+                }
+                let logical_path = substitute_dynamic_path(page_path, &route.params)?;
+                tasks.push(RenderTask {
+                    logical_path,
+                    template_path: page_path.clone(),
+                    sidecar: Some(build_synthetic_sidecar(&route)),
+                });
+            }
+        }
+
+        Ok(tasks)
     }
 
     fn parse_sidecar_layout(
@@ -939,6 +1038,227 @@ impl Site {
 struct SidecarValue {
     layout: Option<Option<String>>,
     object: Value,
+}
+
+fn parse_dynamic_routes(
+    page_path: &Path,
+    sidecar_source: &str,
+) -> Result<Vec<DynamicRoute>, Diagnostic> {
+    let parsed = insular_core::json::decode(sidecar_source).map_err(|err| {
+        Diagnostic::new(
+            page_path,
+            1,
+            1,
+            format!("dynamic route sidecar must be a JSON array: {err}"),
+        )
+    })?;
+
+    let Value::List(entries) = parsed else {
+        return Err(Diagnostic::new(
+            page_path,
+            1,
+            1,
+            "dynamic route sidecar must be a JSON array",
+        ));
+    };
+
+    let expected = expected_dynamic_params(page_path);
+    let mut routes = Vec::with_capacity(entries.len());
+
+    for entry in entries {
+        let Value::Map(map) = entry else {
+            return Err(Diagnostic::new(
+                page_path,
+                1,
+                1,
+                "dynamic route sidecar entries must be objects",
+            ));
+        };
+
+        let params_value = map.get("params").ok_or_else(|| {
+            Diagnostic::new(
+                page_path,
+                1,
+                1,
+                "dynamic route sidecar entry is missing `params`",
+            )
+        })?;
+
+        let Value::Map(params_map) = params_value else {
+            return Err(Diagnostic::new(
+                page_path,
+                1,
+                1,
+                "dynamic route `params` must be an object",
+            ));
+        };
+
+        let mut params = BTreeMap::new();
+        for (name, value) in params_map {
+            let Value::Str(v) = value else {
+                return Err(Diagnostic::new(
+                    page_path,
+                    1,
+                    1,
+                    format!("dynamic route param `{name}` must be a string"),
+                ));
+            };
+            validate_dynamic_param_value(page_path, name, v.as_ref())?;
+            params.insert(name.clone(), v.to_string());
+        }
+
+        for name in &expected {
+            if !params.contains_key(name) {
+                return Err(Diagnostic::new(
+                    page_path,
+                    1,
+                    1,
+                    format!("dynamic route entry is missing param `{name}`"),
+                ));
+            }
+        }
+
+        let props = match map.get("props") {
+            Some(Value::Map(props_map)) => props_map.clone(),
+            Some(_) => {
+                return Err(Diagnostic::new(
+                    page_path,
+                    1,
+                    1,
+                    "dynamic route `props` must be an object",
+                ));
+            }
+            None => BTreeMap::new(),
+        };
+
+        routes.push(DynamicRoute { params, props });
+    }
+
+    Ok(routes)
+}
+
+fn expected_dynamic_params(path: &Path) -> Vec<String> {
+    let mut params = Vec::new();
+    let total = path.components().count();
+    for (i, component) in path.components().enumerate() {
+        let name = component.as_os_str().to_string_lossy();
+        let is_last = i == total - 1;
+        let candidate: std::borrow::Cow<'_, str> = if is_last {
+            Path::new(&*name)
+                .file_stem()
+                .map(|s| s.to_string_lossy())
+                .unwrap_or(name.clone())
+        } else {
+            name.clone()
+        };
+        if let Some(inner) = candidate
+            .strip_prefix('[')
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            params.push(inner.to_string());
+        }
+    }
+    params
+}
+
+fn substitute_dynamic_path(
+    template_path: &Path,
+    params: &BTreeMap<String, String>,
+) -> Result<PathBuf, Diagnostic> {
+    let mut result = PathBuf::new();
+    let total = template_path.components().count();
+
+    for (i, component) in template_path.components().enumerate() {
+        let name = component.as_os_str().to_string_lossy();
+        let is_last = i == total - 1;
+
+        if is_last {
+            let stem = Path::new(&*name).file_stem().map(|s| s.to_string_lossy());
+            let ext = Path::new(&*name).extension().map(|s| s.to_string_lossy());
+            if let Some(inner) = stem
+                .as_deref()
+                .and_then(|s| s.strip_prefix('[').and_then(|s| s.strip_suffix(']')))
+            {
+                let value = params.get(inner).ok_or_else(|| {
+                    Diagnostic::new(
+                        template_path,
+                        1,
+                        1,
+                        format!("missing dynamic route param `{inner}`"),
+                    )
+                })?;
+                validate_dynamic_param_value(template_path, inner, value)?;
+                let new_name = if let Some(ext) = ext {
+                    format!("{value}.{ext}")
+                } else {
+                    value.clone()
+                };
+                result.push(new_name);
+            } else {
+                result.push(component.as_os_str());
+            }
+        } else if let Some(inner) = name.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            let value = params.get(inner).ok_or_else(|| {
+                Diagnostic::new(
+                    template_path,
+                    1,
+                    1,
+                    format!("missing dynamic route param `{inner}`"),
+                )
+            })?;
+            validate_dynamic_param_value(template_path, inner, value)?;
+            result.push(value);
+        } else {
+            result.push(component.as_os_str());
+        }
+    }
+
+    Ok(result)
+}
+
+fn validate_dynamic_param_value(
+    page_path: &Path,
+    name: &str,
+    value: &str,
+) -> Result<(), Diagnostic> {
+    if value.contains('/') || value.contains('\\') || value == ".." {
+        return Err(Diagnostic::new(
+            page_path,
+            1,
+            1,
+            format!("dynamic route param `{name}` value `{value}` contains `/` or `..`"),
+        ));
+    }
+    if !value
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' || c == '~')
+    {
+        return Err(Diagnostic::new(
+            page_path,
+            1,
+            1,
+            format!("dynamic route param `{name}` value `{value}` is not URL-safe"),
+        ));
+    }
+    Ok(())
+}
+
+fn build_synthetic_sidecar(route: &DynamicRoute) -> String {
+    let mut map = route.props.clone();
+    for (name, value) in &route.params {
+        map.insert(name.clone(), Value::from(value.clone()));
+    }
+    insular_core::json::encode(&Value::Map(map))
+}
+
+impl DynamicRoute {
+    fn canonical_key(&self) -> String {
+        self.params
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    }
 }
 
 /// Options controlling a site build.
@@ -2546,6 +2866,133 @@ mod tests {
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
         assert!(output.contains("/components/shadcn/button/button.css"));
         assert!(output.contains("<button>Click</button>"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dynamic_route_generates_pages() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "pages/blog/[slug].html",
+            "<h1>{{ title }}</h1><p>{{ slug }}</p><a href=\"{{ page.url }}\">link</a>",
+        );
+        write_file(
+            &dir,
+            "pages/blog/[slug].json",
+            r#"[
+                { "params": { "slug": "hello" }, "props": { "title": "Hello" } },
+                { "params": { "slug": "world" }, "props": { "title": "World" } }
+            ]"#,
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert!(report.out.join("blog/hello/index.html").exists());
+        assert!(report.out.join("blog/world/index.html").exists());
+
+        let hello = std::fs::read_to_string(report.out.join("blog/hello/index.html")).unwrap();
+        assert_eq!(
+            hello,
+            "<h1>Hello</h1><p>hello</p><a href=\"/blog/hello/\">link</a>"
+        );
+
+        let world = std::fs::read_to_string(report.out.join("blog/world/index.html")).unwrap();
+        assert_eq!(
+            world,
+            "<h1>World</h1><p>world</p><a href=\"/blog/world/\">link</a>"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dynamic_route_missing_sidecar_is_error() {
+        let dir = make_temp();
+        write_file(&dir, "pages/blog/[slug].html", "<p>{{ slug }}</p>");
+
+        let err = match Site::load(&dir) {
+            Err(err) => err,
+            Ok(_) => panic!("expected error"),
+        };
+        assert!(matches!(err, SiteError::Index(_)));
+        assert!(err.to_string().contains("sidecar"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dynamic_route_missing_param_is_error() {
+        let dir = make_temp();
+        write_file(&dir, "pages/blog/[slug].html", "<p>{{ slug }}</p>");
+        write_file(
+            &dir,
+            "pages/blog/[slug].json",
+            r#"[{ "params": {}, "props": {} }]"#,
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+        assert!(err.to_string().contains("slug"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dynamic_route_duplicate_param_is_error() {
+        let dir = make_temp();
+        write_file(&dir, "pages/blog/[slug].html", "<p>{{ slug }}</p>");
+        write_file(
+            &dir,
+            "pages/blog/[slug].json",
+            r#"[
+                { "params": { "slug": "hello" } },
+                { "params": { "slug": "hello" } }
+            ]"#,
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+        assert!(err.to_string().contains("hello"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dynamic_route_collides_with_static_page() {
+        let dir = make_temp();
+        write_file(&dir, "pages/blog/[slug].html", "<p>{{ slug }}</p>");
+        write_file(
+            &dir,
+            "pages/blog/[slug].json",
+            r#"[{ "params": { "slug": "about" } }]"#,
+        );
+        write_file(&dir, "pages/blog/about.html", "<p>Static</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dynamic_route_invalid_slug_value_is_error() {
+        let dir = make_temp();
+        write_file(&dir, "pages/blog/[slug].html", "<p>{{ slug }}</p>");
+        write_file(
+            &dir,
+            "pages/blog/[slug].json",
+            r#"[{ "params": { "slug": "a/b" } }]"#,
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let err = site.build(&BuildOptions::default()).unwrap_err();
+        assert!(matches!(err, SiteError::Diagnostics(_)));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

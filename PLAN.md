@@ -1,7 +1,7 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12/M13/M14 done; M15 static-site enhancements scoped.
-**Date:** 2026-11-06 (revision 18 — M15 scoped, implementation not started).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M11/M12/M13/M14 done; M15 T15.1 dynamic routes done.
+**Date:** 2026-11-06 (revision 19 — M15 T15.1 dynamic routes implemented).
 **Current milestone:** M15 — static-site enhancements (dynamic routes, collections, sitemap/robots, asset hashing).
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
@@ -1671,7 +1671,7 @@ The analyzer and interpreter built in M1 are the foundation of M5; codegen must 
 
 ### M15 — Static-site enhancements
 
-Status: **not started**.
+Status: **in progress**.
 
 | Ticket | Work | Acceptance |
 |---|---|---|

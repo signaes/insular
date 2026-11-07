@@ -10,6 +10,9 @@ pub struct SiteIndex {
     /// Page HTML files keyed by root-relative path.
     pub pages: BTreeMap<PathBuf, PageEntry>,
 
+    /// Dynamic page templates keyed by root-relative path.
+    pub dynamic_pages: BTreeMap<PathBuf, DynamicPageEntry>,
+
     /// Layout HTML files keyed by layout name.
     pub layouts: BTreeMap<String, PathBuf>,
 
@@ -20,7 +23,7 @@ pub struct SiteIndex {
     pub static_files: BTreeMap<PathBuf, PathBuf>,
 }
 
-/// A page and its optional sidecar file.
+/// A static page and its optional sidecar file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PageEntry {
     /// Root-relative path to the `.html` file.
@@ -30,6 +33,16 @@ pub struct PageEntry {
     pub sidecar: Option<String>,
 }
 
+/// A dynamic page template and its required sidecar.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DynamicPageEntry {
+    /// Root-relative path to the `.html` file.
+    pub html_path: PathBuf,
+
+    /// Contents of the matching `<stem>.json` sidecar.
+    pub sidecar: String,
+}
+
 /// Errors that can occur while indexing a site.
 #[derive(Debug, Clone, PartialEq)]
 pub enum IndexError {
@@ -37,6 +50,21 @@ pub enum IndexError {
     OrphanSidecar {
         /// Root-relative path to the sidecar.
         path: PathBuf,
+    },
+
+    /// A dynamic page template has no matching sidecar.
+    MissingDynamicSidecar {
+        /// Root-relative path to the template.
+        path: PathBuf,
+    },
+
+    /// A dynamic route parameter name is invalid.
+    InvalidDynamicParam {
+        /// Root-relative path to the template.
+        path: PathBuf,
+
+        /// The offending parameter token.
+        param: String,
     },
 
     /// A data file stem is not a valid identifier.
@@ -51,6 +79,21 @@ impl std::fmt::Display for IndexError {
         match self {
             IndexError::OrphanSidecar { path } => {
                 write!(f, "sidecar `{}` has no matching page", path.display())
+            }
+            IndexError::MissingDynamicSidecar { path } => {
+                write!(
+                    f,
+                    "dynamic route `{}` is missing its sidecar",
+                    path.display()
+                )
+            }
+            IndexError::InvalidDynamicParam { path, param } => {
+                write!(
+                    f,
+                    "dynamic route `{}` has invalid parameter `{}`",
+                    path.display(),
+                    param
+                )
             }
             IndexError::InvalidDataStem { path } => {
                 write!(
@@ -102,22 +145,43 @@ fn index_pages(root: &Path, site: &mut SiteIndex) -> Result<(), IndexError> {
         }
     }
 
-    for html_relative in sidecars.keys() {
-        if !pages.contains_key(html_relative) {
-            return Err(IndexError::OrphanSidecar {
-                path: html_relative.clone(),
-            });
+    for (relative, html_path) in pages {
+        if is_dynamic_path(&relative) {
+            let sidecar_source = match sidecars.remove(&relative) {
+                Some(path) => std::fs::read_to_string(&path).unwrap_or_default(),
+                None => {
+                    return Err(IndexError::MissingDynamicSidecar {
+                        path: relative.clone(),
+                    });
+                }
+            };
+
+            site.dynamic_pages.insert(
+                relative,
+                DynamicPageEntry {
+                    html_path,
+                    sidecar: sidecar_source,
+                },
+            );
+        } else {
+            let sidecar = sidecars
+                .get(&relative)
+                .cloned()
+                .map(|path| std::fs::read_to_string(&path).unwrap_or_default());
+
+            site.pages
+                .insert(relative, PageEntry { html_path, sidecar });
         }
     }
 
-    for (relative, html_path) in pages {
-        let sidecar = sidecars
-            .get(&relative)
-            .cloned()
-            .map(|path| std::fs::read_to_string(&path).unwrap_or_default());
-
-        site.pages
-            .insert(relative, PageEntry { html_path, sidecar });
+    for html_relative in sidecars.keys() {
+        if !site.pages.contains_key(html_relative)
+            && !site.dynamic_pages.contains_key(html_relative)
+        {
+            return Err(IndexError::OrphanSidecar {
+                path: html_relative.with_extension("json"),
+            });
+        }
     }
 
     Ok(())
@@ -236,6 +300,25 @@ fn is_valid_identifier(s: &str) -> bool {
         _ => return false,
     }
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn is_dynamic_path(path: &Path) -> bool {
+    path.components().any(is_dynamic_component)
+}
+
+fn is_dynamic_component(component: std::path::Component) -> bool {
+    let name = component.as_os_str().to_string_lossy();
+    dynamic_param_name(&name).is_some()
+}
+
+fn dynamic_param_name(component: &str) -> Option<&str> {
+    let stem = Path::new(component).file_stem().and_then(|s| s.to_str())?;
+    let inner = stem.strip_prefix('[')?.strip_suffix(']')?;
+    if is_valid_identifier(inner) {
+        Some(inner)
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
