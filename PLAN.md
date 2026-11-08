@@ -2141,6 +2141,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 124 | `view-transitions` behavior (2026-11-07) | Bridge swaps call `document.startViewTransition()` when available; unsupported browsers fall back to immediate swap | Progressive enhancement; no polyfill required |
 | 125 | `bridge-stream` transport (2026-11-07) | Server-sent Events (`EventSource`) with a small salt action to connect and register selectors; pushed fragments trigger `insular:render` | Lighter than WebSockets for one-way server-to-client updates |
 | 126 | CLI diagnostic snippets (2026-11-07) | Errors print the offending source lines, line numbers, and a caret under the reported column | Faster debugging without opening files manually |
+| 127 | `mrk-*` ownership (2026-11-08) | `mrk-ir` and `mrk-components` are owned by us and currently unused elsewhere; we can change them to fit insular's needs as their first use case | Eliminates external-dependency risk and lets us co-design the format/AST with insular v0.2+ |
 
 ---
 
