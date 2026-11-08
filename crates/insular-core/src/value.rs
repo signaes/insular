@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-pub use mrk::{Element, Node, Renderable, nodes, render};
+pub use mrk::{Attribute, AttributeType, Element, Node, Renderable, nodes, render};
 
 /// An untyped value in the `insular` runtime.
 #[derive(Debug, Clone, PartialEq)]

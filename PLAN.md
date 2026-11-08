@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; **M21 in progress** (T21.1 shell completions done, T21.2 LSP scaffold done, `insular docs` command and `docs/` directory added, T21.3–T21.6 done).
-**Date:** 2026-11-07 (revision 34 — `insular docs` command and `docs/` directory with Mermaid diagrams added).
-**Current milestone:** M21 — Shell completions and Language Server.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; M21 done; **M22 done** (`mrk-components`/`mrk-ir` wired, `insular-macros` rewrite to static builders, parity harness, `mrk-css` opt-in integration, version bumped to `0.3.0`).
+**Date:** 2026-11-08 (revision 35 — M22 completed; `mrk-css` opt-in CSS validation and design-token generation added).
+**Current milestone:** M22 complete — v0.3 compile-time codegen with `mrk-*`.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the single source of truth for what `insular` is, what was decided, and how to resume the work. Any agent picking this up should read this file end to end before writing code.
@@ -2008,7 +2008,7 @@ insular lsp
 
 ### M22 — v0.3 compile-time codegen with `mrk-*`
 
-Status: **in progress**.
+Status: **done**.
 
 v0.2 ships typed builders that still parse `.html` at runtime. v0.3 rewrites `insular-macros` to generate static `mrk_components::Component` trees at compile time, backed by extensions to `mrk-components` and `mrk-ir` that we own and co-design. `mrk-css` is integrated optionally for design-token/CSS processing.
 
@@ -2034,13 +2034,13 @@ v0.2 ships typed builders that still parse `.html` at runtime. v0.3 rewrites `in
 
 | Ticket | Work | Acceptance | Status |
 |---|---|---|---|
-| T22.1 | Wire `mrk-components`/`mrk-ir` into insular workspace | `cargo check -p insular-macros` resolves local `mrk-*` crates; commits land in both repos | Pending |
-| T22.2 | Extend `mrk-components` for insular features | New `PropType`/`Expr` variants render correctly with standalone tests in `mrk-components` | Pending |
-| T22.3 | Update `mrk-ir` codec | Round-trip encode/decode of extended components passes; `mrk-components` tests still pass | Pending |
-| T22.4 | Rewrite `insular-macros` codegen | `components!("..." as ui)` emits static builders; `examples/app` builds and renders | Pending |
-| T22.5 | Parity harness | Every fixture and gallery component matches interpreter output; test fails on divergence | Pending |
-| T22.6 | `mrk-css` opt-in integration | `insular check` reports CSS syntax errors when enabled; design-token pass generates expected variables | Pending |
-| T22.7 | v0.3 release prep | `cargo test --workspace`, `cargo machete`, gallery e2e pass; version bumped to `0.3.0` | Pending |
+| T22.1 | Wire `mrk-components`/`mrk-ir` into insular workspace | `cargo check -p insular-macros` resolves local `mrk-*` crates; commits land in both repos | Done |
+| T22.2 | Extend `mrk-components` for insular features | New `PropType`/`Expr` variants render correctly with standalone tests in `mrk-components` | Done |
+| T22.3 | Update `mrk-ir` codec | Round-trip encode/decode of extended components passes; `mrk-components` tests still pass | Done |
+| T22.4 | Rewrite `insular-macros` codegen | `components!("..." as ui)` emits static builders; `examples/app` builds and renders | Done |
+| T22.5 | Parity harness | Every fixture and gallery component matches interpreter output; test fails on divergence | Done |
+| T22.6 | `mrk-css` opt-in integration | `insular check` reports CSS syntax errors when enabled; design-token pass generates expected variables | Done |
+| T22.7 | v0.3 release prep | `cargo test --workspace`, `cargo machete`, gallery e2e pass; version bumped to `0.3.0` | Done |
 
 ---
 
@@ -2331,11 +2331,15 @@ Sibling path dependencies during development. Path dependencies always carry a `
 [workspace.dependencies]
 mrk = { path = "../mrk", version = "0.10" }
 mrk-html = { path = "../mrk-html", version = "0.1.0" }
-insular-core = { path = "crates/insular-core", version = "0.1.0" }
-insular = { path = "crates/insular", version = "0.1.0" }
+mrk-components = { path = "../mrk-components", version = "0.0.1" }
+mrk-css = { path = "../mrk-css", version = "0.1.5" }
+insular-core = { path = "crates/insular-core", version = "0.3.0" }
+insular = { path = "crates/insular", version = "0.3.0" }
+insular-macros = { path = "crates/insular-macros", version = "0.3.0" }
+insular-lsp = { path = "crates/insular-lsp", version = "0.3.0" }
 ```
 
-`insular-cli` is excluded from publishing; `insular-core`, `insular`, and `mrk-html` are published. `insular-macros` joins the workspace and the dependency set in 0.2.
+`insular-cli` is excluded from publishing; `insular-core`, `insular`, `insular-macros`, and `mrk-html` are published. `mrk-components`, `mrk-ir`, and `mrk-css` are co-owned first-party crates.
 
 ---
 

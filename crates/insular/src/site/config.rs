@@ -43,6 +43,9 @@ pub struct SiteConfig {
 
     /// Image processing configuration.
     pub images: ImageConfig,
+
+    /// CSS processing configuration.
+    pub css: CssConfig,
 }
 
 /// Configuration for the `assets/images/` processing pipeline.
@@ -66,6 +69,20 @@ impl Default for ImageConfig {
     }
 }
 
+/// CSS processing configuration.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CssConfig {
+    /// When true, `insular check` validates every CSS file the build
+    /// touches (theme files and component CSS siblings) and reports
+    /// syntax errors as diagnostics.
+    pub validate: bool,
+
+    /// Design tokens to expose as CSS custom properties.
+    ///
+    /// Each key becomes `--<key>` inside a generated `:root` block.
+    pub tokens: BTreeMap<String, String>,
+}
+
 impl Default for SiteConfig {
     fn default() -> Self {
         Self {
@@ -78,6 +95,7 @@ impl Default for SiteConfig {
             theme: Vec::new(),
             markdown_output: false,
             images: ImageConfig::default(),
+            css: CssConfig::default(),
         }
     }
 }
@@ -297,6 +315,10 @@ fn parse(source: &str) -> Result<SiteConfig, ConfigError> {
         config.images = parse_images(&value)?;
     }
 
+    if let Some(value) = map.remove("css") {
+        config.css = parse_css(&value)?;
+    }
+
     if let Some((key, _)) = map.iter().next() {
         return Err(ConfigError::UnknownKey(key.clone()));
     }
@@ -462,6 +484,48 @@ fn parse_images(value: &Value) -> Result<ImageConfig, ConfigError> {
     }
 
     Ok(config)
+}
+
+fn parse_css(value: &Value) -> Result<CssConfig, ConfigError> {
+    let Value::Map(map) = value else {
+        return Err(ConfigError::InvalidValue {
+            field: "css".to_string(),
+            message: "must be an object".to_string(),
+        });
+    };
+
+    let mut config = CssConfig::default();
+
+    if let Some(value) = map.get("validate") {
+        config.validate = parse_bool(value, "css.validate")?;
+    }
+
+    if let Some(value) = map.get("tokens") {
+        config.tokens = parse_css_tokens(value)?;
+    }
+
+    Ok(config)
+}
+
+fn parse_css_tokens(value: &Value) -> Result<BTreeMap<String, String>, ConfigError> {
+    let Value::Map(map) = value else {
+        return Err(ConfigError::InvalidValue {
+            field: "css.tokens".to_string(),
+            message: "must be an object".to_string(),
+        });
+    };
+
+    let mut out = BTreeMap::new();
+    for (key, val) in map {
+        let Value::Str(value) = val else {
+            return Err(ConfigError::InvalidValue {
+                field: format!("css.tokens.{key}"),
+                message: "must be a string".to_string(),
+            });
+        };
+        out.insert(key.clone(), value.to_string());
+    }
+    Ok(out)
 }
 
 fn parse_image_widths(value: &Value) -> Result<Vec<u32>, ConfigError> {
@@ -679,6 +743,27 @@ mod tests {
         let config = parse(r#"{"images": {"formats": ["webp"]}}"#).unwrap();
         assert_eq!(config.images.widths, vec![640, 1024, 1600]);
         assert_eq!(config.images.formats, vec!["webp"]);
+    }
+
+    #[test]
+    fn parses_css_config() {
+        let config = parse(
+            r#"{"css": {"validate": true, "tokens": {"brand": "rebeccapurple", "radius": "0.5rem"}}}"#,
+        )
+        .unwrap();
+        assert!(config.css.validate);
+        assert_eq!(
+            config.css.tokens.get("brand"),
+            Some(&"rebeccapurple".to_string())
+        );
+        assert_eq!(config.css.tokens.get("radius"), Some(&"0.5rem".to_string()));
+    }
+
+    #[test]
+    fn css_tokens_must_be_strings() {
+        let err = parse(r#"{"css": {"tokens": {"brand": 1}}}"#).unwrap_err();
+        assert!(matches!(err, ConfigError::InvalidValue { .. }));
+        assert!(err.to_string().contains("css.tokens.brand"));
     }
 
     #[test]

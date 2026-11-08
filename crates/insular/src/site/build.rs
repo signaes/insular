@@ -147,12 +147,6 @@ impl Site {
             self.check_page(task, &mut diagnostics);
         }
 
-        self.check_asset_references(&tasks, &mut diagnostics);
-
-        diagnostics
-    }
-
-    fn check_asset_references(&self, tasks: &[RenderTask], diagnostics: &mut Vec<Diagnostic>) {
         let components_root = self.root.join("components");
         let manifest = match crate::site::assets::AssetManifest::build(
             &self.root,
@@ -167,17 +161,53 @@ impl Site {
                     1,
                     format!("cannot build asset manifest: {err}"),
                 ));
-                return;
+                return diagnostics;
             }
         };
 
+        self.check_asset_references(&tasks, &manifest, &mut diagnostics);
+        self.check_css_files(&manifest, &mut diagnostics);
+
+        diagnostics
+    }
+
+    fn check_asset_references(
+        &self,
+        tasks: &[RenderTask],
+        manifest: &crate::site::assets::AssetManifest,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
         for task in tasks {
             match task.source {
                 crate::site::pipeline::render::RenderSource::Html => {
-                    self.check_html_asset_references(task, &manifest, diagnostics);
+                    self.check_html_asset_references(task, manifest, diagnostics);
                 }
                 crate::site::pipeline::render::RenderSource::Markdown => {
-                    self.check_markdown_asset_references(task, &manifest, diagnostics);
+                    self.check_markdown_asset_references(task, manifest, diagnostics);
+                }
+            }
+        }
+    }
+
+    fn check_css_files(
+        &self,
+        manifest: &crate::site::assets::AssetManifest,
+        diagnostics: &mut Vec<Diagnostic>,
+    ) {
+        if !self.config.css.validate {
+            return;
+        }
+
+        for relative in crate::site::css::files_to_validate(&self.config.theme, manifest) {
+            let path = self.root.join(&relative);
+            match self.read_file(&path) {
+                Ok(source) => {
+                    if let Some(diagnostic) = crate::site::css::validate_file(&relative, &source) {
+                        diagnostics.push(diagnostic);
+                    }
+                }
+                Err(err) => {
+                    diagnostics.push(err);
                 }
             }
         }
@@ -914,6 +944,29 @@ impl Site {
                 theme_files_to_copy.insert(dst, path.clone());
             }
         }
+
+        let mut tokens_path: Option<PathBuf> = None;
+        let mut tokens_content: Option<String> = None;
+        if !self.config.css.tokens.is_empty() {
+            let content = crate::site::css::generate_tokens_css(&self.config.css.tokens);
+            let dst = out.join("insular-tokens.css");
+            if !insert_output_path(&mut output_paths, &dst) {
+                diagnostics.push(Diagnostic::new(
+                    Path::new("insular.json"),
+                    1,
+                    1,
+                    format!("output collision at `{}`", dst.display()),
+                ));
+            } else {
+                theme_links.insert_str(
+                    0,
+                    "<link rel=\"stylesheet\" href=\"/insular-tokens.css\">\n",
+                );
+                tokens_path = Some(dst);
+                tokens_content = Some(content);
+            }
+        }
+
         for (island_defs, regular_defs) in &page_components {
             let (css_stems, js_stems) =
                 component_assets::regular_asset_stems(island_defs, regular_defs, &components_root);
@@ -1043,6 +1096,11 @@ impl Site {
             }
             std::fs::copy(src, dst)
                 .map_err(|err| SiteError::Io(format!("cannot copy theme file: {err}")))?;
+        }
+
+        if let (Some(dst), Some(content)) = (&tokens_path, &tokens_content) {
+            std::fs::write(dst, content)
+                .map_err(|err| SiteError::Io(format!("cannot write tokens CSS: {err}")))?;
         }
 
         for (dst, content) in &component_assets_to_write {
@@ -4154,6 +4212,71 @@ mod tests {
         let second = std::fs::read_to_string(dir.join("dist/assets.json")).unwrap();
 
         assert_eq!(first, second);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn css_validation_reports_syntax_errors_when_enabled() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "insular.json",
+            r#"{"css": {"validate": true}, "theme": ["themes/acme.css"]}"#,
+        );
+        write_file(&dir, "themes/acme.css", ".btn { color: red; }");
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let diagnostics = site.check();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+        write_file(&dir, "themes/acme.css", ".btn { color; }");
+        let site = Site::load(&dir).unwrap();
+        let diagnostics = site.check();
+        assert_eq!(diagnostics.len(), 1);
+        assert!(diagnostics[0].message.contains("CSS syntax error"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn css_validation_is_opt_in() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"theme": ["themes/acme.css"]}"#);
+        write_file(&dir, "themes/acme.css", ".btn { color; }");
+        write_file(&dir, "pages/index.html", "<p>Home</p>");
+
+        let site = Site::load(&dir).unwrap();
+        let diagnostics = site.check();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn design_tokens_generate_css_file_and_link() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "insular.json",
+            r#"{"css": {"tokens": {"brand": "rebeccapurple", "radius": "0.5rem"}}}"#,
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<html><head></head><body><p>Home</p></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let tokens = std::fs::read_to_string(report.out.join("insular-tokens.css")).unwrap();
+        assert!(tokens.contains("--brand: rebeccapurple;"));
+        assert!(tokens.contains("--radius: 0.5rem;"));
+
+        let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(html.contains(r#"<link rel="stylesheet" href="/insular-tokens.css">"#));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

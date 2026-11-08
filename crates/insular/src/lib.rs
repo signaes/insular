@@ -17,15 +17,22 @@ pub use insular_core::{
 #[cfg(feature = "macros")]
 pub use insular_macros::components;
 
+pub use insular_core;
 pub use insular_core::expr::ast::{Expr, PathSegment};
 pub use insular_core::expr::eval::eval as eval_expr;
-pub use mrk::{Attribute, Element, Node, Renderable, attr, el, nodes, render};
+pub use mrk::{Attribute, AttributeType, Element, Node, Renderable, attr, el, nodes, render};
+
+pub mod codegen;
 
 pub mod site;
 
 pub mod ts_compile;
 
 pub mod view_engine;
+
+/// Re-export `mrk-components` so generated builders can reach it through
+/// `::insular::mrk_components` without adding a direct dependency.
+pub use mrk_components;
 
 /// Render a value to its escaped text representation.
 pub fn value_text(value: &Value) -> String {
