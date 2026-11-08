@@ -2142,6 +2142,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 125 | `bridge-stream` transport (2026-11-07) | Server-sent Events (`EventSource`) with a small salt action to connect and register selectors; pushed fragments trigger `insular:render` | Lighter than WebSockets for one-way server-to-client updates |
 | 126 | CLI diagnostic snippets (2026-11-07) | Errors print the offending source lines, line numbers, and a caret under the reported column | Faster debugging without opening files manually |
 | 127 | `mrk-*` ownership (2026-11-08) | `mrk-ir` and `mrk-components` are owned by us and currently unused elsewhere; we can change them to fit insular's needs as their first use case | Eliminates external-dependency risk and lets us co-design the format/AST with insular v0.2+ |
+| 128 | `mrk-css` ownership (2026-11-08) | `mrk-css` is also owned by us and unused elsewhere; it is available for future build-time CSS processing, design-token generation, or v0.2 typed component styles | Keeps the option open without adding it to v0.1 |
 
 ---
 
