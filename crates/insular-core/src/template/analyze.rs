@@ -1895,6 +1895,32 @@ mod tests {
     }
 
     #[test]
+    fn self_closing_component_call_works() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "avatar.html",
+            "<img src=\"{{ src }}\" alt=\"{{ alt }}\" />",
+        );
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./avatar.html\"><avatar src=\"{{ user.photo }}\" alt=\"{{ user.name }}\" />",
+        );
+
+        let template = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        assert!(template.imports.contains_key("avatar"));
+        assert_eq!(template.props, vec!["user".to_string()]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn duplicate_import_is_an_error() {
         let dir = make_temp();
         write_file(&dir, "card.html", "<span></span>");
