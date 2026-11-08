@@ -68,7 +68,9 @@ impl AssetManifest {
                 else {
                     continue;
                 };
-                if ext != "css" && ext != "js" && ext != "ts" {
+                let is_source = ext == "css" || ext == "js" || ext == "ts";
+                let is_asset = is_component_asset_extension(&ext);
+                if !is_source && !is_asset {
                     continue;
                 }
                 // If both `.ts` and `.js` exist, the TypeScript sibling wins.
@@ -187,6 +189,14 @@ impl AssetManifest {
     /// All logical URLs known by the manifest.
     pub fn logical_urls(&self) -> &BTreeMap<String, String> {
         &self.urls
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(urls: BTreeMap<String, String>) -> Self {
+        Self {
+            urls,
+            compiled: BTreeMap::new(),
+        }
     }
 
     /// Add processed image variant URLs to the manifest.
@@ -412,6 +422,26 @@ fn default_image_format_for_path(path: &str) -> &str {
     } else {
         "jpg"
     }
+}
+
+fn is_component_asset_extension(ext: &str) -> bool {
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "svg"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "gif"
+            | "webp"
+            | "avif"
+            | "bmp"
+            | "ico"
+            | "woff"
+            | "woff2"
+            | "ttf"
+            | "otf"
+            | "eot"
+    )
 }
 
 fn component_logical_url(relative: &Path, source_ext: &str, output_ext: &str) -> String {

@@ -1,4 +1,5 @@
-//! CSS processing: validation and design-token generation.
+//! CSS processing: validation, design-token generation, and asset URL
+//! rewriting.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -47,4 +48,260 @@ pub fn generate_tokens_css(tokens: &BTreeMap<String, String>) -> String {
     }
     lines.push("}".to_string());
     lines.join("\n")
+}
+
+/// Rewrite relative static/component asset URLs inside CSS `url(...)`
+/// values to their hashed output URLs.
+///
+/// `css_relative` is the path of the CSS file relative to the site root,
+/// used to resolve relative URLs such as `url('../static/x.png')`.
+/// Absolute URLs, data URIs, anchors, and unknown relative paths are left
+/// unchanged.
+pub fn rewrite_urls(
+    source: &str,
+    css_relative: &Path,
+    manifest: &crate::site::assets::AssetManifest,
+) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut i = 0;
+
+    while i < source.len() {
+        let tail = &source[i..];
+        let Some(start) = find_url_case_insensitive(tail) else {
+            out.push_str(tail);
+            break;
+        };
+
+        let abs_start = i + start;
+        out.push_str(&source[i..abs_start]);
+
+        let after_url = abs_start + 4;
+        let Some((url, consumed)) = parse_url_argument(&source[after_url..]) else {
+            out.push_str("url(");
+            i = after_url;
+            continue;
+        };
+
+        let rewritten = resolve_and_rewrite_url(&url, css_relative, manifest);
+        out.push_str("url(");
+        if let Some(url) = rewritten {
+            out.push_str(&url);
+        } else {
+            out.push_str(&url);
+        }
+        out.push(')');
+
+        i = after_url + consumed;
+    }
+
+    out
+}
+
+fn find_url_case_insensitive(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    if bytes.len() < 4 {
+        return None;
+    }
+    (0..bytes.len() - 3).find(|&j| {
+        bytes[j].eq_ignore_ascii_case(&b'u')
+            && bytes[j + 1].eq_ignore_ascii_case(&b'r')
+            && bytes[j + 2].eq_ignore_ascii_case(&b'l')
+            && bytes[j + 3] == b'('
+    })
+}
+
+/// Parse the argument of a `url(` function and return the raw URL string
+/// plus the number of bytes consumed from `s`, including the closing `)`.
+fn parse_url_argument(s: &str) -> Option<(String, usize)> {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if i >= bytes.len() {
+        return None;
+    }
+
+    let quote = if bytes[i] == b'\'' || bytes[i] == b'"' {
+        let q = bytes[i];
+        i += 1;
+        Some(q)
+    } else {
+        None
+    };
+
+    let start = i;
+    let url = if let Some(q) = quote {
+        while i < bytes.len() && bytes[i] != q {
+            if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+            } else {
+                i += 1;
+            }
+        }
+        if i >= bytes.len() {
+            return None;
+        }
+        let url = s[start..i].to_string();
+        i += 1; // closing quote
+        url
+    } else {
+        while i < bytes.len() && bytes[i] != b')' && !bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        s[start..i].to_string()
+    };
+
+    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if i >= bytes.len() || bytes[i] != b')' {
+        return None;
+    }
+    i += 1; // closing paren
+
+    Some((url, i))
+}
+
+fn resolve_and_rewrite_url(
+    url: &str,
+    css_relative: &Path,
+    manifest: &crate::site::assets::AssetManifest,
+) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() || looks_like_absolute_url(trimmed) {
+        return None;
+    }
+
+    let resolved = if let Some(stripped) = trimmed.strip_prefix('/') {
+        stripped.to_string()
+    } else {
+        let css_dir = css_relative.parent().unwrap_or_else(|| Path::new(""));
+        normalize_relative_path(&css_dir.join(trimmed))
+    };
+
+    let normalized = resolved.replace('\\', "/");
+
+    if let Some(rest) = normalized.strip_prefix("static/") {
+        manifest.static_url(rest).map(|s| s.to_string())
+    } else if let Some(rest) = normalized.strip_prefix("components/") {
+        manifest.component_url(rest).map(|s| s.to_string())
+    } else {
+        None
+    }
+}
+
+fn looks_like_absolute_url(url: &str) -> bool {
+    url.starts_with("http://")
+        || url.starts_with("https://")
+        || url.starts_with("//")
+        || url.starts_with("data:")
+        || url.starts_with('#')
+        || url.starts_with("mailto:")
+        || url.starts_with("tel:")
+}
+
+fn normalize_relative_path(path: &Path) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::Normal(part) => {
+                if let Some(s) = part.to_str() {
+                    parts.push(s);
+                }
+            }
+            std::path::Component::ParentDir => {
+                parts.pop();
+            }
+            _ => {}
+        }
+    }
+    parts.join("/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest_with(urls: &[(&str, &str)]) -> crate::site::assets::AssetManifest {
+        let urls = urls
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        crate::site::assets::AssetManifest::for_test(urls)
+    }
+
+    #[test]
+    fn rewrites_absolute_static_url() {
+        let manifest = manifest_with(&[("/static/img/logo.png", "/static/img/logo.a1b2.png")]);
+        let out = rewrite_urls(
+            ".hero { background: url('/static/img/logo.png'); }",
+            Path::new("themes/acme.css"),
+            &manifest,
+        );
+        assert!(out.contains("url(/static/img/logo.a1b2.png)"));
+    }
+
+    #[test]
+    fn rewrites_relative_static_url() {
+        let manifest = manifest_with(&[("/static/img/logo.png", "/static/img/logo.a1b2.png")]);
+        let out = rewrite_urls(
+            ".hero { background: url('../static/img/logo.png'); }",
+            Path::new("themes/acme.css"),
+            &manifest,
+        );
+        assert!(out.contains("url(/static/img/logo.a1b2.png)"));
+    }
+
+    #[test]
+    fn rewrites_component_asset_url() {
+        let manifest = manifest_with(&[(
+            "/components/card/icon.svg",
+            "/components/card/icon.a1b2.svg",
+        )]);
+        let out = rewrite_urls(
+            ".icon { background: url('/components/card/icon.svg'); }",
+            Path::new("components/card/card.css"),
+            &manifest,
+        );
+        assert!(out.contains("url(/components/card/icon.a1b2.svg)"));
+    }
+
+    #[test]
+    fn leaves_absolute_http_url_unchanged() {
+        let manifest = manifest_with(&[]);
+        let out = rewrite_urls(
+            ".hero { background: url('https://example.com/x.png'); }",
+            Path::new("themes/acme.css"),
+            &manifest,
+        );
+        assert!(out.contains("url(https://example.com/x.png)"));
+    }
+
+    #[test]
+    fn leaves_data_uri_unchanged() {
+        let manifest = manifest_with(&[]);
+        let out = rewrite_urls(
+            ".icon { background: url(data:image/png;base64,abc); }",
+            Path::new("themes/acme.css"),
+            &manifest,
+        );
+        assert!(out.contains("url(data:image/png;base64,abc)"));
+    }
+
+    #[test]
+    fn rewrites_multiple_urls() {
+        let manifest = manifest_with(&[
+            ("/static/img/a.png", "/static/img/a.1.png"),
+            ("/static/img/b.png", "/static/img/b.2.png"),
+        ]);
+        let out = rewrite_urls(
+            "a { background: url('/static/img/a.png'); } b { background: url('/static/img/b.png'); }",
+            Path::new("themes/acme.css"),
+            &manifest,
+        );
+        assert!(out.contains("url(/static/img/a.1.png)"));
+        assert!(out.contains("url(/static/img/b.2.png)"));
+    }
 }

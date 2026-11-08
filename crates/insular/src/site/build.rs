@@ -996,8 +996,13 @@ impl Site {
                     ));
                     continue;
                 }
+                let css_relative = self.strip_root(&src);
                 let content = match std::fs::read_to_string(&src) {
-                    Ok(content) => manifest.rewrite_refs(&content),
+                    Ok(content) => {
+                        let rewritten =
+                            crate::site::css::rewrite_urls(&content, &css_relative, &manifest);
+                        manifest.rewrite_refs(&rewritten)
+                    }
                     Err(err) => {
                         diagnostics.push(Diagnostic::new(
                             self.strip_root(&src),
@@ -1094,8 +1099,12 @@ impl Site {
                 std::fs::create_dir_all(parent)
                     .map_err(|err| SiteError::Io(format!("cannot create directory: {err}")))?;
             }
-            std::fs::copy(src, dst)
-                .map_err(|err| SiteError::Io(format!("cannot copy theme file: {err}")))?;
+            let css_relative = self.strip_root(src);
+            let content = std::fs::read_to_string(src)
+                .map_err(|err| SiteError::Io(format!("cannot read theme file: {err}")))?;
+            let content = crate::site::css::rewrite_urls(&content, &css_relative, &manifest);
+            std::fs::write(dst, content)
+                .map_err(|err| SiteError::Io(format!("cannot write theme file: {err}")))?;
         }
 
         if let (Some(dst), Some(content)) = (&tokens_path, &tokens_content) {
@@ -4277,6 +4286,66 @@ mod tests {
 
         let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
         assert!(html.contains(r#"<link rel="stylesheet" href="/insular-tokens.css">"#));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rewrites_static_urls_in_theme_css() {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", r#"{"theme": ["themes/acme.css"]}"#);
+        write_file(&dir, "static/img/logo.png", "PNG");
+        write_file(
+            &dir,
+            "themes/acme.css",
+            ".hero { background: url('/static/img/logo.png'); }",
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<html><head></head><body><p>Home</p></body></html>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let css = std::fs::read_to_string(report.out.join("themes/acme.css")).unwrap();
+        assert!(!css.contains("/static/img/logo.png"));
+        assert!(css.contains("/static/img/logo."));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rewrites_component_asset_urls_in_component_css() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "components/card/card.html",
+            "<article class=\"card\"><slot></slot></article>",
+        );
+        write_file(
+            &dir,
+            "components/card/card.css",
+            ".icon { background: url('/components/card/icon.svg'); }",
+        );
+        write_file(&dir, "components/card/icon.svg", "<svg></svg>");
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/card/card.html\"><card></card>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let icon_url =
+            hashed_asset_url(&report.out, "/components/card/icon.svg").expect("hashed icon exists");
+        let css_url = hashed_asset_url(&report.out, "/components/card/card.css")
+            .expect("hashed card css exists");
+
+        let css = std::fs::read_to_string(report.out.join(&css_url[1..])).unwrap();
+        assert!(css.contains(&format!("url({icon_url})")));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
