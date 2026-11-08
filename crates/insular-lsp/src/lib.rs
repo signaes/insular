@@ -7,19 +7,25 @@
 #![deny(missing_docs)]
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use lsp_types::{
-    InitializeParams, InitializeResult, ServerCapabilities, TextDocumentSyncCapability,
-    TextDocumentSyncKind, Url,
+    CompletionOptions, CompletionParams, CompletionResponse, GotoDefinitionParams,
+    GotoDefinitionResponse, Hover, HoverParams, HoverProviderCapability, InitializeParams,
+    InitializeResult, ServerCapabilities, TextDocumentSyncCapability, TextDocumentSyncKind, Url,
 };
 use tokio::sync::RwLock;
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 
+mod completion;
+mod diagnostics;
+mod goto;
+mod hover;
+
 /// LSP server backend.
 #[derive(Debug)]
 pub struct Backend {
-    #[allow(dead_code)]
     client: Client,
     documents: Arc<RwLock<HashMap<Url, String>>>,
 }
@@ -31,6 +37,24 @@ impl Backend {
             client,
             documents: Arc::new(RwLock::new(HashMap::new())),
         }
+    }
+
+    /// Analyze a document and publish diagnostics to the client.
+    async fn publish_diagnostics(&self, uri: &Url) {
+        let documents = self.documents.read().await;
+        let Some(source) = documents.get(uri) else {
+            return;
+        };
+
+        let path = uri.to_file_path().unwrap_or_else(|_| PathBuf::new());
+        let diagnostics = diagnostics::analyze_document(source, &path)
+            .iter()
+            .map(diagnostics::to_lsp_diagnostic)
+            .collect();
+
+        self.client
+            .publish_diagnostics(uri.clone(), diagnostics, None)
+            .await;
     }
 }
 
@@ -46,6 +70,12 @@ impl LanguageServer for Backend {
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
                     TextDocumentSyncKind::FULL,
                 )),
+                definition_provider: Some(lsp_types::OneOf::Left(true)),
+                completion_provider: Some(CompletionOptions {
+                    trigger_characters: Some(vec![" ".to_string(), "<".to_string()]),
+                    ..CompletionOptions::default()
+                }),
+                hover_provider: Some(HoverProviderCapability::Simple(true)),
                 ..ServerCapabilities::default()
             },
         })
@@ -59,19 +89,70 @@ impl LanguageServer for Backend {
 
     async fn did_open(&self, params: lsp_types::DidOpenTextDocumentParams) {
         let mut documents = self.documents.write().await;
-        documents.insert(params.text_document.uri, params.text_document.text);
+        documents.insert(params.text_document.uri.clone(), params.text_document.text);
+        drop(documents);
+        self.publish_diagnostics(&params.text_document.uri).await;
     }
 
     async fn did_change(&self, params: lsp_types::DidChangeTextDocumentParams) {
         if let Some(change) = params.content_changes.into_iter().last() {
             let mut documents = self.documents.write().await;
-            documents.insert(params.text_document.uri, change.text);
+            documents.insert(params.text_document.uri.clone(), change.text);
+            drop(documents);
+            self.publish_diagnostics(&params.text_document.uri).await;
         }
     }
 
     async fn did_close(&self, params: lsp_types::DidCloseTextDocumentParams) {
         let mut documents = self.documents.write().await;
         documents.remove(&params.text_document.uri);
+        self.client
+            .publish_diagnostics(params.text_document.uri, Vec::new(), None)
+            .await;
+    }
+
+    async fn goto_definition(
+        &self,
+        params: GotoDefinitionParams,
+    ) -> tower_lsp::jsonrpc::Result<Option<GotoDefinitionResponse>> {
+        let uri = &params.text_document_position_params.text_document.uri;
+        let position = params.text_document_position_params.position;
+        let documents = self.documents.read().await;
+        let Some(source) = documents.get(uri) else {
+            return Ok(None);
+        };
+
+        let path = uri.to_file_path().unwrap_or_else(|_| PathBuf::new());
+        let result = goto::find_definition(source, &path, position);
+        Ok(result)
+    }
+
+    async fn completion(
+        &self,
+        params: CompletionParams,
+    ) -> tower_lsp::jsonrpc::Result<Option<CompletionResponse>> {
+        let uri = &params.text_document_position.text_document.uri;
+        let position = params.text_document_position.position;
+        let documents = self.documents.read().await;
+        let Some(source) = documents.get(uri) else {
+            return Ok(None);
+        };
+
+        let path = uri.to_file_path().unwrap_or_else(|_| PathBuf::new());
+        let items = completion::provide_completions(source, &path, position);
+        Ok(Some(CompletionResponse::Array(items)))
+    }
+
+    async fn hover(&self, params: HoverParams) -> tower_lsp::jsonrpc::Result<Option<Hover>> {
+        let uri = &params.text_document_position_params.text_document.uri;
+        let position = params.text_document_position_params.position;
+        let documents = self.documents.read().await;
+        let Some(source) = documents.get(uri) else {
+            return Ok(None);
+        };
+
+        let result = hover::hover_at(source, position);
+        Ok(result)
     }
 }
 
@@ -101,7 +182,6 @@ mod tests {
     fn backend_starts_with_empty_documents() {
         let (service, _) = LspService::new(Backend::new);
         let backend = service.inner();
-        // The document map starts empty.
         assert!(backend.documents.blocking_read().is_empty());
     }
 }

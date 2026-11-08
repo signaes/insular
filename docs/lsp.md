@@ -1,0 +1,52 @@
+# Language Server Protocol (LSP) support
+
+`insular` ships a language server, `insular-lsp`, that exposes the same analyzer
+the build uses as IDE features. It communicates over stdio and can be used with
+any editor that supports LSP.
+
+## Starting the server
+
+```sh
+insular-lsp
+# or
+insular lsp
+```
+
+## Supported features
+
+| Feature | What it does |
+|---|---|
+| Diagnostics | Analyzer errors and warnings for open `.html` files are published on `textDocument/didOpen` and `textDocument/didChange`. |
+| Go to definition | `Ctrl+Click` (or equivalent) on a component tag jumps to the imported `.html` file. |
+| Autocomplete | Inside any tag, get prop names inferred from the component definition plus all insular directives. |
+| Hover | Hover over an insular directive (e.g. `:if`, `:each`, `:bridge`) to see a short description. |
+
+## Project discovery
+
+The server walks up from the open file looking for `insular.json`. That
+directory is treated as the project root, and aliases declared in the config are
+used when resolving imports and analyzing pages.
+
+## Editor setup examples
+
+### Neovim (nvim-lspconfig)
+
+```lua
+require('lspconfig').insular.setup{
+  cmd = { 'insular-lsp' },
+  filetypes = { 'html' },
+  root_dir = require('lspconfig.util').root_pattern('insular.json'),
+}
+```
+
+### VS Code
+
+A minimal `client/src/extension.ts` can spawn `insular-lsp` for `.html` files
+and forward stdio over the language client.
+
+## Scope and limitations
+
+- Prop hover documentation is not implemented yet.
+- Rename, formatting, and code actions are not implemented.
+- Diagnostics are produced by the same parser/analyzer used at build time, so
+  the LSP and `insular check` should always agree.

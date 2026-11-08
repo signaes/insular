@@ -4,13 +4,14 @@ This directory contains visual, in-depth guides for the parts of insular that
 benefit from diagrams and worked examples.
 
 - [Architecture overview](./architecture.md) — how the crates, the build, and
-the client runtime fit together.
+  the client runtime fit together.
 - [Build pipeline](./build-pipeline.md) — what happens from `.html` files to a
-static site.
+  static site.
 - [Islands](./islands.md) — client-side hydration and the Elm-style island
-runtime.
+  runtime.
 - [Salt](./salt.md) — the lightweight sprinkle interactivity layer.
 - [ViewEngine](./view-engine.md) — rendering the same components from a Rust
-backend.
+  backend.
 - [Component distribution](./distribution.md) — packaging, adding, cloning, and
-updating versioned components.
+  updating versioned components.
+- [LSP support](./lsp.md) — IDE features for insular templates.
