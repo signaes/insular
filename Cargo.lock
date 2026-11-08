@@ -1142,7 +1142,9 @@ dependencies = [
  "insular-core",
  "insular-macros",
  "mrk",
+ "mrk-components",
  "mrk-html",
+ "mrk-ir",
  "oxc_allocator",
  "oxc_codegen",
  "oxc_parser",
@@ -1408,10 +1410,25 @@ name = "mrk"
 version = "0.10.1"
 
 [[package]]
+name = "mrk-components"
+version = "0.0.1"
+dependencies = [
+ "mrk",
+]
+
+[[package]]
 name = "mrk-html"
 version = "0.1.0"
 dependencies = [
  "mrk",
+]
+
+[[package]]
+name = "mrk-ir"
+version = "0.0.1"
+dependencies = [
+ "mrk",
+ "mrk-components",
 ]
 
 [[package]]

@@ -20,6 +20,8 @@ insular-core = { workspace = true }
 insular-macros = { workspace = true, optional = true }
 mrk = { workspace = true }
 mrk-html = { workspace = true }
+mrk-components = { workspace = true }
+mrk-ir = { workspace = true, optional = true }
 sha2 = { workspace = true }
 serde_yaml = { workspace = true }
 image = { workspace = true }
