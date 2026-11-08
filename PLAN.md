@@ -1,7 +1,7 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; **M21 in progress** (T21.1 shell completions done, T21.2 LSP scaffold done, T21.3–T21.6 pending).
-**Date:** 2026-11-07 (revision 33 — M21 T21.2 done: LSP crate scaffold and `insular lsp` subcommand wired).
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; **M21 in progress** (T21.1 shell completions done, T21.2 LSP scaffold done, `insular docs` command and `docs/` directory added, T21.3–T21.6 pending).
+**Date:** 2026-11-07 (revision 34 — `insular docs` command and `docs/` directory with Mermaid diagrams added).
 **Current milestone:** M21 — Shell completions and Language Server.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
 

@@ -54,6 +54,8 @@ page will reload automatically.
 - `insular completions <shell>` — print a shell completion script for `bash`,
   `zsh`, `fish`, `powershell`, or `elvish`. Redirect the output to the
   appropriate completion directory for your shell.
+- `insular docs [topic] [--list]` — view embedded documentation. Run
+  `insular docs --list` for available topics.
 - `insular lsp` — start the Language Server Protocol server over stdio
   (requires the `lsp` feature: `cargo install --path crates/insular-cli --features lsp`).
 - `insular component <subcommand>` — component lifecycle commands:

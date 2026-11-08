@@ -22,6 +22,7 @@ mod completions;
 mod dev;
 mod diagnostic;
 mod dir;
+mod docs_cmd;
 #[cfg(feature = "server")]
 mod gallery;
 mod generate;
@@ -144,6 +145,16 @@ enum Command {
     Completions {
         /// Shell to generate completions for.
         shell: Shell,
+    },
+
+    /// View embedded documentation.
+    Docs {
+        /// Topic to display. Defaults to the documentation index.
+        topic: Option<String>,
+
+        /// List available topics.
+        #[arg(short, long)]
+        list: bool,
     },
 
     /// Start the Language Server Protocol server.
@@ -473,6 +484,7 @@ fn main() -> ExitCode {
             }
         },
         Command::Completions { shell } => completions::run(shell, output),
+        Command::Docs { topic, list } => docs_cmd::run(topic.as_deref(), list, output),
         #[cfg(feature = "lsp")]
         Command::Lsp => {
             insular_lsp::run_blocking();
