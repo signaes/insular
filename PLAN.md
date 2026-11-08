@@ -2006,6 +2006,44 @@ insular lsp
 
 ---
 
+### M22 — v0.3 compile-time codegen with `mrk-*`
+
+Status: **in progress**.
+
+v0.2 ships typed builders that still parse `.html` at runtime. v0.3 rewrites `insular-macros` to generate static `mrk_components::Component` trees at compile time, backed by extensions to `mrk-components` and `mrk-ir` that we own and co-design. `mrk-css` is integrated optionally for design-token/CSS processing.
+
+#### Scope ON for v0.3
+
+| Area | Included |
+|---|---|
+| `mrk-components` extensions | `PropType::Nodes`/`Null`, `Expr::Slot`, `Expr::If`, `Expr::Each`, `Expr::Eval` |
+| `mrk-ir` extensions | Wire-format support for the new `PropType`/`Expr` variants |
+| `insular-macros` rewrite | Static codegen from analyzed HTML to `mrk_components::Component`; keep v0.2 public API |
+| Parity | Interpreter and generated `Component::render` produce byte-identical output for every fixture |
+| `mrk-css` integration | Opt-in build-time CSS validation and design-token generation |
+
+#### Scope OFF for v0.3
+
+| Area | Excluded |
+|---|---|
+| New component syntax | v0.1/v0.2 `.html` syntax is frozen; v0.3 only changes how it compiles |
+| Breaking builder API | `Card::new().title(...).render()` stays source-compatible |
+| Mandatory CSS processing | `mrk-css` is opt-in via `insular.json` |
+
+#### Tickets
+
+| Ticket | Work | Acceptance | Status |
+|---|---|---|---|
+| T22.1 | Wire `mrk-components`/`mrk-ir` into insular workspace | `cargo check -p insular-macros` resolves local `mrk-*` crates; commits land in both repos | Pending |
+| T22.2 | Extend `mrk-components` for insular features | New `PropType`/`Expr` variants render correctly with standalone tests in `mrk-components` | Pending |
+| T22.3 | Update `mrk-ir` codec | Round-trip encode/decode of extended components passes; `mrk-components` tests still pass | Pending |
+| T22.4 | Rewrite `insular-macros` codegen | `components!("..." as ui)` emits static builders; `examples/app` builds and renders | Pending |
+| T22.5 | Parity harness | Every fixture and gallery component matches interpreter output; test fails on divergence | Pending |
+| T22.6 | `mrk-css` opt-in integration | `insular check` reports CSS syntax errors when enabled; design-token pass generates expected variables | Pending |
+| T22.7 | v0.3 release prep | `cargo test --workspace`, `cargo machete`, gallery e2e pass; version bumped to `0.3.0` | Pending |
+
+---
+
 ## 11. Decisions log
 
 Do not re-litigate these silently. If reality demands a change, append a new row with the date and reason.
