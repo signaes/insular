@@ -12,6 +12,7 @@ use crate::template::ast::{
     AnalyzedSlots, AttrChunk, Attribute, ComponentCall, ComponentDef, Directive, Element, Node,
     SaltAction, SaltBinding, Template, TextChunk,
 };
+use crate::template::component_config::{self, CssScope};
 use crate::template::render;
 
 /// Resolved global aliases for component imports.
@@ -394,6 +395,16 @@ impl ImportStack {
 
     fn pop(&mut self) {
         self.paths.pop();
+    }
+}
+
+/// Compute the scope class for a component from its optional local config.
+fn compute_scope_class(html_path: &Path) -> Option<String> {
+    let config = component_config::load(html_path);
+    if config.css.scope == CssScope::Local {
+        Some(component_config::scope_class(&html_path.to_string_lossy()))
+    } else {
+        None
     }
 }
 
@@ -886,6 +897,7 @@ impl<'a, 's> Analyzer<'a, 's> {
         self.stack.pop();
 
         let origin = self.import_origin(el);
+        let scope_class = compute_scope_class(&html_path);
         let def = Rc::new(ComponentDef {
             path: html_path,
             tag: tag.clone(),
@@ -893,6 +905,7 @@ impl<'a, 's> Analyzer<'a, 's> {
             versioned: true,
             root: root.to_path_buf(),
             default_version: Some(version),
+            scope_class,
         });
 
         self.imports.insert(tag.clone(), def);
@@ -932,6 +945,7 @@ impl<'a, 's> Analyzer<'a, 's> {
 
         let origin = self.import_origin(el);
         let tag = tag.to_string();
+        let scope_class = compute_scope_class(html_path);
         let def = Rc::new(ComponentDef {
             path: html_path.to_path_buf(),
             tag: tag.clone(),
@@ -939,6 +953,7 @@ impl<'a, 's> Analyzer<'a, 's> {
             versioned: false,
             root: root.to_path_buf(),
             default_version: None,
+            scope_class,
         });
 
         self.imports.insert(tag.clone(), def);
@@ -991,6 +1006,7 @@ impl<'a, 's> Analyzer<'a, 's> {
 
         let origin = self.import_origin(el);
         let root = resolved.parent().unwrap_or(Path::new("")).to_path_buf();
+        let scope_class = compute_scope_class(resolved);
         let def = Rc::new(ComponentDef {
             path: resolved.to_path_buf(),
             tag: tag.clone(),
@@ -998,6 +1014,7 @@ impl<'a, 's> Analyzer<'a, 's> {
             versioned: false,
             root,
             default_version: None,
+            scope_class,
         });
 
         self.imports.insert(tag.clone(), def);
@@ -1265,6 +1282,7 @@ impl<'a, 's> Analyzer<'a, 's> {
             }
         };
 
+        let scope_class = compute_scope_class(&html_path);
         let versioned = Rc::new(ComponentDef {
             path: html_path.clone(),
             tag: def.tag.clone(),
@@ -1272,6 +1290,7 @@ impl<'a, 's> Analyzer<'a, 's> {
             versioned: true,
             root: def.root.clone(),
             default_version: Some(version.to_string()),
+            scope_class,
         });
 
         self.versioned_defs.insert(key, Rc::clone(&versioned));
@@ -2726,6 +2745,36 @@ mod tests {
         };
         assert!(call.def.versioned);
         assert_eq!(call.def.path, dir.join("button/dist/v1.0.0/button.html"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_scope_config_populates_scope_class() {
+        let dir = make_temp();
+        write_file(&dir, "button.config.json", r#"{"css":{"scope":"local"}}"#);
+        write_file(&dir, "button.html", "<button></button>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./button.html\"><button></button>",
+        );
+
+        let template = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let Node::Component(call) = &template.roots[0] else {
+            panic!("expected component call");
+        };
+        assert!(
+            call.def
+                .scope_class
+                .as_ref()
+                .unwrap()
+                .starts_with("insular-component-scope-")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

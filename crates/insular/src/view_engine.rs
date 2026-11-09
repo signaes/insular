@@ -982,7 +982,7 @@ mod tests {
             .render_file(&root.join("views/panel.html"), &BTreeMap::new())
             .unwrap();
 
-        assert_eq!(html, "<span>Hi</span>");
+        assert_eq!(html, "<span data-insular-component=\"card\">Hi</span>");
     }
 
     #[test]
@@ -1004,7 +1004,7 @@ mod tests {
         let engine = ViewEngine::load(&root).unwrap();
         let html = engine.render("wrapper", &BTreeMap::new()).unwrap();
 
-        assert_eq!(html, "<button>Go</button>");
+        assert_eq!(html, "<button data-insular-component=\"btn\">Go</button>");
     }
 
     #[test]

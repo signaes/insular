@@ -1252,7 +1252,9 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let text = String::from_utf8(body.to_vec()).unwrap();
         assert!(
-            text.contains("<span class=\"badge\">Aliased</span>"),
+            text.contains(
+                "<span class=\"badge\" data-insular-component=\"shadcn-badge\">Aliased</span>"
+            ),
             "aliased import was not resolved; body was:\n{text}"
         );
 
@@ -1283,7 +1285,9 @@ mod tests {
         let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let text = String::from_utf8(body.to_vec()).unwrap();
         assert!(
-            text.contains("<span class=\"badge\">Aliased</span>"),
+            text.contains(
+                "<span class=\"badge\" data-insular-component=\"shadcn-badge\">Aliased</span>"
+            ),
             "aliased import was not resolved with relative dir; body was:\n{text}"
         );
 

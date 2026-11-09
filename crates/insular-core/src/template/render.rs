@@ -740,6 +740,12 @@ fn render_component(
 
     apply_forwarded(&mut rendered, &call.forwarded, props, locals, ctx);
 
+    apply_component_stamp(
+        &mut rendered,
+        &call.def.tag,
+        call.def.scope_class.as_deref(),
+    );
+
     if let Some(island) = &call.island {
         apply_island(&mut rendered, island, &component_props);
     }
@@ -856,6 +862,21 @@ fn apply_island(nodes: &mut [mrk::Node], name: &str, props: &BTreeMap<String, Va
         if let mrk::Node::Element(el) = node {
             set_attribute(el, "data-insular-island", Some(name.to_string()));
             set_attribute(el, "data-insular-props", Some(json.clone()));
+        }
+    }
+}
+
+fn apply_component_stamp(nodes: &mut [mrk::Node], tag: &str, scope_class: Option<&str>) {
+    for node in nodes {
+        if let mrk::Node::Element(el) = node {
+            set_attribute(el, "data-insular-component", Some(tag.to_string()));
+            if let Some(class) = scope_class {
+                let merged = match get_attribute_value(el, "class") {
+                    Some(existing) if !existing.is_empty() => format!("{existing} {class}"),
+                    _ => class.to_string(),
+                };
+                set_attribute(el, "class", Some(merged));
+            }
         }
     }
 }
@@ -1069,7 +1090,10 @@ mod tests {
         .unwrap();
 
         let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
-        assert_eq!(output, "<article>Hi</article>");
+        assert_eq!(
+            output,
+            "<article data-insular-component=\"card\">Hi</article>"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1099,7 +1123,10 @@ mod tests {
         .unwrap();
 
         let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
-        assert_eq!(output, "<article>Hello</article>");
+        assert_eq!(
+            output,
+            "<article data-insular-component=\"card\">Hello</article>"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1124,7 +1151,10 @@ mod tests {
         .unwrap();
 
         let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
-        assert_eq!(output, "<article>Hello<footer>Bye</footer></article>");
+        assert_eq!(
+            output,
+            "<article data-insular-component=\"card\">Hello<footer>Bye</footer></article>"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1149,7 +1179,10 @@ mod tests {
         .unwrap();
 
         let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
-        assert_eq!(output, "<article>Fallback</article>");
+        assert_eq!(
+            output,
+            "<article data-insular-component=\"card\">Fallback</article>"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1170,7 +1203,55 @@ mod tests {
         .unwrap();
 
         let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
-        assert_eq!(output, "<article class=\"base extra\"></article>");
+        assert_eq!(
+            output,
+            "<article class=\"base extra\" data-insular-component=\"card\"></article>"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_scope_class_is_added_to_root() {
+        let dir = make_temp();
+        write_file(&dir, "button.config.json", r#"{"css":{"scope":"local"}}"#);
+        write_file(&dir, "button.html", "<button class=\"btn\">Hi</button>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./button.html\"><button></button>",
+        );
+
+        let template = crate::template::analyze::analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert!(output.contains("data-insular-component=\"button\""));
+        assert!(output.contains("insular-component-scope-"));
+        assert!(output.contains("class=\"btn insular-component-scope-"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn component_stamps_root_elements() {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<article class=\"c\"></article>");
+        write_file(
+            &dir,
+            "page.html",
+            "<link rel=\"insular-import\" href=\"./card.html\"><card></card>",
+        );
+
+        let template = crate::template::analyze::analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert!(output.contains("data-insular-component=\"card\""));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

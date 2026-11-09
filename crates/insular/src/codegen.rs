@@ -219,6 +219,23 @@ pub fn apply_island(nodes: &mut [Node], name: &str, props: &Props) {
     }
 }
 
+/// Stamp a component identifier and optional scope class on every root
+/// element of a node list.
+pub fn apply_component_stamp(nodes: &mut [Node], tag: &str, scope_class: Option<&str>) {
+    for node in nodes {
+        if let Node::Element(el) = node {
+            set_attribute(el, "data-insular-component", Some(tag.to_string()));
+            if let Some(class) = scope_class {
+                let merged = match get_attribute_value(el, "class") {
+                    Some(existing) if !existing.is_empty() => format!("{existing} {class}"),
+                    _ => class.to_string(),
+                };
+                set_attribute(el, "class", Some(merged));
+            }
+        }
+    }
+}
+
 /// Build a salt/bridge data attribute value from a raw directive string.
 pub fn bridge_directive_value(raw: &str) -> String {
     let trimmed = raw.trim();

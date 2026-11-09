@@ -287,6 +287,7 @@ mod tests {
             versioned: false,
             root: PathBuf::from("."),
             default_version: None,
+            scope_class: None,
         }
     }
 
@@ -341,6 +342,7 @@ mod tests {
             versioned: false,
             root: dir.join("components/about"),
             default_version: None,
+            scope_class: None,
         });
 
         let mut regular_defs = BTreeMap::new();

@@ -2,6 +2,7 @@
 
 pub mod analyze;
 pub mod ast;
+pub mod component_config;
 pub mod render;
 pub mod salt;
 

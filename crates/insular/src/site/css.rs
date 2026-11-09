@@ -1,10 +1,12 @@
-//! CSS processing: validation, design-token generation, and asset URL
-//! rewriting.
+//! CSS processing: validation, design-token generation, asset URL
+//! rewriting, and local-scope prefixing.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use insular_core::Diagnostic;
+use mrk::Renderable;
 
 /// Validate one CSS file, returning a diagnostic on parse error.
 pub fn validate_file(path: &Path, source: &str) -> Option<Diagnostic> {
@@ -95,6 +97,81 @@ pub fn rewrite_urls(
     }
 
     out
+}
+
+/// Prefix every top-level selector in `source` with `.scope_class` so the
+/// stylesheet only matches elements inside a component root that carries the
+/// scope class.
+///
+/// Rules nested inside other rules are left unchanged because CSS nesting
+/// already resolves them against the scoped parent selector. At-rules that
+/// contain rule lists (`@media`, `@supports`, `@container`, `@layer`) are
+/// recursed into; `@keyframes`, `@font-face`, `@page`, `@import`, `@charset`,
+/// and `@namespace` are emitted unchanged. `@scope` blocks are also left
+/// untouched.
+pub fn scope_css(source: &str, scope_class: &str) -> Result<String, String> {
+    let sheet = mrk_css::css::parse_stylesheet_fallible(source)?;
+    let mut items = sheet.items().to_vec();
+    scope_items(&mut items, scope_class, false);
+    Ok(mrk_css::css::StyleSheet::from_items(items).render())
+}
+
+fn scope_items(
+    items: &mut [mrk_css::css::at_rules::RuleOrAtRule],
+    scope_class: &str,
+    inside_rule: bool,
+) {
+    for item in items {
+        match item {
+            mrk_css::css::at_rules::RuleOrAtRule::Rule(rule) => {
+                scope_rule(rule, scope_class, inside_rule);
+            }
+            mrk_css::css::at_rules::RuleOrAtRule::AtRule(at_rule) => {
+                scope_at_rule(at_rule, scope_class, inside_rule);
+            }
+        }
+    }
+}
+
+fn scope_rule(rule: &mut mrk_css::css::rule::Rule, scope_class: &str, inside_rule: bool) {
+    if !inside_rule {
+        for selector in &mut rule.selectors {
+            *selector = mrk_css::css::selector::Selector::Descendant(
+                Box::new(mrk_css::css::selector::Selector::Class(Cow::Owned(
+                    scope_class.to_string(),
+                ))),
+                Box::new(selector.clone()),
+            );
+        }
+    }
+    for nested in &mut rule.nested {
+        match nested {
+            mrk_css::css::rule::NestedBlock::Rule(rule) => scope_rule(rule, scope_class, true),
+            mrk_css::css::rule::NestedBlock::AtRule(at_rule) => {
+                scope_at_rule(at_rule, scope_class, true);
+            }
+        }
+    }
+}
+
+fn scope_at_rule(
+    at_rule: &mut mrk_css::css::at_rules::AtRule,
+    scope_class: &str,
+    inside_rule: bool,
+) {
+    use mrk_css::css::at_rules::AtRule;
+
+    match at_rule {
+        AtRule::Media { rules, .. }
+        | AtRule::Supports { rules, .. }
+        | AtRule::Container { rules, .. }
+        | AtRule::Layer { rules, .. } => {
+            if !inside_rule {
+                scope_items(rules, scope_class, false);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn find_url_case_insensitive(s: &str) -> Option<usize> {
@@ -288,6 +365,32 @@ mod tests {
             &manifest,
         );
         assert!(out.contains("url(data:image/png;base64,abc)"));
+    }
+
+    #[test]
+    fn scope_css_prefixes_top_level_selectors() {
+        let out = scope_css(".btn { color: red; }", "s-1").unwrap();
+        assert!(out.contains(".s-1 .btn"));
+    }
+
+    #[test]
+    fn scope_css_preserves_nested_rules() {
+        let out = scope_css(".btn { &:hover { color: blue; } }", "s-1").unwrap();
+        assert!(out.contains(".s-1 .btn"));
+        assert!(!out.contains(".s-1 &:hover"));
+    }
+
+    #[test]
+    fn scope_css_prefixes_media_query_rules() {
+        let out = scope_css("@media screen { .btn { color: red; } }", "s-1").unwrap();
+        assert!(out.contains(".s-1 .btn"));
+    }
+
+    #[test]
+    fn scope_css_leaves_keyframes_untouched() {
+        let out = scope_css("@keyframes fade { from { opacity: 0; } }", "s-1").unwrap();
+        assert!(out.contains("@keyframes fade"));
+        assert!(!out.contains(".s-1 @keyframes"));
     }
 
     #[test]

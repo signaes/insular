@@ -74,6 +74,12 @@ impl super::super::Codegen {
             }
         };
 
+        let tag = call.def.tag.clone();
+        let scope_class_tokens = match &call.def.scope_class {
+            Some(class) => quote! { ::std::option::Option::Some(#class) },
+            None => quote! { ::std::option::Option::None },
+        };
+
         let island = match &call.island {
             Some(name) => {
                 let name = name.clone();
@@ -97,6 +103,7 @@ impl super::super::Codegen {
                 #(#named_slot_inits)*
                 let mut rendered = #path::from_parts(component_props, component_slots).nodes();
                 #forwarded
+                ::insular::codegen::apply_component_stamp(&mut rendered, #tag, #scope_class_tokens);
                 #island
                 ::insular::mrk_components::PropType::Nodes(rendered)
             }

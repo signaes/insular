@@ -170,6 +170,11 @@ pub struct ComponentDef {
 
     /// Default version from `manifest.json`. `None` for non-versioned components.
     pub default_version: Option<String>,
+
+    /// When the component requests local CSS scoping, this is the hashed
+    /// scope class (e.g. `insular-component-scope-a1b2c3d4`) that is added
+    /// to every component root and used to prefix its CSS selectors.
+    pub scope_class: Option<String>,
 }
 
 /// A directive extracted from an element.

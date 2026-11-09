@@ -1001,7 +1001,24 @@ impl Site {
                     Ok(content) => {
                         let rewritten =
                             crate::site::css::rewrite_urls(&content, &css_relative, &manifest);
-                        manifest.rewrite_refs(&rewritten)
+                        let scoped = match &def.scope_class {
+                            Some(scope_class) => {
+                                match crate::site::css::scope_css(&rewritten, scope_class) {
+                                    Ok(scoped) => scoped,
+                                    Err(err) => {
+                                        diagnostics.push(Diagnostic::new(
+                                            self.strip_root(&src),
+                                            1,
+                                            1,
+                                            format!("cannot scope component CSS: {err}"),
+                                        ));
+                                        continue;
+                                    }
+                                }
+                            }
+                            None => rewritten,
+                        };
+                        manifest.rewrite_refs(&scoped)
                     }
                     Err(err) => {
                         diagnostics.push(Diagnostic::new(
@@ -2427,7 +2444,52 @@ mod tests {
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
         assert!(output.contains("<link rel=\"stylesheet\" href=\"/themes/acme.css\">"));
         assert!(output.contains(&format!("<link rel=\"stylesheet\" href=\"{css_url}\">")));
-        assert!(output.contains("<div class=\"my-card\"><p>hi</p></div>"));
+        assert!(
+            output.contains(
+                "<div class=\"my-card\" data-insular-component=\"my-card\"><p>hi</p></div>"
+            )
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_scope_component_adds_scope_class_and_prefixes_css() {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "components/button/button.config.json",
+            r#"{"css":{"scope":"local"}}"#,
+        );
+        write_file(
+            &dir,
+            "components/button/button.html",
+            "<button class=\"btn\">Click</button>",
+        );
+        write_file(
+            &dir,
+            "components/button/button.css",
+            ".btn { color: red; } .btn:hover { color: blue; }",
+        );
+        write_file(
+            &dir,
+            "pages/index.html",
+            "<link rel=\"insular-import\" href=\"../components/button/button.html\"><button></button>",
+        );
+
+        let site = Site::load(&dir).unwrap();
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(output.contains("data-insular-component=\"button\""));
+        assert!(output.contains("insular-component-scope-"));
+        assert!(output.contains("class=\"btn insular-component-scope-"));
+
+        let css_url = hashed_asset_url(&report.out, "/components/button/button.css").unwrap();
+        let css =
+            std::fs::read_to_string(report.out.join(css_url.trim_start_matches('/'))).unwrap();
+        assert!(css.contains(".insular-component-scope-"));
+        assert!(css.contains(".btn"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3584,7 +3646,7 @@ mod tests {
 
         let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
         assert!(output.contains(&css_url));
-        assert!(output.contains("<button>Click</button>"));
+        assert!(output.contains("<button data-insular-component=\"shadcn-button\">Click</button>"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
