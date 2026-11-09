@@ -561,3 +561,53 @@ insular email render components/welcome-email.html --props '{"name":"Ada"}' --ou
 
 ---
 
+
+### M24 — Modularize large source files
+
+Status: **planned**.
+
+Break down Rust source files that exceed 200 lines into smaller modules so the
+codebase is easier for humans and agents to read, navigate, and maintain. The
+refactoring must be purely structural: no behavior changes, all existing tests
+must keep passing, and public APIs should stay stable.
+
+#### Scope ON for M24
+
+| Area | Included |
+|---|---|
+| Target files | `crates/insular/src/site/build.rs`, `crates/insular-core/src/template/analyze.rs`, `crates/insular/src/view_engine.rs`, `crates/insular-cli/src/gallery.rs`, `crates/insular-core/src/template/render.rs`, `crates/insular-cli/src/add.rs`, and other files over 200 lines |
+| Split strategy | Group related functions/impl blocks into submodules by responsibility (e.g. `view_engine/page.rs`, `view_engine/content.rs`, `render/element.rs`, `render/component.rs`) |
+| Safety | Preserve exact public APIs and byte-identical behavior; keep tests in module-local `#[cfg(test)]` blocks or move to `tests/` |
+| Order | Start with the cleanest splits (`view_engine.rs`, `render.rs`) before the largest (`build.rs`, `analyze.rs`) |
+
+#### Scope OFF for M24
+
+| Area | Excluded |
+|---|---|
+| Behavior changes | No feature changes, no bug fixes, no new capabilities |
+| Test rewrites | Existing tests move with their code; no deletion of coverage |
+| Macro-generated code | `insular-macros` internals only refactored if the split is trivial |
+
+#### Target splits
+
+| File | Proposed modules |
+|---|---|
+| `crates/insular/src/view_engine.rs` | `view_engine/mod.rs`, `view_engine/page.rs`, `view_engine/content.rs`, `view_engine/assets.rs` |
+| `crates/insular-core/src/template/render.rs` | `render/mod.rs`, `render/element.rs`, `render/component.rs`, `render/salt.rs`, `render/slot.rs` |
+| `crates/insular-cli/src/gallery.rs` | `gallery/mod.rs`, `gallery/handlers.rs`, `gallery/preview.rs`, `gallery/assets.rs` |
+| `crates/insular-cli/src/add.rs` | `add/mod.rs`, `add/source.rs`, `add/fetch.rs`, `add/install.rs`, `add/lock.rs` |
+| `crates/insular-core/src/template/analyze.rs` | `analyze/mod.rs`, `analyze/import.rs`, `analyze/salt.rs`, `analyze/bridge.rs`, `analyze/element.rs`, `analyze/component.rs` |
+| `crates/insular/src/site/build.rs` | `build/mod.rs`, `build/options.rs`, `build/dynamic.rs`, `build/sitemap.rs`, `build/output.rs`, `build/page.rs` |
+
+#### Tickets
+
+| Ticket | Work | Acceptance | Status |
+|---|---|---|---|
+| T24.1 | Split `crates/insular/src/view_engine.rs` into modules | File size under 200 lines per module; all tests pass | Not started |
+| T24.2 | Split `crates/insular-core/src/template/render.rs` into modules | File size under 200 lines per module; parity tests pass | Not started |
+| T24.3 | Split `crates/insular-cli/src/gallery.rs` into modules | Gallery builds and tests pass | Not started |
+| T24.4 | Split `crates/insular-cli/src/add.rs` into modules | Add command tests pass | Not started |
+| T24.5 | Split `crates/insular-core/src/template/analyze.rs` into modules | Analyzer tests pass | Not started |
+| T24.6 | Split `crates/insular/src/site/build.rs` into modules | Site build tests pass; byte-reproducible output | Not started |
+
+---
