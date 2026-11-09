@@ -59,6 +59,9 @@ page will reload automatically.
 - `insular convert colors --to oklch [--write] <paths…>` — convert hex colors
   in CSS and `DESIGN.md` files to OKLCH, preserving the original hex in a
   comment. Use `--write` to apply changes; without it the command previews.
+- `insular email render <file> [--props <json>] [--out <file>]` — render an
+  email template to email-client-safe HTML. Requires the `email` feature:
+  `cargo install --path crates/insular-cli --features email`.
 - `insular lsp` — start the Language Server Protocol server over stdio
   (requires the `lsp` feature: `cargo install --path crates/insular-cli --features lsp`).
 - `insular component <subcommand>` — component lifecycle commands:

@@ -12,6 +12,8 @@ plans live in the [`plan/`](../plan/) directory.
   config, and CSS scoping.
 - [Design-system tokens](./design-system.md) — `DESIGN.md`, generated token CSS,
   typography defaults, and OKLCH conversion.
+- [Email composition](./email.md) — rendering email-client-safe HTML with
+  `insular-email` and the built-in `email-*` components.
 - [Islands](./islands.md) — client-side hydration and the Elm-style island
   runtime.
 - [Salt](./salt.md) — the lightweight sprinkle interactivity layer.
