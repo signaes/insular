@@ -7,6 +7,8 @@ benefit from diagrams and worked examples.
   the client runtime fit together.
 - [Build pipeline](./build-pipeline.md) — what happens from `.html` files to a
   static site.
+- [Components](./components.md) — component structure, co-located assets,
+  config, and CSS scoping.
 - [Islands](./islands.md) — client-side hydration and the Elm-style island
   runtime.
 - [Salt](./salt.md) — the lightweight sprinkle interactivity layer.

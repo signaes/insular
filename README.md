@@ -226,6 +226,36 @@ components/card/
 exist, `.ts` wins and a warning is printed. Use `insular component generate card --ts`
 to scaffold a TypeScript sibling.
 
+### Component config and CSS scoping
+
+A directory component can carry a config file named after the component:
+
+```
+components/card/
+├── card.html
+├── card.css
+└── card.config.json
+```
+
+`card.config.json`:
+
+```json
+{ "css": { "scope": "local" } }
+```
+
+When `css.scope` is `"local"`, every root element of the rendered component
+gets `data-insular-component="card"` and a stable scope class. Every selector in
+`card.css` is then prefixed with that scope class, so the styles only apply
+inside this component. Top-level rules inside `@media`, `@supports`,
+`@container`, and `@layer` are scoped too; nested rules and at-rules like
+`@keyframes` are left untouched.
+
+Use local scoping when a component has concrete selectors that should not leak
+to siblings, or when vendoring third-party components. Keep the default global
+scope for token-driven design systems.
+
+See [`docs/components.md`](./docs/components.md) for the full component model.
+
 ### Imports
 
 A component must be imported before it can be used:
