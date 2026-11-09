@@ -498,3 +498,66 @@ v0.2 ships typed builders that still parse `.html` at runtime. v0.3 rewrites `in
 
 ---
 
+### M23 — Email composition with `insular-email`
+
+Status: **done**.
+
+Add a dedicated email surface to insular: a separate `insular-email` crate that renders insular components to email-client-safe HTML, plus an `insular email` CLI subcommand. The design mirrors react.email's component model but keeps insular's HTML-first, React-free authoring model.
+
+#### Scope ON for M23
+
+| Area | Included |
+|---|---|
+| `insular-email` crate | `EmailTemplate::load(path)` and `render(&props) -> String`; strips islands, salt, and JavaScript; wraps output in email boilerplate |
+| Built-in email components | `Container`, `Section`, `Row`, `Column`, `Text`, `Button`, `Image`, `Link`, `Divider` with inline-only styles |
+| CLI subcommand | `insular email render <file> [--props <json>] [--out <file>]`; gated behind the `email` feature in `insular-cli` |
+| Rust backend API | Render email HTML from a Rust server or job by passing a props bag |
+
+#### Scope OFF for M23
+
+| Area | Excluded |
+|---|---|
+| CSS inlining from stylesheets | Components own inline styles; no build-time CSS inlining step |
+| Preview UI | v0.1 only emits HTML; no Litmus-like client previews |
+| Plain-text fallback | Deferred to a follow-up ticket |
+| MJML-style XML syntax | Components are authored as normal `.html` files |
+
+#### API / authoring additions
+
+```rust
+use insular_email::{EmailTemplate, EmailProps};
+
+let template = EmailTemplate::load("components/welcome-email.html")?;
+let props = EmailProps::from_json(r#"{"name":"Ada"}"#)?;
+let html: String = template.render(&props)?;
+```
+
+```sh
+insular email render components/welcome-email.html --props '{"name":"Ada"}' --out dist/welcome-email.html
+```
+
+```html
+<!-- components/email/button.html -->
+<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="border-collapse: separate; width: auto;">
+  <tr>
+    <td align="center" bgcolor="{{ bg | default('#000000') }}" style="border-radius: {{ radius | default('4px') }};">
+      <a href="{{ href }}" style="display: inline-block; padding: 12px 24px; color: {{ color | default('#ffffff') }}; text-decoration: none;">
+        {{ text }}
+      </a>
+    </td>
+  </tr>
+</table>
+```
+
+#### Tickets
+
+| Ticket | Work | Acceptance | Status |
+|---|---|---|---|
+| T23.1 | Create `crates/insular-email`; `EmailTemplate::load` and `render` with boilerplate wrapper | A minimal template renders to a valid email `<html>` document; tests pass | Done |
+| T23.2 | Strip JS, islands, salt, and bridge attributes from rendered output | Rendered email contains no `<script>`, no `data-insular-*`, and no island/salt directives | Done |
+| T23.3 | Built-in email components: `Container`, `Section`, `Row`, `Column`, `Text` | A layout-only email renders with table-based markup and inline styles | Done |
+| T23.4 | Built-in email components: `Button`, `Image`, `Link`, `Divider` | A welcome-email fixture renders correctly across sample props | Done |
+| T23.5 | `insular email render` CLI subcommand gated behind the `email` feature | CLI produces identical HTML to the Rust API; supports `--props` and `--out`; command only appears when `insular-cli` is built with `--features email` | Done |
+
+---
+

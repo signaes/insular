@@ -19,10 +19,12 @@ doc = false
 default = ["server"]
 server = ["dep:axum", "dep:tokio", "dep:notify", "dep:tokio-stream", "dep:futures-util"]
 lsp = ["dep:insular-lsp"]
+email = ["dep:insular-email"]
 
 [dependencies]
 insular = { workspace = true }
 insular-core = { workspace = true }
+insular-email = { workspace = true, optional = true }
 insular-lsp = { workspace = true, optional = true }
 clap = { workspace = true }
 clap_complete = { workspace = true }

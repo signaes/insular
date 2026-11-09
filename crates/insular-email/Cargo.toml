@@ -1,0 +1,19 @@
+[package]
+name = "insular-email"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Email-safe HTML rendering for insular components"
+publish = false
+
+[dependencies]
+insular = { workspace = true }
+insular-core = { workspace = true }
+mrk = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

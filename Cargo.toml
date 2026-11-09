@@ -12,6 +12,7 @@ insular-core = { path = "crates/insular-core", version = "0.3.0" }
 insular = { path = "crates/insular", version = "0.3.0" }
 insular-macros = { path = "crates/insular-macros", version = "0.3.0" }
 insular-lsp = { path = "crates/insular-lsp", version = "0.3.0" }
+insular-email = { path = "crates/insular-email", version = "0.3.0" }
 clap = { version = "4.5", features = ["derive"] }
 clap_complete = { version = "4.5" }
 tower-lsp = { version = "0.20" }

@@ -24,6 +24,8 @@ mod dev;
 mod diagnostic;
 mod dir;
 mod docs_cmd;
+#[cfg(feature = "email")]
+mod email_cmd;
 #[cfg(feature = "server")]
 mod gallery;
 mod generate;
@@ -167,6 +169,30 @@ enum Command {
     /// Start the Language Server Protocol server.
     #[cfg(feature = "lsp")]
     Lsp,
+
+    /// Email composition commands.
+    #[cfg(feature = "email")]
+    Email {
+        #[command(subcommand)]
+        subcommand: EmailCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum EmailCommand {
+    /// Render an email template to HTML.
+    Render {
+        /// Path to the `.html` email template.
+        file: PathBuf,
+
+        /// JSON props object to pass to the template.
+        #[arg(short, long)]
+        props: Option<String>,
+
+        /// Output file. Prints to stdout when omitted.
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -519,5 +545,9 @@ fn main() -> ExitCode {
             insular_lsp::run_blocking();
             ExitCode::SUCCESS
         }
+        #[cfg(feature = "email")]
+        Command::Email {
+            subcommand: EmailCommand::Render { file, props, out },
+        } => email_cmd::run_render(file.as_path(), props.as_deref(), out.as_deref(), output),
     }
 }

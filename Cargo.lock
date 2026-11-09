@@ -1177,6 +1177,7 @@ dependencies = [
  "futures-util",
  "insular",
  "insular-core",
+ "insular-email",
  "insular-lsp",
  "mrk-css",
  "notify",
@@ -1195,6 +1196,16 @@ version = "0.3.0"
 dependencies = [
  "mrk",
  "mrk-html",
+]
+
+[[package]]
+name = "insular-email"
+version = "0.3.0"
+dependencies = [
+ "insular",
+ "insular-core",
+ "mrk",
+ "serde_json",
 ]
 
 [[package]]

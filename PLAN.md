@@ -1,9 +1,9 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; M21 done; **M22 done** (`mrk-components`/`mrk-ir` wired, `insular-macros` rewrite to static builders, parity harness, `mrk-css` opt-in integration, version bumped to `0.3.0`).
-**Date:** 2026-11-08 (revision 35 — M22 completed; `mrk-css` opt-in CSS validation and design-token generation added).
-**Current milestone:** M22 complete — v0.3 compile-time codegen with `mrk-*`.
-**Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`; `mrk-html` is a sibling checkout at `../mrk-html`.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; M21 done; M22 done; **M23 done** (`insular-email` crate, built-in email components, `insular email render` feature-gated CLI).
+**Date:** 2026-11-09 (revision 37 — M23 done; `insular-email` email composition surface).
+**Current milestone:** M23 done — email composition with `insular-email`.
+**Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`, `crates/insular-email`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the contract and index for what `insular` is, what was decided, and how to resume the work. Detailed specifications live in the `plan/` directory. Any agent picking this up should read this file end to end, then follow the links into `plan/` before writing code.
 
@@ -285,6 +285,8 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 134 | No magic typography classes (2026-11-08) | No `.type-*` utility classes, no `font()` helper, no component-config typography shortcut, and no auto-styling of rendered Markdown headings | Keeps the system explicit and avoids magic; sites/themes own how tokens are applied |
 | 135 | Gallery does not render DESIGN.md prose (2026-11-08) | The gallery renders component previews only; DESIGN.md prose is the author's responsibility | Prose belongs to the design-system documentation surface, not the component test bed |
 | 136 | OKLCH color conversion tool (2026-11-08) | `insular convert colors --to oklch [--write] <paths…>` converts hex colors in CSS files and DESIGN.md YAML front matter to `oklch()`; CSS files keep the original hex in `/* hex: #… */`; DESIGN.md keeps it in a YAML inline comment `# hex: #…`; `mrk-css` provides the color math | Automates a frequent manual task and keeps source files readable with both forms |
+| 137 | Email CLI behind feature flag (2026-11-09) | `insular email` subcommand is gated behind an `email` Cargo feature in `insular-cli`; `insular-email` is an optional dependency; the command is omitted from the binary when the feature is disabled | Keeps the default CLI binary small for users who only need static sites; email users opt in at compile time |
+| 138 | Email built-in component loading (2026-11-09) | Built-in `email-*` components are written to a temporary directory and auto-imported for every loaded email template; the `default()` expression function is available in email templates for fallback values; inline `??` coalesce is also supported | Lets users use built-ins without explicit imports while keeping the analyzer's explicit-import invariant intact; `default()` gives readable fallback syntax for email props |
 
 ---
 
