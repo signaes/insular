@@ -56,6 +56,9 @@ page will reload automatically.
   appropriate completion directory for your shell.
 - `insular docs [topic] [--list]` — view embedded documentation. Run
   `insular docs --list` for available topics.
+- `insular convert colors --to oklch [--write] <paths…>` — convert hex colors
+  in CSS and `DESIGN.md` files to OKLCH, preserving the original hex in a
+  comment. Use `--write` to apply changes; without it the command previews.
 - `insular lsp` — start the Language Server Protocol server over stdio
   (requires the `lsp` feature: `cargo install --path crates/insular-cli --features lsp`).
 - `insular component <subcommand>` — component lifecycle commands:
@@ -432,6 +435,75 @@ projects while each site controls the final look.
   padding: var(--card-padding, var(--spacing-md));
   font-size: var(--card-font-size, var(--font-size-md));
 }
+```
+
+### Tokens from `DESIGN.md`
+
+Place a single `DESIGN.md` at the site root (or point to it with
+`insular.json`'s `"design": { "system": "path/to/DESIGN.md" }`). Its YAML
+front matter becomes CSS custom properties in `out/insular-tokens.css`, linked
+before any theme files:
+
+```markdown
+---
+colors:
+  primary: '#1A1C2E'
+  secondary: '#6C7278'
+  gray:
+    100: '#f8f9fa'
+    900: '#212529'
+spacing:
+  md: 1rem
+  lg: 2rem
+radius:
+  md: 0.5rem
+typography:
+  body-md:
+    fontFamily: 'Public Sans'
+    fontSize: 1rem
+components:
+  button-primary:
+    backgroundColor: '{colors.primary}'
+    textColor: '#FFFFFF'
+---
+
+# Design system
+```
+
+This generates:
+
+```css
+:root {
+  --color-primary: #1A1C2E;
+  --color-secondary: #6C7278;
+  --color-gray-100: #f8f9fa;
+  --color-gray-900: #212529;
+  --spacing-md: 1rem;
+  --spacing-lg: 2rem;
+  --radius-md: 0.5rem;
+  --typography-body-md-font-family: 'Public Sans', ...;
+  --typography-body-md-font-size: 1rem;
+  --typography-body-md-font-weight: 400;
+  --typography-body-md-line-height: 1.5;
+  --typography-body-md-letter-spacing: normal;
+  --component-button-primary-background-color: var(--color-primary);
+  --component-button-primary-text-color: #FFFFFF;
+}
+```
+
+Token references like `{colors.primary}` are resolved to `var(--color-primary)`.
+If you also declare tokens in `insular.json`'s `css.tokens`, those are layered
+before `DESIGN.md` so `DESIGN.md` can override or extend them.
+
+### Converting hex colors to OKLCH
+
+Convert hex colors in CSS and `DESIGN.md` files to OKLCH while keeping the
+original hex in a comment:
+
+```sh
+insular convert colors --to oklch style.css DESIGN.md
+# preview changes, then apply:
+insular convert colors --to oklch --write style.css DESIGN.md
 ```
 
 A site defines the semantic layer in a theme file:

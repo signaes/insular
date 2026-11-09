@@ -18,6 +18,7 @@ mod build_cmd;
 mod check;
 mod clone;
 mod completions;
+mod convert_cmd;
 #[cfg(feature = "server")]
 mod dev;
 mod diagnostic;
@@ -157,9 +158,32 @@ enum Command {
         list: bool,
     },
 
+    /// Convert values in project files.
+    Convert {
+        #[command(subcommand)]
+        subcommand: ConvertCommand,
+    },
+
     /// Start the Language Server Protocol server.
     #[cfg(feature = "lsp")]
     Lsp,
+}
+
+#[derive(Subcommand)]
+enum ConvertCommand {
+    /// Convert color values to another color space.
+    Colors {
+        /// Target color space.
+        #[arg(long, value_enum, default_value = "oklch")]
+        to: convert_cmd::ColorSpace,
+
+        /// Write changes in place instead of previewing them.
+        #[arg(short, long)]
+        write: bool,
+
+        /// Files or directories to process.
+        paths: Vec<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -485,6 +509,11 @@ fn main() -> ExitCode {
         },
         Command::Completions { shell } => completions::run(shell, output),
         Command::Docs { topic, list } => docs_cmd::run(topic.as_deref(), list, output),
+        Command::Convert { subcommand } => match subcommand {
+            ConvertCommand::Colors { to, write, paths } => {
+                convert_cmd::run(&paths, to, write, output)
+            }
+        },
         #[cfg(feature = "lsp")]
         Command::Lsp => {
             insular_lsp::run_blocking();

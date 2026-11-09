@@ -30,6 +30,8 @@ sha2 = { workspace = true }
 ureq = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+mrk-css = { workspace = true }
+regex = { workspace = true }
 axum = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }

@@ -1,7 +1,8 @@
 # insular documentation
 
 This directory contains visual, in-depth guides for the parts of insular that
-benefit from diagrams and worked examples.
+benefit from diagrams and worked examples. Design specifications and detailed
+plans live in the [`plan/`](../plan/) directory.
 
 - [Architecture overview](./architecture.md) — how the crates, the build, and
   the client runtime fit together.
@@ -9,6 +10,8 @@ benefit from diagrams and worked examples.
   static site.
 - [Components](./components.md) — component structure, co-located assets,
   config, and CSS scoping.
+- [Design-system tokens](./design-system.md) — `DESIGN.md`, generated token CSS,
+  typography defaults, and OKLCH conversion.
 - [Islands](./islands.md) — client-side hydration and the Elm-style island
   runtime.
 - [Salt](./salt.md) — the lightweight sprinkle interactivity layer.

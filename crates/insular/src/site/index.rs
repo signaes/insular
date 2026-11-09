@@ -200,8 +200,7 @@ fn index_pages(root: &Path, site: &mut SiteIndex) -> Result<(), IndexError> {
             );
         } else {
             let sidecar = sidecars
-                .get(&relative)
-                .cloned()
+                .remove(&relative)
                 .map(|path| std::fs::read_to_string(&path).unwrap_or_default());
 
             site.pages

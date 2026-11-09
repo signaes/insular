@@ -46,6 +46,9 @@ pub struct SiteConfig {
 
     /// CSS processing configuration.
     pub css: CssConfig,
+
+    /// Design-system configuration.
+    pub design: DesignConfig,
 }
 
 /// Configuration for the `assets/images/` processing pipeline.
@@ -83,6 +86,16 @@ pub struct CssConfig {
     pub tokens: BTreeMap<String, String>,
 }
 
+/// Design-system configuration.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DesignConfig {
+    /// Path to a single `DESIGN.md` file.
+    ///
+    /// If `None`, the build looks for `DESIGN.md` at the site root.
+    /// If the file does not exist, no tokens are generated from DESIGN.md.
+    pub system: Option<PathBuf>,
+}
+
 impl Default for SiteConfig {
     fn default() -> Self {
         Self {
@@ -96,6 +109,7 @@ impl Default for SiteConfig {
             markdown_output: false,
             images: ImageConfig::default(),
             css: CssConfig::default(),
+            design: DesignConfig::default(),
         }
     }
 }
@@ -179,6 +193,12 @@ pub fn load(root: &Path) -> Result<SiteConfig, ConfigError> {
     let mut config = parse(&source)?;
     config.aliases = resolve_aliases(root, &config.aliases)?;
     config.theme = resolve_theme_paths(root, &config.theme)?;
+    config.design.system = config
+        .design
+        .system
+        .as_ref()
+        .map(|path| resolve_design_path(root, path))
+        .transpose()?;
     Ok(config)
 }
 
@@ -233,6 +253,29 @@ fn resolve_theme_paths(root: &Path, theme: &[PathBuf]) -> Result<Vec<PathBuf>, C
         out.push(resolved);
     }
     Ok(out)
+}
+
+fn resolve_design_path(root: &Path, path: &Path) -> Result<PathBuf, ConfigError> {
+    if path.is_absolute() {
+        return Err(ConfigError::InvalidValue {
+            field: "design.system".to_string(),
+            message: "must be a relative path".to_string(),
+        });
+    }
+    if path.components().any(|c| c.as_os_str() == "..") {
+        return Err(ConfigError::InvalidValue {
+            field: "design.system".to_string(),
+            message: "must not contain `..`".to_string(),
+        });
+    }
+    let resolved = normalize_path(&root.join(path));
+    if !resolved.starts_with(root) {
+        return Err(ConfigError::InvalidValue {
+            field: "design.system".to_string(),
+            message: format!("`{}` resolves outside the site root", path.display()),
+        });
+    }
+    Ok(resolved)
 }
 
 fn normalize_path(path: &Path) -> PathBuf {
@@ -317,6 +360,10 @@ fn parse(source: &str) -> Result<SiteConfig, ConfigError> {
 
     if let Some(value) = map.remove("css") {
         config.css = parse_css(&value)?;
+    }
+
+    if let Some(value) = map.remove("design") {
+        config.design = parse_design(&value)?;
     }
 
     if let Some((key, _)) = map.iter().next() {
@@ -526,6 +573,29 @@ fn parse_css_tokens(value: &Value) -> Result<BTreeMap<String, String>, ConfigErr
         out.insert(key.clone(), value.to_string());
     }
     Ok(out)
+}
+
+fn parse_design(value: &Value) -> Result<DesignConfig, ConfigError> {
+    let Value::Map(map) = value else {
+        return Err(ConfigError::InvalidValue {
+            field: "design".to_string(),
+            message: "must be an object".to_string(),
+        });
+    };
+
+    let mut config = DesignConfig::default();
+
+    if let Some(value) = map.get("system") {
+        let Value::Str(path) = value else {
+            return Err(ConfigError::InvalidValue {
+                field: "design.system".to_string(),
+                message: "must be a string".to_string(),
+            });
+        };
+        config.system = Some(PathBuf::from(path.as_ref()));
+    }
+
+    Ok(config)
 }
 
 fn parse_image_widths(value: &Value) -> Result<Vec<u32>, ConfigError> {

@@ -7,6 +7,7 @@ pub mod component_assets;
 pub mod components;
 pub mod config;
 pub mod css;
+pub mod design;
 pub mod images;
 pub mod index;
 pub mod island_assets;
