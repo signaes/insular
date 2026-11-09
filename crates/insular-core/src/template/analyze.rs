@@ -280,15 +280,14 @@ fn analyze_page_with_stack(
     let mut body_content: Vec<mrk_html::Node> = Vec::new();
 
     for node in content {
-        if let mrk_html::Node::Element(el) = &node {
-            if el.name == "template" {
-                if let Some(slot_attr) = el.attributes.iter().find(|a| a.name == "slot") {
-                    let name = slot_attr.value.clone().unwrap_or_default();
-                    let children = analyzer.analyze_children(&el.children)?;
-                    named_slots.insert(name, children);
-                    continue;
-                }
-            }
+        if let mrk_html::Node::Element(el) = &node
+            && el.name == "template"
+            && let Some(slot_attr) = el.attributes.iter().find(|a| a.name == "slot")
+        {
+            let name = slot_attr.value.clone().unwrap_or_default();
+            let children = analyzer.analyze_children(&el.children)?;
+            named_slots.insert(name, children);
+            continue;
         }
 
         body_content.push(node);
@@ -329,19 +328,18 @@ fn page_contains_slot(nodes: &[Node]) -> bool {
                     return true;
                 }
             }
-            Node::Component(call) => {
+            Node::Component(call)
                 // Slot definitions inside a component definition are allowed;
                 // do not recurse into the component body. Slot content passed
                 // to a component is in the page scope, so check it.
-                if page_contains_slot(&call.default_slot)
+                if (page_contains_slot(&call.default_slot)
                     || call
                         .named_slots
                         .values()
-                        .any(|nodes| page_contains_slot(nodes))
-                {
+                        .any(|nodes| page_contains_slot(nodes)))
+                => {
                     return true;
                 }
-            }
             _ => {}
         }
     }
@@ -727,16 +725,16 @@ impl<'a, 's> Analyzer<'a, 's> {
                     continue;
                 }
 
-                if let Some(rel) = el.attributes.iter().find(|attr| attr.name == "rel") {
-                    if let Some(value) = &rel.value {
-                        let lower = value.to_ascii_lowercase();
-                        if lower.starts_with("insular-import") && !lower.eq("insular-import") {
-                            self.diagnostics.push(self.diagnostic(
-                                &rel.span,
-                                "import `rel` must be exactly `insular-import`",
-                            ));
-                            continue;
-                        }
+                if let Some(rel) = el.attributes.iter().find(|attr| attr.name == "rel")
+                    && let Some(value) = &rel.value
+                {
+                    let lower = value.to_ascii_lowercase();
+                    if lower.starts_with("insular-import") && !lower.eq("insular-import") {
+                        self.diagnostics.push(self.diagnostic(
+                            &rel.span,
+                            "import `rel` must be exactly `insular-import`",
+                        ));
+                        continue;
                     }
                 }
 
@@ -782,14 +780,14 @@ impl<'a, 's> Analyzer<'a, 's> {
             .find(|attr| attr.name == "as")
             .and_then(|attr| attr.value.as_deref());
 
-        if let Some(as_name) = as_name {
-            if let Err(message) = validate_tag_name(as_name) {
-                self.diagnostics.push(self.diagnostic(
-                    &el.span,
-                    &format!("invalid import name `{as_name}`: {message}"),
-                ));
-                return Ok(());
-            }
+        if let Some(as_name) = as_name
+            && let Err(message) = validate_tag_name(as_name)
+        {
+            self.diagnostics.push(self.diagnostic(
+                &el.span,
+                &format!("invalid import name `{as_name}`: {message}"),
+            ));
+            return Ok(());
         }
 
         let is_alias = self.aliases.contains_key(href);
@@ -1331,25 +1329,22 @@ impl<'a, 's> Analyzer<'a, 's> {
 
         let mut i = 0;
         while i < children.len() {
-            if let mrk_html::Node::Element(template_el) = &children[i] {
-                if template_el.name == "template" {
-                    if let Some(slot_attr) =
-                        template_el.attributes.iter().find(|a| a.name == "slot")
-                    {
-                        let slot_name = slot_attr.value.clone().unwrap_or_default();
-                        let mut slot_content = Vec::new();
+            if let mrk_html::Node::Element(template_el) = &children[i]
+                && template_el.name == "template"
+                && let Some(slot_attr) = template_el.attributes.iter().find(|a| a.name == "slot")
+            {
+                let slot_name = slot_attr.value.clone().unwrap_or_default();
+                let mut slot_content = Vec::new();
 
-                        for grandchild in &template_el.children {
-                            if let Some(node) = self.analyze_node(grandchild)? {
-                                slot_content.push(node);
-                            }
-                        }
-
-                        named_slots.insert(slot_name, slot_content);
-                        i += 1;
-                        continue;
+                for grandchild in &template_el.children {
+                    if let Some(node) = self.analyze_node(grandchild)? {
+                        slot_content.push(node);
                     }
                 }
+
+                named_slots.insert(slot_name, slot_content);
+                i += 1;
+                continue;
             }
 
             if let Some(node) = self.analyze_node(&children[i])? {

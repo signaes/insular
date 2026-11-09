@@ -165,10 +165,10 @@ fn scope_at_rule(
         AtRule::Media { rules, .. }
         | AtRule::Supports { rules, .. }
         | AtRule::Container { rules, .. }
-        | AtRule::Layer { rules, .. } => {
-            if !inside_rule {
-                scope_items(rules, scope_class, false);
-            }
+        | AtRule::Layer { rules, .. }
+            if !inside_rule =>
+        {
+            scope_items(rules, scope_class, false);
         }
         _ => {}
     }

@@ -204,13 +204,13 @@ fn resolve_bump_version(
             let entry = entry.map_err(|err| format!("cannot read dist entry: {err}"))?;
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if let Some(existing) = name.strip_prefix('v') {
-                if existing == new_version {
-                    return Err(format!(
-                        "version `{new_version}` already exists in `{}`",
-                        dist_dir.display()
-                    ));
-                }
+            if let Some(existing) = name.strip_prefix('v')
+                && existing == new_version
+            {
+                return Err(format!(
+                    "version `{new_version}` already exists in `{}`",
+                    dist_dir.display()
+                ));
             }
         }
     }

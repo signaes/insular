@@ -73,12 +73,12 @@ pub fn rewrite_urls(markdown: &str, mut rewrite_url: impl FnMut(&str) -> String)
     let mut last_end = 0;
 
     for (event, range) in parser.into_offset_iter() {
-        if let pulldown_cmark::Event::Start(tag) = event {
-            if let Some((start, end, url)) = link_tag_range(&tag, range, markdown) {
-                out.push_str(&markdown[last_end..start]);
-                out.push_str(&rewrite_url(url));
-                last_end = end;
-            }
+        if let pulldown_cmark::Event::Start(tag) = event
+            && let Some((start, end, url)) = link_tag_range(&tag, range, markdown)
+        {
+            out.push_str(&markdown[last_end..start]);
+            out.push_str(&rewrite_url(url));
+            last_end = end;
         }
     }
 
@@ -256,10 +256,10 @@ fn collect_text(node: &Node, out: &mut String) {
 
 fn attr_value(attrs: &[Attribute], key: &str) -> Option<String> {
     for attr in attrs {
-        if attr.key == key {
-            if let AttributeType::KeyValue(_, value) = &attr.attr {
-                return Some(value.to_string());
-            }
+        if attr.key == key
+            && let AttributeType::KeyValue(_, value) = &attr.attr
+        {
+            return Some(value.to_string());
         }
     }
     None

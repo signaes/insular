@@ -37,7 +37,7 @@ ravif = { version = "0.13", default-features = false, features = ["threading"] }
 [workspace.package]
 version = "0.3.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.99.1"
 authors = ["Thiago Oliveira <thiago@signaes.com>"]
 license = "MIT"
 repository = "https://github.com/signaes/insular"

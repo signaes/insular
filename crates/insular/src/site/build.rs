@@ -372,21 +372,22 @@ impl Site {
 
         match expr {
             Expr::Call { name, args } => {
-                if (name.as_str() == "static" || name.as_str() == "components") && args.len() == 1 {
-                    if let Expr::Literal(Value::Str(arg)) = &args[0] {
-                        let exists = match name.as_str() {
-                            "static" => manifest.static_url(arg).is_some(),
-                            "components" => manifest.component_url(arg).is_some(),
-                            _ => true,
-                        };
-                        if !exists {
-                            diagnostics.push(Diagnostic::new(
-                                path,
-                                1,
-                                1,
-                                format!("missing asset `{name}('{arg}')`"),
-                            ));
-                        }
+                if (name.as_str() == "static" || name.as_str() == "components")
+                    && args.len() == 1
+                    && let Expr::Literal(Value::Str(arg)) = &args[0]
+                {
+                    let exists = match name.as_str() {
+                        "static" => manifest.static_url(arg).is_some(),
+                        "components" => manifest.component_url(arg).is_some(),
+                        _ => true,
+                    };
+                    if !exists {
+                        diagnostics.push(Diagnostic::new(
+                            path,
+                            1,
+                            1,
+                            format!("missing asset `{name}('{arg}')`"),
+                        ));
                     }
                 }
                 for arg in args {
@@ -568,39 +569,39 @@ impl Site {
             }
         };
 
-        if self.config.prop_check == PropCheck::Strict {
-            if let Ok(Some(layout_name)) = crate::site::pipeline::render::select_markdown_layout(
+        if self.config.prop_check == PropCheck::Strict
+            && let Ok(Some(layout_name)) = crate::site::pipeline::render::select_markdown_layout(
                 &parsed,
                 &sidecar_value,
                 self.config.layout.as_ref(),
                 &md_path,
-            ) {
-                let layout_path = self
-                    .root
-                    .join("layouts")
-                    .join(format!("{layout_name}.html"));
-                let layout_relative = self.strip_root(&layout_path);
-                match Template::parse_file_with_aliases(&layout_path, &self.config.aliases) {
-                    Ok(layout) => {
-                        diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
-                    }
-                    Err(err) => {
-                        diagnostics.push(Diagnostic::new(
-                            &task.logical_path,
-                            1,
-                            1,
-                            format!(
-                                "missing layout `{}` at `{}`",
-                                layout_name,
-                                layout_relative.display()
-                            ),
-                        ));
-                        diagnostics.extend(
-                            err.diagnostics
-                                .into_iter()
-                                .map(|d| self.strip_root_diagnostic(d)),
-                        );
-                    }
+            )
+        {
+            let layout_path = self
+                .root
+                .join("layouts")
+                .join(format!("{layout_name}.html"));
+            let layout_relative = self.strip_root(&layout_path);
+            match Template::parse_file_with_aliases(&layout_path, &self.config.aliases) {
+                Ok(layout) => {
+                    diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
+                }
+                Err(err) => {
+                    diagnostics.push(Diagnostic::new(
+                        &task.logical_path,
+                        1,
+                        1,
+                        format!(
+                            "missing layout `{}` at `{}`",
+                            layout_name,
+                            layout_relative.display()
+                        ),
+                    ));
+                    diagnostics.extend(
+                        err.diagnostics
+                            .into_iter()
+                            .map(|d| self.strip_root_diagnostic(d)),
+                    );
                 }
             }
         }
@@ -1171,9 +1172,9 @@ impl Site {
 
         for (((page, names), salt), (css_tags, js_tags)) in rendered_pages
             .into_iter()
-            .zip(page_islands.into_iter())
-            .zip(page_salt.into_iter())
-            .zip(page_component_tags.into_iter())
+            .zip(page_islands)
+            .zip(page_salt)
+            .zip(page_component_tags)
         {
             let path = out.join(&page.output_path);
             if let Some(parent) = path.parent() {
@@ -1220,13 +1221,12 @@ impl Site {
             std::fs::write(&path, html)
                 .map_err(|err| SiteError::Io(format!("cannot write page: {err}")))?;
 
-            if self.config.markdown_output {
-                if let Some(body) = page.markdown_body {
-                    let md_path = path.with_extension("md");
-                    std::fs::write(&md_path, body).map_err(|err| {
-                        SiteError::Io(format!("cannot write markdown page: {err}"))
-                    })?;
-                }
+            if self.config.markdown_output
+                && let Some(body) = page.markdown_body
+            {
+                let md_path = path.with_extension("md");
+                std::fs::write(&md_path, body)
+                    .map_err(|err| SiteError::Io(format!("cannot write markdown page: {err}")))?;
             }
         }
 
@@ -2155,12 +2155,12 @@ fn validate_out(root: &Path, out: &Path) -> Result<(), SiteError> {
         ));
     }
 
-    if let Some(home) = std::env::var_os("HOME") {
-        if absolute_out == Path::new(&home) {
-            return Err(SiteError::Io(
-                "out resolves to the home directory".to_string(),
-            ));
-        }
+    if let Some(home) = std::env::var_os("HOME")
+        && absolute_out == Path::new(&home)
+    {
+        return Err(SiteError::Io(
+            "out resolves to the home directory".to_string(),
+        ));
     }
 
     Ok(())

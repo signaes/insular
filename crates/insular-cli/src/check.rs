@@ -201,9 +201,7 @@ mod tests {
         let diagnostics = collect_component_diagnostics(&dir, &entries);
         assert!(!diagnostics.is_empty());
         assert!(
-            diagnostics
-                .iter()
-                .any(|d| d.path == std::path::PathBuf::from("card/card.html")),
+            diagnostics.iter().any(|d| d.path == *"card/card.html"),
             "expected at least one diagnostic pointing to card/card.html"
         );
 

@@ -136,19 +136,19 @@ pub(crate) fn install(
 ) -> Result<Resolution, String> {
     let source = Source::parse(source)?;
 
-    if let Some(parent_key) = parent {
-        if let Some(entry) = find_existing_by_source(lock, &source, as_name) {
-            add_dependent(lock, &entry.key, parent_key);
-            return Ok(Resolution {
-                name: entry.name,
-                version: entry.version,
-                source: entry.source,
-                written: 0,
-                skipped: 0,
-                already_installed: true,
-                dependencies: Vec::new(),
-            });
-        }
+    if let Some(parent_key) = parent
+        && let Some(entry) = find_existing_by_source(lock, &source, as_name)
+    {
+        add_dependent(lock, &entry.key, parent_key);
+        return Ok(Resolution {
+            name: entry.name,
+            version: entry.version,
+            source: entry.source,
+            written: 0,
+            skipped: 0,
+            already_installed: true,
+            dependencies: Vec::new(),
+        });
     }
 
     if ctx.visited.contains(&source.canonical()) {
@@ -263,10 +263,10 @@ pub(crate) fn install(
         .get(&key)
         .map(|e| e.dependents.clone())
         .unwrap_or_default();
-    if let Some(parent_key) = parent {
-        if !dependents.contains(&parent_key.to_string()) {
-            dependents.push(parent_key.to_string());
-        }
+    if let Some(parent_key) = parent
+        && !dependents.contains(&parent_key.to_string())
+    {
+        dependents.push(parent_key.to_string());
     }
 
     let dep_keys = dep_resolutions
@@ -345,10 +345,10 @@ struct ExistingEntry {
 }
 
 fn add_dependent(lock: &mut LockFile, key: &str, parent_key: &str) {
-    if let Some(entry) = lock.components.get_mut(key) {
-        if !entry.dependents.contains(&parent_key.to_string()) {
-            entry.dependents.push(parent_key.to_string());
-        }
+    if let Some(entry) = lock.components.get_mut(key)
+        && !entry.dependents.contains(&parent_key.to_string())
+    {
+        entry.dependents.push(parent_key.to_string());
     }
 }
 

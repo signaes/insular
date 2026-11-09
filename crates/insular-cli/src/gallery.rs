@@ -714,37 +714,35 @@ fn render_component_preview(
         asset_diagnostics.extend(diagnostics);
     }
 
-    if let Some(template) = template {
-        if let Some(ref name) = self_island {
-            match island_assets::generate_view(template.analyzed()) {
-                Ok(js) => {
-                    generated_assets.push((
-                        format!("{name}.view.js"),
-                        js.into_bytes(),
-                        "application/javascript",
-                    ));
-                }
-                Err(err) => {
-                    asset_diagnostics.push(format!(
-                        "cannot generate JS view for self-island `{name}`: {err}"
-                    ));
-                }
+    if let Some(template) = template
+        && let Some(ref name) = self_island
+    {
+        match island_assets::generate_view(template.analyzed()) {
+            Ok(js) => {
+                generated_assets.push((
+                    format!("{name}.view.js"),
+                    js.into_bytes(),
+                    "application/javascript",
+                ));
             }
+            Err(err) => {
+                asset_diagnostics.push(format!(
+                    "cannot generate JS view for self-island `{name}`: {err}"
+                ));
+            }
+        }
 
-            let (css, js) = island_assets::island_sibling_assets(file_path);
-            if let Some(css_asset) = css {
-                match read_asset(&css_asset) {
-                    Ok(bytes) => sibling_assets.push((name.clone(), bytes, "text/css")),
-                    Err(err) => asset_diagnostics.push(err),
-                }
+        let (css, js) = island_assets::island_sibling_assets(file_path);
+        if let Some(css_asset) = css {
+            match read_asset(&css_asset) {
+                Ok(bytes) => sibling_assets.push((name.clone(), bytes, "text/css")),
+                Err(err) => asset_diagnostics.push(err),
             }
-            if let Some(js_asset) = js {
-                match compile_or_read_js(&js_asset) {
-                    Ok(bytes) => {
-                        sibling_assets.push((name.clone(), bytes, "application/javascript"))
-                    }
-                    Err(err) => asset_diagnostics.push(err),
-                }
+        }
+        if let Some(js_asset) = js {
+            match compile_or_read_js(&js_asset) {
+                Ok(bytes) => sibling_assets.push((name.clone(), bytes, "application/javascript")),
+                Err(err) => asset_diagnostics.push(err),
             }
         }
     }

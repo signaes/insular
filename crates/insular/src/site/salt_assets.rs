@@ -138,12 +138,11 @@ fn collect_usage_from_node(node: &mrk::Node, usage: &mut SaltUsage) {
     };
 
     for attr in &el.attributes {
-        if attr.key.starts_with("data-insular-salt-") {
-            if let mrk::AttributeType::KeyValue(_, value) = &attr.attr {
-                if let Ok(Value::Map(obj)) = insular_core::json::decode(value) {
-                    collect_usage_from_object(&obj, usage);
-                }
-            }
+        if attr.key.starts_with("data-insular-salt-")
+            && let mrk::AttributeType::KeyValue(_, value) = &attr.attr
+            && let Ok(Value::Map(obj)) = insular_core::json::decode(value)
+        {
+            collect_usage_from_object(&obj, usage);
         }
 
         if attr.key == "data-insular-bridge-link" || attr.key == "data-insular-bridge-form" {

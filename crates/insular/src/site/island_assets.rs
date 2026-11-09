@@ -115,10 +115,10 @@ fn collect_island_names_from_node(node: &mrk::Node, names: &mut BTreeSet<String>
     };
 
     for attr in &el.attributes {
-        if attr.key == "data-insular-island" {
-            if let mrk::AttributeType::KeyValue(_, value) = &attr.attr {
-                names.insert(value.to_string());
-            }
+        if attr.key == "data-insular-island"
+            && let mrk::AttributeType::KeyValue(_, value) = &attr.attr
+        {
+            names.insert(value.to_string());
         }
     }
 

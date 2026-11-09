@@ -288,10 +288,9 @@ fn render_element(
     }
 
     if let Some(Directive::If(expr)) = el.directives.iter().find(|d| matches!(d, Directive::If(_)))
+        && !eval_with_functions(expr, props, locals, ctx.functions).is_truthy()
     {
-        if !eval_with_functions(expr, props, locals, ctx.functions).is_truthy() {
-            return None;
-        }
+        return None;
     }
 
     if let Some(Directive::Html(expr)) = el
@@ -458,10 +457,9 @@ fn render_each_item(
     }
 
     if let Some(Directive::If(expr)) = el.directives.iter().find(|d| matches!(d, Directive::If(_)))
+        && !eval_with_functions(expr, props, locals, ctx.functions).is_truthy()
     {
-        if !eval_with_functions(expr, props, locals, ctx.functions).is_truthy() {
-            return None;
-        }
+        return None;
     }
 
     if let Some(Directive::Html(expr)) = el

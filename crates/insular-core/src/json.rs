@@ -296,30 +296,30 @@ impl<'a> Parser<'a> {
             }
         }
 
-        if let Some(ch) = self.peek() {
-            if ch == 'e' || ch == 'E' {
-                is_float = true;
+        if let Some(ch) = self.peek()
+            && (ch == 'e' || ch == 'E')
+        {
+            is_float = true;
+            self.advance();
+
+            if let Some(sign) = self.peek()
+                && (sign == '+' || sign == '-')
+            {
                 self.advance();
+            }
 
-                if let Some(sign) = self.peek() {
-                    if sign == '+' || sign == '-' {
-                        self.advance();
-                    }
+            let mut exp_digit = false;
+            while let Some(ch) = self.peek() {
+                if ch.is_ascii_digit() {
+                    self.advance();
+                    exp_digit = true;
+                } else {
+                    break;
                 }
+            }
 
-                let mut exp_digit = false;
-                while let Some(ch) = self.peek() {
-                    if ch.is_ascii_digit() {
-                        self.advance();
-                        exp_digit = true;
-                    } else {
-                        break;
-                    }
-                }
-
-                if !exp_digit {
-                    return Err(JsonError::InvalidNumber { position: start });
-                }
+            if !exp_digit {
+                return Err(JsonError::InvalidNumber { position: start });
             }
         }
 

@@ -362,10 +362,10 @@ fn execute_update(
     }
 
     for dep_key in &old_entry.dependents {
-        if let Some(deps) = lock.graph.get_mut(dep_key) {
-            if let Some(pos) = deps.iter().position(|d| d == &old_key) {
-                deps[pos] = new_key.clone();
-            }
+        if let Some(deps) = lock.graph.get_mut(dep_key)
+            && let Some(pos) = deps.iter().position(|d| d == &old_key)
+        {
+            deps[pos] = new_key.clone();
         }
     }
 
