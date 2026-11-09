@@ -16,6 +16,8 @@ plans live in the [`plan/`](../plan/) directory.
   `insular-email` and the built-in `email-*` components.
 - [Islands](./islands.md) — client-side hydration and the Elm-style island
   runtime.
+- [Patterns cookbook](./patterns.md) — practical recipes for layouts,
+  components, data, salt, islands, backends, and email.
 - [Salt](./salt.md) — the lightweight sprinkle interactivity layer.
 - [ViewEngine](./view-engine.md) — rendering the same components from a Rust
   backend.
