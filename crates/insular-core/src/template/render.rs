@@ -281,7 +281,7 @@ fn render_element(
 ) -> Option<mrk::Node> {
     if el.name == "template" {
         return Some(mrk::Node::Element(mrk::Element {
-            name: Cow::Owned(el.name.clone()),
+            name: Cow::Owned(el.local_name.clone()),
             attributes: Vec::new(),
             children: render_nodes_with_locals(&el.children, props, slots, locals, ctx),
         }));
@@ -450,7 +450,7 @@ fn render_each_item(
 ) -> Option<mrk::Node> {
     if el.name == "template" {
         return Some(mrk::Node::Element(mrk::Element {
-            name: Cow::Owned(el.name.clone()),
+            name: Cow::Owned(el.local_name.clone()),
             attributes: Vec::new(),
             children: render_nodes_with_locals(&el.children, props, slots, locals, ctx),
         }));
@@ -528,7 +528,7 @@ fn build_element_with_locals(
     }
 
     mrk::Element {
-        name: Cow::Owned(el.name.clone()),
+        name: Cow::Owned(el.local_name.clone()),
         attributes,
         children: render_nodes_with_locals(&el.children, props, slots, locals, ctx),
     }
@@ -1336,5 +1336,54 @@ mod tests {
         let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
         assert!(output.contains("data-insular-bridge-stream="));
         assert!(output.contains("/events"));
+    }
+
+    #[test]
+    fn svg_preserves_camel_case_element_names() {
+        let template = crate::template::analyze::analyze(
+            r#"<svg viewBox="0 0 10 10"><clipPath id="clip"><rect x="0" y="0" width="10" height="10"/></clipPath></svg>"#,
+            std::path::Path::new("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert_eq!(
+            output,
+            r#"<svg viewBox="0 0 10 10"><clipPath id="clip"><rect x="0" y="0" width="10" height="10"></clipPath></svg>"#
+        );
+    }
+
+    #[test]
+    fn svg_void_elements_auto_close_inside_svg() {
+        let template = crate::template::analyze::analyze(
+            r#"<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"><line x1="0" y1="0" x2="100" y2="100"></svg>"#,
+            std::path::Path::new("page.html"),
+        )
+        .unwrap();
+
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert_eq!(
+            output,
+            r#"<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"><line x1="0" y1="0" x2="100" y2="100"></svg>"#
+        );
+    }
+
+    #[test]
+    fn svg_component_renders_inside_svg() {
+        let dir = make_temp();
+        let icon_path = dir.join("icon.html");
+        std::fs::write(
+            &icon_path,
+            r#"<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10"/></svg>"#,
+        )
+        .unwrap();
+
+        let page = r#"<link rel="insular-import" href="./icon.html"><icon></icon>"#;
+        let template = crate::template::analyze::analyze(page, &dir.join("page.html")).unwrap();
+        let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+        assert_eq!(
+            output,
+            r#"<svg viewBox="0 0 24 24" fill="none" data-insular-component="icon"><circle cx="12" cy="12" r="10"></svg>"#
+        );
     }
 }

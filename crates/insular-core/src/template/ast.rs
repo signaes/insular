@@ -83,8 +83,12 @@ pub use crate::template::salt::ast::{SaltAction, SaltArg, SaltBinding, ScopeKind
 /// A literal HTML element.
 #[derive(Debug, Clone)]
 pub struct Element {
-    /// Element tag name.
+    /// Lowercase element tag name used for matching and logic.
     pub name: String,
+
+    /// Element tag name as it should appear in output. Lowercase outside
+    /// SVG; original case inside SVG.
+    pub local_name: String,
 
     /// Directives attached to this element.
     pub directives: Vec<Directive>,

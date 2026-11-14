@@ -287,6 +287,8 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 136 | OKLCH color conversion tool (2026-11-08) | `insular convert colors --to oklch [--write] <paths…>` converts hex colors in CSS files and DESIGN.md YAML front matter to `oklch()`; CSS files keep the original hex in `/* hex: #… */`; DESIGN.md keeps it in a YAML inline comment `# hex: #…`; `mrk-css` provides the color math | Automates a frequent manual task and keeps source files readable with both forms |
 | 137 | Email CLI behind feature flag (2026-11-09) | `insular email` subcommand is gated behind an `email` Cargo feature in `insular-cli`; `insular-email` is an optional dependency; the command is omitted from the binary when the feature is disabled | Keeps the default CLI binary small for users who only need static sites; email users opt in at compile time |
 | 138 | Email built-in component loading (2026-11-09) | Built-in `email-*` components are written to a temporary directory and auto-imported for every loaded email template; the `default()` expression function is available in email templates for fallback values; inline `??` coalesce is also supported | Lets users use built-ins without explicit imports while keeping the analyzer's explicit-import invariant intact; `default()` gives readable fallback syntax for email props |
+| 139 | SVG authoring support (2026-11-10) | SVG can be authored and composed via components; `<svg>` descendants keep original case (`clipPath`, `linearGradient`, etc.); common SVG void elements auto-close inside `<svg>`; `mrk` renders SVG void elements without a closing tag | Required by `peninsular` view layer; implemented in `mrk-html` parser, `mrk` renderer, and `insular-core` analyzer/renderer |
+| 140 | SVG limitations (2026-11-10) | Case preservation and void-element handling are depth-based inside `<svg>`; `<foreignObject>` does not switch back to an HTML context, and elements that may contain children (`linearGradient`, `feMerge`, `animateMotion`, etc.) must be closed explicitly | Keeps the parser change small and bounded; full HTML5 foreign-object context switching is deferred |
 
 ---
 
@@ -543,6 +545,7 @@ These are not currently scheduled. Ideas that have been implemented (e.g. `insul
 - Custom user-defined salt actions.
 - Salt click modifiers (`@click[shift]`).
 - Visual screenshot regression testing (Chromatic-style) for gallery/component previews.
+- Standalone `.svg` output: XML declaration, `xmlns` namespace, self-closing syntax, no HTML-only content.
 
 
 

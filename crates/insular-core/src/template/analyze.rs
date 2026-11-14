@@ -1087,6 +1087,7 @@ impl<'a, 's> Analyzer<'a, 's> {
 
         Ok(Some(Node::Element(Element {
             name: el.name.clone(),
+            local_name: el.local_name.clone(),
             directives,
             salt,
             attributes,
@@ -1111,6 +1112,7 @@ impl<'a, 's> Analyzer<'a, 's> {
 
         Ok(Some(Node::Element(Element {
             name: "template".to_string(),
+            local_name: "template".to_string(),
             directives,
             salt,
             attributes: Vec::new(),
