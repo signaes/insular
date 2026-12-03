@@ -28,6 +28,9 @@ pub struct LockEntry {
     /// Source URL or path used to add the component.
     pub source: String,
 
+    /// Resolved git revision (commit SHA) when the source is a git repository.
+    pub revision: Option<String>,
+
     /// Component-level hash from the version manifest.
     pub hash: String,
 
@@ -86,6 +89,7 @@ impl LockFile {
     }
 
     /// Add or update a component entry and its outgoing edges.
+    #[allow(clippy::too_many_arguments)]
     pub fn add_component(
         &mut self,
         name: &str,
@@ -94,6 +98,7 @@ impl LockFile {
         hash: &str,
         dependents: &[String],
         dependencies: &[String],
+        revision: Option<&str>,
     ) {
         let key = Self::key(name, version);
         self.components.insert(
@@ -102,6 +107,7 @@ impl LockFile {
                 name: name.to_string(),
                 version: version.to_string(),
                 source: source.to_string(),
+                revision: revision.map(|s| s.to_string()),
                 hash: hash.to_string(),
                 dependents: dependents.to_vec(),
             },
@@ -222,6 +228,9 @@ impl LockFile {
                         "source".to_string(),
                         Value::Str(entry.source.clone().into()),
                     );
+                    if let Some(revision) = &entry.revision {
+                        map.insert("revision".to_string(), Value::Str(revision.clone().into()));
+                    }
                     map.insert("hash".to_string(), Value::Str(entry.hash.clone().into()));
                     map.insert(
                         "dependents".to_string(),
@@ -282,6 +291,12 @@ fn parse_lock_entry(key: &str, value: &Value) -> Result<LockEntry, String> {
         None => return Err(format!("lock entry `{key}` is missing `source`")),
     };
 
+    let revision = match map.get("revision") {
+        Some(Value::Str(s)) => Some(s.to_string()),
+        Some(_) => return Err(format!("lock entry `{key}` `revision` must be a string")),
+        None => None,
+    };
+
     let hash = match map.get("hash") {
         Some(Value::Str(s)) => s.to_string(),
         Some(_) => return Err(format!("lock entry `{key}` `hash` must be a string")),
@@ -306,6 +321,7 @@ fn parse_lock_entry(key: &str, value: &Value) -> Result<LockEntry, String> {
         name,
         version,
         source,
+        revision,
         hash,
         dependents,
     })
@@ -333,6 +349,7 @@ mod tests {
             "sha256:abc",
             &["card@1.0.0".to_string()],
             &[],
+            None,
         );
         lock.add_component(
             "card",
@@ -341,6 +358,7 @@ mod tests {
             "sha256:def",
             &[],
             &["button@1.0.0".to_string()],
+            None,
         );
 
         let json = lock.to_json();
@@ -358,6 +376,7 @@ mod tests {
             "sha256:abc",
             &["card@1.0.0".to_string()],
             &[],
+            None,
         );
         lock.add_component(
             "icon",
@@ -366,6 +385,7 @@ mod tests {
             "sha256:def",
             &["card@1.0.0".to_string()],
             &[],
+            None,
         );
         lock.add_component(
             "card",
@@ -374,6 +394,7 @@ mod tests {
             "sha256:ghi",
             &[],
             &["button@1.0.0".to_string(), "icon@1.0.0".to_string()],
+            None,
         );
 
         let removed = lock.remove_component("card@1.0.0");

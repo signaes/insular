@@ -160,7 +160,8 @@ pub(crate) fn install(
 
     ctx.visited.push(source.canonical());
 
-    let resolved = resolve_manifests(&source)?;
+    let resolved_source = source.resolve()?;
+    let resolved = resolve_manifests(&resolved_source)?;
     let original_name = resolved.name;
     let name = as_name.unwrap_or(&original_name).to_string();
     if let Some(as_name) = as_name {
@@ -204,7 +205,7 @@ pub(crate) fn install(
             continue;
         }
 
-        let remote_content = source.fetch_file(&version, file_name)?;
+        let remote_content = resolved_source.fetch_file(&version, file_name)?;
         let actual_hash = sha256_hex(&remote_content);
 
         if actual_hash != *expected_hash {
@@ -274,24 +275,37 @@ pub(crate) fn install(
         .map(|d| LockFile::key(&d.name, &d.version))
         .collect::<Vec<_>>();
 
+    let (lock_source, lock_revision) = lock_source_and_revision(&source, &resolved_source);
     lock.add_component(
         &name,
         &version,
-        &source.canonical(),
+        &lock_source,
         &component_hash,
         &dependents,
         &dep_keys,
+        lock_revision.as_deref(),
     );
 
     Ok(Resolution {
         name,
         version,
-        source: source.canonical(),
+        source: lock_source,
         written,
         skipped,
         already_installed: false,
         dependencies: dep_resolutions,
     })
+}
+
+fn lock_source_and_revision(
+    source: &Source,
+    resolved: &ResolvedSource,
+) -> (String, Option<String>) {
+    if let Some(sha) = resolved.git_sha() {
+        (source.canonical_with_revision(sha), Some(sha.to_string()))
+    } else {
+        (source.canonical(), None)
+    }
 }
 
 pub(crate) fn validate_as_name(name: &str) -> Result<(), String> {
@@ -380,53 +394,235 @@ pub(crate) struct ResolvedManifest {
     pub(crate) dependencies: Vec<String>,
 }
 
-pub(crate) struct Source {
-    kind: SourceKind,
-    base: String,
-    version: Option<String>,
+/// A component source as specified by the user or a lockfile entry.
+///
+/// URLs, local paths, and git repositories are all represented here. A git
+/// source is first parsed into this spec and then materialized into a
+/// temporary directory by [`Source::resolve`].
+pub(crate) enum Source {
+    /// A plain HTTP(S) component registry URL.
+    Url {
+        /// Base URL with no version suffix.
+        base: String,
+
+        /// Optional version pinned via `/v<version>`.
+        version: Option<String>,
+    },
+
+    /// A local directory containing a versioned component.
+    Path {
+        /// Base path with no version suffix.
+        base: String,
+
+        /// Optional version pinned via `/v<version>`.
+        version: Option<String>,
+    },
+
+    /// A git repository URL plus optional path and ref.
+    Git(crate::git::GitSource),
 }
 
-pub(crate) enum SourceKind {
-    Url,
-    Path,
+/// A source that has been resolved to a local filesystem tree or a live URL.
+///
+/// For git sources this holds the temporary clone directory and the metadata
+/// needed to write the lockfile entry.
+pub(crate) struct ResolvedSource {
+    kind: ResolvedSourceKind,
+    version: Option<String>,
+    repo_path: Option<String>,
+    git_sha: Option<String>,
+}
+
+enum ResolvedSourceKind {
+    Path(PathBuf),
+    TempPath(TempDir),
+    Url(String),
+}
+
+/// A temporary directory that removes itself on drop.
+struct TempDir {
+    path: PathBuf,
+}
+
+impl TempDir {
+    fn new() -> Result<Self, String> {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let path = std::env::temp_dir().join(format!("insular_git_{}_{}", std::process::id(), n));
+        std::fs::create_dir_all(&path).map_err(|err| {
+            format!(
+                "cannot create temporary directory `{}`: {err}",
+                path.display()
+            )
+        })?;
+        Ok(Self { path })
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
 }
 
 impl Source {
     pub(crate) fn parse(input: &str) -> Result<Self, String> {
+        if crate::git::is_git_url(input) {
+            let source = crate::git::parse_git_url(input)?;
+            return Ok(Self::Git(source));
+        }
+
         let (kind, raw) = if input.starts_with("http://") || input.starts_with("https://") {
-            (SourceKind::Url, trim_trailing_slash(input).to_string())
+            (
+                Source::Url {
+                    base: String::new(),
+                    version: None,
+                },
+                trim_trailing_slash(input).to_string(),
+            )
         } else {
-            (SourceKind::Path, input.to_string())
+            (
+                Source::Path {
+                    base: String::new(),
+                    version: None,
+                },
+                input.to_string(),
+            )
         };
 
         let (base, version) = split_version_path(&raw)?;
-        Ok(Self {
-            kind,
-            base,
-            version,
+        Ok(match kind {
+            Source::Url { .. } => Source::Url { base, version },
+            Source::Path { .. } => Source::Path { base, version },
+            Source::Git(_) => unreachable!(),
         })
     }
 
+    /// Canonical form used for duplicate detection and lockfile storage.
+    ///
+    /// For git sources this does **not** include the resolved SHA; use
+    /// [`Source::canonical_with_revision`] when the SHA is known.
     pub(crate) fn canonical(&self) -> String {
-        match &self.version {
-            Some(v) => format!("{}/v{v}", self.base),
-            None => self.base.clone(),
+        match self {
+            Self::Url { base, version } | Self::Path { base, version } => match version {
+                Some(v) => format!("{base}/v{v}"),
+                None => base.clone(),
+            },
+            Self::Git(git) => git.canonical(),
         }
     }
 
+    /// Canonical form including the resolved SHA for git sources.
+    pub(crate) fn canonical_with_revision(&self, sha: &str) -> String {
+        match self {
+            Self::Git(git) => git.canonical_with_revision(sha),
+            _ => self.canonical(),
+        }
+    }
+
+    /// Return the base URL or path, excluding any version suffix.
     pub(crate) fn base(&self) -> &str {
-        &self.base
+        match self {
+            Self::Url { base, .. } | Self::Path { base, .. } => base,
+            Self::Git(git) => &git.url,
+        }
+    }
+
+    /// Materialize the source to a local tree.
+    ///
+    /// For git sources this clones the repository into a temporary directory
+    /// and resolves the commit SHA. For URL and path sources this is a no-op
+    /// conversion.
+    pub(crate) fn resolve(&self) -> Result<ResolvedSource, String> {
+        match self {
+            Self::Url { base, version } => Ok(ResolvedSource {
+                kind: ResolvedSourceKind::Url(base.clone()),
+                version: version.clone(),
+                repo_path: None,
+                git_sha: None,
+            }),
+            Self::Path { base, version } => Ok(ResolvedSource {
+                kind: ResolvedSourceKind::Path(PathBuf::from(base)),
+                version: version.clone(),
+                repo_path: None,
+                git_sha: None,
+            }),
+            Self::Git(git) => {
+                let temp_dir = TempDir::new()?;
+                let ref_spec = match &git.ref_spec {
+                    crate::git::GitRef::Default => {
+                        let branch = crate::git::resolve_default_branch(&git.url)?;
+                        crate::git::GitRef::Branch(branch)
+                    }
+                    other => other.clone(),
+                };
+                let sha = crate::git::clone_repo(&git.url, &ref_spec, temp_dir.path())?;
+
+                if let Some(repo_path) = &git.repo_path {
+                    let component_path = temp_dir.path().join(repo_path);
+                    if !component_path.is_dir() {
+                        return Err(format!(
+                            "git path `{}` does not exist in repository `{}`",
+                            component_path.display(),
+                            git.url
+                        ));
+                    }
+                }
+
+                Ok(ResolvedSource {
+                    kind: ResolvedSourceKind::TempPath(temp_dir),
+                    version: None,
+                    repo_path: git.repo_path.clone(),
+                    git_sha: Some(sha),
+                })
+            }
+        }
+    }
+
+    /// Return a new source with the git ref replaced.
+    ///
+    /// Has no effect on URL or path sources.
+    pub(crate) fn with_git_ref(self, ref_spec: crate::git::GitRef) -> Self {
+        match self {
+            Self::Git(mut git) => {
+                git.ref_spec = ref_spec;
+                Self::Git(git)
+            }
+            other => other,
+        }
+    }
+}
+
+impl ResolvedSource {
+    fn base_path(&self) -> Result<PathBuf, String> {
+        match &self.kind {
+            ResolvedSourceKind::Path(path) => Ok(path.clone()),
+            ResolvedSourceKind::TempPath(temp) => Ok(temp.path().to_path_buf()),
+            ResolvedSourceKind::Url(_) => Err("expected a local path".to_string()),
+        }
+    }
+
+    fn component_path(&self) -> Result<PathBuf, String> {
+        let mut path = self.base_path()?;
+        if let Some(repo_path) = &self.repo_path {
+            path.push(repo_path);
+        }
+        Ok(path)
     }
 
     pub(crate) fn fetch_file(&self, version: &str, file_name: &str) -> Result<Vec<u8>, String> {
-        match self.kind {
-            SourceKind::Url => {
-                let url = format!("{}/v{version}/{file_name}", self.base);
+        match &self.kind {
+            ResolvedSourceKind::Url(base) => {
+                let url = format!("{base}/v{version}/{file_name}");
                 fetch_url(&url)
             }
-            SourceKind::Path => {
-                let base = PathBuf::from(&self.base);
-                let path = base
+            _ => {
+                let path = self
+                    .component_path()?
                     .join("dist")
                     .join(format!("v{version}"))
                     .join(file_name);
@@ -440,9 +636,9 @@ impl Source {
     /// Returns `Ok(None)` when the file is missing (404 for URLs, not-found for
     /// local paths) so callers can treat optional files as absent.
     pub(crate) fn fetch_root_file(&self, file_name: &str) -> Result<Option<Vec<u8>>, String> {
-        match self.kind {
-            SourceKind::Url => {
-                let url = format!("{}/{file_name}", self.base);
+        match &self.kind {
+            ResolvedSourceKind::Url(base) => {
+                let url = format!("{base}/{file_name}");
                 match ureq::get(&url).call() {
                     Ok(response) => {
                         let mut bytes = Vec::new();
@@ -456,8 +652,8 @@ impl Source {
                     Err(err) => Err(format!("cannot fetch `{url}`: {err}")),
                 }
             }
-            SourceKind::Path => {
-                let path = PathBuf::from(&self.base).join(file_name);
+            _ => {
+                let path = self.component_path()?.join(file_name);
                 match std::fs::read(&path) {
                     Ok(bytes) => Ok(Some(bytes)),
                     Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -468,10 +664,10 @@ impl Source {
     }
 
     pub(crate) fn root_manifest(&self) -> Result<String, String> {
-        match self.kind {
-            SourceKind::Url => fetch_text(&format!("{}/manifest.json", self.base)),
-            SourceKind::Path => {
-                let path = PathBuf::from(&self.base).join("manifest.json");
+        match &self.kind {
+            ResolvedSourceKind::Url(base) => fetch_text(&format!("{base}/manifest.json")),
+            _ => {
+                let path = self.component_path()?.join("manifest.json");
                 std::fs::read_to_string(&path)
                     .map_err(|err| format!("cannot read `{}`: {err}", path.display()))
             }
@@ -479,10 +675,13 @@ impl Source {
     }
 
     pub(crate) fn version_manifest(&self, version: &str) -> Result<String, String> {
-        match self.kind {
-            SourceKind::Url => fetch_text(&format!("{}/v{version}/manifest.json", self.base)),
-            SourceKind::Path => {
-                let path = PathBuf::from(&self.base)
+        match &self.kind {
+            ResolvedSourceKind::Url(base) => {
+                fetch_text(&format!("{base}/v{version}/manifest.json"))
+            }
+            _ => {
+                let path = self
+                    .component_path()?
                     .join("dist")
                     .join(format!("v{version}"))
                     .join("manifest.json");
@@ -490,6 +689,11 @@ impl Source {
                     .map_err(|err| format!("cannot read `{}`: {err}", path.display()))
             }
         }
+    }
+
+    /// Return the resolved git SHA if this source came from a git repository.
+    pub(crate) fn git_sha(&self) -> Option<&str> {
+        self.git_sha.as_deref()
     }
 }
 
@@ -526,7 +730,7 @@ pub(crate) fn split_version_path(raw: &str) -> Result<(String, Option<String>), 
     Ok((trimmed.to_string(), None))
 }
 
-pub(crate) fn resolve_manifests(source: &Source) -> Result<ResolvedManifest, String> {
+pub(crate) fn resolve_manifests(source: &ResolvedSource) -> Result<ResolvedManifest, String> {
     let version = match &source.version {
         Some(v) => v.clone(),
         None => {
@@ -742,7 +946,7 @@ impl VersionManifest {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -756,7 +960,7 @@ mod tests {
         dir
     }
 
-    fn write_file(dir: &Path, name: &str, content: &str) {
+    pub(crate) fn write_file(dir: &Path, name: &str, content: &str) {
         let path = dir.join(name);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).unwrap();
@@ -1203,5 +1407,142 @@ mod tests {
         .unwrap_err();
 
         assert!(err.contains("already exists locally"));
+    }
+
+    fn git_repo(name: &str) -> (PathBuf, String) {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("insular_git_test_{name}_{n}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        crate::git::run_git(&["init"], Some(&dir)).unwrap();
+        crate::git::run_git(&["config", "user.email", "test@example.com"], Some(&dir)).unwrap();
+        crate::git::run_git(&["config", "user.name", "Test"], Some(&dir)).unwrap();
+
+        let url = format!("git+{}", dir.display());
+        (dir, url)
+    }
+
+    fn commit_component(repo_dir: &Path, version: &str, html_content: &str, root_version: &str) {
+        let files_hash = hash_of(html_content);
+        let component_hash = compute_component_hash(&BTreeMap::from([(
+            "button.html".to_string(),
+            files_hash.clone(),
+        )]));
+
+        write_file(
+            repo_dir,
+            "manifest.json",
+            &format!(r#"{{"name":"button","version":"{root_version}"}}"#),
+        );
+        write_file(
+            repo_dir,
+            &format!("dist/v{version}/manifest.json"),
+            &format!(
+                r#"{{"name":"button","version":"{version}","hash":"{component_hash}","files":{{"button.html":"{files_hash}"}}}}"#
+            ),
+        );
+        write_file(
+            repo_dir,
+            &format!("dist/v{version}/button.html"),
+            html_content,
+        );
+
+        crate::git::run_git(&["add", "."], Some(repo_dir)).unwrap();
+        crate::git::run_git(
+            &["commit", "-m", &format!("add v{version}")],
+            Some(repo_dir),
+        )
+        .unwrap();
+    }
+
+    fn commit_root_files(repo_dir: &Path) {
+        write_file(repo_dir, "button.html", "<button>Click me</button>");
+        write_file(repo_dir, "button.css", "button { color: red; }");
+        write_file(repo_dir, "button.ts", "export function init() {}");
+
+        crate::git::run_git(&["add", "."], Some(repo_dir)).unwrap();
+        crate::git::run_git(&["commit", "-m", "root files"], Some(repo_dir)).unwrap();
+    }
+
+    #[test]
+    fn adds_component_from_git_repo_default_branch() {
+        let (repo_dir, url) = git_repo("add_default");
+        let components_dir = temp_dir();
+
+        commit_component(&repo_dir, "1.0.0", "<button></button>", "1.0.0");
+
+        add_component(&url, &components_dir, None, false, Output::Text).unwrap();
+
+        assert!(components_dir.join("button/manifest.json").is_file());
+        assert!(
+            components_dir
+                .join("button/dist/v1.0.0/button.html")
+                .is_file()
+        );
+
+        let lock = LockFile::load(&LockFile::path_in(&components_dir)).unwrap();
+        let entry = lock.components.get("button@1.0.0").unwrap();
+        assert!(entry.source.starts_with(&url));
+        assert!(entry.source.contains('#'));
+        assert!(entry.revision.as_ref().unwrap().len() >= 7);
+    }
+
+    #[test]
+    fn adds_component_from_git_repo_with_tag() {
+        let (repo_dir, url) = git_repo("add_tag");
+        let components_dir = temp_dir();
+
+        commit_component(&repo_dir, "1.0.0", "<button>v1</button>", "1.0.0");
+        crate::git::run_git(&["tag", "v1.0.0"], Some(&repo_dir)).unwrap();
+        commit_component(&repo_dir, "2.0.0", "<button>v2</button>", "2.0.0");
+
+        let source = format!("{url}?tag=v1.0.0");
+        add_component(&source, &components_dir, None, false, Output::Text).unwrap();
+
+        let content =
+            std::fs::read_to_string(components_dir.join("button/dist/v1.0.0/button.html")).unwrap();
+        assert_eq!(content, "<button>v1</button>");
+        assert!(!components_dir.join("button/dist/v2.0.0").exists());
+    }
+
+    #[test]
+    fn adds_component_from_git_repo_with_path() {
+        let (repo_dir, url) = git_repo("add_path");
+        let components_dir = temp_dir();
+
+        commit_component(
+            &repo_dir.join("components/button"),
+            "1.0.0",
+            "<button></button>",
+            "1.0.0",
+        );
+
+        let source = format!("{url}?path=components/button");
+        add_component(&source, &components_dir, None, false, Output::Text).unwrap();
+
+        assert!(components_dir.join("button/manifest.json").is_file());
+        assert!(
+            components_dir
+                .join("button/dist/v1.0.0/button.html")
+                .is_file()
+        );
+    }
+
+    #[test]
+    fn clones_component_from_git_repo() {
+        let (repo_dir, url) = git_repo("clone");
+        let components_dir = temp_dir();
+
+        commit_component(&repo_dir, "1.0.0", "<button></button>", "1.0.0");
+        commit_root_files(&repo_dir);
+
+        let code = crate::clone::run(&url, &components_dir, None, false, Output::Text);
+        assert_eq!(code, std::process::ExitCode::SUCCESS);
+
+        assert!(components_dir.join("button/button.html").is_file());
+        assert!(components_dir.join("button/button.css").is_file());
+        assert!(components_dir.join("button/button.ts").is_file());
+        assert!(!components_dir.join("button/manifest.json").exists());
     }
 }

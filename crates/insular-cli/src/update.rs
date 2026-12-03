@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use serde::Serialize;
 
 use crate::add::{self, Context, Source};
+use crate::git::GitRef;
 use crate::lock::{LockEntry, LockFile};
 use crate::output::Output;
 
@@ -74,6 +75,7 @@ pub fn run_update(
     all: bool,
     components_dir: &Path,
     version: Option<&str>,
+    git_ref: Option<GitRef>,
     force: bool,
     yes: bool,
     dry_run: bool,
@@ -84,7 +86,7 @@ pub fn run_update(
             out.error("cannot pass a path with `--all`");
             return ExitCode::FAILURE;
         }
-        return run_update_all(components_dir, version, force, yes, dry_run, out);
+        return run_update_all(components_dir, version, git_ref, force, yes, dry_run, out);
     }
 
     let Some(path) = path else {
@@ -96,6 +98,7 @@ pub fn run_update(
         path,
         components_dir,
         version,
+        git_ref,
         force,
         yes,
         dry_run,
@@ -111,10 +114,12 @@ pub fn run_update(
 }
 
 /// Run `insular component downgrade <path> --version ...`.
+#[allow(clippy::too_many_arguments)]
 pub fn run_downgrade(
     path: &str,
     components_dir: &Path,
     version: &str,
+    git_ref: Option<GitRef>,
     force: bool,
     yes: bool,
     dry_run: bool,
@@ -124,6 +129,7 @@ pub fn run_downgrade(
         path,
         components_dir,
         Some(version),
+        git_ref,
         force,
         yes,
         dry_run,
@@ -143,6 +149,7 @@ fn update_one(
     path: &str,
     components_dir: &Path,
     target_version: Option<&str>,
+    git_ref: Option<GitRef>,
     force: bool,
     yes: bool,
     dry_run: bool,
@@ -170,9 +177,36 @@ fn update_one(
     verify_no_local_modifications(&component_dir, &current_version, &old_entry.hash, &name)?;
 
     let source = Source::parse(&old_entry.source)?;
-    let target_version = resolve_target_version(&source, target_version, &current_version, kind)?;
+    let source = match &git_ref {
+        Some(ref_spec) => source.with_git_ref(ref_spec.clone()),
+        None => source,
+    };
+    let resolved = source.resolve()?;
+    let target_version = resolve_target_version(&resolved, target_version, &current_version, kind)?;
 
-    if target_version == current_version {
+    if let Some(sha) = resolved.git_sha() {
+        let ref_changed = git_ref.is_some();
+        let sha_changed = old_entry
+            .revision
+            .as_ref()
+            .map(|locked| locked != sha)
+            .unwrap_or(true);
+
+        if !ref_changed && !sha_changed && target_version == current_version {
+            out.print(
+                &format!("`{name}` is already up to date at `{current_version}`"),
+                &UpdateResult {
+                    ok: true,
+                    name: name.clone(),
+                    from_version: current_version.clone(),
+                    to_version: current_version,
+                    source: old_entry.source.clone(),
+                    removed: Vec::new(),
+                },
+            );
+            return Ok(());
+        }
+    } else if target_version == current_version {
         out.print(
             &format!("`{name}` is already at version `{current_version}`"),
             &UpdateResult {
@@ -211,6 +245,7 @@ fn update_one(
         &component_dir,
         &old_entry,
         &target_version,
+        git_ref,
         force,
         &mut lock,
         components_dir,
@@ -225,12 +260,13 @@ fn update_one(
 fn run_update_all(
     components_dir: &Path,
     version: Option<&str>,
+    git_ref: Option<GitRef>,
     force: bool,
     yes: bool,
     dry_run: bool,
     out: Output,
 ) -> ExitCode {
-    match update_all(components_dir, version, force, yes, dry_run, out) {
+    match update_all(components_dir, version, git_ref, force, yes, dry_run, out) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             out.error(&err);
@@ -242,6 +278,7 @@ fn run_update_all(
 fn update_all(
     components_dir: &Path,
     version: Option<&str>,
+    git_ref: Option<GitRef>,
     force: bool,
     yes: bool,
     dry_run: bool,
@@ -259,10 +296,27 @@ fn update_all(
         };
 
         let source = Source::parse(&entry.source)?;
+        let source = match &git_ref {
+            Some(ref_spec) => source.with_git_ref(ref_spec.clone()),
+            None => source,
+        };
+        let resolved = source.resolve()?;
         let target_version =
-            resolve_target_version(&source, version, &current_version, Kind::Update)?;
+            resolve_target_version(&resolved, version, &current_version, Kind::Update)?;
 
-        if target_version != current_version {
+        let git_changed = resolved
+            .git_sha()
+            .map(|sha| {
+                let sha_changed = entry
+                    .revision
+                    .as_ref()
+                    .map(|locked| locked != sha)
+                    .unwrap_or(true);
+                git_ref.is_some() || sha_changed
+            })
+            .unwrap_or(false);
+
+        if target_version != current_version || git_changed {
             plans.push(PlanEntry {
                 name: entry.name.clone(),
                 current_version,
@@ -306,6 +360,7 @@ fn update_all(
             &component_dir,
             &old_entry,
             &plan.target_version,
+            git_ref.clone(),
             force,
             &mut lock,
             components_dir,
@@ -324,6 +379,7 @@ fn execute_update(
     component_dir: &Path,
     old_entry: &LockEntry,
     target_version: &str,
+    git_ref: Option<GitRef>,
     force: bool,
     lock: &mut LockFile,
     components_dir: &Path,
@@ -334,7 +390,10 @@ fn execute_update(
     let old_key = LockFile::key(&old_entry.name, &old_entry.version);
 
     let source = Source::parse(&old_entry.source)?;
-    let target_source = format!("{}/v{target_version}", source.base());
+    let source = match git_ref {
+        Some(ref_spec) => source.with_git_ref(ref_spec),
+        None => source,
+    };
 
     let as_name = if name == old_original_name {
         None
@@ -343,8 +402,28 @@ fn execute_update(
     };
 
     let mut ctx = Context::new(components_dir);
-    let resolution = add::install(&target_source, as_name, None, lock, &mut ctx, false, force)?;
+    let resolution = if matches!(source, Source::Git(_)) {
+        add::install(
+            &source.canonical(),
+            as_name,
+            None,
+            lock,
+            &mut ctx,
+            false,
+            force,
+        )?
+    } else {
+        let target_source = format!("{}/v{target_version}", source.base());
+        add::install(&target_source, as_name, None, lock, &mut ctx, false, force)?
+    };
     let new_key = LockFile::key(&resolution.name, &resolution.version);
+
+    if resolution.version != target_version {
+        return Err(format!(
+            "update produced version `{}` but expected `{target_version}`",
+            resolution.version
+        ));
+    }
 
     let new_original_name = read_root_name(component_dir)?;
     if old_original_name != new_original_name {
@@ -394,7 +473,7 @@ fn execute_update(
 }
 
 fn resolve_target_version(
-    source: &Source,
+    source: &add::ResolvedSource,
     requested: Option<&str>,
     current_version: &str,
     kind: Kind,
@@ -623,6 +702,7 @@ mod tests {
             "button",
             &components_dir,
             None,
+            None,
             false,
             true,
             false,
@@ -664,6 +744,7 @@ mod tests {
             "button",
             &components_dir,
             Some("2.0.0"),
+            None,
             false,
             true,
             false,
@@ -686,6 +767,7 @@ mod tests {
         update_one(
             "button",
             &components_dir,
+            None,
             None,
             false,
             true,
@@ -718,6 +800,7 @@ mod tests {
             "button",
             &components_dir,
             Some("2.0.0"),
+            None,
             false,
             true,
             false,
@@ -741,6 +824,7 @@ mod tests {
             "button",
             &components_dir,
             None,
+            None,
             false,
             true,
             false,
@@ -753,6 +837,7 @@ mod tests {
             "button",
             &components_dir,
             Some("1.0.0"),
+            None,
             false,
             true,
             false,
@@ -777,6 +862,7 @@ mod tests {
             "button",
             &components_dir,
             Some("1.0.0"),
+            None,
             false,
             true,
             false,
@@ -800,6 +886,7 @@ mod tests {
             "button",
             &components_dir,
             Some("2.0.0"),
+            None,
             false,
             true,
             false,
@@ -819,7 +906,16 @@ mod tests {
         add_button(&components_dir, &registry, "1.0.0");
         package_component(&registry, "2.0.0");
 
-        update_all(&components_dir, None, false, true, false, Output::Text).unwrap();
+        update_all(
+            &components_dir,
+            None,
+            None,
+            false,
+            true,
+            false,
+            Output::Text,
+        )
+        .unwrap();
 
         let lock = LockFile::load(&LockFile::path_in(&components_dir)).unwrap();
         assert!(lock.components.contains_key("button@2.0.0"));
@@ -843,6 +939,7 @@ mod tests {
                 name: "shadcn-button".to_string(),
                 version: "1.0.0".to_string(),
                 source: entry.source,
+                revision: entry.revision,
                 hash: entry.hash,
                 dependents: Vec::new(),
             },
@@ -859,6 +956,7 @@ mod tests {
             "shadcn-button",
             &components_dir,
             Some("2.0.0"),
+            None,
             false,
             true,
             false,
@@ -904,6 +1002,7 @@ mod tests {
             "button",
             &components_dir,
             Some("2.0.0"),
+            None,
             false,
             true,
             false,
@@ -917,6 +1016,7 @@ mod tests {
             "button",
             &components_dir,
             Some("2.0.0"),
+            None,
             true,
             true,
             false,
@@ -942,6 +1042,7 @@ mod tests {
             "button",
             &components_dir,
             None,
+            None,
             false,
             true,
             true,
@@ -953,6 +1054,113 @@ mod tests {
         assert!(!components_dir.join("button/dist/v2.0.0").exists());
 
         let lock = LockFile::load(&LockFile::path_in(&components_dir)).unwrap();
+        assert!(lock.components.contains_key("button@1.0.0"));
+    }
+
+    fn git_repo(name: &str) -> (PathBuf, String) {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("insular_git_test_update_{name}_{n}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        crate::git::run_git(&["init"], Some(&dir)).unwrap();
+        crate::git::run_git(&["config", "user.email", "test@example.com"], Some(&dir)).unwrap();
+        crate::git::run_git(&["config", "user.name", "Test"], Some(&dir)).unwrap();
+
+        let url = format!("git+{}", dir.display());
+        (dir, url)
+    }
+
+    fn commit_component(repo_dir: &Path, version: &str, html_content: &str, root_version: &str) {
+        use crate::add::{compute_component_hash, sha256_hex};
+
+        let files_hash = sha256_hex(html_content.as_bytes());
+        let component_hash = compute_component_hash(&std::collections::BTreeMap::from([(
+            "button.html".to_string(),
+            files_hash.clone(),
+        )]));
+
+        crate::add::tests::write_file(
+            repo_dir,
+            "manifest.json",
+            &format!(r#"{{"name":"button","version":"{root_version}"}}"#),
+        );
+        crate::add::tests::write_file(
+            repo_dir,
+            &format!("dist/v{version}/manifest.json"),
+            &format!(
+                r#"{{"name":"button","version":"{version}","hash":"{component_hash}","files":{{"button.html":"{files_hash}"}}}}"#
+            ),
+        );
+        crate::add::tests::write_file(
+            repo_dir,
+            &format!("dist/v{version}/button.html"),
+            html_content,
+        );
+
+        crate::git::run_git(&["add", "."], Some(repo_dir)).unwrap();
+        crate::git::run_git(
+            &["commit", "-m", &format!("add v{version}")],
+            Some(repo_dir),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn updates_git_component_when_commit_changes() {
+        let (repo_dir, url) = git_repo("update_changes");
+        let components_dir = temp_dir();
+
+        commit_component(&repo_dir, "1.0.0", "<button></button>", "1.0.0");
+        crate::add::run(&url, &components_dir, None, false, Output::Text);
+
+        commit_component(&repo_dir, "2.0.0", "<button>v2</button>", "2.0.0");
+
+        update_one(
+            "button",
+            &components_dir,
+            None,
+            None,
+            false,
+            true,
+            false,
+            Kind::Update,
+            Output::Text,
+        )
+        .unwrap();
+
+        let content =
+            std::fs::read_to_string(components_dir.join("button/dist/v2.0.0/button.html")).unwrap();
+        assert_eq!(content, "<button>v2</button>");
+
+        let lock = LockFile::load(&LockFile::path_in(&components_dir)).unwrap();
+        assert!(lock.components.contains_key("button@2.0.0"));
+        assert!(!lock.components.contains_key("button@1.0.0"));
+    }
+
+    #[test]
+    fn skips_git_update_when_sha_unchanged() {
+        let (repo_dir, url) = git_repo("update_unchanged");
+        let components_dir = temp_dir();
+
+        commit_component(&repo_dir, "1.0.0", "<button></button>", "1.0.0");
+        crate::add::run(&url, &components_dir, None, false, Output::Text);
+
+        update_one(
+            "button",
+            &components_dir,
+            None,
+            None,
+            false,
+            true,
+            false,
+            Kind::Update,
+            Output::Text,
+        )
+        .unwrap();
+
+        let lock = LockFile::load(&LockFile::path_in(&components_dir)).unwrap();
+        assert_eq!(lock.components.len(), 1);
         assert!(lock.components.contains_key("button@1.0.0"));
     }
 }

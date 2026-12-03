@@ -45,7 +45,8 @@ fn clone_component(
     out: Output,
 ) -> Result<(), String> {
     let source = Source::parse(source)?;
-    let resolved = resolve_manifests(&source)?;
+    let resolved_source = source.resolve()?;
+    let resolved = resolve_manifests(&resolved_source)?;
     let original_name = resolved.name;
     let name = as_name.unwrap_or(&original_name).to_string();
     let version = resolved.version;
@@ -77,16 +78,21 @@ fn clone_component(
     let out_js_name = format!("{name}.js");
 
     if dry_run {
-        let _ = source.fetch_root_file(&src_html_name)?;
-        let _ = source.fetch_root_file(&src_css_name)?;
-        let _ = source.fetch_root_file(&src_ts_name)?;
-        let _ = source.fetch_root_file(&src_js_name)?;
+        let _ = resolved_source.fetch_root_file(&src_html_name)?;
+        let _ = resolved_source.fetch_root_file(&src_css_name)?;
+        let _ = resolved_source.fetch_root_file(&src_ts_name)?;
+        let _ = resolved_source.fetch_root_file(&src_js_name)?;
     } else {
-        write_if_present(&source, &target_dir, &src_html_name, &out_html_name)?;
-        write_if_present(&source, &target_dir, &src_css_name, &out_css_name)?;
+        write_if_present(
+            &resolved_source,
+            &target_dir,
+            &src_html_name,
+            &out_html_name,
+        )?;
+        write_if_present(&resolved_source, &target_dir, &src_css_name, &out_css_name)?;
 
-        let ts_bytes = source.fetch_root_file(&src_ts_name)?;
-        let js_bytes = source.fetch_root_file(&src_js_name)?;
+        let ts_bytes = resolved_source.fetch_root_file(&src_ts_name)?;
+        let js_bytes = resolved_source.fetch_root_file(&src_js_name)?;
 
         match (ts_bytes, js_bytes) {
             (Some(ts), Some(_)) => {
@@ -122,7 +128,7 @@ fn clone_component(
 }
 
 fn write_if_present(
-    source: &Source,
+    source: &crate::add::ResolvedSource,
     target_dir: &Path,
     source_name: &str,
     output_name: &str,

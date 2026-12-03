@@ -29,6 +29,7 @@ mod email_cmd;
 #[cfg(feature = "server")]
 mod gallery;
 mod generate;
+mod git;
 mod health;
 mod lock;
 mod new;
@@ -214,9 +215,9 @@ enum ConvertCommand {
 
 #[derive(Subcommand)]
 enum ComponentCommand {
-    /// Add a versioned component from a URL or local path.
+    /// Add a versioned component from a URL, local path, or git repository.
     Add {
-        /// URL or local path to the component.
+        /// URL, local path, or git URL to the component.
         source: String,
 
         /// Directory to install the component into. Defaults to ./components.
@@ -226,6 +227,22 @@ enum ComponentCommand {
         /// Local name for the installed component.
         #[arg(short, long)]
         as_name: Option<String>,
+
+        /// Path inside the git repository that contains the component.
+        #[arg(long)]
+        path: Option<String>,
+
+        /// Git tag to install.
+        #[arg(long, group = "git_ref")]
+        tag: Option<String>,
+
+        /// Git branch to install.
+        #[arg(long, group = "git_ref")]
+        branch: Option<String>,
+
+        /// Git revision (commit SHA) to install.
+        #[arg(long, group = "git_ref")]
+        rev: Option<String>,
 
         /// Describe the installation without writing any files.
         #[arg(long)]
@@ -283,7 +300,7 @@ enum ComponentCommand {
 
     /// Clone a versioned component into an editable local fork.
     Clone {
-        /// URL or local path to the component.
+        /// URL, local path, or git URL to the component.
         source: String,
 
         /// Directory to clone the component into. Defaults to ./components.
@@ -293,6 +310,22 @@ enum ComponentCommand {
         /// Local name for the cloned component.
         #[arg(short, long)]
         as_name: Option<String>,
+
+        /// Path inside the git repository that contains the component.
+        #[arg(long)]
+        path: Option<String>,
+
+        /// Git tag to clone.
+        #[arg(long, group = "git_ref")]
+        tag: Option<String>,
+
+        /// Git branch to clone.
+        #[arg(long, group = "git_ref")]
+        branch: Option<String>,
+
+        /// Git revision (commit SHA) to clone.
+        #[arg(long, group = "git_ref")]
+        rev: Option<String>,
 
         /// Describe the clone without writing any files.
         #[arg(long)]
@@ -307,6 +340,18 @@ enum ComponentCommand {
         /// Pin to a specific version instead of using the remote default.
         #[arg(short, long)]
         version: Option<String>,
+
+        /// Change the tracked git tag.
+        #[arg(long, group = "git_ref")]
+        tag: Option<String>,
+
+        /// Change the tracked git branch.
+        #[arg(long, group = "git_ref")]
+        branch: Option<String>,
+
+        /// Change the tracked git revision.
+        #[arg(long, group = "git_ref")]
+        rev: Option<String>,
 
         /// Update all added components.
         #[arg(long)]
@@ -338,6 +383,18 @@ enum ComponentCommand {
         #[arg(short, long)]
         version: String,
 
+        /// Change the tracked git tag.
+        #[arg(long, group = "git_ref")]
+        tag: Option<String>,
+
+        /// Change the tracked git branch.
+        #[arg(long, group = "git_ref")]
+        branch: Option<String>,
+
+        /// Change the tracked git revision.
+        #[arg(long, group = "git_ref")]
+        rev: Option<String>,
+
         /// Overwrite a version whose local hash differs from the remote.
         #[arg(long)]
         force: bool,
@@ -356,6 +413,57 @@ enum ComponentCommand {
     },
 }
 
+fn build_source_string(
+    source: &str,
+    path: Option<&str>,
+    tag: Option<&str>,
+    branch: Option<&str>,
+    rev: Option<&str>,
+) -> String {
+    if !git::is_git_url(source) {
+        return source.to_string();
+    }
+
+    let mut s = if source.starts_with("git+") {
+        source.to_string()
+    } else {
+        format!("git+{source}")
+    };
+
+    let mut params = Vec::new();
+    if let Some(path) = path {
+        params.push(format!("path={}", git::url_encode(path)));
+    }
+    if let Some(tag) = tag {
+        params.push(format!("tag={}", git::url_encode(tag)));
+    } else if let Some(branch) = branch {
+        params.push(format!("branch={}", git::url_encode(branch)));
+    } else if let Some(rev) = rev {
+        params.push(format!("rev={}", git::url_encode(rev)));
+    }
+
+    if !params.is_empty() {
+        s.push('?');
+        s.push_str(&params.join("&"));
+    }
+
+    s
+}
+
+fn git_ref_from_args(
+    tag: Option<&str>,
+    branch: Option<&str>,
+    rev: Option<&str>,
+) -> Option<git::GitRef> {
+    if let Some(tag) = tag {
+        return Some(git::GitRef::Tag(tag.to_string()));
+    }
+    if let Some(branch) = branch {
+        return Some(git::GitRef::Branch(branch.to_string()));
+    }
+    rev.map(|r| git::GitRef::Rev(r.to_string()))
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let output = output::Output::from_json_flag(cli.json);
@@ -367,10 +475,20 @@ fn main() -> ExitCode {
                 source,
                 dir,
                 as_name,
+                path,
+                tag,
+                branch,
+                rev,
                 dry_run,
             } => match dir::resolve_components_dir(dir.as_deref(), true, Path::new(".")) {
                 Ok(components_dir) => add::run(
-                    &source,
+                    &build_source_string(
+                        &source,
+                        path.as_deref(),
+                        tag.as_deref(),
+                        branch.as_deref(),
+                        rev.as_deref(),
+                    ),
                     &components_dir,
                     as_name.as_deref(),
                     dry_run,
@@ -417,10 +535,20 @@ fn main() -> ExitCode {
                 source,
                 dir,
                 as_name,
+                path,
+                tag,
+                branch,
+                rev,
                 dry_run,
             } => match dir::resolve_components_dir(dir.as_deref(), true, Path::new(".")) {
                 Ok(components_dir) => clone::run(
-                    &source,
+                    &build_source_string(
+                        &source,
+                        path.as_deref(),
+                        tag.as_deref(),
+                        branch.as_deref(),
+                        rev.as_deref(),
+                    ),
                     &components_dir,
                     as_name.as_deref(),
                     dry_run,
@@ -434,6 +562,9 @@ fn main() -> ExitCode {
             ComponentCommand::Update {
                 path,
                 version,
+                tag,
+                branch,
+                rev,
                 all,
                 force,
                 yes,
@@ -447,6 +578,7 @@ fn main() -> ExitCode {
                         all,
                         &components_dir,
                         version.as_deref(),
+                        git_ref_from_args(tag.as_deref(), branch.as_deref(), rev.as_deref()),
                         force,
                         yes,
                         dry_run,
@@ -461,6 +593,9 @@ fn main() -> ExitCode {
             ComponentCommand::Downgrade {
                 path,
                 version,
+                tag,
+                branch,
+                rev,
                 force,
                 yes,
                 dry_run,
@@ -472,6 +607,7 @@ fn main() -> ExitCode {
                         &path_string,
                         &components_dir,
                         &version,
+                        git_ref_from_args(tag.as_deref(), branch.as_deref(), rev.as_deref()),
                         force,
                         yes,
                         dry_run,
