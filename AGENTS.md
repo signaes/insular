@@ -1,9 +1,10 @@
 # AGENTS.md — working agreement
 
-`insular` is an HTML component library for Rust. v0.1 is a static-site
-generator over `.html` pages, layouts, and components; 0.2 adds typed Rust
-builders on the same analyzer. `PLAN.md` is the specification and the only
-source of truth. Read it end to end before writing code.
+`insular` is an HTML component library for Rust. It ships a static-site
+generator over `.html` pages, layouts, and components, plus typed Rust builders
+(`insular-macros`) that render the same components from a Rust backend.
+`PLAN.md` is the specification and the only source of truth. Read it end to end
+before writing code.
 
 ## Start here
 
@@ -11,7 +12,9 @@ source of truth. Read it end to end before writing code.
    ledger) are contractual.
 2. Load the `coding-styleguide` skill. Load `rust` for language work.
 3. Check the current milestone in `PLAN.md` §10 and `git log`. Right now that is
-   **M0 — shared parser**; no `insular` implementation exists yet.
+   **M24 planned** — modularize large source files. M0 through M23 are done:
+   the workspace, CLI, gallery, component lifecycle, git-backed components,
+   email crate, and both static-site and backend view rendering are implemented.
 4. Restate the target ticket's acceptance criteria from `PLAN.md` §9 as failing
    tests before implementing. Site tickets use §9.8.
 
@@ -46,9 +49,8 @@ cargo machete
 insular check examples/site
 ```
 
-The workspace and CLI do not exist until milestones M1 and M3. Until then, run
-the subset that applies. `examples/site` lands in M4; use `insular check .` on
-a scratch site before that.
+The workspace and CLI are implemented. Run the full set. If `examples/site` is
+not present or not relevant, validate with `insular check .` on a scratch site.
 
 ## Rust rules
 
