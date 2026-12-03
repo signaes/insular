@@ -58,6 +58,8 @@ page will reload automatically.
   documentation. Run `insular docs --list` for available topics. Use
   `--search` to grep every topic for a term, so the docs are usable even
   without the repository source.
+- `insular man [topic]` — print the full embedded manual, or a single
+  chapter. This is the Unix-man-page equivalent of the docs viewer.
 - `insular convert colors --to oklch [--write] <paths…>` — convert hex colors
   in CSS and `DESIGN.md` files to OKLCH, preserving the original hex in a
   comment. Use `--write` to apply changes; without it the command previews.

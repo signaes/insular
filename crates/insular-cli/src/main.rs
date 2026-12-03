@@ -166,6 +166,12 @@ enum Command {
         search: Option<String>,
     },
 
+    /// Print the full embedded manual, or a single chapter.
+    Man {
+        /// Topic to display. When omitted, the full manual is printed.
+        topic: Option<String>,
+    },
+
     /// Convert values in project files.
     Convert {
         #[command(subcommand)]
@@ -684,6 +690,7 @@ fn main() -> ExitCode {
             list,
             search,
         } => docs_cmd::run(topic.as_deref(), list, search.as_deref(), output),
+        Command::Man { topic } => docs_cmd::run_man(topic.as_deref(), output),
         Command::Convert { subcommand } => match subcommand {
             ConvertCommand::Colors { to, write, paths } => {
                 convert_cmd::run(&paths, to, write, output)
