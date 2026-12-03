@@ -8,11 +8,11 @@ mrk = { path = "../mrk", version = "0.10" }
 mrk-html = { path = "../mrk-html", version = "0.1.0" }
 mrk-components = { path = "../mrk-components", version = "0.0.1" }
 mrk-css = { path = "../mrk-css", version = "0.1.5" }
-insular-core = { path = "crates/insular-core", version = "0.4.1" }
-insular = { path = "crates/insular", version = "0.4.1" }
-insular-macros = { path = "crates/insular-macros", version = "0.4.1" }
-insular-lsp = { path = "crates/insular-lsp", version = "0.4.1" }
-insular-email = { path = "crates/insular-email", version = "0.4.1" }
+insular-core = { path = "crates/insular-core", version = "0.4.2" }
+insular = { path = "crates/insular", version = "0.4.2" }
+insular-macros = { path = "crates/insular-macros", version = "0.4.2" }
+insular-lsp = { path = "crates/insular-lsp", version = "0.4.2" }
+insular-email = { path = "crates/insular-email", version = "0.4.2" }
 clap = { version = "4.5", features = ["derive"] }
 clap_complete = { version = "4.5" }
 tower-lsp = { version = "0.20" }
@@ -35,7 +35,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 ravif = { version = "0.13", default-features = false, features = ["threading"] }
 
 [workspace.package]
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 rust-version = "1.99.1"
 authors = ["Thiago Oliveira <thiago@signaes.com>"]
