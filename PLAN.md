@@ -448,10 +448,10 @@ mrk = { path = "../mrk", version = "0.10" }
 mrk-html = { path = "../mrk-html", version = "0.1.0" }
 mrk-components = { path = "../mrk-components", version = "0.0.1" }
 mrk-css = { path = "../mrk-css", version = "0.1.5" }
-insular-core = { path = "crates/insular-core", version = "0.4.0" }
-insular = { path = "crates/insular", version = "0.4.0" }
-insular-macros = { path = "crates/insular-macros", version = "0.4.0" }
-insular-lsp = { path = "crates/insular-lsp", version = "0.4.0" }
+insular-core = { path = "crates/insular-core", version = "0.4.1" }
+insular = { path = "crates/insular", version = "0.4.1" }
+insular-macros = { path = "crates/insular-macros", version = "0.4.1" }
+insular-lsp = { path = "crates/insular-lsp", version = "0.4.1" }
 ```
 
 `insular-cli` is excluded from publishing; `insular-core`, `insular`, `insular-macros`, and `mrk-html` are published. `mrk-components`, `mrk-ir`, and `mrk-css` are co-owned first-party crates.
