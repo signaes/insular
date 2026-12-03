@@ -158,9 +158,12 @@ Component subcommands:
 ```
 insular component generate <name> [--dir <components-dir>] [--flat] [--no-js] [--no-css] [--island] [--ts]
 insular component package [components-dir/<name>] [--bump [<version>]]
-insular component add <url-or-path> [--dir <components-dir>] [--as <name>]
-insular component clone <url-or-path> [--dir <components-dir>] [--as <name>]
-insular component update <path> [--version <version>] [--force] [--yes] [--dry-run]
+insular component add <url-or-path-or-git-url> [--dir <components-dir>] [--as <name>]
+    [--tag <tag>] [--branch <branch>] [--rev <sha>] [--path <path>]
+insular component clone <url-or-path-or-git-url> [--dir <components-dir>] [--as <name>]
+    [--tag <tag>] [--branch <branch>] [--rev <sha>] [--path <path>]
+insular component update <path> [--version <version>] [--tag <tag>] [--branch <branch>]
+    [--rev <sha>] [--path <path>] [--force] [--yes] [--dry-run]
 insular component update --all [--force] [--yes] [--dry-run]
 insular component downgrade <path> --version <version> [--force] [--yes] [--dry-run]
 ```
@@ -172,7 +175,7 @@ insular component downgrade <path> --version <version> [--force] [--yes] [--dry-
 - `dev`: build, serve `out/` on the port, watch `pages/`, `layouts/`, `data/`, `components/`, `static/`, and `insular.json`; rebuild on change and reload the browser over SSE. A build error renders as an overlay while the last good page stays visible.
 - `gallery`: the component gallery from §7.11. It does not need a site.
 - `component package`: copies the current root files of a versioned component into `dist/v<version>/`, writes the version manifest with SHA-256 hashes, and updates the root `manifest.json` version. Run inside the component directory or pass the component path.
-- `component add`: downloads a versioned component from a URL or local path into the local `components/` tree, verifies file hashes, and skips overwriting when hashes match. The URL may end with `/v<version>` to pin a version; otherwise the root manifest's default version is used.
+- `component add`: downloads a versioned component from a URL, local path, or git repository into the local `components/` tree, verifies file hashes, and skips overwriting when hashes match. The URL may end with `/v<version>` to pin a version; otherwise the root manifest's default version is used. For git sources, `--tag`, `--branch`, and `--rev` pin a ref and `--path` selects a subdirectory; the user's existing `git` CLI handles authentication.
 - `component generate`: scaffolds a new directory component with `<name>.html`, `<name>.css`, `<name>.js`, `<name>.preview.json`, and `tests/default.test.json`. Use `--flat` for a flat component, `--no-js`/`--no-css` to skip those files, `--island` to generate a minimal island JS module, and `--ts` to emit TypeScript.
 
 ### 7.10 `insular new`

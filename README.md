@@ -70,19 +70,26 @@ page will reload automatically.
     `--ts` to emit a TypeScript sibling instead of JavaScript.
   - `insular component package [component-dir] [--bump [<version>]] [--dry-run]`
     — package a versioned component for distribution.
-  - `insular component add <url-or-path> [--dir <components-dir>] [--as <name>]
-    [--dry-run]` — add a versioned component from a URL or local path. Use
-    `--as` to install it under a different local directory name.
-  - `insular component clone <url-or-path> [--dir <components-dir>] [--as <name>]
-    [--dry-run]` — clone a versioned component into an editable local fork.
-    Use `--as` to rename the fork, including its files and manifest.
-  - `insular component update <path> [--version <version>] [--all] [--force]
+  - `insular component add <url-or-path-or-git-url> [--dir <components-dir>]
+    [--as <name>] [--tag <tag>] [--branch <branch>] [--rev <sha>]
+    [--path <path>] [--dry-run]` — add a versioned component from a URL, local
+    path, or git repository. Use `--as` to install it under a different local
+    directory name. For git sources, use `--tag`, `--branch`, or `--rev` to pin
+    a ref and `--path` to select a subdirectory inside the repository.
+  - `insular component clone <url-or-path-or-git-url> [--dir <components-dir>]
+    [--as <name>] [--tag <tag>] [--branch <branch>] [--rev <sha>]
+    [--path <path>] [--dry-run]` — clone a versioned component into an editable
+    local fork. Use `--as` to rename the fork, including its files and manifest.
+  - `insular component update <path> [--version <version>] [--tag <tag>]
+    [--branch <branch>] [--rev <sha>] [--path <path>] [--all] [--force]
     [--yes] [--dry-run]` — update an added component to the remote default
-    version, or pin a version with `--version`. Use `--all` to update every
-    added component; `--force` overwrites a version whose local hash differs
-    from the remote.
+    version, or pin a version with `--version`. For git components, pin or
+    change the tracked ref with `--tag`, `--branch`, or `--rev`. Use `--all` to
+    update every added component; `--force` overwrites a version whose local
+    hash differs from the remote.
   - `insular component downgrade <path> --version <version> [--force] [--yes]
     [--dry-run]` — downgrade an added component to an explicit older version.
+    For git components use `--rev` instead of `--version`.
 
 Most commands accept a global `--json` flag for machine-readable output, and
 commands that mutate files accept `--dry-run` so agents and scripts can preview
@@ -697,6 +704,18 @@ another project, `insular component clone` to fork it locally for editing, and
 `insular component update button` to pull in the latest default version later.
 `insular component downgrade button --version 1.0.0` moves back to an older
 version. Hashes are verified on every add, update, and downgrade.
+
+Components can also be installed from git repositories, which is useful for
+private component libraries:
+
+```sh
+insular component add git@github.com:acme/ui.git --path packages/button --tag v1.2.0
+```
+
+insular shells out to your existing `git` CLI, so authentication works through
+your SSH agent or git credential helpers. `--branch`, `--tag`, and `--rev` pin
+the ref; `update` re-clones that ref and only writes changes when the commit
+SHA changes.
 
 If the vendored component's name collides with a local component, install it
 under a different local name:
