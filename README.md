@@ -54,8 +54,10 @@ page will reload automatically.
 - `insular completions <shell>` — print a shell completion script for `bash`,
   `zsh`, `fish`, `powershell`, or `elvish`. Redirect the output to the
   appropriate completion directory for your shell.
-- `insular docs [topic] [--list]` — view embedded documentation. Run
-  `insular docs --list` for available topics.
+- `insular docs [topic] [--list] [--search <term>]` — view embedded
+  documentation. Run `insular docs --list` for available topics. Use
+  `--search` to grep every topic for a term, so the docs are usable even
+  without the repository source.
 - `insular convert colors --to oklch [--write] <paths…>` — convert hex colors
   in CSS and `DESIGN.md` files to OKLCH, preserving the original hex in a
   comment. Use `--write` to apply changes; without it the command previews.

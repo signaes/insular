@@ -160,6 +160,10 @@ enum Command {
         /// List available topics.
         #[arg(short, long)]
         list: bool,
+
+        /// Search for a term across all topics (case-insensitive).
+        #[arg(short, long, value_name = "TERM")]
+        search: Option<String>,
     },
 
     /// Convert values in project files.
@@ -675,7 +679,11 @@ fn main() -> ExitCode {
         },
         Command::Version => version_cmd::run(output),
         Command::Completions { shell } => completions::run(shell, output),
-        Command::Docs { topic, list } => docs_cmd::run(topic.as_deref(), list, output),
+        Command::Docs {
+            topic,
+            list,
+            search,
+        } => docs_cmd::run(topic.as_deref(), list, search.as_deref(), output),
         Command::Convert { subcommand } => match subcommand {
             ConvertCommand::Colors { to, write, paths } => {
                 convert_cmd::run(&paths, to, write, output)
