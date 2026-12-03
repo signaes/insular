@@ -28,6 +28,13 @@ source of truth. Read it end to end before writing code.
 - **Update `PLAN.md`.** Mark tickets done, record divergences, and keep the
   resume checklist accurate.
 
+## Release tags
+
+- **Never delete or move an existing Git release tag.** If a tag is wrong, cut a
+  new release with the next version rather than rewriting history. Tags are
+  append-only so that installed binaries, lock files, and external references
+  remain reproducible.
+
 ## Checks
 
 ```sh
