@@ -150,6 +150,7 @@ insular check [dir]
 insular build [dir] [--out <dir>] [--no-clean]
 insular dev [dir] [--port 4000] [--open]
 insular gallery [components-dir] [--port 4002] [--open]
+insular version
 insular component <subcommand>
 ```
 

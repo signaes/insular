@@ -38,6 +38,7 @@ mod package;
 mod status;
 mod test_cmd;
 mod update;
+mod version_cmd;
 
 /// The `insular` static-site generator.
 #[derive(Parser)]
@@ -166,6 +167,9 @@ enum Command {
         #[command(subcommand)]
         subcommand: ConvertCommand,
     },
+
+    /// Show the insular version.
+    Version,
 
     /// Start the Language Server Protocol server.
     #[cfg(feature = "lsp")]
@@ -669,6 +673,7 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::Version => version_cmd::run(output),
         Command::Completions { shell } => completions::run(shell, output),
         Command::Docs { topic, list } => docs_cmd::run(topic.as_deref(), list, output),
         Command::Convert { subcommand } => match subcommand {

@@ -64,6 +64,7 @@ page will reload automatically.
   `cargo install --path crates/insular-cli --features email`.
 - `insular lsp` — start the Language Server Protocol server over stdio
   (requires the `lsp` feature: `cargo install --path crates/insular-cli --features lsp`).
+- `insular version` — show the installed insular version.
 - `insular component <subcommand>` — component lifecycle commands:
   - `insular component generate <name> [--dir <dir>] [--flat] [--no-js]
     [--no-css] [--island] [--ts] [--dry-run]` — scaffold a new component. Use
