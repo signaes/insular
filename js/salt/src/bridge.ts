@@ -1,57 +1,30 @@
-/**
- * Salt bridge — HTMX-style HTTP requests triggered by salt events.
- *
- * @module
- */
+/** Salt bridge: HTMX-style requests. @module */
 
 import { resolveTargets } from "./targets.ts";
 import { withViewTransition } from "./view-transitions.ts";
 
-/** Attribute added to a target while its bridge request is in flight. */
 const REQUESTING_ATTR = "data-insular-bridge-requesting";
 
-/** Options passed to {@link bridgeRequest}. */
+/** Options for bridgeRequest. */
 export interface BridgeOptions {
-  /** HTTP method. */
   method: string;
 
-  /** Request URL. */
   url: string;
 
-  /**
-   * Where to place the response.
-   *
-   * - `self` or omitted → the element that owns the binding.
-   * - `document` → `document.body`.
-   * - string or array → selectors resolved against the document.
-   * - scope target → resolved relative to the trigger.
-   */
+  /** Selector(s), keyword (self/document), or scope target. */
   target?: unknown;
 
-  /**
-   * How to insert the response HTML.
-   *
-   * Defaults to `innerHTML`.
-   */
+  /** Swap mode (default innerHTML). */
   swap?: string;
 
-  /** Request body. */
   body?: BodyInit | null;
 
-  /** Additional request headers. */
   headers?: Record<string, string>;
 
-  /** DOM event that triggered the request. */
   event: Event;
 }
 
-/**
- * Fetch a URL and swap the response HTML into one or more targets.
- *
- * Dispatches `insular:render` on each target after swapping so salt and islands
- * can re-bind newly introduced markup. On failure dispatches
- * `insular:bridge-error` on each target.
- */
+/** Fetch and swap response HTML into targets. */
 export async function bridgeRequest(options: BridgeOptions): Promise<void> {
   const {
     method,
@@ -65,9 +38,7 @@ export async function bridgeRequest(options: BridgeOptions): Promise<void> {
 
   const targets = resolveTargets(target, event);
 
-  for (const el of targets) {
-    el.setAttribute(REQUESTING_ATTR, "");
-  }
+  for (const el of targets) el.setAttribute(REQUESTING_ATTR, "");
 
   try {
     const response = await fetch(url, {
@@ -76,18 +47,11 @@ export async function bridgeRequest(options: BridgeOptions): Promise<void> {
       headers: { "X-Insular-Bridge": "1", ...headers },
     });
 
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
     const html = await response.text();
 
-    withViewTransition(() => {
-      for (const el of targets) {
-        applySwap(el, html, swap);
-        el.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
-      }
-    });
+    swapTargets(targets, html, swap);
   } catch (error) {
     for (const el of targets) {
       el.dispatchEvent(
@@ -98,13 +62,29 @@ export async function bridgeRequest(options: BridgeOptions): Promise<void> {
       );
     }
   } finally {
-    for (const el of targets) {
-      el.removeAttribute(REQUESTING_ATTR);
-    }
+    for (const el of targets) el.removeAttribute(REQUESTING_ATTR);
   }
 }
 
-function applySwap(target: Element, html: string, swap: string): void {
+export function swapTargets(
+  targets: Element[],
+  html: string,
+  swap: string,
+): void {
+  withViewTransition(() => {
+    for (const el of targets) {
+      applySwap(el, html, swap);
+      el.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
+    }
+  });
+}
+
+export function formBody(event: Event): FormData | undefined {
+  const trigger = event.currentTarget;
+  return trigger instanceof HTMLFormElement ? new FormData(trigger) : undefined;
+}
+
+export function applySwap(target: Element, html: string, swap: string): void {
   switch (swap) {
     case "outerHTML":
       target.outerHTML = html;

@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::EmailError;
 
@@ -97,20 +98,7 @@ impl BuiltinDir {
     pub fn create() -> Result<Self, EmailError> {
         let path = temp_dir()?;
         let components_dir = path.join("components");
-        std::fs::create_dir_all(&components_dir).map_err(|err| EmailError::Builtin {
-            message: format!("cannot create components dir: {err}"),
-        })?;
-
-        let mut aliases = BTreeMap::new();
-
-        for (tag, source) in BUILTINS {
-            let file_name = format!("{tag}.html");
-            let file_path = components_dir.join(&file_name);
-            std::fs::write(&file_path, source).map_err(|err| EmailError::Builtin {
-                message: format!("cannot write {file_name}: {err}"),
-            })?;
-            aliases.insert(tag.to_string(), file_path);
-        }
+        let aliases = write_builtins(&components_dir)?;
 
         Ok(Self { path, aliases })
     }
@@ -132,32 +120,56 @@ impl Drop for BuiltinDir {
     }
 }
 
-fn temp_dir() -> Result<PathBuf, EmailError> {
-    let pid = std::process::id();
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|err| EmailError::Builtin {
-            message: format!("system time error: {err}"),
-        })?
-        .as_nanos();
-
-    let dir = std::env::temp_dir().join(format!("insular-email-{pid}-{nanos}"));
-    std::fs::create_dir_all(&dir).map_err(|err| EmailError::Builtin {
-        message: format!("cannot create temp dir: {err}"),
+fn write_builtins(components_dir: &Path) -> Result<BTreeMap<String, PathBuf>, EmailError> {
+    std::fs::create_dir_all(components_dir).map_err(|err| EmailError::Builtin {
+        message: format!("cannot create components dir: {err}"),
     })?;
+
+    let mut aliases = BTreeMap::new();
+
+    for (tag, source) in BUILTINS {
+        let file_name = format!("{tag}.html");
+        let file_path = components_dir.join(&file_name);
+        std::fs::write(&file_path, source).map_err(|err| EmailError::Builtin {
+            message: format!("cannot write {file_name}: {err}"),
+        })?;
+        aliases.insert(tag.to_string(), file_path);
+    }
+
+    Ok(aliases)
+}
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn temp_dir() -> Result<PathBuf, EmailError> {
+    let dir = next_temp_path(&std::env::temp_dir());
+    create_temp_dir(&dir)?;
     Ok(dir)
 }
 
+fn next_temp_path(base: &Path) -> PathBuf {
+    let pid = std::process::id();
+    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    base.join(format!("insular-email-{pid}-{seq}"))
+}
+
+fn create_temp_dir(path: &Path) -> Result<(), EmailError> {
+    std::fs::create_dir_all(path).map_err(|err| EmailError::Builtin {
+        message: format!("cannot create temp dir: {err}"),
+    })
+}
+
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 mod tests {
     use super::*;
 
     #[test]
     fn creates_builtins() {
         let dir = BuiltinDir::create().unwrap();
-        let path = dir.path().join("components/email-button.html");
+        let path = &dir.aliases()["email-button"];
         assert!(path.is_file());
-        let contents = std::fs::read_to_string(&path).unwrap();
+        let contents = std::fs::read_to_string(path).unwrap();
         assert!(contents.contains("<table"));
     }
 
@@ -168,5 +180,65 @@ mod tests {
         for (tag, _) in BUILTINS {
             assert!(dir.aliases().contains_key(*tag));
         }
+    }
+
+    fn scratch_dir() -> PathBuf {
+        let dir = next_temp_path(&std::env::temp_dir());
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn write_builtins_reports_components_dir_error() {
+        let dir = scratch_dir();
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, "not a directory").unwrap();
+
+        let err = write_builtins(&blocker).unwrap_err();
+        assert!(matches!(
+            err,
+            EmailError::Builtin { message } if message.contains("cannot create components dir")
+        ));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_builtins_reports_write_error() {
+        let dir = scratch_dir();
+        std::fs::create_dir(dir.join("email-container.html")).unwrap();
+
+        let err = write_builtins(&dir).unwrap_err();
+        assert!(matches!(
+            err,
+            EmailError::Builtin { message } if message.contains("cannot write email-container.html")
+        ));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn next_temp_path_is_unique_and_under_base() {
+        let base = Path::new("/tmp/base");
+        let first = next_temp_path(base);
+        let second = next_temp_path(base);
+        assert_ne!(first, second);
+        assert!(first.starts_with(base));
+        assert!(second.starts_with(base));
+    }
+
+    #[test]
+    fn create_temp_dir_reports_error() {
+        let dir = scratch_dir();
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, "not a directory").unwrap();
+
+        let err = create_temp_dir(&blocker).unwrap_err();
+        assert!(matches!(
+            err,
+            EmailError::Builtin { message } if message.contains("cannot create temp dir")
+        ));
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

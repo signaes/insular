@@ -2,7 +2,11 @@ import { defineConfig, devices } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const repoRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..',
+  '..',
+);
 
 export default defineConfig({
   testDir: './tests',
@@ -25,13 +29,26 @@ export default defineConfig({
       use: { ...devices['Desktop Safari'] },
     },
   ],
-  webServer: {
-    command: 'cargo run -p insular-cli --features server -- gallery examples/gallery --port 8767',
-    cwd: repoRoot,
-    url: 'http://127.0.0.1:8767/',
-    reuseExistingServer: !process.env.CI,
-    timeout: 120 * 1000,
-    stdout: 'pipe',
-    stderr: 'pipe',
-  },
+  webServer: [
+    {
+      command:
+        'cargo run -p insular-cli --features server -- gallery examples/gallery --port 8767',
+      cwd: repoRoot,
+      url: 'http://127.0.0.1:8767/',
+      reuseExistingServer: !process.env.CI,
+      timeout: 120 * 1000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+    {
+      command:
+        'cargo run -p insular-cli --features server -- dev examples/site --port 8768',
+      cwd: repoRoot,
+      url: 'http://127.0.0.1:8768/',
+      reuseExistingServer: !process.env.CI,
+      timeout: 120 * 1000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+  ],
 });

@@ -1,0 +1,9 @@
+# Written by `principles init` and `principles patch --write`. Do not edit by hand.
+version = 1
+
+[sets]
+css = "5a2fd43b33f18e85"
+general = "dc9f24da971078cd"
+html = "f6dd21f84bdbecb6"
+rust = "5207918a85ab63ba"
+typescript = "ad3f8eb5802400c2"

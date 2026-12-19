@@ -1,0 +1,273 @@
+use super::js::js_key;
+use super::*;
+use crate::site::js_view_codegen::expr::expr_to_js;
+use crate::site::js_view_codegen::props::write_props;
+use insular_core::template::ast::{SaltAction, ScopeKind};
+use std::path::PathBuf;
+
+fn ast_template(roots: Vec<Node>) -> Template {
+    Template {
+        origin: PathBuf::from("components/test.html"),
+        roots,
+        imports: BTreeMap::new(),
+        props: Vec::new(),
+    }
+}
+
+fn element(name: &str, directives: Vec<Directive>, children: Vec<Node>) -> Element {
+    Element {
+        name: name.to_string(),
+        local_name: name.to_string(),
+        directives,
+        salt: Vec::new(),
+        attributes: Vec::new(),
+        children,
+    }
+}
+
+fn expr(source: &str) -> Expr {
+    insular_core::expr::parse(source).unwrap()
+}
+
+#[test]
+fn expr_to_js_covers_operators_calls_and_literals() {
+    let scope = Scope::default();
+    let cases = [
+        ("a == b", "equal(get(model, \"a\"), get(model, \"b\"))"),
+        ("a != b", "not(equal(get(model, \"a\"), get(model, \"b\")))"),
+        ("a < b", "less(get(model, \"a\"), get(model, \"b\"))"),
+        ("a <= b", "lessEqual(get(model, \"a\"), get(model, \"b\"))"),
+        ("a > b", "greater(get(model, \"a\"), get(model, \"b\"))"),
+        (
+            "a >= b",
+            "greaterEqual(get(model, \"a\"), get(model, \"b\"))",
+        ),
+        ("a ?? b", "coalesce(get(model, \"a\"), get(model, \"b\"))"),
+        ("fixed('x', 2)", "call_fixed(\"x\", 2)"),
+        ("items[1].name", "get(model, \"items.1.name\")"),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(expr_to_js(&expr(source), &scope), expected, "{source}");
+    }
+
+    assert_eq!(
+        expr_to_js(&Expr::Path(vec![PathSegment::Index(0)]), &scope),
+        "null"
+    );
+
+    let literal_cases = [
+        (Value::Null, "null"),
+        (Value::Bool(true), "true"),
+        (Value::Bool(false), "false"),
+        (Value::Int(3), "3"),
+        (Value::Float(1.5), "1.5"),
+        (Value::from("s"), "\"s\""),
+        (
+            Value::List(vec![Value::Int(1), Value::from("x")]),
+            "[1, \"x\"]",
+        ),
+        (
+            Value::Map(BTreeMap::from([("k".to_string(), Value::Int(1))])),
+            "{ k: 1 }",
+        ),
+    ];
+    for (value, expected) in literal_cases {
+        assert_eq!(expr_to_js(&Expr::Literal(value), &scope), expected);
+    }
+}
+
+#[test]
+fn write_props_covers_empty_and_every_attribute_shape() {
+    let scope = Scope::default();
+    let mut out = String::new();
+    write_props(&mut out, &[], &[], &scope).unwrap();
+    assert_eq!(out, "{}");
+
+    let attributes = vec![
+        Attribute {
+            name: "data-empty".to_string(),
+            value: Vec::new(),
+        },
+        Attribute {
+            name: "1bad".to_string(),
+            value: vec![AttrChunk::Static(String::new())],
+        },
+        Attribute {
+            name: "title".to_string(),
+            value: vec![AttrChunk::Static("hi".to_string())],
+        },
+        Attribute {
+            name: "data-expr".to_string(),
+            value: vec![AttrChunk::Expr(expr("a"))],
+        },
+        Attribute {
+            name: "data-mixed".to_string(),
+            value: vec![
+                AttrChunk::Static("pre-".to_string()),
+                AttrChunk::Expr(expr("b")),
+                AttrChunk::Static("-post".to_string()),
+            ],
+        },
+    ];
+    let mut out = String::new();
+    write_props(&mut out, &attributes, &[], &scope).unwrap();
+    assert!(out.contains("\"data-empty\": true"), "{out}");
+    assert!(out.contains("\"1bad\": true"), "{out}");
+    assert!(out.contains("title: \"hi\""), "{out}");
+    assert!(
+        out.contains("\"data-expr\": attrValue(get(model, \"a\"))"),
+        "{out}"
+    );
+    assert!(
+        out.contains("\"data-mixed\": concat(\"pre-\", get(model, \"b\"), \"-post\")"),
+        "{out}"
+    );
+}
+
+#[test]
+fn write_props_covers_salt_bindings_and_all_arg_kinds() {
+    let scope = Scope::default();
+    let modifiers_only = SaltBinding {
+        event: "click".to_string(),
+        modifiers: vec!["prevent".to_string()],
+        filters: vec!["enter".to_string()],
+        action: None,
+    };
+    let full = SaltBinding {
+        event: "click".to_string(),
+        modifiers: Vec::new(),
+        filters: Vec::new(),
+        action: Some(SaltAction {
+            name: "send".to_string(),
+            args: vec![
+                SaltArg::String("s".to_string()),
+                SaltArg::Strings(vec!["a".to_string(), "b".to_string()]),
+                SaltArg::Object("{\"k\":1}".to_string()),
+                SaltArg::Scope {
+                    kind: ScopeKind::Parent,
+                    selector: None,
+                },
+                SaltArg::Scope {
+                    kind: ScopeKind::Closest,
+                    selector: Some(".x".to_string()),
+                },
+                SaltArg::Scope {
+                    kind: ScopeKind::Children,
+                    selector: None,
+                },
+                SaltArg::Scope {
+                    kind: ScopeKind::Siblings,
+                    selector: None,
+                },
+            ],
+        }),
+    };
+
+    let mut out = String::new();
+    write_props(&mut out, &[], &[modifiers_only], &scope).unwrap();
+    assert!(out.contains("\"data-insular-salt-click\""), "{out}");
+    assert!(out.contains("prevent"), "{out}");
+
+    let attributes = vec![Attribute {
+        name: "class".to_string(),
+        value: vec![AttrChunk::Static("x".to_string())],
+    }];
+    let mut out = String::new();
+    write_props(&mut out, &attributes, &[full], &scope).unwrap();
+    assert!(
+        out.contains("class: \"x\", \"data-insular-salt-click\""),
+        "{out}"
+    );
+    assert!(out.contains("parent"), "{out}");
+    assert!(out.contains("closest"), "{out}");
+    assert!(out.contains("selector"), "{out}");
+    assert!(out.contains("children"), "{out}");
+    assert!(out.contains("siblings"), "{out}");
+}
+
+#[test]
+fn generate_view_rejects_unsupported_nodes() {
+    let cases = [
+        (Node::Comment("c".to_string()), "comment"),
+        (Node::Doctype("html".to_string()), "doctype"),
+        (
+            Node::Raw(mrk::Node::Text(std::borrow::Cow::Borrowed("raw"))),
+            "raw mrk node",
+        ),
+        (
+            Node::Element(element("template", Vec::new(), Vec::new())),
+            "template fragment",
+        ),
+    ];
+    for (node, expected) in cases {
+        let template = ast_template(vec![node]);
+        let err = generate_view(&template).unwrap_err();
+        assert_eq!(err, JsCodegenError::UnsupportedNode { what: expected });
+    }
+}
+
+#[test]
+fn generate_view_rejects_island_component_invocation() {
+    let dir = std::env::temp_dir().join(format!(
+        "insular_codegen_island_test_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("counter.html"), "<span></span>").unwrap();
+    let test_path = dir.join("test.html");
+    std::fs::write(
+        &test_path,
+        "<link rel=\"insular-import\" href=\"./counter.html\"><p><counter :island=\"counter\"></counter></p>",
+    )
+    .unwrap();
+    let template = analyze(&std::fs::read_to_string(&test_path).unwrap(), &test_path).unwrap();
+    let err = generate_view(&template).unwrap_err();
+    assert_eq!(
+        err,
+        JsCodegenError::UnsupportedNode {
+            what: "island component invocation"
+        }
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn children_cover_empty_text_chain_without_else_and_mixed_directives() {
+    let mut out = String::new();
+    super::super::children::write_text(&mut out, &[], &Scope::default()).unwrap();
+    assert_eq!(out, "\"\"");
+
+    let chain = analyze_component("<div><p :if=\"a\">A</p><p :else-if=\"b\">B</p></div>");
+    let js = generate_view(&chain).unwrap();
+    assert!(js.contains("  : null"), "{js}");
+
+    let mixed = ast_template(vec![Node::Element(element(
+        "div",
+        Vec::new(),
+        vec![Node::Element(element(
+            "p",
+            vec![
+                Directive::Html(expr("trusted")),
+                Directive::If(expr("show")),
+            ],
+            vec![Node::Text(vec![TextChunk::Static("A".to_string())])],
+        ))],
+    ))]);
+    let js = generate_view(&mixed).unwrap();
+    assert!(js.contains("raw(get(model, \"trusted\"))"), "{js}");
+}
+
+#[test]
+fn js_helpers_escape_all_control_characters_and_invalid_keys() {
+    assert_eq!(
+        js_string_literal("a\\b\n\r\t\u{0008}\u{000C}\u{0001}"),
+        "\"a\\\\b\\n\\r\\t\\b\\f\\u0001\""
+    );
+    assert_eq!(js_key("1bad"), "\"1bad\"");
+    assert_eq!(js_key("ok_1"), "ok_1");
+    assert_eq!(
+        JsCodegenError::UnsupportedNode { what: "x" }.to_string(),
+        "unsupported for JS view codegen: x"
+    );
+}

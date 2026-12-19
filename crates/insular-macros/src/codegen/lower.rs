@@ -7,9 +7,10 @@
 use proc_macro2::{Ident, Span, TokenStream as TokenStream2};
 use quote::quote;
 
-use insular_core::template::ast::{Directive, Node};
+use insular_core::template::ast::Node;
 
 use super::Codegen;
+use super::branch_condition_tokens;
 
 mod attribute;
 mod component;
@@ -24,6 +25,7 @@ impl Codegen {
                 ::insular::mrk_components::Expr::List(::std::vec::Vec::new())
             };
         }
+
         if nodes.len() == 1 {
             return self.lower_node(&nodes[0]);
         }
@@ -41,6 +43,7 @@ impl Codegen {
 
         let mut items = Vec::new();
         let mut i = 0;
+
         while i < nodes.len() {
             if is_if_lead(&nodes[i]) {
                 let (len, expr) = self.lower_branch(&nodes[i..]);
@@ -59,10 +62,11 @@ impl Codegen {
     }
 
     fn lower_branch(&mut self, nodes: &[Node]) -> (usize, TokenStream2) {
-        use super::{expr_tokens, is_branch_continuation};
+        use super::is_branch_continuation_at;
 
         let mut len = 1;
-        while len < nodes.len() && is_branch_continuation(&nodes[len]) {
+
+        while is_branch_continuation_at(nodes, len) {
             len += 1;
         }
 
@@ -70,37 +74,22 @@ impl Codegen {
         let key_ident = Ident::new(&key, Span::call_site());
 
         let mut chain = TokenStream2::new();
-        for (offset, node) in nodes[..len].iter().enumerate() {
-            let Node::Element(el) = node else {
-                continue;
-            };
-            let is_else = el.directives.iter().any(|d| matches!(d, Directive::Else));
-            let cond_tokens = if is_else {
-                quote! { true }
-            } else {
-                let expr = el
-                    .directives
-                    .iter()
-                    .find_map(|d| match d {
-                        Directive::If(expr) | Directive::ElseIf(expr) => Some(expr),
-                        _ => None,
-                    })
-                    .expect("branch lead has condition");
-                let expr_tokens = expr_tokens(expr);
-                quote! {
-                    ::insular::codegen::eval_expr(&#expr_tokens, props, locals).is_truthy()
-                }
-            };
+
+        for (offset, el) in nodes[..len]
+            .iter()
+            .filter_map(super::as_element)
+            .enumerate()
+        {
+            let cond_tokens = branch_condition_tokens(el);
             let body = self.render_element_runtime(el);
-            if offset == 0 {
-                chain.extend(quote! {
-                    if #cond_tokens { __branch = #body; }
-                });
+            let prefix = if offset == 0 {
+                quote! {}
             } else {
-                chain.extend(quote! {
-                    else if #cond_tokens { __branch = #body; }
-                });
-            }
+                quote! { else }
+            };
+            chain.extend(quote! {
+                #prefix if #cond_tokens { __branch = #body; }
+            });
         }
 
         let helper = quote! {
@@ -111,6 +100,7 @@ impl Codegen {
             ) -> ::insular::mrk_components::PropType {
                 ::insular::mrk_components::PropType::Nodes({
                     let mut __branch: ::std::vec::Vec<::insular::Node> = ::std::vec::Vec::new();
+
                     #chain else {
                         __branch = ::std::vec::Vec::new();
                     }

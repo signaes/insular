@@ -14,7 +14,5 @@ import { resolveTargets } from "../targets.ts";
 export function show(event: Event, args: unknown[]): void {
   const [target] = args as [unknown];
 
-  for (const el of resolveTargets(target, event)) {
-    el.removeAttribute("hidden");
-  }
+  for (const el of resolveTargets(target, event)) el.removeAttribute("hidden");
 }

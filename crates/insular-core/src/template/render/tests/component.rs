@@ -1,0 +1,275 @@
+//! Tests for component rendering, forwarding, stamps, and islands.
+
+use std::collections::BTreeMap;
+
+use crate::Value;
+use crate::template::ast::AnalyzedSlots;
+
+use super::super::render;
+use super::{make_temp, write_file};
+
+fn analyze_page(dir: &std::path::Path, page: &str) -> crate::template::ast::Template {
+    write_file(dir, "page.html", page);
+    crate::template::analyze::analyze(
+        &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+        &dir.join("page.html"),
+    )
+    .unwrap()
+}
+
+#[test]
+fn component_renders_imported_content() {
+    let dir = make_temp();
+    write_file(&dir, "card.html", "<article>{{ title }}</article>");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card title=\"Hi\"></card>",
+    );
+
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert_eq!(
+        output,
+        "<article data-insular-component=\"card\">Hi</article>"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn forwarded_class_merges_component_first() {
+    let dir = make_temp();
+    write_file(&dir, "card.html", "<article class=\"base\"></article>");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card class=\"extra\"></card>",
+    );
+
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert_eq!(
+        output,
+        "<article class=\"base extra\" data-insular-component=\"card\"></article>"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn forwarded_attributes_merge_styles_and_set_other_names() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "card.html",
+        r#"<article class="base" style="color:blue"></article>"#,
+    );
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card class=\"extra\" style=\"color:red\" id=\"x\" data-a=\"1\" aria-label=\"y\"></card>",
+    );
+
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(output.contains(r#"class="base extra""#), "{output}");
+    assert!(
+        output.contains(r#"style="color:blue; color:red""#),
+        "{output}"
+    );
+    assert!(output.contains(r#"id="x""#), "{output}");
+    assert!(output.contains(r#"data-a="1""#), "{output}");
+    assert!(output.contains(r#"aria-label="y""#), "{output}");
+    assert!(
+        output.contains(r#"data-insular-component="card""#),
+        "{output}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn forwarded_attributes_without_existing_values_are_set() {
+    let dir = make_temp();
+    write_file(&dir, "card.html", "<article></article>");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card class=\"extra\" style=\"color:red\"></card>",
+    );
+
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(output.contains(r#"class="extra""#), "{output}");
+    assert!(output.contains(r#"style="color:red""#), "{output}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn forwarded_omit_bare_and_bool_attributes() {
+    let dir = make_temp();
+    write_file(&dir, "card.html", "<article class=\"base\"></article>");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card class=\"{{ missing }}\"></card>",
+    );
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(!output.contains("class="), "{output}");
+
+    write_file(&dir, "card.html", "<article></article>");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card data-active></card>",
+    );
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(output.contains("data-active"), "{output}");
+
+    write_file(&dir, "card.html", "<article class></article>");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card class=\"extra\"></card>",
+    );
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(output.contains(r#"class="extra""#), "{output}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn component_props_accept_mixed_chunks_and_bare_values() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "card.html",
+        "<article>{{ title }}|{{ hidden }}</article>",
+    );
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card title=\"Hi {{ name }}\" hidden></card>",
+    );
+    let props = BTreeMap::from([("name".to_string(), Value::from("Ada"))]);
+
+    let output = render(&template, &props, &AnalyzedSlots::default());
+    assert!(
+        output.contains("Hi Ada|true"),
+        "unexpected output: {output}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn component_with_non_element_root_skips_forwarding_and_stamps() {
+    let dir = make_temp();
+    write_file(&dir, "card.html", "Hello");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card class=\"extra\"></card>",
+    );
+
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert_eq!(output, "Hello");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn local_scope_class_is_added_to_root() {
+    let dir = make_temp();
+    write_file(&dir, "button.config.json", r#"{"css":{"scope":"local"}}"#);
+    write_file(&dir, "button.html", "<button class=\"btn\">Hi</button>");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./button.html\"><button></button>",
+    );
+
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(output.contains("data-insular-component=\"button\""));
+    assert!(output.contains("insular-component-scope-"));
+    assert!(output.contains("class=\"btn insular-component-scope-"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn local_scope_class_is_added_when_root_has_no_class() {
+    let dir = make_temp();
+    write_file(&dir, "button.config.json", r#"{"css":{"scope":"local"}}"#);
+    write_file(&dir, "button.html", "<button>Hi</button>");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./button.html\"><button></button>",
+    );
+
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(
+        output.contains("class=\"insular-component-scope-"),
+        "{output}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn component_stamps_root_elements() {
+    let dir = make_temp();
+    write_file(&dir, "card.html", "<article class=\"c\"></article>");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card></card>",
+    );
+
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(output.contains("data-insular-component=\"card\""));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn island_stamps_root_elements() {
+    let dir = make_temp();
+    write_file(&dir, "card.html", "<article class=\"c\"></article>");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card :island=\"user-card\" title=\"Hi\"></card>",
+    );
+
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(output.contains("data-insular-island=\"user-card\""));
+    assert!(output.contains("data-insular-props="));
+    assert!(output.contains("title"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn component_with_unrelated_directive_still_renders() {
+    let dir = make_temp();
+    write_file(&dir, "card.html", "<article>{{ label }}</article>");
+    let template = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="./card.html"><card :html="frag" label="A"></card>"#,
+    );
+    let props = BTreeMap::from([("frag".to_string(), Value::from("<b>x</b>"))]);
+
+    let output = render(&template, &props, &AnalyzedSlots::default());
+    assert!(output.contains(">A<"), "{output}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn component_each_over_non_list_is_empty() {
+    let dir = make_temp();
+    write_file(&dir, "card.html", "<article>{{ item }}</article>");
+    let template = analyze_page(
+        &dir,
+        "<link rel=\"insular-import\" href=\"./card.html\"><card :each=\"item in items\"></card>",
+    );
+    let props = BTreeMap::from([("items".to_string(), Value::from("not a list"))]);
+
+    let output = render(&template, &props, &AnalyzedSlots::default());
+    assert_eq!(output, "");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn svg_component_renders_inside_svg() {
+    let dir = make_temp();
+    let icon_path = dir.join("icon.html");
+    std::fs::write(
+        &icon_path,
+        r#"<svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10"/></svg>"#,
+    )
+    .unwrap();
+
+    let page = r#"<link rel="insular-import" href="./icon.html"><icon></icon>"#;
+    let template = crate::template::analyze::analyze(page, &dir.join("page.html")).unwrap();
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert_eq!(
+        output,
+        r#"<svg viewBox="0 0 24 24" fill="none" data-insular-component="icon"><circle cx="12" cy="12" r="10"></svg>"#
+    );
+}

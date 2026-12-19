@@ -1,57 +1,45 @@
-/**
-* Return `true` when `value` is a scope target object.
-*/
+/** Salt target resolution. @module */
+import { isObject } from "./core.js";
 function isScopeTarget(value) {
-  return typeof value === "object" && value !== null && "_salt_scope" in value && typeof value._salt_scope.kind === "string";
+  return isObject(value) && isObject(value._salt_scope) && typeof value._salt_scope.kind === "string";
 }
-/**
-* Query the document for every selector and return a deduplicated list of
-* matching elements in document order.
-*/
+/** Query deduplicated selector matches. */
 export function queryTargets(selector) {
   const selectors = Array.isArray(selector) ? selector : [selector];
   const seen = new Set();
   const result = [];
   for (const s of selectors) {
-    for (const el of document.querySelectorAll(s)) {
-      if (!seen.has(el)) {
-        seen.add(el);
-        result.push(el);
+    if (typeof s !== "string") {
+      console.error(`insular: target selector must be a string: ${String(s)}`);
+      continue;
+    }
+    try {
+      for (const el of document.querySelectorAll(s)) {
+        if (!seen.has(el)) {
+          seen.add(el);
+          result.push(el);
+        }
       }
+    } catch (error) {
+      console.error(`insular: invalid target selector "${s}": ${String(error)}`);
     }
   }
   return result;
 }
-/**
-* Resolve a salt target to a list of elements.
-*
-* Handles:
-* - `self` or omitted → the trigger element (`event.currentTarget`).
-* - `document` → `document.body`.
-* - Plain selectors and arrays of selectors.
-* - Scope targets encoded as `{"_salt_scope": {"kind": "...", "selector": "..."}}`.
-*
-* Scope resolution uses the registry populated by the generated bundle at
-* `globalThis.__insularScopeRegistry`.
-*/
+/** Resolve self, document, selector arrays, or scope targets. */
 export function resolveTargets(target, event) {
   if (target === undefined || target === "self") {
     const el = event?.currentTarget;
     return el instanceof Element ? [el] : [];
   }
-  if (target === "document") {
-    return [document.body];
-  }
-  if (isScopeTarget(target)) {
-    return resolveScope(target, event);
-  }
+  if (target === "document") return [document.body];
+  if (isScopeTarget(target)) return resolveScope(target, event);
   return queryTargets(target);
 }
 function resolveScope(target, event) {
-  const registry = globalThis.__insularScopeRegistry;
-  const resolver = registry?.[target._salt_scope.kind];
-  if (!resolver || !event) {
-    return [];
-  }
+  const registry = Object.getOwnPropertyDescriptor(globalThis, "__insularScopeRegistry")?.value;
+  if (!isObject(registry) || !event) return [];
+  const resolver = registry[target._salt_scope.kind];
+  if (typeof resolver !== "function") return [];
   return resolver(target._salt_scope.selector, event);
 }

@@ -23,9 +23,7 @@ const MODIFIERS = new Set([
 ]);
 function matchesKey(event, filter) {
   const mapped = KEY_MAP[filter];
-  if (mapped !== undefined) {
-    return event.key === mapped;
-  }
+  if (mapped !== undefined) return event.key === mapped;
   return event.key.toLowerCase() === filter.toLowerCase();
 }
 function matchesModifier(event, filter) {
@@ -43,16 +41,12 @@ function matchesModifier(event, filter) {
 * Non-keyboard events always return `false`.
 */
 export function matches(event, filters) {
-  if (!/^key/.test(event.type)) {
-    return false;
-  }
+  if (!event.type.startsWith("key")) return false;
   const keyEvent = event;
   for (const filter of filters) {
     const isModifier = MODIFIERS.has(filter);
     const ok = isModifier ? matchesModifier(keyEvent, filter) : matchesKey(keyEvent, filter);
-    if (!ok) {
-      return false;
-    }
+    if (!ok) return false;
   }
   return true;
 }

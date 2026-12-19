@@ -1,0 +1,250 @@
+use super::*;
+
+use crate::site::components::ComponentEntry;
+use crate::site::test_runner::snapshots::{check_snapshot, snapshot_path_for};
+use crate::site::test_runner::types::SnapshotStatus;
+
+fn entry_for(_root: &Path, name: &str, html: &Path) -> ComponentEntry {
+    ComponentEntry {
+        name: name.to_string(),
+        html_path: html.to_path_buf(),
+        css_path: None,
+        js_path: None,
+    }
+}
+
+fn fixture_dir() -> PathBuf {
+    let dir = temp_dir();
+    write_file(&dir.join("button.html"), "<button>{{ label }}</button>");
+    dir
+}
+
+#[test]
+fn run_reports_template_parse_errors() {
+    let dir = temp_dir();
+    write_file(&dir.join("bad.html"), r#"<div :unknown="x"></div>"#);
+    let err = run(&dir, false).unwrap_err();
+    assert!(
+        matches!(err, TestRunnerError::TemplateParse { .. }),
+        "{err}"
+    );
+    assert!(err.to_string().contains("cannot parse"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn run_reports_js_missing_mismatch_and_codegen_errors() {
+    let dir = fixture_dir();
+    write_file(
+        &dir.join("tests/button/default.test.json"),
+        r#"{"props":{"label":"Hi"},"js":true}"#,
+    );
+    write_file(
+        &dir.join("tests/button/default.snapshot.html"),
+        "<button>Hi</button>",
+    );
+    let result = run_with_options(
+        &dir,
+        &RunOptions {
+            update: false,
+            verify: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(result.failures.len(), 1);
+    assert_eq!(result.failures[0].kind, "js");
+    assert_eq!(result.failures[0].outcome, SnapshotOutcome::Missing);
+
+    write_file(&dir.join("tests/button/default.snapshot.js"), "// stale\n");
+    let result = run(&dir, false).unwrap();
+    assert_eq!(result.failures.len(), 1);
+    assert_eq!(result.failures[0].kind, "js");
+    assert!(matches!(
+        result.failures[0].outcome,
+        SnapshotOutcome::Mismatch { .. }
+    ));
+
+    write_file(
+        &dir.join("tests/button/default.test.json"),
+        r#"{"js":true}"#,
+    );
+    let result = run(&dir, true).unwrap();
+    assert!(result.failures.is_empty());
+    let result = run(&dir, false).unwrap();
+    assert!(result.failures.is_empty());
+
+    let bad_dir = temp_dir();
+    write_file(&bad_dir.join("bad.html"), "<p>A</p><p>B</p>");
+    write_file(
+        &bad_dir.join("tests/bad/default.test.json"),
+        r#"{"js":true}"#,
+    );
+    write_file(
+        &bad_dir.join("tests/bad/default.snapshot.html"),
+        "<p>A</p><p>B</p>",
+    );
+    let result = run(&bad_dir, false).unwrap();
+    assert_eq!(result.failures.len(), 1);
+    assert_eq!(result.failures[0].kind, "js");
+    assert_eq!(result.failures[0].outcome, SnapshotOutcome::Error);
+    assert!(
+        result.failures[0]
+            .message
+            .contains("JS view codegen failed")
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&bad_dir);
+}
+
+#[test]
+fn run_reports_salt_missing_and_matched_snapshots() {
+    let dir = temp_dir();
+    write_file(
+        &dir.join("dropdown.html"),
+        r#"<div><button @click="toggle('.menu', 'open')">Open</button></div>"#,
+    );
+    write_file(
+        &dir.join("tests/dropdown/default.test.json"),
+        r#"{"js":false}"#,
+    );
+    let result = run(&dir, true).unwrap();
+    assert!(result.failures.is_empty());
+    fs::remove_file(dir.join("tests/dropdown/default.snapshot.salt.js")).unwrap();
+    let result = run_with_options(
+        &dir,
+        &RunOptions {
+            update: false,
+            verify: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(result.failures.len(), 1);
+    assert_eq!(result.failures[0].kind, "salt");
+    assert_eq!(result.failures[0].outcome, SnapshotOutcome::Missing);
+
+    let result = run(&dir, true).unwrap();
+    assert!(result.failures.is_empty());
+    let result = run(&dir, false).unwrap();
+    assert!(result.failures.is_empty());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn discover_fixtures_reports_every_fixture_error() {
+    let cases = [
+        ("{bad", "invalid JSON"),
+        ("[]", "must be a JSON object"),
+        (r#"{"props":[]}"#, "'props' in"),
+        (r#"{"slots":[]}"#, "'slots' in"),
+        (r#"{"slots":{"default":1}}"#, "slot value in"),
+        (
+            r#"{"slots":{"default":"<!DOCTYPE html>"}}"#,
+            "cannot parse slot in",
+        ),
+        (r#"{"js":"yes"}"#, "'js' in"),
+    ];
+    for (content, expected) in cases {
+        let dir = temp_dir();
+        write_file(&dir.join("button.html"), "<button></button>");
+        let path = dir.join("tests/button/default.test.json");
+        write_file(&path, content);
+        let entry = entry_for(&dir, "button", &dir.join("button.html"));
+        let err = discover_fixtures(&dir, &entry).unwrap_err();
+        assert!(err.to_string().contains(expected), "{content}: {err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn discover_fixtures_skips_unrelated_files_and_parses_named_slots() {
+    let dir = temp_dir();
+    write_file(&dir.join("button.html"), "<button></button>");
+    let entry = entry_for(&dir, "button", &dir.join("button.html"));
+    write_file(
+        &dir.join("tests/button/default.test.json"),
+        r#"{"slots":{"named":{"header":"<span>H</span>"}}}"#,
+    );
+    write_file(&dir.join("tests/button/notes.json"), "{}");
+    write_file(&dir.join("tests/button/README.txt"), "notes");
+
+    let fixtures = discover_fixtures(&dir, &entry).unwrap();
+    assert_eq!(fixtures.len(), 1);
+    assert_eq!(fixtures[0].slots.named.get("header").map(Vec::len), Some(1));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn discover_fixtures_handles_read_errors_and_non_utf8_stems() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = temp_dir();
+    write_file(&dir.join("button.html"), "<button></button>");
+    let entry = entry_for(&dir, "button", &dir.join("button.html"));
+    let path = dir.join("tests/button/default.test.json");
+    write_file(&path, "{}");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    let err = discover_fixtures(&dir, &entry).unwrap_err();
+    assert!(err.to_string().contains("cannot read"));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::remove_file(&path).unwrap();
+
+    let weird = dir
+        .join("tests/button")
+        .join(OsString::from_vec(vec![0xff, b'.', b'j', b's', b'o', b'n']));
+    if fs::write(&weird, "{}").is_ok() {
+        let fixtures = discover_fixtures(&dir, &entry).unwrap();
+        assert!(fixtures.is_empty());
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn discover_fixtures_supports_parentless_component_paths() {
+    let dir = temp_dir();
+    write_file(&dir.join("tests/flat/default.test.json"), "{}");
+    let entry = entry_for(&dir, "flat", Path::new(""));
+    let fixtures = discover_fixtures(&dir, &entry).unwrap();
+    assert_eq!(fixtures.len(), 1);
+    assert_eq!(fixtures[0].name, "default");
+
+    write_file(&dir.join("tests/flat/alpha.test.json"), "{}");
+    write_file(&dir.join("tests/flat/zeta.test.json"), "{}");
+    let fixtures = discover_fixtures(&dir, &entry).unwrap();
+    let names: Vec<_> = fixtures.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, vec!["alpha", "default", "zeta"]);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn snapshot_helpers_cover_kinds_and_parentless_writes() {
+    let fixture = Fixture {
+        name: "default".to_string(),
+        test_path: PathBuf::from("a.test.json"),
+        html_snapshot_path: PathBuf::from("a.snapshot.html"),
+        js_snapshot_path: PathBuf::from("a.snapshot.js"),
+        salt_snapshot_path: PathBuf::from("a.snapshot.salt.js"),
+        props: BTreeMap::new(),
+        slots: Slots::default(),
+        js: true,
+    };
+    assert_eq!(snapshot_path_for(&fixture, "js"), fixture.js_snapshot_path);
+    assert_eq!(
+        snapshot_path_for(&fixture, "salt"),
+        fixture.salt_snapshot_path
+    );
+    assert_eq!(
+        snapshot_path_for(&fixture, "other"),
+        fixture.html_snapshot_path
+    );
+
+    assert!(matches!(
+        check_snapshot(Path::new(""), "content", false, true),
+        SnapshotStatus::Created
+    ));
+}

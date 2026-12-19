@@ -30,13 +30,22 @@ impl super::super::Codegen {
             {
                 let list = ::insular::codegen::eval_expr(&#expr_tokens, props, locals);
                 let mut out: ::std::vec::Vec<::insular::Node> = ::std::vec::Vec::new();
+
                 if let ::insular::Value::List(items) = list {
                     for (position, item) in items.into_iter().enumerate() {
                         let mut locals = locals.clone();
                         locals.insert(#binding.to_string(), item);
-                        if let Some(idx) = #index_tokens {
-                            locals.insert(idx.to_string(), ::insular::Value::from(position as i64));
+
+                        match #index_tokens {
+                            ::std::option::Option::Some(idx) => {
+                                locals.insert(
+                                    idx.to_string(),
+                                    ::insular::Value::from(position as i64),
+                                );
+                            }
+                            ::std::option::Option::None => {}
                         }
+
                         let locals = &locals;
                         out.extend(#item_body);
                     }

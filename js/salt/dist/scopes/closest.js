@@ -12,17 +12,11 @@
 */
 export function resolveClosest(selector, event) {
   const trigger = event.currentTarget;
-  if (!(trigger instanceof Element)) {
-    return [];
-  }
-  if (!selector) {
-    return [trigger];
-  }
+  if (!(trigger instanceof Element)) return [];
+  if (!selector) return [trigger];
   let current = trigger;
   while (current) {
-    if (current.matches(selector)) {
-      return [current];
-    }
+    if (current.matches(selector)) return [current];
     current = current.parentElement;
   }
   return [];

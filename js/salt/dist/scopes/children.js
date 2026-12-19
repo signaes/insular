@@ -11,12 +11,8 @@
 */
 export function resolveChildren(selector, event) {
   const trigger = event.currentTarget;
-  if (!(trigger instanceof Element)) {
-    return [];
-  }
+  if (!(trigger instanceof Element)) return [];
   const children = Array.from(trigger.children);
-  if (!selector) {
-    return children;
-  }
+  if (!selector) return children;
   return children.filter((child) => child.matches(selector));
 }

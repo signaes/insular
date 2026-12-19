@@ -67,3 +67,54 @@ impl From<BTreeMap<String, Value>> for EmailProps {
         Self { inner }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
+mod tests {
+    use super::*;
+
+    #[test]
+    fn new_is_empty() {
+        assert!(EmailProps::new().inner().is_empty());
+    }
+
+    #[test]
+    fn insert_adds_entries() {
+        let mut props = EmailProps::new();
+        props.insert("name", "Ada").insert(String::from("count"), 2);
+
+        assert_eq!(props.inner().get("name"), Some(&Value::from("Ada")));
+        assert_eq!(props.inner().get("count"), Some(&Value::from(2)));
+    }
+
+    #[test]
+    fn from_json_accepts_object_and_rejects_invalid_input() {
+        let valid = EmailProps::from_json(r#"{"name":"Ada"}"#).unwrap();
+        assert_eq!(valid.inner().get("name"), Some(&Value::from("Ada")));
+
+        let cases: &[(&str, &str)] = &[
+            ("not-json", "unexpected character"),
+            ("[]", "props must be a JSON object"),
+            ("42", "props must be a JSON object"),
+            ("null", "props must be a JSON object"),
+        ];
+
+        for (source, expected) in cases {
+            let err = EmailProps::from_json(source).unwrap_err();
+            assert!(
+                matches!(err, EmailError::Props { ref message } if message.contains(expected)),
+                "source {source}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn into_inner_returns_map() {
+        let mut map = BTreeMap::new();
+        map.insert("title".to_string(), Value::from("Hello"));
+        let props = EmailProps::from(map.clone());
+
+        assert_eq!(props.inner(), &map);
+        assert_eq!(props.into_inner(), map);
+    }
+}

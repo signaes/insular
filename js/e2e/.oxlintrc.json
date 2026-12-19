@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "options": {
+    "denyWarnings": true
+  },
+  "ignorePatterns": [
+    "test-results",
+    "playwright-report",
+    ".cache",
+    "node_modules"
+  ]
+}

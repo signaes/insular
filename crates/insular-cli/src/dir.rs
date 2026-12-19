@@ -6,6 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::error::CliError;
+
 const COMPONENTS_DIR: &str = "components";
 
 /// Resolve a site directory argument relative to `base`.
@@ -24,26 +26,27 @@ pub fn resolve_components_dir(
     given: Option<&Path>,
     create: bool,
     base: &Path,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, CliError> {
     let dir = normalize_dir(given, base, Path::new(COMPONENTS_DIR));
 
-    if !dir.is_dir() {
-        if create {
-            std::fs::create_dir_all(&dir)
-                .map_err(|err| format!("cannot create `{}`: {err}", dir.display()))?;
-        } else {
-            return Err(format!(
-                "no components directory found at `{}`; pass a directory or create it",
-                dir.display()
-            ));
-        }
+    if dir.is_dir() {
+        return Ok(dir);
     }
 
-    Ok(dir)
+    if create {
+        std::fs::create_dir_all(&dir).map_err(|err| CliError::create(&dir, err))?;
+        return Ok(dir);
+    }
+
+    Err(CliError::message(format!(
+        "no components directory found at `{}`; pass a directory or create it",
+        dir.display()
+    )))
 }
 
 fn normalize_dir(given: Option<&Path>, base: &Path, default: &Path) -> PathBuf {
     let dir = given.unwrap_or(default);
+
     if dir.is_absolute() {
         dir.to_path_buf()
     } else {
@@ -52,6 +55,7 @@ fn normalize_dir(given: Option<&Path>, base: &Path, default: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 mod tests {
     use super::*;
     use std::fs;
@@ -96,7 +100,7 @@ mod tests {
         let base = temp_dir();
 
         let err = resolve_components_dir(None, false, &base).unwrap_err();
-        assert!(err.contains("no components directory found"));
+        assert!(err.to_string().contains("no components directory found"));
     }
 
     #[test]
@@ -115,5 +119,17 @@ mod tests {
 
         let resolved = resolve_components_dir(Some(Path::new("ui")), false, &base).unwrap();
         assert_eq!(resolved, base.join("ui"));
+    }
+
+    #[test]
+    fn resolve_components_dir_handles_absolute_path_and_create_error() {
+        let base = temp_dir();
+        let absolute = temp_dir();
+        let resolved = resolve_components_dir(Some(&absolute), false, &base).unwrap();
+        assert_eq!(resolved, absolute);
+
+        fs::write(base.join("blocker"), "x").unwrap();
+        let err = resolve_components_dir(Some(Path::new("blocker/ui")), true, &base).unwrap_err();
+        assert!(err.to_string().contains("cannot create"));
     }
 }

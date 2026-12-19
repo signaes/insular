@@ -1,4 +1,103 @@
 /* Example styles for the Insular worked site. */
+:root {
+  color-scheme: var(--color-scheme);
+
+  --palette-white: oklch(100% 0 0);
+  --palette-slate-50: oklch(98.4% 0.003 247.9);
+  --palette-slate-500: oklch(55.4% 0.041 257.4);
+  --palette-slate-600: oklch(44.6% 0.037 257.3);
+  --palette-slate-900: oklch(20.8% 0.04 265.8);
+  --palette-blue-600: oklch(54.6% 0.215 262.9);
+
+  --color-scheme: light;
+  --color-bg: var(--palette-white);
+  --color-text: var(--palette-slate-900);
+  --color-text-muted: var(--palette-slate-600);
+  --color-border: var(--palette-slate-500);
+  --color-focus: var(--palette-blue-600);
+
+  --font-family-system: system-ui, sans-serif;
+  --space-1: 0.125rem;
+  --space-2: 0.25rem;
+  --space-4: 0.5rem;
+  --space-8: 1rem;
+  --space-12: 1.5rem;
+  --space-16: 2rem;
+  --border-width-thin: 1px;
+  --border-width-thick: 2px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 body {
-  font-family: system-ui, sans-serif;
+  margin: 0;
+  font-family: var(--font-family-system);
+  background: var(--color-bg);
+  color: var(--color-text);
+}
+
+.band {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+  padding: var(--space-16);
+}
+
+.band__column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+@media (min-width: 64rem) {
+  .band {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+:focus-visible {
+  outline: var(--border-width-thick) solid var(--color-focus);
+  outline-offset: var(--space-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}
+
+@page {
+  /* Chromium does not resolve var() in the page context. */
+  margin: 2cm;
+}
+
+@media print {
+  :root {
+    color-scheme: light;
+  }
+
+  body {
+    max-width: none;
+    margin: 0;
+    background: var(--palette-white);
+    color: var(--palette-slate-900);
+  }
+
+  nav,
+  aside {
+    display: none;
+  }
+
+  a[href^="http"]::after {
+    content: " (" attr(href) ")";
+  }
 }

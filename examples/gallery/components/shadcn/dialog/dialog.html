@@ -1,13 +1,13 @@
 <div class="shadcn-dialog">
-  <button class="shadcn-button primary" @click="add-class('.shadcn-dialog', 'open')">
+  <button type="button" class="shadcn-button primary" @click="add-class('.shadcn-dialog', 'open')">
     Open Dialog
   </button>
   <div class="shadcn-dialog__overlay" @click="remove-class('.shadcn-dialog', 'open')"></div>
-  <div class="shadcn-dialog__content" role="dialog" aria-modal="true">
+  <div class="shadcn-dialog__content" role="dialog" aria-modal="true" aria-label="{{ title }}">
     <h2 class="shadcn-dialog__title">{{ title }}</h2>
     <p class="shadcn-dialog__description">{{ description }}</p>
     <div class="shadcn-dialog__footer">
-      <button class="shadcn-button" @click="remove-class('.shadcn-dialog', 'open')">
+      <button type="button" class="shadcn-button" @click="remove-class('.shadcn-dialog', 'open')">
         Close
       </button>
     </div>

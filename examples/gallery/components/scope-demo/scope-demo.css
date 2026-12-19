@@ -1,40 +1,43 @@
+@import url("../../themes/default.css");
+
 .scope-demo {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-family-sans);
 }
 
 .scope-demo__section {
-  margin-bottom: 1.5rem;
+  margin-bottom: var(--space-12);
 }
 
 .scope-demo__section h3 {
-  margin: 0 0 0.75rem;
-  font-size: 1rem;
-  color: #334155;
+  margin: 0 0 var(--space-6);
+  font-size: var(--text-md);
+  color: var(--color-text-muted);
 }
 
 .scope-demo__card {
-  border: 1px solid #cbd5e1;
-  border-radius: 0.5rem;
-  padding: 1rem;
-  background: #ffffff;
-  max-width: 24rem;
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-8);
+  background: var(--color-surface);
+  max-width: var(--size-panel);
 }
 
 .scope-demo__card.expanded {
-  background: #f1f5f9;
+  background: var(--color-surface-hover);
 }
 
 .scope-demo__toggle {
-  padding: 0.5rem 1rem;
-  border: 1px solid #94a3b8;
-  border-radius: 0.25rem;
-  background: #ffffff;
+  padding: var(--space-4) var(--space-8);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
   cursor: pointer;
 }
 
 .scope-demo__card-content {
   display: none;
-  margin-top: 1rem;
+  margin-top: var(--space-8);
 }
 
 .scope-demo__card.expanded .scope-demo__card-content {
@@ -43,22 +46,23 @@
 
 .scope-demo__card-content p {
   margin: 0;
-  color: #475569;
+  color: var(--color-text-muted);
 }
 
 .scope-demo__row {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-4);
 }
 
 .scope-demo__chip {
-  padding: 0.5rem 1rem;
-  border: 1px solid #94a3b8;
-  border-radius: 9999px;
-  background: #ffffff;
+  padding: var(--space-4) var(--space-8);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  color: var(--color-text);
   cursor: pointer;
 }
 
 .scope-demo__chip.dimmed {
-  opacity: 0.4;
+  opacity: var(--opacity-dimmed);
 }

@@ -144,8 +144,15 @@ function unsetProp(el, key, value) {
 function patchChildren(parent, newChildren, oldChildren, doc) {
   const oldLen = oldChildren.length;
   const newLen = newChildren.length;
-  const max = Math.max(oldLen, newLen);
-  for (let i = 0; i < max; i++) {
+  // Remove surplus children from the end so earlier indices stay stable.
+  for (let i = oldLen - 1; i >= newLen; i--) {
+    const node = parent.childNodes[i];
+    if (node) {
+      removeNode(node);
+    }
+  }
+  const common = Math.min(oldLen, newLen);
+  for (let i = 0; i < common; i++) {
     const oldChildVNode = oldChildren[i];
     const newChildVNode = newChildren[i];
     const node = parent.childNodes[i];
@@ -162,6 +169,12 @@ function patchChildren(parent, newChildren, oldChildren, doc) {
     }
     if (oldChildVNode && newChildVNode && node) {
       patch(node, newChildVNode, oldChildVNode, doc);
+    }
+  }
+  for (let i = oldLen; i < newLen; i++) {
+    const newNode = create(newChildren[i], doc);
+    if (newNode) {
+      parent.appendChild(newNode);
     }
   }
 }

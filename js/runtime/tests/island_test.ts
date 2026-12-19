@@ -4,19 +4,29 @@
  * @module
  */
 
-import { assert, assertEquals } from "./assert.ts";
+import { vi } from "vitest";
+import { AssertionError, assert, assertEquals, assertSame } from "./assert.ts";
+import { create } from "../src/diffpatch.ts";
 import { h } from "../src/vdom.ts";
+import type { VNode } from "../src/vdom.ts";
 import {
   animationFrame,
+  batch,
   createIsland,
   emit,
+  focus,
   interval,
+  type IslandEvent,
   type IslandModule,
+  type Listen,
+  mountAll,
+  mountNew,
   none,
   on,
+  parseIslandProps,
   task,
 } from "../src/island.ts";
-import { MockCustomEvent, MockDocument, MockElement } from "./dom-mock.ts";
+import { MockDocument, MockElement } from "./dom-mock.ts";
 
 function asDoc(doc: MockDocument): Document {
   return doc as unknown as Document;
@@ -26,220 +36,945 @@ function asElement(el: MockElement): Element {
   return el as unknown as Element;
 }
 
-test("createIsland mounts initial view", () => {
+function asParent(doc: MockDocument): ParentNode {
+  return doc as unknown as ParentNode;
+}
+
+function required<T>(value: T | null, message = "expected non-null"): T {
+  if (value === null) {
+    throw new AssertionError(message);
+  }
+
+  return value;
+}
+
+function findElement(root: MockElement, selector: string): MockElement | null {
+  for (const child of root.children) {
+    if (child.matches(selector)) {
+      return child;
+    }
+
+    const nested = findElement(child, selector);
+
+    if (nested !== null) {
+      return nested;
+    }
+  }
+
+  return null;
+}
+
+function requireOnListener(
+  listen: Listen<unknown>,
+): Extract<Listen<unknown>, { tag: "on" }> {
+  if (listen.tag !== "on") {
+    throw new AssertionError("expected on listener");
+  }
+
+  return listen;
+}
+
+async function captureAsyncErrors(
+  run: () => void | Promise<void>,
+): Promise<string[]> {
+  const errors: string[] = [];
+  const original = console.error;
+
+  console.error = (...args: unknown[]) => {
+    errors.push(args.map(String).join(" "));
+  };
+
+  try {
+    await run();
+  } finally {
+    console.error = original;
+  }
+
+  return errors;
+}
+
+interface EventConstructorCase {
+  readonly name: string;
+  readonly event: unknown;
+  readonly expected: unknown;
+}
+
+test.each<EventConstructorCase>([
+  {
+    name: "none returns a none event",
+    event: none(),
+    expected: { tag: "none" },
+  },
+  {
+    name: "batch preserves an empty event list",
+    event: batch([]),
+    expected: { tag: "batch", events: [] },
+  },
+  {
+    name: "batch preserves event order",
+    event: batch([none(), emit("ping", 1), focus("#a")]),
+    expected: {
+      tag: "batch",
+      events: [
+        { tag: "none" },
+        { tag: "emit", name: "ping", detail: 1 },
+        { tag: "focus", selector: "#a" },
+      ],
+    },
+  },
+  {
+    name: "batch nests batches",
+    event: batch([batch([none()])]),
+    expected: {
+      tag: "batch",
+      events: [{ tag: "batch", events: [{ tag: "none" }] }],
+    },
+  },
+  {
+    name: "emit preserves name and detail",
+    event: emit("ping", { value: 42 }),
+    expected: { tag: "emit", name: "ping", detail: { value: 42 } },
+  },
+  {
+    name: "emit preserves null detail",
+    event: emit("ping", null),
+    expected: { tag: "emit", name: "ping", detail: null },
+  },
+  {
+    name: "emit preserves an empty name",
+    event: emit("", "detail"),
+    expected: { tag: "emit", name: "", detail: "detail" },
+  },
+  {
+    name: "focus preserves the selector",
+    event: focus("#target"),
+    expected: { tag: "focus", selector: "#target" },
+  },
+  {
+    name: "interval preserves delay and message",
+    event: interval(20, "tick"),
+    expected: { tag: "interval", ms: 20, msg: "tick" },
+  },
+  {
+    name: "interval accepts zero delay and null message",
+    event: interval(0, null),
+    expected: { tag: "interval", ms: 0, msg: null },
+  },
+  {
+    name: "animationFrame preserves the message",
+    event: animationFrame({ type: "frame" }),
+    expected: { tag: "animation-frame", msg: { type: "frame" } },
+  },
+  {
+    name: "animationFrame accepts a null message",
+    event: animationFrame(null),
+    expected: { tag: "animation-frame", msg: null },
+  },
+])("$name", ({ event, expected }) => {
+  assertEquals(event, expected);
+});
+
+interface TaskConstructorCase {
+  readonly name: string;
+  readonly run: (send: (msg: string) => void) => Promise<void>;
+}
+
+test.each<TaskConstructorCase>([
+  {
+    name: "task preserves an empty run function",
+    run: async () => {},
+  },
+  {
+    name: "task preserves a sending run function",
+    run: async (send) => {
+      send("x");
+    },
+  },
+])("$name", ({ run }) => {
+  const event = task(run);
+
+  if (event.tag !== "task") {
+    throw new AssertionError("expected task event");
+  }
+
+  assertSame(event.run, run);
+});
+
+const msgA = () => "a";
+const msgB = () => "b";
+
+interface OnOverloadCase {
+  readonly name: string;
+  readonly build: () => Listen<unknown>;
+  readonly expectedEvent: string;
+  readonly hasSelector: boolean;
+  readonly expectedSelector?: string;
+  readonly expectedMsg: (event: Event) => unknown;
+}
+
+test.each<OnOverloadCase>([
+  {
+    name: "on two-argument overload omits selector",
+    build: () => on("click", msgA),
+    expectedEvent: "click",
+    hasSelector: false,
+    expectedMsg: msgA,
+  },
+  {
+    name: "on selector overload includes selector",
+    build: () => on("click", ".item", msgB),
+    expectedEvent: "click",
+    hasSelector: true,
+    expectedSelector: ".item",
+    expectedMsg: msgB,
+  },
+  {
+    name: "on selector overload preserves an empty selector",
+    build: () => on("click", "", msgB),
+    expectedEvent: "click",
+    hasSelector: true,
+    expectedSelector: "",
+    expectedMsg: msgB,
+  },
+])(
+  "$name",
+  ({ build, expectedEvent, hasSelector, expectedSelector, expectedMsg }) => {
+    const result = requireOnListener(build());
+
+    assertEquals(result.event, expectedEvent);
+    assertEquals("selector" in result, hasSelector);
+
+    if (hasSelector) {
+      assertEquals(result.selector, expectedSelector);
+    }
+
+    assertSame(result.msg, expectedMsg);
+  },
+);
+
+interface OnErrorCase {
+  readonly name: string;
+  readonly call: () => unknown;
+}
+
+test.each<OnErrorCase>([
+  {
+    name: "on selector without message function throws TypeError",
+    call: () =>
+      (on as unknown as (event: string, selector: string) => unknown)(
+        "click",
+        ".item",
+      ),
+  },
+  {
+    name: "on selector with null message throws TypeError",
+    call: () =>
+      (
+        on as unknown as (
+          event: string,
+          selector: string,
+          msg: unknown,
+        ) => unknown
+      )("click", ".item", null),
+  },
+  {
+    name: "on selector with string message throws TypeError",
+    call: () =>
+      (
+        on as unknown as (
+          event: string,
+          selector: string,
+          msg: unknown,
+        ) => unknown
+      )("click", ".item", "not a function"),
+  },
+  {
+    name: "on selector with undefined message throws TypeError",
+    call: () =>
+      (
+        on as unknown as (
+          event: string,
+          selector: string,
+          msg: unknown,
+        ) => unknown
+      )("click", ".item", undefined),
+  },
+  {
+    name: "on selector with number message throws TypeError",
+    call: () =>
+      (
+        on as unknown as (
+          event: string,
+          selector: string,
+          msg: unknown,
+        ) => unknown
+      )("click", ".item", 42),
+  },
+  {
+    name: "on undefined selector or message throws TypeError",
+    call: () =>
+      (on as unknown as (event: string, selectorOrMsg: unknown) => unknown)(
+        "click",
+        undefined,
+      ),
+  },
+])("$name", ({ call }) => {
+  let caught: unknown = null;
+
+  try {
+    call();
+  } catch (error) {
+    caught = error;
+  }
+
+  assert(
+    caught instanceof TypeError,
+    `expected TypeError, got ${String(caught)}`,
+  );
+  assert(
+    (caught as Error).message.includes("msg function"),
+    `unexpected message: ${(caught as Error).message}`,
+  );
+});
+
+interface MountCase {
+  readonly name: string;
+  readonly prefill?: Exclude<VNode, null>;
+  readonly view: VNode;
+  readonly expectedText: string;
+  readonly expectedChildCount: number;
+}
+
+test.each<MountCase>([
+  {
+    name: "mounts the initial view into an empty root",
+    view: h("p", {}, "hello island"),
+    expectedText: "hello island",
+    expectedChildCount: 1,
+  },
+  {
+    name: "replaces an existing child with the rendered view",
+    prefill: h("p", {}, "old"),
+    view: h("p", {}, "new"),
+    expectedText: "new",
+    expectedChildCount: 1,
+  },
+  {
+    name: "replaces an existing child with a different tag",
+    prefill: h("span", {}, "old"),
+    view: h("p", {}, "new"),
+    expectedText: "new",
+    expectedChildCount: 1,
+  },
+  {
+    name: "leaves an empty root empty for a null view",
+    view: null,
+    expectedText: "",
+    expectedChildCount: 0,
+  },
+  {
+    name: "removes an existing child for a null view",
+    prefill: h("p", {}, "old"),
+    view: null,
+    expectedText: "",
+    expectedChildCount: 0,
+  },
+])("$name", (testCase) => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
 
-  interface Props {}
-  interface Model {}
-  type Msg = never;
+  if (testCase.prefill !== undefined) {
+    const prefilled = required(
+      create(testCase.prefill, asDoc(doc)),
+      "prefill node",
+    );
 
-  const module: IslandModule<Props, Model, Msg> = {
+    root.appendChild(prefilled as unknown as MockElement);
+  }
+
+  const module: IslandModule<
+    Record<string, never>,
+    Record<string, never>,
+    never
+  > = {
     init: () => [{}, none()],
     update: (_msg, model) => [model, none()],
-    view: () => h("p", {}, "hello island"),
+    view: () => testCase.view,
   };
 
   createIsland(module, asElement(root), {}, asDoc(doc));
 
-  assertEquals(root.textContent, "hello island");
+  assertEquals(root.childNodes.length, testCase.expectedChildCount);
+  assertEquals(root.textContent, testCase.expectedText);
 });
 
-test("createIsland re-renders on send", () => {
+test("createIsland passes props to init and root to update context", () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
+  const props = { label: "hi" };
+  const seen: unknown[] = [];
 
-  interface Props {}
-  interface Model {
-    count: number;
-  }
-  type Msg = { type: "inc" };
-
-  const module: IslandModule<Props, Model, Msg> = {
-    init: () => [{ count: 0 }, none()],
-    update: (_msg, model) => [{ count: model.count + 1 }, none()],
+  const module: IslandModule<
+    { label: string },
+    { label: string },
+    { type: "inc" }
+  > = {
+    init: (initialProps, initRoot) => {
+      seen.push(initialProps, initRoot);
+      return [initialProps, none()];
+    },
+    update: (_msg, model, ctx) => {
+      seen.push(ctx.root);
+      return [{ label: `${model.label}!` }, none()];
+    },
     view: (model, send) =>
-      h(
-        "button",
-        { onclick: () => send({ type: "inc" }) },
-        String(model.count),
-      ),
+      h("button", { onclick: () => send({ type: "inc" }) }, model.label),
+  };
+
+  createIsland(module, asElement(root), props, asDoc(doc));
+  assertEquals(root.textContent, "hi");
+  assertSame(seen[0], props);
+  assertSame(seen[1], root);
+
+  const button = required(findElement(root, "button"), "button");
+
+  button.dispatchEvent(new Event("click"));
+  assertEquals(root.textContent, "hi!");
+  assertSame(seen[2], root);
+});
+
+interface InitEventCase {
+  readonly name: string;
+  readonly event: IslandEvent<never>;
+  readonly expectedEvents: Array<{
+    readonly name: string;
+    readonly detail: unknown;
+  }>;
+}
+
+test.each<InitEventCase>([
+  {
+    name: "init none event does nothing",
+    event: none<never>(),
+    expectedEvents: [],
+  },
+  {
+    name: "init emit event dispatches a custom event",
+    event: emit<never>("ping", { value: 42 }),
+    expectedEvents: [{ name: "ping", detail: { value: 42 } }],
+  },
+  {
+    name: "init batch event runs in order",
+    event: batch<never>([emit("a", 1), emit("b", 2)]),
+    expectedEvents: [
+      { name: "a", detail: 1 },
+      { name: "b", detail: 2 },
+    ],
+  },
+  {
+    name: "init nested batch event runs in order",
+    event: batch<never>([batch([emit("a", 1)]), emit("b", 2)]),
+    expectedEvents: [
+      { name: "a", detail: 1 },
+      { name: "b", detail: 2 },
+    ],
+  },
+])("$name", ({ event, expectedEvents }) => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  const captured: Array<{ name: string; detail: unknown }> = [];
+
+  for (const expected of expectedEvents) {
+    root.addEventListener(expected.name, (domEvent) => {
+      captured.push({
+        name: expected.name,
+        detail: (domEvent as CustomEvent).detail,
+      });
+    });
+  }
+
+  const module: IslandModule<
+    Record<string, never>,
+    Record<string, never>,
+    never
+  > = {
+    init: () => [{}, event],
+    update: (_msg, model) => [model, none()],
+    view: () => h("p", {}, "init"),
   };
 
   createIsland(module, asElement(root), {}, asDoc(doc));
 
-  const button = root.querySelector("button") as MockElement;
-  assertEquals(root.textContent, "0");
-
-  button.dispatchEvent(new Event("click"));
-  assertEquals(root.textContent, "1");
-
-  button.dispatchEvent(new Event("click"));
-  assertEquals(root.textContent, "2");
+  assertEquals(root.textContent, "init");
+  assertEquals(captured, expectedEvents);
 });
 
-test("createIsland runs IslandEvent.task", async () => {
+interface UpdateEventCase {
+  readonly name: string;
+  readonly event: IslandEvent<{ type: "inc" }>;
+  readonly expectedText: string;
+  readonly expectedEvents: Array<{
+    readonly name: string;
+    readonly detail: unknown;
+  }>;
+}
+
+test.each<UpdateEventCase>([
+  {
+    name: "update none event re-renders the model",
+    event: none<{ type: "inc" }>(),
+    expectedText: "1",
+    expectedEvents: [],
+  },
+  {
+    name: "update emit event dispatches a custom event",
+    event: emit<{ type: "inc" }>("ping", { value: 42 }),
+    expectedText: "1",
+    expectedEvents: [{ name: "ping", detail: { value: 42 } }],
+  },
+  {
+    name: "update batch event runs in order",
+    event: batch<{ type: "inc" }>([emit("a", 1), emit("b", 2)]),
+    expectedText: "1",
+    expectedEvents: [
+      { name: "a", detail: 1 },
+      { name: "b", detail: 2 },
+    ],
+  },
+  {
+    name: "update nested batch event runs in order",
+    event: batch<{ type: "inc" }>([batch([emit("a", 1)]), emit("b", 2)]),
+    expectedText: "1",
+    expectedEvents: [
+      { name: "a", detail: 1 },
+      { name: "b", detail: 2 },
+    ],
+  },
+])("$name", ({ event, expectedText, expectedEvents }) => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  const captured: Array<{ name: string; detail: unknown }> = [];
+
+  for (const expected of expectedEvents) {
+    root.addEventListener(expected.name, (domEvent) => {
+      captured.push({
+        name: expected.name,
+        detail: (domEvent as CustomEvent).detail,
+      });
+    });
+  }
+
+  const module: IslandModule<
+    Record<string, never>,
+    { count: number },
+    { type: "inc" }
+  > = {
+    init: () => [{ count: 0 }, none()],
+    update: (_msg, model) => [{ count: model.count + 1 }, event],
+    view: (model, send) =>
+      h("div", {}, [
+        h("span", {}, String(model.count)),
+        h("button", { onclick: () => send({ type: "inc" }) }, "inc"),
+      ]),
+  };
+
+  createIsland(module, asElement(root), {}, asDoc(doc));
+
+  const button = required(findElement(root, "button"), "button");
+
+  button.dispatchEvent(new Event("click"));
+  assertEquals(
+    required(findElement(root, "span"), "span").textContent,
+    expectedText,
+  );
+  assertEquals(captured, expectedEvents);
+});
+
+interface TaskCase {
+  readonly name: string;
+  readonly run: (send: (msg: "ready") => void) => Promise<void>;
+  readonly expectedText: string;
+  readonly expectedErrors: string[][];
+}
+
+test.each<TaskCase>([
+  {
+    name: "task sends a message synchronously",
+    run: (send) => {
+      send("ready");
+      return Promise.resolve();
+    },
+    expectedText: "ready",
+    expectedErrors: [],
+  },
+  {
+    name: "task awaits before sending a message",
+    run: async (send) => {
+      await Promise.resolve();
+      send("ready");
+    },
+    expectedText: "ready",
+    expectedErrors: [],
+  },
+  {
+    name: "task rejection is logged and does not update the model",
+    run: () => Promise.reject(new Error("boom")),
+    expectedText: "waiting",
+    expectedErrors: [["island task failed:", "boom"]],
+  },
+])("$name", async ({ run, expectedText, expectedErrors }) => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
 
-  interface Props {}
-  interface Model {
-    ready: boolean;
-  }
-  type Msg = { type: "ready" };
-
-  const module: IslandModule<Props, Model, Msg> = {
-    init: () => [
-      { ready: false },
-      task((send) => {
-        send({ type: "ready" });
-        return Promise.resolve();
-      }),
-    ],
-    update: (_msg, model) => [{ ready: true }, none()],
+  const module: IslandModule<
+    Record<string, never>,
+    { ready: boolean },
+    "ready"
+  > = {
+    init: () => [{ ready: false }, task(run)],
+    update: () => [{ ready: true }, none()],
     view: (model) => h("span", {}, model.ready ? "ready" : "waiting"),
   };
 
-  createIsland(module, asElement(root), {}, asDoc(doc));
-
-  // Wait for the microtask from the task event to settle.
-  await new Promise((resolve) => setTimeout(resolve, 0));
-
-  assertEquals(root.textContent, "ready");
-});
-
-test("createIsland emits custom events", () => {
-  const doc = new MockDocument();
-  const root = doc.createElement("div");
-  let captured: unknown = null;
-
-  root.addEventListener("ping", (event) => {
-    captured = (event as CustomEvent).detail;
+  const errors = await captureAsyncErrors(async () => {
+    createIsland(module, asElement(root), {}, asDoc(doc));
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
-  interface Props {}
-  interface Model {}
-  type Msg = { type: "ping" };
+  assertEquals(root.textContent, expectedText);
+  assertEquals(errors.length, expectedErrors.length);
 
-  const module: IslandModule<Props, Model, Msg> = {
-    init: () => [{}, none()],
-    update: (_msg, model) => [model, emit("ping", { value: 42 })],
-    view: (_model, send) =>
-      h("button", { onclick: () => send({ type: "ping" }) }, "ping"),
+  expectedErrors.forEach((fragments, index) => {
+    for (const fragment of fragments) {
+      assert(
+        errors[index].includes(fragment),
+        `expected error ${index} to include "${fragment}", got "${errors[index]}"`,
+      );
+    }
+  });
+});
+
+interface FocusCase {
+  readonly name: string;
+  readonly selector: string;
+  readonly htmlElementClass: "mock" | "other";
+  readonly expectedFocused: boolean;
+}
+
+test.each<FocusCase>([
+  {
+    name: "focus event focuses a matching HTMLElement",
+    selector: "#name",
+    htmlElementClass: "mock",
+    expectedFocused: true,
+  },
+  {
+    name: "focus event ignores a missing selector",
+    selector: "#missing",
+    htmlElementClass: "mock",
+    expectedFocused: false,
+  },
+  {
+    name: "focus event ignores a target that is not an HTMLElement",
+    selector: "#name",
+    htmlElementClass: "other",
+    expectedFocused: false,
+  },
+])("$name", ({ selector, htmlElementClass, expectedFocused }) => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
+  let focused = 0;
+
+  (globalThis as unknown as Record<string, unknown>).HTMLElement =
+    htmlElementClass === "mock" ? MockElement : class Other {};
+
+  try {
+    const doc = new MockDocument();
+    const root = doc.createElement("div");
+    const module: IslandModule<
+      Record<string, never>,
+      Record<string, never>,
+      { type: "focus" }
+    > = {
+      init: () => [{}, none()],
+      update: (_msg, model) => [model, focus(selector)],
+      view: () => h("input", { id: "name" }),
+      listen: () => [on("click", () => ({ type: "focus" }))],
+    };
+
+    createIsland(module, asElement(root), {}, asDoc(doc));
+
+    const input = required(findElement(root, "#name"), "input");
+
+    Object.assign(input, {
+      focus: () => {
+        focused += 1;
+      },
+    });
+
+    root.dispatchEvent(new Event("click", { bubbles: true }));
+  } finally {
+    if (descriptor === undefined) {
+      delete (globalThis as unknown as Record<string, unknown>).HTMLElement;
+    } else {
+      Object.defineProperty(globalThis, "HTMLElement", descriptor);
+    }
+  }
+
+  assertEquals(focused, expectedFocused ? 1 : 0);
+});
+
+type CountMsg = { type: "inc" };
+
+interface OnSubscriptionCase {
+  readonly name: string;
+  readonly listen: () => Listen<CountMsg>[];
+  readonly target: "root" | "inc" | "other";
+  readonly expectedCount: number;
+}
+
+const incMsg = (): CountMsg => ({ type: "inc" });
+
+test.each<OnSubscriptionCase>([
+  {
+    name: "plain listener receives an event dispatched on the root",
+    listen: () => [on("click", incMsg)],
+    target: "root",
+    expectedCount: 1,
+  },
+  {
+    name: "plain listener receives a bubbled event from a child",
+    listen: () => [on("click", incMsg)],
+    target: "inc",
+    expectedCount: 1,
+  },
+  {
+    name: "delegated selector receives a matching target",
+    listen: () => [on("click", ".inc", incMsg)],
+    target: "inc",
+    expectedCount: 1,
+  },
+  {
+    name: "delegated selector ignores a nonmatching target",
+    listen: () => [on("click", ".inc", incMsg)],
+    target: "other",
+    expectedCount: 0,
+  },
+  {
+    name: "delegated selector ignores a root target",
+    listen: () => [on("click", ".inc", incMsg)],
+    target: "root",
+    expectedCount: 0,
+  },
+])("$name", ({ listen, target, expectedCount }) => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+
+  const module: IslandModule<
+    Record<string, never>,
+    { count: number },
+    CountMsg
+  > = {
+    init: () => [{ count: 0 }, none()],
+    update: (_msg, model) => [{ count: model.count + 1 }, none()],
+    view: (model) =>
+      h("div", {}, [
+        h("p", {}, String(model.count)),
+        h("button", { class: "inc" }, "inc"),
+        h("button", { class: "other" }, "other"),
+      ]),
+    listen,
   };
 
   createIsland(module, asElement(root), {}, asDoc(doc));
 
-  const button = root.querySelector("button") as MockElement;
-  button.dispatchEvent(new Event("click"));
+  if (target === "root") {
+    root.dispatchEvent(new Event("click", { bubbles: true }));
+  } else {
+    const element = required(
+      findElement(root, target === "inc" ? ".inc" : ".other"),
+      target,
+    );
 
-  assertEquals(captured, { value: 42 });
+    element.dispatchEvent(new Event("click", { bubbles: true }));
+  }
+
+  assertEquals(
+    required(findElement(root, "p"), "count").textContent,
+    String(expectedCount),
+  );
 });
 
-test("createIsland attaches Listen.on subscriptions", () => {
+test("listener subscriptions are refreshed without duplication", () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");
 
-  interface Props {}
-  interface Model {
-    count: number;
-  }
-  type Msg = { type: "inc" };
-
-  const module: IslandModule<Props, Model, Msg> = {
+  const module: IslandModule<
+    Record<string, never>,
+    { count: number },
+    CountMsg
+  > = {
     init: () => [{ count: 0 }, none()],
     update: (_msg, model) => [{ count: model.count + 1 }, none()],
     view: (model) => h("p", {}, String(model.count)),
-    listen: () => [on("click", () => ({ type: "inc" }))],
+    listen: () => [on("click", incMsg)],
   };
 
   createIsland(module, asElement(root), {}, asDoc(doc));
+  root.dispatchEvent(new Event("click"));
+  assertEquals(root.textContent, "1");
+  root.dispatchEvent(new Event("click"));
+  assertEquals(root.textContent, "2");
+});
 
-  assertEquals(root.textContent, "0");
+test("listener subscriptions are removed when listen returns none", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+
+  const module: IslandModule<
+    Record<string, never>,
+    { count: number; listening: boolean },
+    CountMsg
+  > = {
+    init: () => [{ count: 0, listening: true }, none()],
+    update: (_msg, model) => [
+      { count: model.count + 1, listening: false },
+      none(),
+    ],
+    view: (model) => h("p", {}, String(model.count)),
+    listen: (model) => (model.listening ? [on("click", incMsg)] : []),
+  };
+
+  createIsland(module, asElement(root), {}, asDoc(doc));
+  root.dispatchEvent(new Event("click"));
+  assertEquals(root.textContent, "1");
   root.dispatchEvent(new Event("click"));
   assertEquals(root.textContent, "1");
 });
 
-test("createIsland attaches delegated Listen.on subscriptions", () => {
-  const doc = new MockDocument();
-  const root = doc.createElement("div");
+interface IntervalCase {
+  readonly name: string;
+  readonly limit: number;
+  readonly steps: Array<{
+    readonly advance: number;
+    readonly expected: number;
+  }>;
+}
 
-  interface Props {}
-  interface Model {
-    count: number;
+test.each<IntervalCase>([
+  {
+    name: "interval subscription fires on each tick",
+    limit: 5,
+    steps: [
+      { advance: 100, expected: 1 },
+      { advance: 100, expected: 2 },
+      { advance: 100, expected: 3 },
+    ],
+  },
+  {
+    name: "interval subscription is cleared when listen returns none",
+    limit: 2,
+    steps: [
+      { advance: 100, expected: 1 },
+      { advance: 100, expected: 2 },
+      { advance: 300, expected: 2 },
+    ],
+  },
+])("$name", ({ limit, steps }) => {
+  vi.useFakeTimers();
+
+  try {
+    const doc = new MockDocument();
+    const root = doc.createElement("div");
+    const module: IslandModule<
+      Record<string, never>,
+      { count: number },
+      CountMsg
+    > = {
+      init: () => [{ count: 0 }, none()],
+      update: (_msg, model) => [{ count: model.count + 1 }, none()],
+      view: (model) => h("p", {}, String(model.count)),
+      listen: (model) =>
+        model.count < limit ? [interval(100, { type: "inc" })] : [],
+    };
+
+    createIsland(module, asElement(root), {}, asDoc(doc));
+
+    for (const step of steps) {
+      vi.advanceTimersByTime(step.advance);
+      assertEquals(root.textContent, String(step.expected));
+    }
+  } finally {
+    vi.useRealTimers();
   }
-  type Msg = { type: "inc" };
-
-  const module: IslandModule<Props, Model, Msg> = {
-    init: () => [{ count: 0 }, none()],
-    update: (_msg, model) => [{ count: model.count + 1 }, none()],
-    view: (model) => h("button", { class: "inc" }, String(model.count)),
-    listen: () => [on("click", ".inc", () => ({ type: "inc" }))],
-  };
-
-  createIsland(module, asElement(root), {}, asDoc(doc));
-
-  const button = root.querySelector(".inc") as MockElement;
-  assertEquals(root.textContent, "0");
-  button.dispatchEvent(new Event("click", { bubbles: true }));
-  assertEquals(root.textContent, "1");
 });
 
-test("createIsland attaches interval subscriptions", async () => {
-  const doc = new MockDocument();
-  const root = doc.createElement("div");
+interface AnimationFrameCase {
+  readonly name: string;
+  readonly limit: number;
+}
 
-  interface Props {}
-  interface Model {
-    count: number;
-  }
-  type Msg = { type: "tick" };
+test.each<AnimationFrameCase>([
+  {
+    name: "animationFrame sends until unsubscribed at one frame",
+    limit: 1,
+  },
+  {
+    name: "animationFrame sends until unsubscribed at two frames",
+    limit: 2,
+  },
+])("$name", ({ limit }) => {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    "requestAnimationFrame",
+  );
+  const frames: FrameRequestCallback[] = [];
 
-  const module: IslandModule<Props, Model, Msg> = {
-    init: () => [{ count: 0 }, none()],
-    update: (_msg, model) => [{ count: model.count + 1 }, none()],
-    view: (model) => h("p", {}, String(model.count)),
-    listen: () => [interval(20, { type: "tick" })],
+  (globalThis as unknown as Record<string, unknown>).requestAnimationFrame = (
+    callback: FrameRequestCallback,
+  ) => {
+    frames.push(callback);
+    return frames.length;
   };
 
-  createIsland(module, asElement(root), {}, asDoc(doc));
+  try {
+    const doc = new MockDocument();
+    const root = doc.createElement("div");
+    const module: IslandModule<
+      Record<string, never>,
+      { count: number },
+      CountMsg
+    > = {
+      init: () => [{ count: 0 }, none()],
+      update: (_msg, model) => [{ count: model.count + 1 }, none()],
+      view: (model) => h("p", {}, String(model.count)),
+      listen: (model) =>
+        model.count < limit ? [animationFrame({ type: "inc" })] : [],
+    };
 
-  await new Promise((resolve) => setTimeout(resolve, 55));
+    createIsland(module, asElement(root), {}, asDoc(doc));
 
-  // The count should be at least 2; exact value depends on scheduler timing.
-  const count = Number(root.textContent);
-  assert(count >= 2, `expected at least 2 ticks, got ${count}`);
-});
+    for (let i = 0; i < limit; i += 1) {
+      assert(frames.length > 0, "expected a scheduled animation frame");
+      frames.shift()?.(i * 16);
+    }
 
-test("animation frame subscription is scheduled", async () => {
-  // Node does not provide requestAnimationFrame, so polyfill it for this test.
-  if (typeof requestAnimationFrame === "undefined") {
-        (globalThis as unknown as Record<string, unknown>).requestAnimationFrame = (
-      callback: FrameRequestCallback,
-    ) => setTimeout(callback, 16);
+    let guard = 0;
+
+    while (frames.length > 0 && guard < 10) {
+      frames.shift()?.(0);
+      guard += 1;
+    }
+
+    assertEquals(root.textContent, String(limit));
+    assertEquals(frames.length, 0);
+  } finally {
+    if (descriptor === undefined) {
+      delete (globalThis as unknown as Record<string, unknown>)
+        .requestAnimationFrame;
+    } else {
+      Object.defineProperty(globalThis, "requestAnimationFrame", descriptor);
+    }
   }
-
-  const doc = new MockDocument();
-  const root = doc.createElement("div");
-
-  interface Props {}
-  interface Model {
-    count: number;
-  }
-  type Msg = { type: "frame" };
-
-  const module: IslandModule<Props, Model, Msg> = {
-    init: () => [{ count: 0 }, none()],
-    update: (_msg, model) => [{ count: model.count + 1 }, none()],
-    view: (model) => h("p", {}, String(model.count)),
-    listen: () => [animationFrame({ type: "frame" })],
-  };
-
-  createIsland(module, asElement(root), {}, asDoc(doc));
-
-  await new Promise((resolve) => requestAnimationFrame(resolve));
-
-  assertEquals(root.textContent, "1");
 });
 
 test("multiple islands mount independently", () => {
@@ -278,8 +1013,6 @@ test("createIsland dispatches insular:render after initial render and re-render"
   const root = doc.createElement("div");
   const calls: Element[] = [];
 
-  (globalThis as unknown as Record<string, unknown>).CustomEvent =
-    MockCustomEvent as unknown as typeof CustomEvent;
   root.addEventListener("insular:render", (event) => {
     calls.push(event.target as Element);
   });
@@ -305,8 +1038,383 @@ test("createIsland dispatches insular:render after initial render and re-render"
   assertEquals(calls.length, 1);
   assertEquals(calls[0].tagName, "DIV");
 
-  const button = root.querySelector("button") as MockElement;
+  const button = required(findElement(root, "button"), "button");
+
   button.dispatchEvent(new Event("click"));
   assertEquals(calls.length, 2);
   assertEquals(calls[1].tagName, "DIV");
+});
+
+interface AcceptedPropsCase {
+  readonly name: string;
+  readonly raw: string | null;
+  readonly expected: Record<string, unknown>;
+}
+
+test.each<AcceptedPropsCase>([
+  {
+    name: "parseIslandProps accepts absent props as an empty object",
+    raw: null,
+    expected: {},
+  },
+  {
+    name: "parseIslandProps accepts empty props as an empty object",
+    raw: "",
+    expected: {},
+  },
+  {
+    name: "parseIslandProps accepts an empty object",
+    raw: "{}",
+    expected: {},
+  },
+  {
+    name: "parseIslandProps accepts an object with surrounding whitespace",
+    raw: ' { "label": "click" } ',
+    expected: { label: "click" },
+  },
+  {
+    name: "parseIslandProps accepts an object with a label",
+    raw: '{"label":"click"}',
+    expected: { label: "click" },
+  },
+  {
+    name: "parseIslandProps accepts nested values",
+    raw: '{"count":2,"items":[1,null],"nested":{"ok":true}}',
+    expected: { count: 2, items: [1, null], nested: { ok: true } },
+  },
+  {
+    name: "parseIslandProps accepts null values",
+    raw: '{"label":null}',
+    expected: { label: null },
+  },
+  {
+    name: "parseIslandProps keeps the last duplicate key",
+    raw: '{"a":1,"a":2}',
+    expected: { a: 2 },
+  },
+  {
+    name: "parseIslandProps decodes unicode escapes",
+    raw: '{"label":"caf\\u00e9"}',
+    expected: { label: "café" },
+  },
+])("$name", ({ raw, expected }) => {
+  const result = parseIslandProps(raw);
+
+  if (!result.ok) {
+    throw new AssertionError(`expected ok, got ${result.error.message}`);
+  }
+
+  assertEquals(result.value, expected);
+});
+
+interface RejectedPropsCase {
+  readonly name: string;
+  readonly raw: string;
+  readonly kind: "syntax" | "shape";
+  readonly message?: string;
+}
+
+const shapeMessage = "island props must be a JSON object";
+
+test.each<RejectedPropsCase>([
+  { name: "parseIslandProps rejects an open brace", raw: "{", kind: "syntax" },
+  {
+    name: "parseIslandProps rejects whitespace only",
+    raw: " ",
+    kind: "syntax",
+  },
+  {
+    name: "parseIslandProps rejects newline only",
+    raw: "\n",
+    kind: "syntax",
+  },
+  {
+    name: "parseIslandProps rejects a missing value",
+    raw: '{"a":}',
+    kind: "syntax",
+  },
+  {
+    name: "parseIslandProps rejects a trailing comma",
+    raw: '{"a":1,}',
+    kind: "syntax",
+  },
+  {
+    name: "parseIslandProps rejects single quotes",
+    raw: "{'a':1}",
+    kind: "syntax",
+  },
+  {
+    name: "parseIslandProps rejects an unterminated array",
+    raw: "[1,",
+    kind: "syntax",
+  },
+  {
+    name: "parseIslandProps rejects bare identifiers",
+    raw: "undefined",
+    kind: "syntax",
+  },
+  {
+    name: "parseIslandProps rejects NaN literals",
+    raw: "NaN",
+    kind: "syntax",
+  },
+  {
+    name: "parseIslandProps rejects trailing text",
+    raw: '{"a":1} trailing',
+    kind: "syntax",
+  },
+  {
+    name: "parseIslandProps rejects arrays",
+    raw: "[]",
+    kind: "shape",
+    message: shapeMessage,
+  },
+  {
+    name: "parseIslandProps rejects arrays of objects",
+    raw: "[{}]",
+    kind: "shape",
+    message: shapeMessage,
+  },
+  {
+    name: "parseIslandProps rejects null",
+    raw: "null",
+    kind: "shape",
+    message: shapeMessage,
+  },
+  {
+    name: "parseIslandProps rejects numbers",
+    raw: "42",
+    kind: "shape",
+    message: shapeMessage,
+  },
+  {
+    name: "parseIslandProps rejects negative numbers",
+    raw: "-1",
+    kind: "shape",
+    message: shapeMessage,
+  },
+  {
+    name: "parseIslandProps rejects true",
+    raw: "true",
+    kind: "shape",
+    message: shapeMessage,
+  },
+  {
+    name: "parseIslandProps rejects false",
+    raw: "false",
+    kind: "shape",
+    message: shapeMessage,
+  },
+  {
+    name: "parseIslandProps rejects strings",
+    raw: '"text"',
+    kind: "shape",
+    message: shapeMessage,
+  },
+  {
+    name: "parseIslandProps rejects empty strings",
+    raw: '""',
+    kind: "shape",
+    message: shapeMessage,
+  },
+])("$name", ({ raw, kind, message }) => {
+  const result = parseIslandProps(raw);
+
+  if (result.ok) {
+    throw new AssertionError("expected an error result");
+  }
+
+  assertEquals(result.error.kind, kind);
+  assert(result.error.message.length > 0, "message should be non-empty");
+  assertEquals(result.error.problems, [result.error.message]);
+
+  if (message !== undefined) {
+    assertEquals(result.error.message, message);
+  }
+});
+
+test("parseIslandProps does not pollute object prototypes", () => {
+  const result = parseIslandProps('{"__proto__":{"polluted":true}}');
+
+  if (!result.ok) {
+    throw new AssertionError(`expected ok, got ${result.error.message}`);
+  }
+
+  assertEquals(Object.keys(result.value), ["__proto__"]);
+  assert(
+    ({} as Record<string, unknown>).polluted === undefined,
+    "Object.prototype should not be polluted",
+  );
+});
+
+const fixtureBase = new URL("./fixtures/", import.meta.url).href;
+
+function createIslandRoot(
+  doc: MockDocument,
+  props: string | null,
+  name = "mount-island",
+): MockElement {
+  const root = doc.createElement("div");
+
+  root.setAttribute("data-insular-island", name);
+
+  if (props !== null) {
+    root.setAttribute("data-insular-props", props);
+  }
+
+  doc.body.appendChild(root);
+  return root;
+}
+
+interface MountAllValidCase {
+  readonly name: string;
+  readonly props: string | null;
+  readonly expectedText: string;
+}
+
+test.each<MountAllValidCase>([
+  {
+    name: "mountAll mounts a root with absent props",
+    props: null,
+    expectedText: "{}",
+  },
+  {
+    name: "mountAll mounts a root with empty props",
+    props: "",
+    expectedText: "{}",
+  },
+  {
+    name: "mountAll mounts a root with valid props",
+    props: '{"label":"hi"}',
+    expectedText: '{"label":"hi"}',
+  },
+])("$name", async ({ props, expectedText }) => {
+  const doc = new MockDocument();
+  const root = createIslandRoot(doc, props);
+
+  const errors = await captureAsyncErrors(() =>
+    mountAll(asParent(doc), asDoc(doc), fixtureBase),
+  );
+
+  assertEquals(errors, []);
+  assertEquals(root.textContent, expectedText);
+  assertEquals(root.getAttribute("data-init-count"), "1");
+});
+
+interface MountAllInvalidCase {
+  readonly name: string;
+  readonly raw: string;
+}
+
+test.each<MountAllInvalidCase>([
+  { name: "mountAll reports malformed JSON props", raw: "{" },
+  { name: "mountAll reports array props", raw: "[]" },
+  { name: "mountAll reports null props", raw: "null" },
+  { name: "mountAll reports number props", raw: "42" },
+])("$name and skips mounting", async ({ raw }) => {
+  const doc = new MockDocument();
+  const root = createIslandRoot(doc, raw);
+  const parsed = parseIslandProps(raw);
+
+  if (parsed.ok) {
+    throw new AssertionError("expected invalid props fixture");
+  }
+
+  const errors = await captureAsyncErrors(() =>
+    mountAll(asParent(doc), asDoc(doc), fixtureBase),
+  );
+
+  assertEquals(errors, [
+    `insular: invalid props for island "mount-island": ${parsed.error.message}`,
+  ]);
+  assertEquals(root.textContent, "");
+  assertEquals(root.getAttribute("data-init-count"), null);
+});
+
+interface SkippedRootCase {
+  readonly name: string;
+  readonly setAttribute: boolean;
+  readonly value: string;
+}
+
+test.each<SkippedRootCase>([
+  {
+    name: "mountAll ignores roots without an island attribute",
+    setAttribute: false,
+    value: "",
+  },
+  {
+    name: "mountAll ignores roots with an empty island name",
+    setAttribute: true,
+    value: "",
+  },
+])("$name", async ({ setAttribute, value }) => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+
+  if (setAttribute) {
+    root.setAttribute("data-insular-island", value);
+  }
+
+  doc.body.appendChild(root);
+
+  const errors = await captureAsyncErrors(() =>
+    mountAll(asParent(doc), asDoc(doc), fixtureBase),
+  );
+
+  assertEquals(errors, []);
+  assertEquals(root.textContent, "");
+  assertEquals(root.getAttribute("data-init-count"), null);
+});
+
+interface IdempotentMountCase {
+  readonly name: string;
+  readonly mount: (
+    scope?: ParentNode,
+    doc?: Document,
+    base?: string,
+  ) => Promise<void>;
+}
+
+test.each<IdempotentMountCase>([
+  {
+    name: "mountAll skips already mounted roots on a second call",
+    mount: mountAll,
+  },
+  {
+    name: "mountNew skips already mounted roots on a second call",
+    mount: mountNew,
+  },
+])("$name", async ({ mount }) => {
+  const doc = new MockDocument();
+  const root = createIslandRoot(doc, '{"label":"hi"}');
+
+  const errors = await captureAsyncErrors(async () => {
+    await mount(asParent(doc), asDoc(doc), fixtureBase);
+    await mount(asParent(doc), asDoc(doc), fixtureBase);
+  });
+
+  assertEquals(errors, []);
+  assertEquals(root.getAttribute("data-init-count"), "1");
+  assertEquals(root.textContent, '{"label":"hi"}');
+});
+
+test("mountNew mounts newly added roots without remounting existing ones", async () => {
+  const doc = new MockDocument();
+  const rootA = createIslandRoot(doc, '{"which":"a"}');
+  let rootB: MockElement | null = null;
+
+  const errors = await captureAsyncErrors(async () => {
+    await mountAll(asParent(doc), asDoc(doc), fixtureBase);
+    rootB = createIslandRoot(doc, '{"which":"b"}');
+    await mountNew(asParent(doc), asDoc(doc), fixtureBase);
+  });
+
+  const createdB = required<MockElement>(rootB, "root B");
+
+  assertEquals(errors, []);
+  assertEquals(rootA.getAttribute("data-init-count"), "1");
+  assertEquals(rootA.textContent, '{"which":"a"}');
+  assertEquals(createdB.getAttribute("data-init-count"), "1");
+  assertEquals(createdB.textContent, '{"which":"b"}');
 });

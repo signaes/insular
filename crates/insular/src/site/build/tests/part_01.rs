@@ -1,0 +1,150 @@
+use super::*;
+
+#[test]
+fn builds_page_with_sidecar_props() {
+    let dir = make_temp();
+    write_file(&dir, "pages/about.html", "<h1>{{ title }}</h1>");
+    write_file(&dir, "pages/about.json", r#"{"title":"About"}"#);
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+
+    let output = std::fs::read_to_string(report.out.join("about/index.html")).unwrap();
+    assert_eq!(output, "<h1>About</h1>");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn layout_wraps_page_content() {
+    let dir = make_temp();
+    write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+    write_file(&dir, "pages/index.html", "<p>Home</p>");
+    write_file(
+        &dir,
+        "layouts/base.html",
+        "<html><body><slot></slot></body></html>",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+
+    let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert_eq!(output, "<html><body><p>Home</p></body></html>");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn named_slot_fills_layout_slot() {
+    let dir = make_temp();
+    write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<template slot=\"aside\"><p>Aside</p></template><p>Home</p>",
+    );
+    write_file(
+        &dir,
+        "layouts/base.html",
+        "<html><body><slot></slot><slot name=\"aside\"></slot></body></html>",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+
+    let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert_eq!(output, "<html><body><p>Home</p><p>Aside</p></body></html>");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn full_document_rejects_layout() {
+    let dir = make_temp();
+    write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<!DOCTYPE html><html><body><p>Home</p></body></html>",
+    );
+    write_file(
+        &dir,
+        "layouts/base.html",
+        "<html><body><slot></slot></body></html>",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let err = site.build(&BuildOptions::default()).unwrap_err();
+    assert!(matches!(err, SiteError::Diagnostics(_)));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn static_files_are_copied_with_content_hash() {
+    let dir = make_temp();
+    write_file(&dir, "pages/index.html", "<p>Home</p>");
+    write_file(&dir, "static/style.css", "body{}");
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+
+    let hashed = hashed_asset_url(&report.out, "/static/style.css").unwrap();
+    assert!(report.out.join(hashed.trim_start_matches('/')).exists());
+    let content = std::fs::read_to_string(report.out.join(hashed.trim_start_matches('/'))).unwrap();
+    assert_eq!(content, "body{}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn pretty_url_mapping() {
+    assert_eq!(
+        output_path_for_page(Path::new("pages/about.html"), UrlStyle::Pretty),
+        PathBuf::from("about/index.html")
+    );
+    assert_eq!(
+        output_path_for_page(Path::new("pages/index.html"), UrlStyle::Pretty),
+        PathBuf::from("index.html")
+    );
+    assert_eq!(
+        output_path_for_page(Path::new("pages/404.html"), UrlStyle::Pretty),
+        PathBuf::from("404.html")
+    );
+}
+
+#[test]
+fn file_url_mapping() {
+    assert_eq!(
+        output_path_for_page(Path::new("pages/about.html"), UrlStyle::File),
+        PathBuf::from("about.html")
+    );
+}
+
+#[test]
+fn theme_links_are_injected_into_every_page() {
+    let dir = make_temp();
+    write_file(&dir, "insular.json", r#"{"theme": ["themes/acme.css"]}"#);
+    write_file(&dir, "themes/acme.css", ":root { --color: red; }");
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<html><head></head><body><p>Home</p></body></html>",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+
+    let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(output.contains(r#"<link rel="stylesheet" href="/themes/acme.css">"#));
+    assert!(
+        output
+            .find("<link rel=\"stylesheet\" href=\"/themes/acme.css\">")
+            .unwrap()
+            < output.find("</head>").unwrap()
+    );
+    assert!(report.out.join("themes/acme.css").exists());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

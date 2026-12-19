@@ -16,17 +16,13 @@ export function resolveSiblings(
 ): Element[] {
   const trigger = event.currentTarget;
 
-  if (!(trigger instanceof Element) || !trigger.parentElement) {
-    return [];
-  }
+  if (!(trigger instanceof Element) || !trigger.parentElement) return [];
 
   const siblings = Array.from(trigger.parentElement.children).filter(
     (child) => child !== trigger,
   );
 
-  if (!selector) {
-    return siblings;
-  }
+  if (!selector) return siblings;
 
   return siblings.filter((child) => child.matches(selector));
 }

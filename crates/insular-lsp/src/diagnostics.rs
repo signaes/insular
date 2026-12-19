@@ -20,6 +20,7 @@ pub fn find_project_root(start: &Path) -> PathBuf {
         if current.join("insular.json").is_file() {
             return current.to_path_buf();
         }
+
         match current.parent() {
             Some(parent) => current = parent,
             None => return start.to_path_buf(),
@@ -84,8 +85,12 @@ pub fn analyze_document(source: &str, origin: &Path) -> Vec<Diagnostic> {
 fn is_page_or_layout(path: &Path) -> bool {
     path.components().any(|c| {
         let name = c.as_os_str().to_string_lossy();
-        name == "pages" || name == "layouts"
+        is_page_or_layout_name(&name)
     })
+}
+
+fn is_page_or_layout_name(name: &str) -> bool {
+    name == "pages" || name == "layouts"
 }
 
 /// Convert an insular diagnostic to an LSP diagnostic.
@@ -116,6 +121,7 @@ pub fn to_lsp_diagnostic(diagnostic: &Diagnostic) -> LspDiagnostic {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 mod tests {
     use super::*;
     use std::io::Write;
@@ -137,6 +143,21 @@ mod tests {
     }
 
     #[test]
+    fn find_project_root_from_file_and_without_config() {
+        let dir = temp_dir_with("root-file");
+        std::fs::File::create(dir.join("insular.json")).unwrap();
+        let page = dir.join("page.html");
+        std::fs::write(&page, "<div></div>").unwrap();
+        assert_eq!(find_project_root(&page), dir);
+
+        let bare = temp_dir_with("no-config");
+        assert_eq!(find_project_root(&bare), bare);
+        let file = bare.join("page.html");
+        std::fs::write(&file, "<div></div>").unwrap();
+        assert_eq!(find_project_root(&file), file);
+    }
+
+    #[test]
     fn load_aliases_parses_config() {
         let dir = temp_dir_with("aliases");
         let mut file = std::fs::File::create(dir.join("insular.json")).unwrap();
@@ -148,6 +169,37 @@ mod tests {
             aliases.get("ui-button"),
             Some(&dir.join("components/button"))
         );
+    }
+
+    type AliasCase<'a> = (&'a str, Option<&'a str>, &'a [(&'a str, &'a str)]);
+
+    #[test]
+    fn load_aliases_handles_missing_and_invalid_configs() {
+        let cases: &[AliasCase<'_>] = &[
+            ("missing", None, &[]),
+            ("invalid-json", Some("{"), &[]),
+            ("non-object", Some("[]"), &[]),
+            ("no-aliases", Some("{}"), &[]),
+            ("aliases-not-object", Some(r#"{"aliases":[]}"#), &[]),
+            (
+                "mixed-values",
+                Some(r#"{"aliases":{"bad":1,"good":"components/card"}}"#),
+                &[("good", "components/card")],
+            ),
+        ];
+
+        for (name, contents, expected) in cases {
+            let dir = temp_dir_with(&format!("aliases-{name}"));
+            if let Some(contents) = contents {
+                std::fs::write(dir.join("insular.json"), contents).unwrap();
+            }
+
+            let aliases = load_aliases(&dir);
+            assert_eq!(aliases.len(), expected.len(), "case {name}");
+            for (key, target) in *expected {
+                assert_eq!(aliases.get(*key), Some(&dir.join(target)), "case {name}");
+            }
+        }
     }
 
     #[test]
@@ -163,10 +215,31 @@ mod tests {
     }
 
     #[test]
+    fn analyze_document_selects_page_layout_or_component_parser() {
+        let cases: &[(&str, &str, bool)] = &[
+            ("pages/index.html", "<div :foo></div>", true),
+            ("layouts/base.html", "<div :foo></div>", true),
+            ("components/card.html", "<div :foo></div>", true),
+            ("pages/index.html", "<div></div>", false),
+            ("components/card.html", "<div></div>", false),
+        ];
+
+        for (path, source, has_diagnostics) in cases {
+            let diagnostics = analyze_document(source, Path::new(path));
+            assert_eq!(!diagnostics.is_empty(), *has_diagnostics, "path {path}");
+        }
+    }
+
+    #[test]
     fn to_lsp_diagnostic_maps_location() {
-        let diagnostic = Diagnostic::new("x.html", 3, 5, "boom");
-        let lsp = to_lsp_diagnostic(&diagnostic);
-        assert_eq!(lsp.range.start.line, 2);
-        assert_eq!(lsp.range.start.character, 4);
+        let cases: &[(usize, usize, u32, u32)] = &[(3, 5, 2, 4), (0, 0, 0, 0)];
+        for (line, column, expected_line, expected_character) in cases {
+            let diagnostic = Diagnostic::new("x.html", *line, *column, "boom");
+            let lsp = to_lsp_diagnostic(&diagnostic);
+            assert_eq!(lsp.range.start.line, *expected_line);
+            assert_eq!(lsp.range.start.character, *expected_character);
+            assert_eq!(lsp.range.end.line, *expected_line);
+            assert_eq!(lsp.range.end.character, *expected_character + 1);
+        }
     }
 }

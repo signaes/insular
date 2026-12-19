@@ -1,0 +1,44 @@
+//! Component discovery for site builds and the component gallery.
+//!
+//! Components may be flat files (`components/button.html`) or directories
+//! (`components/button/button.html`). Flat files take precedence when both
+//! shapes exist for the same name. Each component may have optional CSS and
+//! JS siblings and preview-prop JSON files.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+mod discover;
+mod preview;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+// Tests fail fast by panicking; production paths deny both lints.
+mod tests;
+
+pub use self::discover::{component_group, discover, relative_path};
+pub use self::preview::list_preview_variants;
+
+/// A discovered component, either flat or inside a directory.
+#[derive(Debug, Clone)]
+pub struct ComponentEntry {
+    /// Component name, used as tag stem and island name.
+    pub name: String,
+
+    /// Absolute path to the `.html` template.
+    pub html_path: PathBuf,
+
+    /// Absolute path to the optional `<name>.css` file.
+    pub css_path: Option<PathBuf>,
+
+    /// Absolute path to the optional `<name>.js` file.
+    pub js_path: Option<PathBuf>,
+}
+
+/// A single preview variation of a component.
+#[derive(Debug, Clone)]
+pub struct Variant {
+    /// `None` for the default `<stem>.preview.json`; otherwise the name suffix.
+    pub name: Option<String>,
+    /// Props deserialized from the preview JSON file.
+    pub props: insular_core::Props,
+}

@@ -36,6 +36,7 @@ const LAYOUT_BASE_HTML: &str = r#"<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ title }} · {{ site.title }}</title>
     <link rel="stylesheet" href="/style.css">
   </head>
@@ -94,8 +95,63 @@ fn create_scaffold(dir: &Path) -> std::io::Result<()> {
 
 fn write_file(dir: &Path, name: &str, content: &str) -> std::io::Result<()> {
     let path = dir.join(name);
+
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(path, content)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir =
+            std::env::temp_dir().join(format!("insular-new-{name}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn run_creates_scaffold_and_rejects_existing_directory() {
+        let dir = temp_dir("create");
+        assert_eq!(run(&dir, Output::Text), ExitCode::SUCCESS);
+        assert!(dir.join("insular.json").is_file());
+        assert!(dir.join("pages/index.html").is_file());
+        assert!(dir.join("content").is_dir());
+        assert_eq!(run(&dir, Output::Json), ExitCode::FAILURE);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn run_reports_scaffold_creation_error() {
+        let base = temp_dir("error");
+        std::fs::create_dir_all(&base).unwrap();
+        let blocker = base.join("blocker");
+        std::fs::write(&blocker, "x").unwrap();
+        let target = blocker.join("site");
+        assert_eq!(run(&target, Output::Text), ExitCode::FAILURE);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn write_file_reports_parent_and_write_errors() {
+        let dir = temp_dir("write-errors");
+        std::fs::create_dir_all(&dir).unwrap();
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, "x").unwrap();
+        assert!(write_file(&blocker, "nested/file.txt", "x").is_err());
+
+        std::fs::create_dir_all(dir.join("target-dir")).unwrap();
+        assert!(write_file(&dir, "target-dir", "x").is_err());
+        assert!(write_file(Path::new(""), "", "x").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

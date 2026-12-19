@@ -1,0 +1,172 @@
+//! Rendering of component calls, forwarded attributes, stamps, and islands.
+
+use std::collections::BTreeMap;
+
+use crate::Value;
+use crate::expr::eval_with_functions;
+use crate::template::ast::{AnalyzedSlots, AttrChunk, Attribute, ComponentCall};
+
+use super::Context;
+use super::attribute::{
+    AttributeValue, get_attribute_value, render_attribute_value, set_attribute,
+};
+use super::node::render_node_list;
+use super::slot::render_slot_content;
+
+pub(super) fn render_component(
+    call: &ComponentCall,
+    props: &BTreeMap<String, Value>,
+    outer_slots: &AnalyzedSlots,
+    locals: &BTreeMap<String, Value>,
+    ctx: &Context,
+) -> Vec<mrk::Node> {
+    let mut component_props = BTreeMap::new();
+
+    for (name, chunks) in &call.props {
+        if let Some(value) = prop_value(chunks, props, locals, ctx) {
+            component_props.insert(name.clone(), value);
+        }
+    }
+
+    let component_slots = AnalyzedSlots {
+        default: render_slot_content(&call.default_slot, props, outer_slots, locals, ctx),
+        named: call
+            .named_slots
+            .iter()
+            .map(|(name, nodes)| {
+                (
+                    name.clone(),
+                    render_slot_content(nodes, props, outer_slots, locals, ctx),
+                )
+            })
+            .collect(),
+    };
+
+    let mut rendered = render_node_list(
+        &call.def.template.roots,
+        &component_props,
+        &component_slots,
+        &BTreeMap::new(),
+        ctx,
+    );
+
+    apply_forwarded(&mut rendered, &call.forwarded, props, locals, ctx);
+
+    apply_component_stamp(
+        &mut rendered,
+        &call.def.tag,
+        call.def.scope_class.as_deref(),
+    );
+
+    if let Some(island) = &call.island {
+        apply_island(&mut rendered, island, &component_props);
+    }
+
+    rendered
+}
+
+fn prop_value(
+    chunks: &[AttrChunk],
+    props: &BTreeMap<String, Value>,
+    locals: &BTreeMap<String, Value>,
+    ctx: &Context,
+) -> Option<Value> {
+    if chunks.len() == 1 {
+        match &chunks[0] {
+            AttrChunk::Static(s) if s.is_empty() => return Some(Value::Bool(true)),
+            AttrChunk::Static(s) => return Some(Value::from(s.clone())),
+            AttrChunk::Expr(expr) => {
+                return Some(eval_with_functions(expr, props, locals, ctx.functions));
+            }
+        }
+    }
+
+    let mut text = String::new();
+
+    for chunk in chunks {
+        match chunk {
+            AttrChunk::Static(s) => text.push_str(s),
+            AttrChunk::Expr(expr) => {
+                text.push_str(&eval_with_functions(expr, props, locals, ctx.functions).to_text())
+            }
+        }
+    }
+
+    Some(Value::from(text))
+}
+
+fn apply_forwarded(
+    nodes: &mut [mrk::Node],
+    forwarded: &[Attribute],
+    props: &BTreeMap<String, Value>,
+    locals: &BTreeMap<String, Value>,
+    ctx: &Context,
+) {
+    for node in nodes {
+        if let mrk::Node::Element(el) = node {
+            for attr in forwarded {
+                let value = render_attribute_value(&attr.value, props, locals, ctx);
+                apply_forwarded_value(el, &attr.name, value);
+            }
+        }
+    }
+}
+
+fn apply_forwarded_value(el: &mut mrk::Element, name: &str, value: AttributeValue) {
+    match value {
+        AttributeValue::Omit => {
+            super::attribute::remove_attribute(el, name);
+        }
+        AttributeValue::Bare => {
+            set_attribute(el, name, None);
+        }
+        AttributeValue::String(value) => match name {
+            "class" => {
+                let merged = match get_attribute_value(el, "class") {
+                    Some(existing) if !existing.is_empty() => format!("{existing} {value}"),
+                    _ => value,
+                };
+                set_attribute(el, "class", Some(merged));
+            }
+            "style" => {
+                let merged = match get_attribute_value(el, "style") {
+                    Some(existing) if !existing.is_empty() => format!("{existing}; {value}"),
+                    _ => value,
+                };
+                set_attribute(el, "style", Some(merged));
+            }
+            _ => {
+                set_attribute(el, name, Some(value));
+            }
+        },
+    }
+}
+
+fn apply_island(nodes: &mut [mrk::Node], name: &str, props: &BTreeMap<String, Value>) {
+    let json = Value::Map(props.clone()).to_json();
+
+    for node in nodes {
+        if let mrk::Node::Element(el) = node {
+            set_attribute(el, "data-insular-island", Some(name.to_string()));
+            set_attribute(el, "data-insular-props", Some(json.clone()));
+        }
+    }
+}
+
+fn apply_component_stamp(nodes: &mut [mrk::Node], tag: &str, scope_class: Option<&str>) {
+    for node in nodes {
+        let mrk::Node::Element(el) = node else {
+            continue;
+        };
+
+        set_attribute(el, "data-insular-component", Some(tag.to_string()));
+
+        if let Some(class) = scope_class {
+            let merged = match get_attribute_value(el, "class") {
+                Some(existing) if !existing.is_empty() => format!("{existing} {class}"),
+                _ => class.to_string(),
+            };
+            set_attribute(el, "class", Some(merged));
+        }
+    }
+}

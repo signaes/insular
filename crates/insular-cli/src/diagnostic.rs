@@ -36,6 +36,7 @@ fn read_line(path: PathBuf, line: usize) -> Option<String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 mod tests {
     use super::*;
     use insular_core::Diagnostic;
@@ -89,5 +90,44 @@ mod tests {
             .unwrap();
             writeln!(writer, "   |").unwrap();
         }
+    }
+
+    #[test]
+    fn print_emits_diagnostic_and_handles_missing_source_line() {
+        let dir =
+            std::env::temp_dir().join(format!("insular-diagnostic-real-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("page.html"), "<div>\n  <bad>\n</div>\n").unwrap();
+
+        let with_line = Diagnostic {
+            path: dir.join("page.html"),
+            line: 2,
+            column: 3,
+            message: "unknown element".to_string(),
+        };
+        print(&with_line, &dir);
+
+        let outside = Diagnostic {
+            path: dir.join("missing.html"),
+            line: 9,
+            column: 0,
+            message: "outside".to_string(),
+        };
+        print(&outside, Path::new("/definitely/not/a/prefix"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn make_relative_strips_prefix_or_keeps_path() {
+        assert_eq!(
+            make_relative(Path::new("/root/a.html"), Path::new("/root")),
+            Path::new("a.html")
+        );
+        assert_eq!(
+            make_relative(Path::new("/elsewhere/a.html"), Path::new("/root")),
+            Path::new("/elsewhere/a.html")
+        );
     }
 }

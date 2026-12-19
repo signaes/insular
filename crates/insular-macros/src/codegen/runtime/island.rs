@@ -23,16 +23,19 @@ impl super::super::Codegen {
         quote! {
             {
                 let mut __attrs: ::std::vec::Vec<::insular::insular_core::value::Attribute> = ::std::vec::Vec::new();
+
                 #(
                     if let Some(attr) = #attrs_tokens {
                         __attrs.push(attr);
                     }
                 )*
+
                 #(
                     if let Some(attr) = #salt_attrs_tokens {
                         __attrs.push(attr);
                     }
                 )*
+
                 let mut __children: ::std::vec::Vec<::insular::insular_core::value::Node> = ::std::vec::Vec::new();
                 __children.extend(#children);
                 let mut nodes = ::std::vec::Vec::from([::insular::insular_core::value::Node::Element(::insular::insular_core::value::Element {
@@ -41,9 +44,11 @@ impl super::super::Codegen {
                     children: __children,
                 })]);
                 let mut island_props = ::insular::Props::new();
+
                 for (k, v) in props.iter() {
                     island_props.insert(k.clone(), v.clone());
                 }
+
                 ::insular::codegen::apply_island(&mut nodes, #island_name, &island_props);
                 nodes
             }

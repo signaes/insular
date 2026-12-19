@@ -1,7 +1,9 @@
+@import url("../../../themes/default.css");
+
 .shadcn-checkbox {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-4);
   cursor: pointer;
 }
 
@@ -9,25 +11,25 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1rem;
-  height: 1rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.25rem;
-  background: #ffffff;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
   cursor: pointer;
 }
 
 .shadcn-checkbox.checked .shadcn-checkbox__box {
-  background: #0f172a;
-  border-color: #0f172a;
+  background: var(--color-primary);
+  border-color: var(--color-primary);
 }
 
 .shadcn-checkbox__indicator {
   display: none;
-  width: 0.5rem;
-  height: 0.25rem;
-  border-bottom: 2px solid #ffffff;
-  border-left: 2px solid #ffffff;
+  width: var(--size-indicator-width);
+  height: var(--size-indicator-height);
+  border-bottom: var(--border-width-thick) solid var(--color-primary-foreground);
+  border-left: var(--border-width-thick) solid var(--color-primary-foreground);
   transform: rotate(-45deg);
 }
 
@@ -36,6 +38,6 @@
 }
 
 .shadcn-checkbox__label {
-  font-size: 0.875rem;
-  color: #0f172a;
+  font-size: var(--text-sm);
+  color: var(--color-text);
 }

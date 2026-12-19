@@ -1,56 +1,91 @@
-/**
- * Salt bridge-links — opt-in Turbo Drive-style link and form interception.
- *
- * @module
- */
+/** Salt bridge-links: link/form interception. @module */
 
 import { bridgeRequest } from "./bridge.ts";
+import { type ParseResult, fail, isStringArray, parseObject } from "./core.ts";
 
-/** Attribute emitted by the build step for bridged anchors. */
 const LINK_ATTR = "data-insular-bridge-link";
 
-/** Attribute emitted by the build step for bridged forms. */
 const FORM_ATTR = "data-insular-bridge-form";
 
-/** Runtime configuration stored in a bridge attribute. */
 interface BridgeConfig {
-  /** Selector or keyword describing where to place the response. */
-  target?: string;
+  target?: string | string[];
 
-  /** How to insert the response HTML. */
   swap?: string;
 }
 
-function parseConfig(raw: string | null): BridgeConfig {
-  if (!raw) {
-    return {};
-  }
+/** Parse a bridge config attribute. */
+export function parseBridgeConfig(
+  raw: string | null,
+): ParseResult<BridgeConfig> {
+  if (!raw) return { ok: true, value: {} };
+  const parsed = parseObject(raw);
+  if (!parsed.ok) return parsed;
+  const { target: rawTarget, swap: rawSwap } = parsed.value;
+  const errors: string[] = [];
+  const target =
+    rawTarget === undefined ||
+    typeof rawTarget === "string" ||
+    isStringArray(rawTarget)
+      ? rawTarget
+      : (errors.push("invalid target"), undefined);
+  const swap =
+    rawSwap === undefined || typeof rawSwap === "string"
+      ? rawSwap
+      : (errors.push("invalid swap"), undefined);
+  if (errors.length > 0) return fail(errors.join("; "));
+  return { ok: true, value: { target, swap } };
+}
 
-  try {
-    return JSON.parse(raw) as BridgeConfig;
-  } catch {
-    return {};
-  }
+function readConfig(raw: string | null, label: string): BridgeConfig {
+  const parsed = parseBridgeConfig(raw);
+  if (parsed.ok) return parsed.value;
+  console.error(`insular: ${label}: ${parsed.error}`);
+  return {};
 }
 
 function locationHref(): string {
-  if (typeof location !== "undefined") {
-    return location.href;
-  }
+  if (typeof location !== "undefined") return location.href;
 
   return "http://localhost/";
 }
 
 function isSameOrigin(url: string): boolean {
+  return new URL(url, locationHref()).origin === new URL(locationHref()).origin;
+}
+
+function resolveUrl(href: string | null): string | null {
   try {
-    return new URL(url, locationHref()).origin === new URL(locationHref()).origin;
+    return new URL(href ?? "", locationHref()).href;
   } catch {
-    return false;
+    return null;
   }
 }
 
-function resolveUrl(href: string | null): string {
-  return new URL(href ?? "", locationHref()).href;
+function formDataParams(formData: FormData): URLSearchParams {
+  const params = new URLSearchParams();
+
+  formData.forEach((value, key) =>
+    params.append(key, typeof value === "string" ? value : value.name),
+  );
+
+  return params;
+}
+
+function bridgeWithConfig(
+  event: Event,
+  method: string,
+  url: string,
+  config: BridgeConfig,
+  body?: BodyInit | null,
+): void {
+  bridgeRequest({
+    method,
+    url,
+    target: config.target ?? "document",
+    swap: config.swap ?? "innerHTML",
+    event,
+    body,
+  });
 }
 
 function mountLink(el: HTMLAnchorElement): void {
@@ -62,45 +97,37 @@ function mountLink(el: HTMLAnchorElement): void {
       event.ctrlKey ||
       event.shiftKey ||
       event.altKey
-    ) {
+    )
       return;
-    }
 
     const url = resolveUrl(el.getAttribute("href"));
 
-    if (!isSameOrigin(url)) {
-      return;
-    }
+    if (!url || !isSameOrigin(url)) return;
 
     event.preventDefault();
-    const config = parseConfig(el.getAttribute(LINK_ATTR));
+    const config = readConfig(el.getAttribute(LINK_ATTR), "bridge-link");
 
-    bridgeRequest({
-      method: "GET",
-      url,
-      target: config.target ?? "document",
-      swap: config.swap ?? "innerHTML",
-      event,
-    });
+    bridgeWithConfig(event, "GET", url, config);
   });
 }
 
 function mountForm(el: HTMLFormElement): void {
   el.addEventListener("submit", (event) => {
-    if (event.defaultPrevented) {
-      return;
-    }
+    if (event.defaultPrevented) return;
+
+    const action = resolveUrl(el.getAttribute("action"));
+
+    if (!action) return;
 
     event.preventDefault();
-    const config = parseConfig(el.getAttribute(FORM_ATTR));
+    const config = readConfig(el.getAttribute(FORM_ATTR), "bridge-form");
     const method = (el.getAttribute("method") ?? "GET").toUpperCase();
-    const action = resolveUrl(el.getAttribute("action"));
     const formData = new FormData(el);
     let url = action;
     let body: BodyInit | null = null;
 
     if (method === "GET") {
-      const params = new URLSearchParams(formData as unknown as Record<string, string>);
+      const params = formDataParams(formData);
       const urlObj = new URL(url);
       urlObj.search = params.toString();
       url = urlObj.href;
@@ -108,27 +135,15 @@ function mountForm(el: HTMLFormElement): void {
       body = formData;
     }
 
-    bridgeRequest({
-      method,
-      url,
-      target: config.target ?? "document",
-      swap: config.swap ?? "innerHTML",
-      event,
-      body,
-    });
+    bridgeWithConfig(event, method, url, config, body);
   });
 }
 
-/**
- * Scan `scope` for `[data-insular-bridge-link]` and `[data-insular-bridge-form]`
- * and attach interception listeners.
- */
+/** Intercept bridged links and forms. */
 export function mountBridgeLinks(scope: ParentNode = document): void {
-  for (const el of scope.querySelectorAll(`[${LINK_ATTR}]`)) {
+  for (const el of scope.querySelectorAll(`[${LINK_ATTR}]`))
     mountLink(el as HTMLAnchorElement);
-  }
 
-  for (const el of scope.querySelectorAll(`[${FORM_ATTR}]`)) {
+  for (const el of scope.querySelectorAll(`[${FORM_ATTR}]`))
     mountForm(el as HTMLFormElement);
-  }
 }

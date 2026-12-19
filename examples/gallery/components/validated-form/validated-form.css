@@ -1,49 +1,56 @@
+@import url("../../themes/default.css");
+
 .validated-form {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  max-width: 24rem;
-  padding: 1rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.5rem;
-  font-family: system-ui, sans-serif;
+  gap: var(--space-6);
+  max-width: var(--size-panel);
+  padding: var(--space-8);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  font-family: var(--font-family-system);
+  background: var(--color-surface);
+  color: var(--color-text);
 }
 
 .validated-form__field {
   display: flex;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: var(--space-2);
 }
 
 .validated-form__label {
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
 }
 
 .validated-form__input {
-  padding: 0.5rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 0.25rem;
-  font-size: 1rem;
+  padding: var(--space-4);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-md);
 }
 
 .validated-form__error {
   margin: 0;
-  color: #dc2626;
-  font-size: 0.875rem;
+  color: var(--color-danger-text);
+  font-size: var(--text-sm);
 }
 
 .validated-form__submit {
-  padding: 0.5rem 1rem;
+  padding: var(--space-4) var(--space-8);
   border: none;
-  border-radius: 0.25rem;
-  background: #2563eb;
-  color: white;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent);
+  color: var(--color-accent-foreground);
   cursor: pointer;
-  font-size: 1rem;
+  font-size: var(--text-md);
 }
 
 .validated-form__submit:disabled {
-  background: #94a3b8;
+  background: var(--color-disabled-bg);
+  color: var(--color-disabled-foreground);
   cursor: not-allowed;
 }

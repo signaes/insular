@@ -42,3 +42,51 @@ pub fn resolve_title(nodes: &[Node], props: &insular_core::Props) -> String {
         .or_else(|| props.get("subject").map(|v| v.to_text()))
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
+mod tests {
+    use super::*;
+    use insular_core::{Props, Value};
+
+    fn props(entries: &[(&'static str, &'static str)]) -> Props {
+        entries
+            .iter()
+            .map(|(key, value)| ((*key).to_string(), Value::from(*value)))
+            .collect()
+    }
+
+    #[test]
+    fn wrap_renders_title_or_empty() {
+        let with_title = wrap("<p>Hi</p>", Some("Welcome"));
+        assert!(with_title.contains("<title>Welcome</title>"));
+        assert!(with_title.contains("<p>Hi</p>"));
+
+        let without_title = wrap("<p>Hi</p>", None);
+        assert!(without_title.contains("<title></title>"));
+    }
+
+    #[test]
+    fn resolve_title_prefers_nodes_then_title_then_subject() {
+        let title_node =
+            Node::Element(mrk::el("title").set_children(vec![Node::Text("Node Title".into())]));
+        let cases: Vec<(Vec<Node>, Props, &str)> = vec![
+            (
+                vec![title_node],
+                props(&[("title", "Prop Title"), ("subject", "Subject")]),
+                "Node Title",
+            ),
+            (
+                vec![],
+                props(&[("title", "Prop Title"), ("subject", "Subject")]),
+                "Prop Title",
+            ),
+            (vec![], props(&[("subject", "Subject")]), "Subject"),
+            (vec![], props(&[]), ""),
+        ];
+
+        for (nodes, props, expected) in cases {
+            assert_eq!(resolve_title(&nodes, &props), expected);
+        }
+    }
+}

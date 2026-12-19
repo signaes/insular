@@ -4,7 +4,9 @@ import { test, expect } from '@playwright/test';
  * Click an element via the DOM to avoid WebKit hit-testing quirks in the
  * gallery preview frame.
  */
-async function domClick(locator: { evaluate(fn: (el: HTMLElement) => void): Promise<void> }) {
+async function domClick(locator: {
+  evaluate(fn: (el: HTMLElement) => void): Promise<void>;
+}) {
   return locator.evaluate((el) => el.click());
 }
 
@@ -25,7 +27,9 @@ test.describe('islands in gallery', () => {
     await expect(value).toHaveText('1');
   });
 
-  test('validated form shows errors and enables submit when valid', async ({ page }) => {
+  test('validated form shows errors and enables submit when valid', async ({
+    page,
+  }) => {
     await page.goto('/component/components/validated-form/validated-form.html');
 
     await expect(page.locator('.validated-form__error')).toHaveCount(0);

@@ -25,9 +25,44 @@ fn default(args: &[Value]) -> Option<Value> {
     }
 
     let fallback = args.get(1).cloned().unwrap_or(Value::Null);
+
     if args[0] == Value::Null {
         Some(fallback)
     } else {
         Some(args[0].clone())
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
+mod tests {
+    use super::*;
+
+    #[test]
+    fn call_dispatches_known_and_unknown_functions() {
+        let cases: &[(&str, &[Value], Option<Value>)] = &[
+            ("unknown", &[Value::from("value")], None),
+            ("default", &[], Some(Value::Null)),
+            ("default", &[Value::Null], Some(Value::Null)),
+            (
+                "default",
+                &[Value::Null, Value::from("fallback")],
+                Some(Value::from("fallback")),
+            ),
+            (
+                "default",
+                &[Value::from("value"), Value::from("fallback")],
+                Some(Value::from("value")),
+            ),
+            (
+                "default",
+                &[Value::from("value")],
+                Some(Value::from("value")),
+            ),
+        ];
+
+        for (name, args, expected) in cases {
+            assert_eq!(EmailFunctions.call(name, args), *expected, "case {name}");
+        }
     }
 }

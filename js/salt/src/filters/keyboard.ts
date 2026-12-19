@@ -22,9 +22,7 @@ const MODIFIERS = new Set(["ctrl", "alt", "shift", "meta"]);
 function matchesKey(event: KeyboardEvent, filter: string): boolean {
   const mapped = KEY_MAP[filter];
 
-  if (mapped !== undefined) {
-    return event.key === mapped;
-  }
+  if (mapped !== undefined) return event.key === mapped;
 
   return event.key.toLowerCase() === filter.toLowerCase();
 }
@@ -50,9 +48,7 @@ function matchesModifier(event: KeyboardEvent, filter: string): boolean {
  * Non-keyboard events always return `false`.
  */
 export function matches(event: Event, filters: string[]): boolean {
-  if (!/^key/.test(event.type)) {
-    return false;
-  }
+  if (!event.type.startsWith("key")) return false;
 
   const keyEvent = event as KeyboardEvent;
 
@@ -62,9 +58,7 @@ export function matches(event: Event, filters: string[]): boolean {
       ? matchesModifier(keyEvent, filter)
       : matchesKey(keyEvent, filter);
 
-    if (!ok) {
-      return false;
-    }
+    if (!ok) return false;
   }
 
   return true;

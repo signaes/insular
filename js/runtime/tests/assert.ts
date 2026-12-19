@@ -39,13 +39,3 @@ export function assertSame<T>(actual: T, expected: T, message?: string): void {
     );
   }
 }
-
-export function assertThrows(fn: () => void, message?: string): void {
-  try {
-    fn();
-  } catch {
-    return;
-  }
-
-  throw new AssertionError(message ?? "expected function to throw");
-}

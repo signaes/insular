@@ -19,5 +19,5 @@ import {
 } from "@insular/runtime";
 
 export default function view(model, send) {
-  return truthy(not(get(model, "hidden"))) ? h("button", { class: concat("button ", get(model, "variant")) }, concat("\n  ", get(model, "label"), "\n")) : null;
+  return truthy(not(get(model, "hidden"))) ? h("button", { type: "button", class: concat("button ", get(model, "variant")) }, concat("\n  ", get(model, "label"), "\n")) : null;
 }

@@ -4,14 +4,14 @@
  * @module
  */
 
-import { assertEquals } from "../../runtime/tests/assert.ts";
+import { assert, assertEquals } from "../../runtime/tests/assert.ts";
 import {
+  MockCustomEvent,
   MockDocument,
   MockElement,
   MockEvent,
-  MockCustomEvent,
 } from "../../runtime/tests/dom-mock.ts";
-import { mountBridgeLinks } from "../src/bridge-links.ts";
+import { mountBridgeLinks, parseBridgeConfig } from "../src/bridge-links.ts";
 
 class MockFormData {
   constructor(readonly element: MockElement) {}
@@ -25,25 +25,50 @@ class MockHTMLFormElement extends MockElement {
 
 function setup(): MockDocument {
   const doc = new MockDocument();
-  (globalThis as unknown as Record<string, unknown>).document = doc;
-  (globalThis as unknown as Record<string, unknown>).location = {
-    href: "http://localhost/",
-  };
-  (globalThis as unknown as Record<string, unknown>).Event = MockEvent;
-  (globalThis as unknown as Record<string, unknown>).CustomEvent = MockCustomEvent;
-  (globalThis as unknown as Record<string, unknown>).FormData = MockFormData;
-  (globalThis as unknown as Record<string, unknown>).HTMLFormElement = MockHTMLFormElement;
+  const globals = globalThis as unknown as Record<string, unknown>;
+  globals.document = doc;
+  globals.location = { href: "http://localhost/" };
+  globals.Event = MockEvent;
+  globals.CustomEvent = MockCustomEvent;
+  globals.Element = MockElement;
+  globals.FormData = MockFormData;
+  globals.HTMLFormElement = MockHTMLFormElement;
   return doc;
 }
 
-function mockFetch(response: { ok: boolean; text: string; status?: number }) {
-  const calls: { url: string; init: RequestInit }[] = [];
+function mockFormDataWithFields(fields: Array<[string, unknown]>): void {
+  class MockFormDataWithFields extends MockFormData {
+    forEach(callback: (value: unknown, key: string) => void): void {
+      for (const [key, value] of fields) {
+        callback(value, key);
+      }
+    }
+  }
+
+  (globalThis as unknown as Record<string, unknown>).FormData =
+    MockFormDataWithFields;
+}
+
+type FetchCall = {
+  url: string;
+  init: RequestInit;
+  headers: Record<string, string>;
+};
+
+function mockFetch(
+  response: { ok: boolean; text: string; status?: number } = {
+    ok: true,
+    text: "<p>next</p>",
+  },
+): FetchCall[] {
+  const calls: FetchCall[] = [];
 
   (globalThis as unknown as Record<string, unknown>).fetch = (
     url: string,
     init: RequestInit,
   ) => {
-    calls.push({ url, init });
+    const headers = (init.headers as Record<string, string> | undefined) ?? {};
+    calls.push({ url, init, headers });
 
     if (!response.ok) {
       return Promise.resolve({
@@ -62,20 +87,586 @@ function mockFetch(response: { ok: boolean; text: string; status?: number }) {
   return calls;
 }
 
-function clickEvent(target: MockElement): Event {
-  const event = new MockEvent("click", { bubbles: true });
+function flush(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function clickEvent(
+  target: MockElement,
+  init: Record<string, unknown> = {},
+): Event {
+  const event = new MockEvent("click", { bubbles: true, cancelable: true });
   event.currentTarget = target as unknown as EventTarget;
-  Object.assign(event, { button: 0 });
+  Object.assign(event, { button: 0 }, init);
   return event as unknown as Event;
 }
 
 function submitEvent(target: MockElement): Event {
-  const event = new MockEvent("submit", { bubbles: true });
+  const event = new MockEvent("submit", { bubbles: true, cancelable: true });
   event.currentTarget = target as unknown as EventTarget;
   return event as unknown as Event;
 }
 
-test("mountBridgeLinks intercepts bridged link clicks", async () => {
+function captureConsoleError<T>(run: () => T): {
+  result: T;
+  errors: string[];
+} {
+  const errors: string[] = [];
+  const original = console.error;
+
+  console.error = (...args: unknown[]) => {
+    errors.push(args.map(String).join(" "));
+  };
+
+  try {
+    return { result: run(), errors };
+  } finally {
+    console.error = original;
+  }
+}
+
+type BridgeConfigCase = {
+  name: string;
+  raw: string | null;
+  ok: boolean;
+  value?: unknown;
+  errorEquals?: string;
+};
+
+const bridgeConfigCases: BridgeConfigCase[] = [
+  { name: "absent config", raw: null, ok: true, value: {} },
+  { name: "empty config", raw: "", ok: true, value: {} },
+  { name: "empty object", raw: "{}", ok: true, value: {} },
+  {
+    name: "target only",
+    raw: JSON.stringify({ target: "#panel" }),
+    ok: true,
+    value: { target: "#panel" },
+  },
+  {
+    name: "swap only",
+    raw: JSON.stringify({ swap: "append" }),
+    ok: true,
+    value: { swap: "append" },
+  },
+  {
+    name: "valid target and swap",
+    raw: JSON.stringify({ target: "#panel", swap: "append" }),
+    ok: true,
+    value: { target: "#panel", swap: "append" },
+  },
+  {
+    name: "extra fields are ignored",
+    raw: JSON.stringify({ target: "#panel", extra: 1 }),
+    ok: true,
+    value: { target: "#panel" },
+  },
+  { name: "malformed JSON", raw: "{", ok: false },
+  { name: "whitespace only", raw: " ", ok: false },
+  {
+    name: "array JSON",
+    raw: "[]",
+    ok: false,
+    errorEquals: "not an object",
+  },
+  {
+    name: "null JSON",
+    raw: "null",
+    ok: false,
+    errorEquals: "not an object",
+  },
+  {
+    name: "number JSON",
+    raw: "1",
+    ok: false,
+    errorEquals: "not an object",
+  },
+  {
+    name: "boolean JSON",
+    raw: "true",
+    ok: false,
+    errorEquals: "not an object",
+  },
+  {
+    name: "string JSON",
+    raw: '"x"',
+    ok: false,
+    errorEquals: "not an object",
+  },
+  {
+    name: "target number",
+    raw: JSON.stringify({ target: 1 }),
+    ok: false,
+    errorEquals: "invalid target",
+  },
+  {
+    name: "target null",
+    raw: JSON.stringify({ target: null }),
+    ok: false,
+    errorEquals: "invalid target",
+  },
+  {
+    name: "target string array",
+    raw: JSON.stringify({ target: ["#a", "#b"] }),
+    ok: true,
+    value: { target: ["#a", "#b"] },
+  },
+  {
+    name: "empty target array",
+    raw: JSON.stringify({ target: [] }),
+    ok: true,
+    value: { target: [] },
+  },
+  {
+    name: "target array with number",
+    raw: JSON.stringify({ target: ["#a", 1] }),
+    ok: false,
+    errorEquals: "invalid target",
+  },
+  {
+    name: "target array with null",
+    raw: JSON.stringify({ target: [null] }),
+    ok: false,
+    errorEquals: "invalid target",
+  },
+  {
+    name: "target string array with wrong swap",
+    raw: JSON.stringify({ target: ["#a"], swap: 1 }),
+    ok: false,
+    errorEquals: "invalid swap",
+  },
+  {
+    name: "swap array",
+    raw: JSON.stringify({ swap: [] }),
+    ok: false,
+    errorEquals: "invalid swap",
+  },
+  {
+    name: "swap number",
+    raw: JSON.stringify({ swap: 1 }),
+    ok: false,
+    errorEquals: "invalid swap",
+  },
+  {
+    name: "both fields wrong",
+    raw: JSON.stringify({ target: 1, swap: [] }),
+    ok: false,
+    errorEquals: "invalid target; invalid swap",
+  },
+];
+
+test.each(bridgeConfigCases)("parseBridgeConfig handles $name", (testCase) => {
+  const result = parseBridgeConfig(testCase.raw);
+
+  assertEquals(result.ok, testCase.ok, testCase.name);
+
+  if (result.ok) {
+    assertEquals(result.value, testCase.value, testCase.name);
+    return;
+  }
+
+  assert(result.error.length > 0, testCase.name);
+
+  if (testCase.errorEquals !== undefined) {
+    assertEquals(result.error, testCase.errorEquals, testCase.name);
+  }
+});
+
+type IgnoredClickCase = {
+  name: string;
+  init: Record<string, unknown>;
+  prePrevented?: boolean;
+  expectedPrevented: boolean;
+};
+
+const ignoredClickCases: IgnoredClickCase[] = [
+  {
+    name: "non-left button",
+    init: { button: 1 },
+    expectedPrevented: false,
+  },
+  {
+    name: "right button",
+    init: { button: 2 },
+    expectedPrevented: false,
+  },
+  {
+    name: "meta key",
+    init: { metaKey: true },
+    expectedPrevented: false,
+  },
+  {
+    name: "ctrl key",
+    init: { ctrlKey: true },
+    expectedPrevented: false,
+  },
+  {
+    name: "shift key",
+    init: { shiftKey: true },
+    expectedPrevented: false,
+  },
+  {
+    name: "alt key",
+    init: { altKey: true },
+    expectedPrevented: false,
+  },
+  {
+    name: "already default prevented",
+    init: {},
+    prePrevented: true,
+    expectedPrevented: true,
+  },
+];
+
+test.each(ignoredClickCases)(
+  "mountBridgeLinks ignores click: $name",
+  async ({ init, prePrevented, expectedPrevented }) => {
+    const doc = setup();
+    const calls = mockFetch();
+
+    const link = doc.createElement("a");
+    link.setAttribute("href", "/next");
+    link.setAttribute("data-insular-bridge-link", "");
+    doc.body.appendChild(link);
+
+    mountBridgeLinks(doc as unknown as ParentNode);
+    const event = clickEvent(link, init);
+
+    if (prePrevented) {
+      event.preventDefault();
+    }
+
+    link.dispatchEvent(event);
+    await flush();
+
+    assertEquals(calls.length, 0);
+    assertEquals(event.defaultPrevented, expectedPrevented);
+  },
+);
+
+test.each([
+  { name: "different origin", href: "https://example.com/" },
+  { name: "protocol-relative other origin", href: "//other.example/path" },
+  { name: "different port", href: "http://localhost:8080/x" },
+  { name: "different scheme", href: "https://localhost/x" },
+  { name: "javascript URL", href: "javascript:alert(1)" },
+  { name: "data URL", href: "data:text/html,<p>x</p>" },
+])("mountBridgeLinks ignores cross-origin link: $name", async ({ href }) => {
+  const doc = setup();
+  const calls = mockFetch();
+
+  const link = doc.createElement("a");
+  link.setAttribute("href", href);
+  link.setAttribute("data-insular-bridge-link", "");
+  doc.body.appendChild(link);
+
+  mountBridgeLinks(doc as unknown as ParentNode);
+  const event = clickEvent(link);
+  link.dispatchEvent(event);
+  await flush();
+
+  assertEquals(calls.length, 0);
+  assertEquals(event.defaultPrevented, false);
+});
+
+type LinkClickCase = {
+  name: string;
+  href: string | null;
+  config: string;
+  expectedUrl: string;
+  assertionTarget: "body" | "panel" | "link";
+  expectedHtml: string;
+};
+
+const linkClickCases: LinkClickCase[] = [
+  {
+    name: "defaults to document target and innerHTML swap",
+    href: "/next",
+    config: "",
+    expectedUrl: "http://localhost/next",
+    assertionTarget: "body",
+    expectedHtml: "<p>next</p>",
+  },
+  {
+    name: "missing href resolves to the current location",
+    href: null,
+    config: "",
+    expectedUrl: "http://localhost/",
+    assertionTarget: "body",
+    expectedHtml: "<p>next</p>",
+  },
+  {
+    name: "configured panel target",
+    href: "/next",
+    config: JSON.stringify({ target: "#panel", swap: "innerHTML" }),
+    expectedUrl: "http://localhost/next",
+    assertionTarget: "panel",
+    expectedHtml: "<p>next</p>",
+  },
+  {
+    name: "configured panel append swap",
+    href: "/next",
+    config: JSON.stringify({ target: "#panel", swap: "append" }),
+    expectedUrl: "http://localhost/next",
+    assertionTarget: "panel",
+    expectedHtml: "<span>old</span><p>next</p>",
+  },
+  {
+    name: "configured panel prepend swap",
+    href: "/next",
+    config: JSON.stringify({ target: "#panel", swap: "prepend" }),
+    expectedUrl: "http://localhost/next",
+    assertionTarget: "panel",
+    expectedHtml: "<p>next</p><span>old</span>",
+  },
+  {
+    name: "configured panel none swap",
+    href: "/next",
+    config: JSON.stringify({ target: "#panel", swap: "none" }),
+    expectedUrl: "http://localhost/next",
+    assertionTarget: "panel",
+    expectedHtml: "<span>old</span>",
+  },
+  {
+    name: "missing target selector leaves panel unchanged",
+    href: "/next",
+    config: JSON.stringify({ target: "#missing" }),
+    expectedUrl: "http://localhost/next",
+    assertionTarget: "panel",
+    expectedHtml: "<span>old</span>",
+  },
+  {
+    name: "self target swaps the link itself",
+    href: "/next",
+    config: JSON.stringify({ target: "self" }),
+    expectedUrl: "http://localhost/next",
+    assertionTarget: "link",
+    expectedHtml: "<p>next</p>",
+  },
+];
+
+test.each(linkClickCases)(
+  "mountBridgeLinks intercepts link: $name",
+  async (testCase) => {
+    const doc = setup();
+    const calls = mockFetch({ ok: true, text: "<p>next</p>" });
+
+    const panel = doc.createElement("div");
+    panel.setAttribute("id", "panel");
+    panel.innerHTML = "<span>old</span>";
+    doc.body.appendChild(panel);
+
+    const link = doc.createElement("a");
+    if (testCase.href !== null) {
+      link.setAttribute("href", testCase.href);
+    }
+    link.setAttribute("data-insular-bridge-link", testCase.config);
+    doc.body.appendChild(link);
+
+    mountBridgeLinks(doc as unknown as ParentNode);
+    const event = clickEvent(link);
+    link.dispatchEvent(event);
+    await flush();
+
+    assertEquals(calls.length, 1);
+    assertEquals(calls[0].url, testCase.expectedUrl);
+    assertEquals(calls[0].init.method, "GET");
+    assertEquals(calls[0].headers["X-Insular-Bridge"], "1");
+    assertEquals(event.defaultPrevented, true);
+
+    if (testCase.assertionTarget === "body") {
+      assertEquals(doc.body.innerHTML, testCase.expectedHtml);
+      return;
+    }
+
+    if (testCase.assertionTarget === "link") {
+      assertEquals(link.innerHTML, testCase.expectedHtml);
+      return;
+    }
+
+    assertEquals(panel.innerHTML, testCase.expectedHtml);
+  },
+);
+
+test("mountBridgeLinks swaps into every target from an array config", async () => {
+  const doc = setup();
+  const calls = mockFetch({ ok: true, text: "<p>next</p>" });
+
+  const panels: MockElement[] = [];
+  for (const id of ["one", "two"]) {
+    const panel = doc.createElement("div");
+    panel.setAttribute("id", id);
+    panel.innerHTML = "<span>old</span>";
+    doc.body.appendChild(panel);
+    panels.push(panel);
+  }
+
+  const link = doc.createElement("a");
+  link.setAttribute("href", "/next");
+  link.setAttribute(
+    "data-insular-bridge-link",
+    JSON.stringify({ target: ["#one", "#two"] }),
+  );
+  doc.body.appendChild(link);
+
+  mountBridgeLinks(doc as unknown as ParentNode);
+  link.dispatchEvent(clickEvent(link));
+  await flush();
+
+  assertEquals(calls.length, 1);
+  assertEquals(
+    panels.map((panel) => panel.innerHTML),
+    ["<p>next</p>", "<p>next</p>"],
+  );
+});
+
+test.each([
+  { name: "malformed JSON", raw: "{", errorIncludes: "bridge-link" },
+  {
+    name: "wrong target type",
+    raw: JSON.stringify({ target: 1 }),
+    errorIncludes: "invalid target",
+  },
+  {
+    name: "wrong swap type",
+    raw: JSON.stringify({ swap: [] }),
+    errorIncludes: "invalid swap",
+  },
+])(
+  "mountBridgeLinks reports link config error: $name",
+  async ({ raw, errorIncludes }) => {
+    const doc = setup();
+    const calls = mockFetch({ ok: true, text: "<p>next</p>" });
+
+    const link = doc.createElement("a");
+    link.setAttribute("href", "/next");
+    link.setAttribute("data-insular-bridge-link", raw);
+    doc.body.appendChild(link);
+
+    mountBridgeLinks(doc as unknown as ParentNode);
+
+    const { errors } = captureConsoleError(() => {
+      link.dispatchEvent(clickEvent(link));
+    });
+    await flush();
+
+    assertEquals(calls.length, 1);
+    assertEquals(calls[0].url, "http://localhost/next");
+    assertEquals(errors.length, 1);
+    assert(
+      errors[0].includes(errorIncludes),
+      `expected ${errorIncludes} in ${errors[0]}`,
+    );
+    assertEquals(doc.body.innerHTML, "<p>next</p>");
+  },
+);
+
+test.each([
+  { name: "unclosed IPv6 host", href: "http://[" },
+  { name: "missing host", href: "http://" },
+])("mountBridgeLinks ignores malformed link href: $name", async ({ href }) => {
+  const doc = setup();
+  const calls = mockFetch();
+
+  const link = doc.createElement("a");
+  link.setAttribute("href", href);
+  link.setAttribute("data-insular-bridge-link", "");
+  doc.body.appendChild(link);
+
+  mountBridgeLinks(doc as unknown as ParentNode);
+  const event = clickEvent(link);
+  link.dispatchEvent(event);
+  await flush();
+
+  assertEquals(calls.length, 0);
+  assertEquals(event.defaultPrevented, false);
+});
+
+test.each([
+  { name: "unclosed IPv6 host", action: "http://[" },
+  { name: "missing host", action: "http://" },
+])(
+  "mountBridgeLinks ignores malformed form action: $name",
+  async ({ action }) => {
+    const doc = setup();
+    const calls = mockFetch();
+
+    const form = new MockHTMLFormElement();
+    form.setAttribute("action", action);
+    form.setAttribute("method", "post");
+    form.setAttribute("data-insular-bridge-form", "");
+    doc.body.appendChild(form);
+
+    mountBridgeLinks(doc as unknown as ParentNode);
+    const event = submitEvent(form);
+    form.dispatchEvent(event);
+    await flush();
+
+    assertEquals(calls.length, 0);
+    assertEquals(event.defaultPrevented, false);
+  },
+);
+
+test.each([
+  {
+    name: "link with relative href",
+    kind: "link" as const,
+    href: "/next",
+    action: null,
+    expectedUrl: "http://localhost/next",
+  },
+  {
+    name: "link without href",
+    kind: "link" as const,
+    href: null,
+    action: null,
+    expectedUrl: "http://localhost/",
+  },
+  {
+    name: "form with action",
+    kind: "form" as const,
+    href: null,
+    action: "/api",
+    expectedUrl: "http://localhost/api",
+  },
+])(
+  "mountBridgeLinks falls back when location is missing: $name",
+  async (testCase) => {
+    const doc = setup();
+    Reflect.deleteProperty(globalThis, "location");
+    const calls = mockFetch({ ok: true, text: "<p>ok</p>" });
+
+    if (testCase.kind === "link") {
+      const link = doc.createElement("a");
+      if (testCase.href !== null) {
+        link.setAttribute("href", testCase.href);
+      }
+      link.setAttribute("data-insular-bridge-link", "");
+      doc.body.appendChild(link);
+
+      mountBridgeLinks(doc as unknown as ParentNode);
+      link.dispatchEvent(clickEvent(link));
+    } else {
+      const form = new MockHTMLFormElement();
+      if (testCase.action !== null) {
+        form.setAttribute("action", testCase.action);
+      }
+      form.setAttribute("method", "post");
+      form.setAttribute("data-insular-bridge-form", "");
+      doc.body.appendChild(form);
+
+      mountBridgeLinks(doc as unknown as ParentNode);
+      form.dispatchEvent(submitEvent(form));
+    }
+
+    await flush();
+
+    assertEquals(calls.length, 1);
+    assertEquals(calls[0].url, testCase.expectedUrl);
+  },
+);
+
+test("mountBridgeLinks defaults to the global document", async () => {
   const doc = setup();
   const calls = mockFetch({ ok: true, text: "<p>next</p>" });
 
@@ -84,93 +675,237 @@ test("mountBridgeLinks intercepts bridged link clicks", async () => {
   link.setAttribute("data-insular-bridge-link", "");
   doc.body.appendChild(link);
 
-  mountBridgeLinks(doc as unknown as ParentNode);
-  const event = clickEvent(link);
-  link.dispatchEvent(event);
-
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  mountBridgeLinks();
+  link.dispatchEvent(clickEvent(link));
+  await flush();
 
   assertEquals(calls.length, 1);
-  assertEquals(calls[0].url, "http://localhost/next");
-  assertEquals(calls[0].init.method, "GET");
-  assertEquals(event.defaultPrevented, true);
+  assertEquals(doc.body.innerHTML, "<p>next</p>");
 });
 
-test("mountBridgeLinks ignores non-left clicks", () => {
-  const doc = setup();
-  const calls = mockFetch({ ok: true, text: "" });
+type FormCase = {
+  name: string;
+  action: string | null;
+  method: string | null;
+  config: string;
+  fields?: Array<[string, unknown]>;
+  expectedUrl: string;
+  expectedMethod: string;
+  expectedBody: "form" | "none";
+  assertionTarget: "body" | "panel";
+  expectedHtml: string;
+};
 
-  const link = doc.createElement("a");
-  link.setAttribute("href", "/next");
-  link.setAttribute("data-insular-bridge-link", "");
-  doc.body.appendChild(link);
+const formCases: FormCase[] = [
+  {
+    name: "default GET serializes fields",
+    action: "/search",
+    method: null,
+    config: "",
+    fields: [
+      ["name", "Ada"],
+      ["message", "hello world"],
+    ],
+    expectedUrl: "http://localhost/search?name=Ada&message=hello+world",
+    expectedMethod: "GET",
+    expectedBody: "none",
+    assertionTarget: "body",
+    expectedHtml: "<p>ok</p>",
+  },
+  {
+    name: "lowercase get method replaces existing query",
+    action: "/search?old=1",
+    method: "get",
+    config: "",
+    fields: [["name", "Ada"]],
+    expectedUrl: "http://localhost/search?name=Ada",
+    expectedMethod: "GET",
+    expectedBody: "none",
+    assertionTarget: "body",
+    expectedHtml: "<p>ok</p>",
+  },
+  {
+    name: "GET with no fields has no query string",
+    action: "/search",
+    method: null,
+    config: "",
+    fields: [],
+    expectedUrl: "http://localhost/search",
+    expectedMethod: "GET",
+    expectedBody: "none",
+    assertionTarget: "body",
+    expectedHtml: "<p>ok</p>",
+  },
+  {
+    name: "GET uses file-like value name",
+    action: "/upload",
+    method: "get",
+    config: "",
+    fields: [["file", { name: "file.txt" }]],
+    expectedUrl: "http://localhost/upload?file=file.txt",
+    expectedMethod: "GET",
+    expectedBody: "none",
+    assertionTarget: "body",
+    expectedHtml: "<p>ok</p>",
+  },
+  {
+    name: "GET with missing action resolves current location",
+    action: null,
+    method: null,
+    config: "",
+    fields: [["q", "x"]],
+    expectedUrl: "http://localhost/?q=x",
+    expectedMethod: "GET",
+    expectedBody: "none",
+    assertionTarget: "body",
+    expectedHtml: "<p>ok</p>",
+  },
+  {
+    name: "lowercase post method sends FormData",
+    action: "/api/contact",
+    method: "post",
+    config: "",
+    expectedUrl: "http://localhost/api/contact",
+    expectedMethod: "POST",
+    expectedBody: "form",
+    assertionTarget: "body",
+    expectedHtml: "<p>ok</p>",
+  },
+  {
+    name: "put method sends FormData",
+    action: "/api/item",
+    method: "put",
+    config: "",
+    expectedUrl: "http://localhost/api/item",
+    expectedMethod: "PUT",
+    expectedBody: "form",
+    assertionTarget: "body",
+    expectedHtml: "<p>ok</p>",
+  },
+  {
+    name: "configured target and swap",
+    action: "/api",
+    method: "post",
+    config: JSON.stringify({ target: "#panel", swap: "append" }),
+    expectedUrl: "http://localhost/api",
+    expectedMethod: "POST",
+    expectedBody: "form",
+    assertionTarget: "panel",
+    expectedHtml: "<span>old</span><p>ok</p>",
+  },
+];
 
-  mountBridgeLinks(doc as unknown as ParentNode);
-  const event = new MockEvent("click", { bubbles: true });
-  Object.assign(event, { button: 1 });
-  link.dispatchEvent(event as unknown as Event);
+test.each(formCases)(
+  "mountBridgeLinks intercepts form: $name",
+  async (testCase) => {
+    const doc = setup();
+    const calls = mockFetch({ ok: true, text: "<p>ok</p>" });
 
-  assertEquals(calls.length, 0);
-});
+    const panel = doc.createElement("div");
+    panel.setAttribute("id", "panel");
+    panel.innerHTML = "<span>old</span>";
+    doc.body.appendChild(panel);
 
-test("mountBridgeLinks ignores cross-origin links", () => {
-  const doc = setup();
-  const calls = mockFetch({ ok: true, text: "" });
+    const form = new MockHTMLFormElement();
+    if (testCase.action !== null) {
+      form.setAttribute("action", testCase.action);
+    }
+    if (testCase.method !== null) {
+      form.setAttribute("method", testCase.method);
+    }
+    form.setAttribute("data-insular-bridge-form", testCase.config);
+    doc.body.appendChild(form);
 
-  const link = doc.createElement("a");
-  link.setAttribute("href", "https://example.com/");
-  link.setAttribute("data-insular-bridge-link", "");
-  doc.body.appendChild(link);
+    if (testCase.fields !== undefined) {
+      mockFormDataWithFields(testCase.fields);
+    }
 
-  mountBridgeLinks(doc as unknown as ParentNode);
-  link.dispatchEvent(clickEvent(link));
+    mountBridgeLinks(doc as unknown as ParentNode);
+    const event = submitEvent(form);
+    form.dispatchEvent(event);
+    await flush();
 
-  assertEquals(calls.length, 0);
-});
+    assertEquals(calls.length, 1);
+    assertEquals(calls[0].url, testCase.expectedUrl);
+    assertEquals(calls[0].init.method, testCase.expectedMethod);
+    assertEquals(
+      calls[0].init.body instanceof MockFormData,
+      testCase.expectedBody === "form",
+    );
 
-test("mountBridgeLinks intercepts bridged form submissions", async () => {
+    if (testCase.expectedBody === "none") {
+      assertEquals(calls[0].init.body, null);
+    }
+
+    assertEquals(event.defaultPrevented, true);
+
+    if (testCase.assertionTarget === "panel") {
+      assertEquals(panel.innerHTML, testCase.expectedHtml);
+      return;
+    }
+
+    assertEquals(doc.body.innerHTML, testCase.expectedHtml);
+  },
+);
+
+test.each([
+  { name: "malformed JSON", raw: "{", errorIncludes: "bridge-form" },
+  {
+    name: "wrong target type",
+    raw: JSON.stringify({ target: 1 }),
+    errorIncludes: "invalid target",
+  },
+  {
+    name: "wrong swap type",
+    raw: JSON.stringify({ swap: [] }),
+    errorIncludes: "invalid swap",
+  },
+])(
+  "mountBridgeLinks reports form config error: $name",
+  async ({ raw, errorIncludes }) => {
+    const doc = setup();
+    const calls = mockFetch({ ok: true, text: "<p>ok</p>" });
+
+    const form = new MockHTMLFormElement();
+    form.setAttribute("action", "/api");
+    form.setAttribute("method", "post");
+    form.setAttribute("data-insular-bridge-form", raw);
+    doc.body.appendChild(form);
+
+    mountBridgeLinks(doc as unknown as ParentNode);
+
+    const { errors } = captureConsoleError(() => {
+      form.dispatchEvent(submitEvent(form));
+    });
+    await flush();
+
+    assertEquals(calls.length, 1);
+    assertEquals(calls[0].url, "http://localhost/api");
+    assertEquals(errors.length, 1);
+    assert(
+      errors[0].includes(errorIncludes),
+      `expected ${errorIncludes} in ${errors[0]}`,
+    );
+    assertEquals(doc.body.innerHTML, "<p>ok</p>");
+  },
+);
+
+test("mountBridgeLinks ignores already prevented form submits", async () => {
   const doc = setup();
   const calls = mockFetch({ ok: true, text: "<p>ok</p>" });
 
   const form = new MockHTMLFormElement();
-  form.setAttribute("action", "/api/contact");
+  form.setAttribute("action", "/api");
   form.setAttribute("method", "post");
   form.setAttribute("data-insular-bridge-form", "");
   doc.body.appendChild(form);
 
   mountBridgeLinks(doc as unknown as ParentNode);
   const event = submitEvent(form);
+  event.preventDefault();
   form.dispatchEvent(event);
+  await flush();
 
-  await new Promise((resolve) => setTimeout(resolve, 0));
-
-  assertEquals(calls.length, 1);
-  assertEquals(calls[0].url, "http://localhost/api/contact");
-  assertEquals(calls[0].init.method, "POST");
-  assertEquals(calls[0].init.body instanceof MockFormData, true);
+  assertEquals(calls.length, 0);
   assertEquals(event.defaultPrevented, true);
-});
-
-test("mountBridgeLinks uses configured target and swap", async () => {
-  const doc = setup();
-  mockFetch({ ok: true, text: "<p>panel</p>" });
-
-  const panel = doc.createElement("div");
-  panel.setAttribute("id", "panel");
-  doc.body.appendChild(panel);
-
-  const link = doc.createElement("a");
-  link.setAttribute("href", "/panel");
-  link.setAttribute(
-    "data-insular-bridge-link",
-    JSON.stringify({ target: "#panel", swap: "innerHTML" }),
-  );
-  doc.body.appendChild(link);
-
-  mountBridgeLinks(doc as unknown as ParentNode);
-  link.dispatchEvent(clickEvent(link));
-
-  await new Promise((resolve) => setTimeout(resolve, 0));
-
-  assertEquals(panel.innerHTML, "<p>panel</p>");
 });

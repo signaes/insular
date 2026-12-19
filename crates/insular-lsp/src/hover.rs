@@ -42,6 +42,7 @@ fn token_at_position(source: &str, position: Position) -> Option<String> {
     let line = lines.get(position.line as usize)?;
     let chars: Vec<char> = line.chars().collect();
     let idx = position.character as usize;
+
     if idx >= chars.len() {
         return None;
     }
@@ -56,6 +57,7 @@ fn token_at_position(source: &str, position: Position) -> Option<String> {
         .unwrap_or(chars.len());
 
     let token: String = chars[start..end].iter().collect();
+
     if token.is_empty() { None } else { Some(token) }
 }
 
@@ -64,6 +66,7 @@ fn is_token_boundary(c: char) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 mod tests {
     use super::*;
 
@@ -72,10 +75,37 @@ mod tests {
         let source = r#"<div :if="show">"#;
         let pos = Position::new(0, 6);
         let hover = hover_at(source, pos).unwrap();
-        let HoverContents::Markup(content) = hover.contents else {
-            panic!("expected markup");
-        };
-        assert!(content.value.contains("truthy"));
+        assert!(matches!(
+            hover.contents,
+            HoverContents::Markup(MarkupContent { value, .. }) if value.contains("truthy")
+        ));
+    }
+
+    #[test]
+    fn hovers_every_directive() {
+        let cases: &[(&str, &str)] = &[
+            (":if", "truthy"),
+            (":else-if", "Continue an `:if` chain"),
+            (":else", "did not match"),
+            (":each", "each item"),
+            (":html", "raw HTML"),
+            (":island", "Hydrate"),
+            (":version", "versioned component"),
+            (":bridge", "salt bridge"),
+            (":bridge-stream", "server-sent events"),
+        ];
+
+        for (directive, expected) in cases {
+            let source = format!("<div {directive}=\"show\">");
+            let hover = hover_at(&source, Position::new(0, 6)).unwrap();
+            assert!(
+                matches!(
+                    hover.contents,
+                    HoverContents::Markup(MarkupContent { ref value, .. }) if value.contains(expected)
+                ),
+                "directive {directive}"
+            );
+        }
     }
 
     #[test]
@@ -83,5 +113,22 @@ mod tests {
         let source = r#"<div>"#;
         let pos = Position::new(0, 2);
         assert!(hover_at(source, pos).is_none());
+    }
+
+    #[test]
+    fn no_hover_at_line_or_character_edges() {
+        let cases: &[(&str, Position)] = &[
+            ("<div>", Position::new(0, 5)),
+            ("<div>", Position::new(0, 0)),
+            ("", Position::new(0, 0)),
+            ("<div>", Position::new(1, 0)),
+        ];
+
+        for (source, position) in cases {
+            assert!(
+                hover_at(source, *position).is_none(),
+                "source {source:?} at {position:?}"
+            );
+        }
     }
 }

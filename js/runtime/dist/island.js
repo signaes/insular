@@ -45,6 +45,9 @@ export function on(event, selectorOrMsg, maybeMsg) {
       msg: selectorOrMsg
     };
   }
+  if (typeof maybeMsg !== "function") {
+    throw new TypeError("on(event, selector, msg) requires a msg function");
+  }
   return {
     tag: "on",
     event,
@@ -189,6 +192,47 @@ function runIslandEvent(event, send, root) {
     }
   }
 }
+function isJsonObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+/** Parse an island `data-insular-props` attribute into a validated object. */
+export function parseIslandProps(raw) {
+  if (raw === null || raw === "") {
+    return {
+      ok: true,
+      value: {}
+    };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      ok: false,
+      error: {
+        kind: "syntax",
+        message,
+        problems: [message]
+      }
+    };
+  }
+  if (!isJsonObject(parsed)) {
+    const problem = "island props must be a JSON object";
+    return {
+      ok: false,
+      error: {
+        kind: "shape",
+        message: problem,
+        problems: [problem]
+      }
+    };
+  }
+  return {
+    ok: true,
+    value: parsed
+  };
+}
 /** Set of island roots that have already been mounted. */
 const mounted = new WeakSet();
 async function mountOne(root, doc, base) {
@@ -196,13 +240,16 @@ async function mountOne(root, doc, base) {
   if (!name) {
     return;
   }
-  const propsJson = root.getAttribute("data-insular-props");
-  const props = propsJson ? JSON.parse(propsJson) : {};
+  const props = parseIslandProps(root.getAttribute("data-insular-props"));
+  if (!props.ok) {
+    console.error(`insular: invalid props for island "${name}": ${props.error.message}`);
+    return;
+  }
   const mod = await import(
     /* @vite-ignore */
     `${base}${name}.js`
 );
-  createIsland(mod.default, root, props, doc);
+  createIsland(mod.default, root, props.value, doc);
   mounted.add(root);
 }
 /**
@@ -214,11 +261,10 @@ async function mountOne(root, doc, base) {
 */
 export async function mountAll(scope = document, doc = document, base = "/islands/") {
   for (const root of scope.querySelectorAll("[data-insular-island]")) {
-    const el = root;
-    if (mounted.has(el)) {
+    if (mounted.has(root)) {
       continue;
     }
-    await mountOne(el, doc, base);
+    await mountOne(root, doc, base);
   }
 }
 /**

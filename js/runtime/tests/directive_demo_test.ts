@@ -33,10 +33,7 @@ interface Model {
   count: number;
 }
 
-type Msg =
-  | { type: "toggle" }
-  | { type: "add"; name: string }
-  | { type: "inc" };
+type Msg = { type: "toggle" } | { type: "add"; name: string } | { type: "inc" };
 
 test("generated directive view renders and re-renders", () => {
   const doc = new MockDocument();
@@ -83,9 +80,9 @@ test("generated directive view renders and re-renders", () => {
   createIsland(module, asElement(root), {}, asDoc(doc));
 
   const findByClass = (scope: MockElement, cls: string): MockElement => {
-    return scope.querySelectorAll(`.demo-host .${cls}`).find((el) =>
-      el.className === cls
-    ) as MockElement;
+    return scope
+      .querySelectorAll(`.demo-host .${cls}`)
+      .find((el) => el.className === cls) as MockElement;
   };
 
   const initialDemo = findByClass(root, "demo");

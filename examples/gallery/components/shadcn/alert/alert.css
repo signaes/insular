@@ -1,29 +1,31 @@
+@import url("../../../themes/default.css");
+
 .shadcn-alert {
-  padding: 1rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.5rem;
-  background: #ffffff;
-  color: #0f172a;
+  padding: var(--space-8);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
 }
 
 .shadcn-alert__title {
   display: block;
-  margin-bottom: 0.25rem;
-  font-weight: 600;
+  margin-bottom: var(--space-2);
+  font-weight: var(--font-weight-semibold);
 }
 
 .shadcn-alert__description {
   margin: 0;
-  font-size: 0.875rem;
-  color: #64748b;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
 }
 
 .shadcn-alert.destructive {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: #991b1b;
+  background: var(--color-danger-surface);
+  border-color: var(--color-danger-border);
+  color: var(--color-danger-text);
 }
 
 .shadcn-alert.destructive .shadcn-alert__description {
-  color: #b91c1c;
+  color: var(--color-danger-text);
 }

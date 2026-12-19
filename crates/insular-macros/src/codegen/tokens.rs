@@ -62,8 +62,10 @@ pub(crate) fn salt_binding_value(binding: &SaltBinding) -> String {
             .collect(),
     );
     let mut a_items = Vec::new();
+
     if let Some(action) = &binding.action {
         a_items.push(Value::from(action.name.clone()));
+
         for arg in &action.args {
             a_items.push(salt_arg_value(arg));
         }
@@ -92,6 +94,7 @@ fn salt_arg_value(arg: &SaltArg) -> Value {
             };
             let mut scope = std::collections::BTreeMap::new();
             scope.insert("kind".to_string(), Value::from(kind_str));
+
             if let Some(selector) = selector {
                 scope.insert("selector".to_string(), Value::from(selector.clone()));
             }

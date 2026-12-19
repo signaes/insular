@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+#![deny(clippy::unwrap_used, clippy::expect_used)]
 
 pub use crate::site::{BuildOptions, BuildReport, Site, SiteError};
 pub use crate::view_engine::{
@@ -56,3 +57,6 @@ pub fn eval_path(segments: &[&str], props: &Props, locals: &Props) -> Value {
 pub fn render_nodes(nodes: &[Node]) -> String {
     nodes.iter().map(Renderable::render).collect::<String>()
 }
+
+#[cfg(test)]
+mod tests;

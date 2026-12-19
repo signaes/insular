@@ -5,9 +5,20 @@
 </template>
 
 <h1>{{ title }}</h1>
-<card :each="(user, i) in users" user="{{ user }}">
-  <p>Member #{{ i }}</p>
-  <template slot="footer">
-    <a href="/users/{{ user.id }}">Profile</a>
-  </template>
-</card>
+
+<section class="band" data-band aria-labelledby="members-title">
+  <div class="band__column">
+    <h2 id="members-title">Members</h2>
+    <card :each="(user, i) in users" user="{{ user }}">
+      <p>Member #{{ i }}</p>
+      <template slot="footer">
+        <a href="/users/{{ user.id }}">Profile</a>
+      </template>
+    </card>
+  </div>
+  <div class="band__column">
+    <h2>About this site</h2>
+    <p>This worked example shows layouts, slots, data props, and components.</p>
+    <p><a href="/about/">Learn more</a></p>
+  </div>
+</section>

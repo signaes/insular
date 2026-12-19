@@ -21,11 +21,11 @@ export type IslandEvent<Msg> =
 /** A subscription that can deliver messages to an island. */
 export type Listen<Msg> =
   | {
-    readonly tag: "on";
-    readonly event: string;
-    readonly selector?: string;
-    readonly msg: (event: Event) => Msg;
-  }
+      readonly tag: "on";
+      readonly event: string;
+      readonly selector?: string;
+      readonly msg: (event: Event) => Msg;
+    }
   | { readonly tag: "interval"; readonly ms: number; readonly msg: Msg }
   | { readonly tag: "animation-frame"; readonly msg: Msg };
 
@@ -64,10 +64,7 @@ export function task<Msg>(
 }
 
 /** Emit a custom DOM event from the island root. */
-export function emit<Msg>(
-  name: string,
-  detail: unknown,
-): IslandEvent<Msg> {
+export function emit<Msg>(name: string, detail: unknown): IslandEvent<Msg> {
   return { tag: "emit", name, detail };
 }
 
@@ -77,10 +74,7 @@ export function focus<Msg>(selector: string): IslandEvent<Msg> {
 }
 
 /** Listen to a DOM event, optionally scoped by selector. */
-export function on<Msg>(
-  event: string,
-  msg: (event: Event) => Msg,
-): Listen<Msg>;
+export function on<Msg>(event: string, msg: (event: Event) => Msg): Listen<Msg>;
 export function on<Msg>(
   event: string,
   selector: string,
@@ -95,7 +89,11 @@ export function on<Msg>(
     return { tag: "on", event, msg: selectorOrMsg };
   }
 
-  return { tag: "on", event, selector: selectorOrMsg, msg: maybeMsg! };
+  if (typeof maybeMsg !== "function") {
+    throw new TypeError("on(event, selector, msg) requires a msg function");
+  }
+
+  return { tag: "on", event, selector: selectorOrMsg, msg: maybeMsg };
 }
 
 /** Listen on an interval. */
@@ -275,6 +273,58 @@ function runIslandEvent<Msg>(
   }
 }
 
+/** Error produced while parsing external island props JSON. */
+export interface IslandPropsParseError {
+  /** Whether the input was malformed JSON or had an invalid shape. */
+  readonly kind: "syntax" | "shape";
+
+  /** Human-readable summary of all problems. */
+  readonly message: string;
+
+  /** Individual findings in stable order. */
+  readonly problems: readonly string[];
+}
+
+/** Discriminated result returned by {@link parseIslandProps}. */
+export type IslandPropsParseResult =
+  | { readonly ok: true; readonly value: Record<string, unknown> }
+  | { readonly ok: false; readonly error: IslandPropsParseError };
+
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Parse an island `data-insular-props` attribute into a validated object. */
+export function parseIslandProps(raw: string | null): IslandPropsParseResult {
+  if (raw === null || raw === "") {
+    return { ok: true, value: {} };
+  }
+
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+
+    return {
+      ok: false,
+      error: { kind: "syntax", message, problems: [message] },
+    };
+  }
+
+  if (!isJsonObject(parsed)) {
+    const problem = "island props must be a JSON object";
+
+    return {
+      ok: false,
+      error: { kind: "shape", message: problem, problems: [problem] },
+    };
+  }
+
+  return { ok: true, value: parsed };
+}
+
 /** Set of island roots that have already been mounted. */
 const mounted = new WeakSet<Element>();
 
@@ -289,12 +339,18 @@ async function mountOne(
     return;
   }
 
-  const propsJson = root.getAttribute("data-insular-props");
-  const props = propsJson ? JSON.parse(propsJson) : {};
+  const props = parseIslandProps(root.getAttribute("data-insular-props"));
+
+  if (!props.ok) {
+    console.error(
+      `insular: invalid props for island "${name}": ${props.error.message}`,
+    );
+    return;
+  }
 
   const mod = await import(/* @vite-ignore */ `${base}${name}.js`);
 
-  createIsland(mod.default, root, props, doc);
+  createIsland(mod.default, root, props.value, doc);
   mounted.add(root);
 }
 
@@ -311,13 +367,11 @@ export async function mountAll(
   base: string = "/islands/",
 ): Promise<void> {
   for (const root of scope.querySelectorAll("[data-insular-island]")) {
-    const el = root as Element;
-
-    if (mounted.has(el)) {
+    if (mounted.has(root)) {
       continue;
     }
 
-    await mountOne(el, doc, base);
+    await mountOne(root, doc, base);
   }
 }
 

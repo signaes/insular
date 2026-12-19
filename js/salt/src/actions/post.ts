@@ -4,7 +4,7 @@
  * @module
  */
 
-import { bridgeRequest } from "../bridge.ts";
+import { bridgeRequest, formBody } from "../bridge.ts";
 
 /**
  * Perform a POST request.
@@ -16,15 +16,13 @@ import { bridgeRequest } from "../bridge.ts";
  */
 export function post(event: Event, args: unknown[]): void {
   const [url, target, swap] = args as [string, unknown?, string?];
-  const trigger = event.currentTarget;
-  const body = trigger instanceof HTMLFormElement ? new FormData(trigger) : undefined;
 
   bridgeRequest({
     method: "POST",
     url,
     target,
     swap,
-    body,
+    body: formBody(event),
     event,
   });
 }

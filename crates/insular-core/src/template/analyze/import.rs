@@ -1,0 +1,147 @@
+//! Import element recognition and top-level import dispatch.
+
+use std::path::{Path, PathBuf};
+
+use crate::error::TemplateError;
+
+use super::analyzer::Analyzer;
+use super::import_file::{register_directory_import, register_file_import};
+use super::import_versioned::register_versioned_import;
+use super::names::{TagNameError, validate_tag_name};
+
+/// Tracks the import chain to detect cycles.
+#[derive(Debug, Default)]
+pub(super) struct ImportStack {
+    paths: Vec<PathBuf>,
+}
+
+impl ImportStack {
+    pub(super) fn new() -> Self {
+        Self { paths: Vec::new() }
+    }
+
+    pub(super) fn contains(&self, path: &Path) -> bool {
+        self.paths.iter().any(|p| p == path)
+    }
+
+    pub(super) fn push(&mut self, path: &Path) {
+        self.paths.push(path.to_path_buf());
+    }
+
+    pub(super) fn pop(&mut self) {
+        self.paths.pop();
+    }
+}
+
+pub(super) fn is_import_element(el: &mrk_html::Element) -> bool {
+    el.name == "link" && has_import_rel(el)
+}
+
+fn has_import_rel(el: &mrk_html::Element) -> bool {
+    el.attributes.iter().any(is_import_rel_attribute)
+}
+
+fn is_import_rel_attribute(attr: &mrk_html::Attribute) -> bool {
+    attr.name == "rel" && is_import_rel_value(&attr.value)
+}
+
+fn is_import_rel_value(value: &Option<String>) -> bool {
+    value
+        .as_ref()
+        .map(|v| v.to_ascii_lowercase().starts_with("insular-import"))
+        .unwrap_or(false)
+}
+
+pub(super) fn has_invalid_import_rel(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    lower.starts_with("insular-import") && !lower.eq("insular-import")
+}
+
+pub(super) fn directory_tag(
+    as_name: Option<&str>,
+    is_alias: bool,
+    href: &str,
+    dir_name: &str,
+) -> String {
+    if let Some(name) = as_name {
+        return name.to_ascii_lowercase();
+    }
+
+    if is_alias {
+        return href.to_ascii_lowercase();
+    }
+
+    dir_name.to_string()
+}
+
+pub(super) fn register_import(
+    analyzer: &mut Analyzer<'_, '_>,
+    el: &mrk_html::Element,
+) -> Result<(), TemplateError> {
+    let Some(href) = el.attributes.iter().find(|attr| attr.name == "href") else {
+        analyzer.diagnostics.push(
+            analyzer.diagnostic(&el.name_span, "import is missing required `href` attribute"),
+        );
+        return Ok(());
+    };
+
+    let Some(href) = &href.value else {
+        analyzer
+            .diagnostics
+            .push(analyzer.diagnostic(&href.name_span, "import `href` must have a value"));
+        return Ok(());
+    };
+
+    let as_name = el
+        .attributes
+        .iter()
+        .find(|attr| attr.name == "as")
+        .and_then(|attr| attr.value.as_deref());
+
+    if let Some((as_name, message)) = invalid_import_name(as_name) {
+        analyzer.diagnostics.push(analyzer.diagnostic(
+            &el.span,
+            &format!("invalid import name `{as_name}`: {message}"),
+        ));
+        return Ok(());
+    }
+
+    let is_alias = analyzer.aliases.contains_key(href);
+    let target = if let Some(aliased) = analyzer.aliases.get(href) {
+        aliased.clone()
+    } else {
+        analyzer.origin.parent().unwrap_or(Path::new("")).join(href)
+    };
+
+    if is_versioned_component_dir(&target) {
+        return register_versioned_import(analyzer, el, &target, as_name, href, is_alias);
+    }
+
+    if !target.is_dir() {
+        return register_file_import(analyzer, el, &target, as_name, href, is_alias);
+    }
+
+    let dir_name = target
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let tag = directory_tag(as_name, is_alias, href, &dir_name);
+    let html_path = target.join(format!("{dir_name}.html"));
+
+    if html_path.is_file() {
+        return register_directory_import(analyzer, el, &target, &html_path, &tag);
+    }
+
+    register_file_import(analyzer, el, &target, as_name, href, is_alias)
+}
+
+fn is_versioned_component_dir(target: &Path) -> bool {
+    target.is_dir() && target.join("manifest.json").is_file()
+}
+
+fn invalid_import_name(as_name: Option<&str>) -> Option<(&str, TagNameError)> {
+    let as_name = as_name?;
+    let message = validate_tag_name(as_name).err()?;
+    Some((as_name, message))
+}

@@ -564,7 +564,7 @@ insular email render components/welcome-email.html --props '{"name":"Ada"}' --ou
 
 ### M24 — Modularize large source files
 
-Status: **planned**.
+Status: **done**.
 
 Break down Rust source files that exceed 200 lines into smaller modules so the
 codebase is easier for humans and agents to read, navigate, and maintain. The
@@ -603,11 +603,11 @@ must keep passing, and public APIs should stay stable.
 
 | Ticket | Work | Acceptance | Status |
 |---|---|---|---|
-| T24.1 | Split `crates/insular/src/view_engine.rs` into modules | File size under 200 lines per module; all tests pass | Not started |
-| T24.2 | Split `crates/insular-core/src/template/render.rs` into modules | File size under 200 lines per module; parity tests pass | Not started |
-| T24.3 | Split `crates/insular-cli/src/gallery.rs` into modules | Gallery builds and tests pass | Not started |
-| T24.4 | Split `crates/insular-cli/src/add.rs` into modules | Add command tests pass | Not started |
-| T24.5 | Split `crates/insular-core/src/template/analyze.rs` into modules | Analyzer tests pass | Not started |
-| T24.6 | Split `crates/insular/src/site/build.rs` into modules | Site build tests pass; byte-reproducible output | Not started |
+| T24.1 | Split `crates/insular/src/view_engine.rs` into modules | File size under 200 lines per module; all tests pass | Done |
+| T24.2 | Split `crates/insular-core/src/template/render.rs` into modules | File size under 200 lines per module; parity tests pass | Done |
+| T24.3 | Split `crates/insular-cli/src/gallery.rs` into modules | Gallery builds and tests pass | Done |
+| T24.4 | Split `crates/insular-cli/src/add.rs` into modules | Add command tests pass | Done |
+| T24.5 | Split `crates/insular-core/src/template/analyze.rs` into modules | Analyzer tests pass | Done |
+| T24.6 | Split `crates/insular/src/site/build.rs` into modules | Site build tests pass; byte-reproducible output | Done |
 
 ---

@@ -1,8 +1,8 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; M21 done; M22 done; **M23 done** (`insular-email` crate, built-in email components, `insular email render` feature-gated CLI); **M24 planned** (modularize files over 200 lines into smaller modules for readability).
-**Date:** 2026-11-09 (revision 38 — M24 planned; codebase modularization).
-**Current milestone:** M24 planned — modularize large source files.
+**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; M21 done; M22 done; **M23 done** (`insular-email` crate, built-in email components, `insular email render` feature-gated CLI); **M24 done** (modularize files over 200 lines into smaller modules for readability).
+**Date:** 2026-12-18 (revision 39 — M24 done; codebase modularization).
+**Current milestone:** M24 done — modularize large source files.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`, `crates/insular-email`; `mrk-html` is a sibling checkout at `../mrk-html`.
 
 This file is the contract and index for what `insular` is, what was decided, and how to resume the work. Detailed specifications live in the `plan/` directory. Any agent picking this up should read this file end to end, then follow the links into `plan/` before writing code.
@@ -292,6 +292,10 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 141 | Git-backed component sources (2026-12-03) | `insular component add`/`clone`/`update`/`downgrade` accept SSH and HTTPS git URLs; shell out to the user's `git` CLI so auth/SSH agent just work; clone into a temp dir and copy into `components/<name>/` | Supports private component libraries without adding a Rust git dependency or managing credentials |
 | 142 | Git ref and path selection (2026-12-03) | `--tag`, `--branch`, `--rev` select the git ref; no flag uses the remote default branch; `--path` selects a component inside the repo | Matches git conventions and supports monorepo component libraries |
 | 143 | Git source canonical form (2026-12-03) | Lockfile source is `git+<url>?path=<path>&ref=<ref>#<sha>`; an optional `revision` field also stores the resolved SHA | Source string is human-readable and self-contained; `revision` gives programmatic access for update checks |
+| 144 | M24 gallery styles seam (2026-12-18) | `crates/insular-cli/src/gallery/styles.rs` remains a 287-line constants-only module; other implementation modules are ≤200 lines | Embedded CSS/JS strings read best as one constant block; splitting them adds no navigational value |
+| 145 | Component hash unification (2026-12-19) | `component add` and `component package` both compute the component hash as a single `sha256:` hex digest over sorted `name:file_sha256\n` entries; `add` previously double-hashed the digest (SHA-256 of the raw digest bytes) while `package` single-hashed it | `add` could not verify components produced by `package`; unification is a behavior change inside insular-0038, not purely structural. Compatibility impact (GEN-05): `insular.lock.json` hashes written by CLI ≤0.4.3 are double-hashed and fail re-verification under manifest version 1 with a hash mismatch error; they must be re-added or re-packaged, and manifest version 1 has no format marker for silent fallback |
+| 146 | Restored email path methods (2026-12-19) | `insular-0067` restored `BuiltinDir::path` and `EmailTemplate::builtins_path` after review; no public API was removed | Restores published API surface and covers it with a `builtins_path` test |
+| 147 | Local gate only until CI is runnable (2026-12-19) | `scripts/check.sh` is the single gate; no CI config is claimed or shipped while the remote is GitLab and the workspace depends on unpublished sibling path crates (`../mrk-*`, `../tokens-color`) | A GitHub workflow would never run on GitLab and could not build a clean checkout; docs must state the current truth (GEN-08) until the sibling crates are published and a runnable pipeline exists |
 
 ---
 
@@ -489,6 +493,7 @@ Current status:
 - [x] M13 — Developer experience (T13.1–T13.2).
 - [x] M14 — Component lifecycle updates (T14.1–T14.3).
 - [x] M15 — Static-site enhancements (T15.1–T15.4).
+- [x] M24 — modularize large source files (T24.1–T24.6).
 
 Steps:
 

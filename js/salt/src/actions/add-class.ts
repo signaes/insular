@@ -14,7 +14,5 @@ import { resolveTargets } from "../targets.ts";
 export function addClass(event: Event, args: unknown[]): void {
   const [target, className] = args as [unknown, string];
 
-  for (const el of resolveTargets(target, event)) {
-    el.classList.add(className);
-  }
+  for (const el of resolveTargets(target, event)) el.classList.add(className);
 }

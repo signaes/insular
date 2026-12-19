@@ -1,8 +1,8 @@
 <span class="shadcn-toggle-root">
-  <button :if="pressed" class="shadcn-toggle pressed" aria-pressed="true">
+  <button type="button" :if="pressed" class="shadcn-toggle pressed" aria-pressed="true">
     {{ label }}
   </button>
-  <button :else class="shadcn-toggle" aria-pressed="false">
+  <button type="button" :else class="shadcn-toggle" aria-pressed="false">
     {{ label }}
   </button>
 </span>

@@ -4,7 +4,9 @@
 //! templates, components, layouts, and pages. v1 supports diagnostics,
 //! go-to-definition, prop autocomplete, and hover.
 
+#![forbid(unsafe_code)]
 #![deny(missing_docs)]
+#![deny(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -158,7 +160,14 @@ impl LanguageServer for Backend {
 
 /// Run the LSP server over stdio.
 pub async fn run() {
-    let (stdin, stdout) = (tokio::io::stdin(), tokio::io::stdout());
+    serve(tokio::io::stdin(), tokio::io::stdout()).await;
+}
+
+async fn serve<R, W>(stdin: R, stdout: W)
+where
+    R: tokio::io::AsyncRead + Unpin,
+    W: tokio::io::AsyncWrite,
+{
     let (service, socket) = LspService::new(Backend::new);
     Server::new(stdin, stdout, socket).serve(service).await;
 }
@@ -166,22 +175,25 @@ pub async fn run() {
 /// Run the LSP server over stdio using a fresh Tokio runtime.
 ///
 /// This is convenient for callers that are not already inside an async runtime.
-pub fn run_blocking() {
+/// Returns an error if the runtime cannot be created.
+pub fn run_blocking() -> std::io::Result<()> {
+    let runtime = build_runtime()?;
+    runtime.block_on(run());
+    Ok(())
+}
+
+fn build_runtime() -> std::io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
-        .expect("cannot create tokio runtime")
-        .block_on(run());
+        .map_err(runtime_error)
+}
+
+fn runtime_error(err: std::io::Error) -> std::io::Error {
+    std::io::Error::new(err.kind(), format!("cannot create tokio runtime: {err}"))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn backend_starts_with_empty_documents() {
-        let (service, _) = LspService::new(Backend::new);
-        let backend = service.inner();
-        assert!(backend.documents.blocking_read().is_empty());
-    }
-}
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+// Tests fail fast by panicking; production paths deny both lints.
+mod tests;

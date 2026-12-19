@@ -3,26 +3,6 @@
 *
 * @module
 */
-export * from "./core.js";
-export { matches } from "./filters/keyboard.js";
-export { toggle } from "./actions/toggle.js";
-export { show } from "./actions/show.js";
-export { hide } from "./actions/hide.js";
-export { addClass } from "./actions/add-class.js";
-export { removeClass } from "./actions/remove-class.js";
-export { send } from "./actions/send.js";
-export { get } from "./actions/get.js";
-export { post } from "./actions/post.js";
-export { request } from "./actions/request.js";
-export { getComponent } from "./actions/get-component.js";
-export { postComponent } from "./actions/post-component.js";
-export { putComponent } from "./actions/put-component.js";
-export { bridgeRequest } from "./bridge.js";
-export { mountBridgeLinks } from "./bridge-links.js";
-export { mountBridgeStreams } from "./bridge-stream.js";
-export { preventDefault } from "./modifiers/prevent-default.js";
-export { stopPropagation } from "./modifiers/stop-propagation.js";
-export { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.js";
 import { mount } from "./core.js";
 import { matches } from "./filters/keyboard.js";
 import { toggle } from "./actions/toggle.js";
@@ -37,9 +17,14 @@ import { request } from "./actions/request.js";
 import { getComponent } from "./actions/get-component.js";
 import { postComponent } from "./actions/post-component.js";
 import { putComponent } from "./actions/put-component.js";
+import { bridgeRequest } from "./bridge.js";
+import { mountBridgeLinks } from "./bridge-links.js";
+import { mountBridgeStreams } from "./bridge-stream.js";
 import { preventDefault } from "./modifiers/prevent-default.js";
 import { stopPropagation } from "./modifiers/stop-propagation.js";
 import { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.js";
+export * from "./core.js";
+export { matches, toggle, show, hide, addClass, removeClass, send, get, post, request, getComponent, postComponent, putComponent, bridgeRequest, mountBridgeLinks, mountBridgeStreams, preventDefault, stopPropagation, stopImmediatePropagation };
 /**
 * A registry containing every built-in salt action and modifier.
 *

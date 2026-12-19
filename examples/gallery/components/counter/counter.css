@@ -1,31 +1,35 @@
+@import url("../../themes/default.css");
+
 .counter {
   display: inline-flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.5rem;
-  font-family: system-ui, sans-serif;
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-8);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  font-family: var(--font-family-system);
+  color: var(--color-text);
 }
 
 .counter__button {
-  width: 2rem;
-  height: 2rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 0.25rem;
-  background: #f8fafc;
+  width: var(--size-control-md);
+  height: var(--size-control-md);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
   cursor: pointer;
-  font-size: 1rem;
-  line-height: 1;
+  font-size: var(--text-md);
+  line-height: var(--leading-none);
 }
 
 .counter__button:hover {
-  background: #f1f5f9;
+  background: var(--color-surface-hover);
 }
 
 .counter__value {
-  min-width: 2rem;
+  min-width: var(--size-control-md);
   text-align: center;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }

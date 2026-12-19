@@ -4,27 +4,6 @@
  * @module
  */
 
-export * from "./core.ts";
-export { matches } from "./filters/keyboard.ts";
-export { toggle } from "./actions/toggle.ts";
-export { show } from "./actions/show.ts";
-export { hide } from "./actions/hide.ts";
-export { addClass } from "./actions/add-class.ts";
-export { removeClass } from "./actions/remove-class.ts";
-export { send } from "./actions/send.ts";
-export { get } from "./actions/get.ts";
-export { post } from "./actions/post.ts";
-export { request } from "./actions/request.ts";
-export { getComponent } from "./actions/get-component.ts";
-export { postComponent } from "./actions/post-component.ts";
-export { putComponent } from "./actions/put-component.ts";
-export { bridgeRequest } from "./bridge.ts";
-export { mountBridgeLinks } from "./bridge-links.ts";
-export { mountBridgeStreams } from "./bridge-stream.ts";
-export { preventDefault } from "./modifiers/prevent-default.ts";
-export { stopPropagation } from "./modifiers/stop-propagation.ts";
-export { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.ts";
-
 import { type Registry, type Scope, mount } from "./core.ts";
 import { matches } from "./filters/keyboard.ts";
 import { toggle } from "./actions/toggle.ts";
@@ -39,9 +18,35 @@ import { request } from "./actions/request.ts";
 import { getComponent } from "./actions/get-component.ts";
 import { postComponent } from "./actions/post-component.ts";
 import { putComponent } from "./actions/put-component.ts";
+import { bridgeRequest } from "./bridge.ts";
+import { mountBridgeLinks } from "./bridge-links.ts";
+import { mountBridgeStreams } from "./bridge-stream.ts";
 import { preventDefault } from "./modifiers/prevent-default.ts";
 import { stopPropagation } from "./modifiers/stop-propagation.ts";
 import { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.ts";
+
+export * from "./core.ts";
+export {
+  matches,
+  toggle,
+  show,
+  hide,
+  addClass,
+  removeClass,
+  send,
+  get,
+  post,
+  request,
+  getComponent,
+  postComponent,
+  putComponent,
+  bridgeRequest,
+  mountBridgeLinks,
+  mountBridgeStreams,
+  preventDefault,
+  stopPropagation,
+  stopImmediatePropagation,
+};
 
 /**
  * A registry containing every built-in salt action and modifier.

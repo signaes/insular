@@ -66,3 +66,58 @@ impl std::fmt::Display for EmailError {
 }
 
 impl std::error::Error for EmailError {}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_formats_each_variant() {
+        let cases: Vec<(EmailError, &str)> = vec![
+            (
+                EmailError::Read {
+                    path: PathBuf::from("a.html"),
+                    message: "missing".to_string(),
+                },
+                "cannot read `a.html`: missing",
+            ),
+            (
+                EmailError::Template {
+                    message: "bad tag".to_string(),
+                },
+                "template error: bad tag",
+            ),
+            (
+                EmailError::Props {
+                    message: "bad json".to_string(),
+                },
+                "props error: bad json",
+            ),
+            (
+                EmailError::NotFound {
+                    kind: "component",
+                    name: "card".to_string(),
+                },
+                "component `card` not found",
+            ),
+            (
+                EmailError::Builtin {
+                    message: "cannot write".to_string(),
+                },
+                "built-in component error: cannot write",
+            ),
+            (
+                EmailError::Write {
+                    path: PathBuf::from("out.html"),
+                    message: "denied".to_string(),
+                },
+                "cannot write `out.html`: denied",
+            ),
+        ];
+
+        for (error, expected) in cases {
+            assert_eq!(error.to_string(), expected);
+        }
+    }
+}

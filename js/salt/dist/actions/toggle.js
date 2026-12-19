@@ -11,7 +11,5 @@ import { resolveTargets } from "../targets.js";
 */
 export function toggle(event, args) {
   const [target, className] = args;
-  for (const el of resolveTargets(target, event)) {
-    el.classList.toggle(className);
-  }
+  for (const el of resolveTargets(target, event)) el.classList.toggle(className);
 }

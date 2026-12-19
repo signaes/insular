@@ -1,0 +1,86 @@
+use std::collections::BTreeMap;
+
+use crate::view_engine::ViewEngine;
+
+use super::{temp_root, write};
+
+#[test]
+fn component_assets_returns_sibling_paths() {
+    let root = temp_root();
+    write(root.join("components/card.html"), "<div></div>");
+    write(root.join("components/card.css"), ".card{}");
+    write(root.join("components/card.js"), "export {};");
+
+    let engine = ViewEngine::load(&root).unwrap();
+    let assets = engine.component_assets("card").unwrap();
+
+    assert_eq!(assets.css, Some(root.join("components/card.css")));
+    assert_eq!(assets.js, Some(root.join("components/card.js")));
+
+    let link = assets.link_tag(|p| {
+        format!(
+            "/assets/{}",
+            p.strip_prefix(&root).unwrap().to_string_lossy()
+        )
+    });
+    assert_eq!(
+        link,
+        Some(r#"<link rel="stylesheet" href="/assets/components/card.css">"#.to_string())
+    );
+}
+
+#[test]
+fn island_view_js_generates_view_module() {
+    let root = temp_root();
+    write(
+        root.join("components/counter.html"),
+        "<span>{{ count }}</span>",
+    );
+    write(
+        root.join("components/counter.js"),
+        "export function init() {}",
+    );
+    write(
+        root.join("pages/index.html"),
+        r#"<link rel="insular-import" href="../components/counter.html"><counter :island="counter" count="{{ 0 }}"></counter>"#,
+    );
+
+    let engine = ViewEngine::load(&root).unwrap();
+    engine
+        .render_page_with_metadata("index", &BTreeMap::new(), None)
+        .unwrap();
+    let js = engine.island_view_js("counter").unwrap();
+
+    assert!(js.contains("export default function view"));
+}
+
+#[test]
+fn island_assets_returns_sibling_paths_for_island() {
+    let root = temp_root();
+    write(root.join("components/counter.html"), "<span></span>");
+    write(root.join("components/counter.css"), ".counter{}");
+    write(root.join("components/counter.js"), "export {}");
+
+    let engine = ViewEngine::load(&root).unwrap();
+    let assets = engine.island_assets("counter").unwrap();
+
+    assert_eq!(assets.css, Some(root.join("components/counter.css")));
+    assert_eq!(assets.js, Some(root.join("components/counter.js")));
+}
+
+#[test]
+fn salt_bundle_includes_used_action() {
+    let root = temp_root();
+    write(
+        root.join("pages/index.html"),
+        r#"<button @click="toggle('.menu', 'open')">Toggle</button>"#,
+    );
+
+    let engine = ViewEngine::load(&root).unwrap();
+    let (_, meta) = engine
+        .render_page_with_metadata("index", &BTreeMap::new(), None)
+        .unwrap();
+    let bundle = engine.salt_bundle(&meta.salt);
+
+    assert!(bundle.contains("function toggle"));
+}

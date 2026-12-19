@@ -76,6 +76,7 @@ impl super::super::Codegen {
 
     fn render_mrk_attribute(&self, attr: &Attribute) -> TokenStream2 {
         let key = attr.key.as_ref();
+
         match &attr.attr {
             AttributeType::Bool => {
                 quote! { ::insular::Attribute::new(::std::borrow::Cow::Borrowed(#key)) }

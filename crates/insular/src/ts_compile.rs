@@ -5,7 +5,7 @@
 //! It performs a syntactic transpilation (no type checking) and rewrites
 //! local `.ts` imports to `.js`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use oxc_allocator::Allocator;
 use oxc_codegen::{Codegen, CodegenOptions, IndentChar};
@@ -14,20 +14,59 @@ use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 use oxc_transformer::{TransformOptions, Transformer};
 
+/// Error returned when TypeScript cannot be compiled to JavaScript.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TsCompileError {
+    /// The source had TypeScript parse errors.
+    Parse {
+        /// File name used for diagnostics.
+        filename: PathBuf,
+
+        /// Formatted parser diagnostics.
+        details: String,
+    },
+
+    /// The parsed program failed during transformation.
+    Transform {
+        /// File name used for diagnostics.
+        filename: PathBuf,
+
+        /// Formatted transformer diagnostics.
+        details: String,
+    },
+}
+
+impl std::fmt::Display for TsCompileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Parse { filename, details } => {
+                write!(f, "parse errors in `{}`: {details}", filename.display())
+            }
+            Self::Transform { filename, details } => {
+                write!(f, "transform errors in `{}`: {details}", filename.display())
+            }
+        }
+    }
+}
+
+impl std::error::Error for TsCompileError {}
+
 /// Compile a TypeScript source string into JavaScript.
 ///
 /// `filename` is used only for diagnostic messages. The compilation strips
 /// TypeScript types and rewrites sibling `.ts` module specifiers to `.js`.
-pub fn compile_typescript_to_javascript(source: &str, filename: &Path) -> Result<String, String> {
+pub fn compile_typescript_to_javascript(
+    source: &str,
+    filename: &Path,
+) -> Result<String, TsCompileError> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
 
     if !parsed.errors.is_empty() {
-        return Err(format!(
-            "parse errors in `{}`: {:?}",
-            filename.display(),
-            parsed.errors
-        ));
+        return Err(TsCompileError::Parse {
+            filename: filename.to_path_buf(),
+            details: format!("{:?}", parsed.errors),
+        });
     }
 
     let mut program = parsed.program;
@@ -40,11 +79,10 @@ pub fn compile_typescript_to_javascript(source: &str, filename: &Path) -> Result
         Transformer::new(&allocator, filename, &options).build_with_scoping(scoping, &mut program);
 
     if !ret.errors.is_empty() {
-        return Err(format!(
-            "transform errors in `{}`: {:?}",
-            filename.display(),
-            ret.errors
-        ));
+        return Err(TsCompileError::Transform {
+            filename: filename.to_path_buf(),
+            details: format!("{:?}", ret.errors),
+        });
     }
 
     let options = CodegenOptions {
@@ -59,6 +97,7 @@ pub fn compile_typescript_to_javascript(source: &str, filename: &Path) -> Result
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 mod tests {
     use super::*;
     use std::path::PathBuf;
@@ -84,6 +123,18 @@ mod tests {
     fn reports_parse_errors() {
         let source = "const x = {";
         let err = compile_typescript_to_javascript(source, &PathBuf::from("test.ts")).unwrap_err();
-        assert!(err.contains("parse errors"));
+        assert!(err.to_string().contains("parse errors"));
+    }
+
+    #[test]
+    fn reports_transform_errors_and_displays_them() {
+        let source = "namespace N { export let x = 1; }";
+        let err = compile_typescript_to_javascript(source, &PathBuf::from("test.ts")).unwrap_err();
+        assert!(err.to_string().contains("transform errors"), "{err}");
+        let direct = TsCompileError::Transform {
+            filename: PathBuf::from("a.ts"),
+            details: "bad".to_string(),
+        };
+        assert_eq!(direct.to_string(), "transform errors in `a.ts`: bad");
     }
 }

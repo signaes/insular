@@ -1,16 +1,18 @@
+@import url("../../themes/default.css");
+
 .button {
   display: inline-block;
-  padding: 0.5rem 1rem;
-  border: 1px solid #6c757d;
-  border-radius: 0.25rem;
-  background: #f8f9fa;
-  color: #212529;
+  padding: var(--space-4) var(--space-8);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
   font: inherit;
   cursor: pointer;
 }
 
 .button.primary {
-  background: #0d6efd;
-  border-color: #0d6efd;
-  color: #fff;
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-foreground);
 }

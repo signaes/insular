@@ -76,21 +76,41 @@ fn find_tag_at_position(source: &str, position: Position) -> Option<String> {
     let before = &line[..byte_pos];
     let start = before.rfind('<').map(|i| i + 1).unwrap_or(0);
     let tag_part = &line[start..];
-    let end = tag_part
-        .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
-        .unwrap_or(tag_part.len());
+    let end = tag_part.find(is_tag_boundary).unwrap_or(tag_part.len());
 
     let tag = &tag_part[..end];
-    if tag.is_empty() || tag.starts_with('/') {
-        None
-    } else {
+
+    if is_opening_tag(tag) {
         Some(tag.to_string())
+    } else {
+        None
     }
 }
 
+fn is_tag_boundary(c: char) -> bool {
+    c.is_whitespace() || c == '>' || c == '/'
+}
+
+fn is_opening_tag(tag: &str) -> bool {
+    !tag.is_empty() && !tag.starts_with('/')
+}
+
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir() -> PathBuf {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir = std::env::temp_dir().join(format!("insular-lsp-completion-{n}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
 
     #[test]
     fn completes_directives_outside_component() {
@@ -100,5 +120,66 @@ mod tests {
             Position::new(0, 5),
         );
         assert!(items.iter().any(|i| i.label == ":if"));
+    }
+
+    #[test]
+    fn completes_page_props_and_directives() {
+        let items = provide_completions(
+            "<div >{{ user }}</div>",
+            Path::new("pages/index.html"),
+            Position::new(0, 5),
+        );
+        let prop = items.iter().find(|item| item.label == "user").unwrap();
+        assert_eq!(prop.kind, Some(CompletionItemKind::PROPERTY));
+        assert_eq!(prop.detail.as_deref(), Some("component prop"));
+        assert!(items.iter().any(|item| item.label == ":if"));
+    }
+
+    #[test]
+    fn completes_imported_component_props() {
+        let dir = temp_dir();
+        std::fs::write(dir.join("card.html"), "<div>{{ tone }}</div>").unwrap();
+        let origin = dir.join("index.html");
+        let source = "<link rel=\"insular-import\" href=\"./card.html\">\n<card ></card>";
+
+        let items = provide_completions(source, &origin, Position::new(1, 6));
+        let prop = items.iter().find(|item| item.label == "tone").unwrap();
+        assert_eq!(prop.kind, Some(CompletionItemKind::PROPERTY));
+        assert_eq!(prop.detail.as_deref(), Some("component prop"));
+        assert!(items.iter().any(|item| item.label == ":each"));
+    }
+
+    #[test]
+    fn returns_empty_for_invalid_template_or_missing_tag() {
+        let cases: &[(&str, Position)] = &[
+            (r#"<div :if="("></div>"#, Position::new(0, 5)),
+            ("<div></div>", Position::new(0, 7)),
+            ("<div></div>", Position::new(2, 0)),
+        ];
+
+        for (source, position) in cases {
+            let items = provide_completions(source, Path::new("pages/index.html"), *position);
+            assert!(items.is_empty(), "source {source} at {position:?}");
+        }
+    }
+
+    #[test]
+    fn find_tag_at_position_cases() {
+        let cases: &[(&str, Position, Option<&str>)] = &[
+            ("<div >", Position::new(0, 5), Some("div")),
+            ("<div/>", Position::new(0, 2), Some("div")),
+            ("</div>", Position::new(0, 3), None),
+            ("", Position::new(0, 0), None),
+            ("<div>", Position::new(1, 0), None),
+            ("plain", Position::new(0, 2), Some("plain")),
+        ];
+
+        for (source, position, expected) in cases {
+            assert_eq!(
+                find_tag_at_position(source, *position),
+                expected.map(str::to_string),
+                "source {source:?} at {position:?}"
+            );
+        }
     }
 }

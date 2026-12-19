@@ -1,35 +1,38 @@
+@import url("../../../themes/default.css");
+
 .shadcn-tabs {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.5rem;
+  background: var(--color-surface);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-lg);
   overflow: hidden;
+  color: var(--color-text);
 }
 
 .shadcn-tabs__list {
   display: flex;
-  border-bottom: 1px solid #e2e8f0;
-  background: #f8fafc;
+  border-bottom: var(--border-width-thin) solid var(--color-border);
+  background: var(--color-surface-muted);
 }
 
 .shadcn-tabs__trigger {
-  padding: 0.75rem 1rem;
+  padding: var(--space-6) var(--space-8);
   border: none;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: #64748b;
-  font-size: 0.875rem;
-  font-weight: 500;
+  border-bottom: var(--border-width-thick) solid var(--color-transparent);
+  background: var(--color-transparent);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
 }
 
 .shadcn-tabs__trigger.active {
-  color: #0f172a;
-  border-bottom-color: #0f172a;
-  background: #ffffff;
+  color: var(--color-text);
+  border-bottom-color: var(--color-primary);
+  background: var(--color-surface);
 }
 
 .shadcn-tabs__panel {
-  padding: 1rem;
-  font-size: 0.875rem;
-  color: #0f172a;
+  padding: var(--space-8);
+  font-size: var(--text-sm);
+  color: var(--color-text);
 }

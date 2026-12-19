@@ -8,7 +8,9 @@ import { test, expect } from '@playwright/test';
  * instead of Playwright's pointer action. The click still exercises the salt
  * event listener attached with `addEventListener`.
  */
-async function domClick(locator: { evaluate(fn: (el: HTMLElement) => void): Promise<void> }) {
+async function domClick(locator: {
+  evaluate(fn: (el: HTMLElement) => void): Promise<void>;
+}) {
   return locator.evaluate((el) => el.click());
 }
 
@@ -78,10 +80,13 @@ test.describe('salt interactivity in gallery', () => {
   test('bridge get sends X-Insular-Bridge header', async ({ page }) => {
     let bridgeHeader: string | null = null;
 
-    await page.route('/__gallery_bridge/partial.html', async (route, request) => {
-      bridgeHeader = await request.headerValue('X-Insular-Bridge');
-      await route.continue();
-    });
+    await page.route(
+      '/__gallery_bridge/partial.html',
+      async (route, request) => {
+        bridgeHeader = await request.headerValue('X-Insular-Bridge');
+        await route.continue();
+      },
+    );
 
     await page.goto('/component/components/bridge-demo/bridge-demo.html');
     await domClick(page.locator('.bridge-demo button'));

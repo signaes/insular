@@ -27,16 +27,19 @@ impl super::super::Codegen {
             {
                 let raw = ::insular::codegen::eval_expr(&#expr_tokens, props, locals).to_text();
                 let mut __attrs: ::std::vec::Vec<::insular::insular_core::value::Attribute> = ::std::vec::Vec::new();
+
                 #(
                     if let Some(attr) = #attrs_tokens {
                         __attrs.push(attr);
                     }
                 )*
+
                 #(
                     if let Some(attr) = #salt_attrs_tokens {
                         __attrs.push(attr);
                     }
                 )*
+
                 let mut __children: ::std::vec::Vec<::insular::insular_core::value::Node> = ::std::vec::Vec::new();
                 __children.extend(#children);
                 __children.push(::insular::insular_core::value::Node::Raw(::std::borrow::Cow::Owned(raw)));

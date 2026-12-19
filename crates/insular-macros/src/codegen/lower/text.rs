@@ -22,13 +22,13 @@ impl super::super::Codegen {
                         ::insular::mrk_components::Expr::Text(::std::borrow::Cow::Borrowed(#s))
                     };
                 }
-                TextChunk::Expr(expr) => {
-                    if let Some((key, path)) = simple_path(expr) {
-                        if path.is_empty() {
-                            return quote! {
-                                ::insular::mrk_components::Expr::Prop(::std::borrow::Cow::Borrowed(#key))
-                            };
-                        }
+                TextChunk::Expr(expr) => match simple_path(expr) {
+                    Some((key, path)) if path.is_empty() => {
+                        return quote! {
+                            ::insular::mrk_components::Expr::Prop(::std::borrow::Cow::Borrowed(#key))
+                        };
+                    }
+                    Some((key, path)) => {
                         let path_tokens: Vec<_> = path
                             .iter()
                             .map(|p| quote! { ::std::borrow::Cow::Borrowed(#p) })
@@ -40,7 +40,8 @@ impl super::super::Codegen {
                             }
                         };
                     }
-                }
+                    None => {}
+                },
             }
         }
 

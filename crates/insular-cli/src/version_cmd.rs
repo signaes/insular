@@ -23,6 +23,7 @@ pub fn run(output: Output) -> ExitCode {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 mod tests {
     use super::*;
 
@@ -32,5 +33,11 @@ mod tests {
             version: env!("CARGO_PKG_VERSION").to_string(),
         };
         assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn run_succeeds_in_text_and_json_modes() {
+        assert_eq!(run(Output::Text), ExitCode::SUCCESS);
+        assert_eq!(run(Output::Json), ExitCode::SUCCESS);
     }
 }

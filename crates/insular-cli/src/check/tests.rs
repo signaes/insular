@@ -1,0 +1,73 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
+
+use super::tree::collect_component_diagnostics;
+use std::fs;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn temp_dir() -> std::path::PathBuf {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("insular-check-tests-{n}"));
+    let _ = fs::remove_dir_all(&dir);
+    dir
+}
+
+fn write_file(path: &std::path::Path, content: &str) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(path, content).unwrap();
+}
+
+#[test]
+fn check_prefers_flat_component_over_directory() {
+    let dir = temp_dir();
+    // Flat component is valid; directory component with malformed syntax
+    // should be ignored because flat wins.
+    write_file(&dir.join("button.html"), "<button>Flat</button>");
+    write_file(&dir.join("button/button.html"), "<button>");
+
+    let entries = insular::site::components::discover(&dir);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].html_path, dir.join("button.html"));
+
+    let diagnostics = collect_component_diagnostics(&dir, &entries);
+    assert!(diagnostics.is_empty());
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn check_reports_directory_component_error_path() {
+    let dir = temp_dir();
+    write_file(
+        &dir.join("card/card.html"),
+        r#"<article :bad="true"></article>"#,
+    );
+
+    let entries = insular::site::components::discover(&dir);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].html_path, dir.join("card/card.html"));
+
+    let diagnostics = collect_component_diagnostics(&dir, &entries);
+    assert!(!diagnostics.is_empty());
+    assert!(
+        diagnostics.iter().any(|d| d.path == *"card/card.html"),
+        "expected at least one diagnostic pointing to card/card.html"
+    );
+
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn check_succeeds_for_valid_directory_component() {
+    let dir = temp_dir();
+    write_file(&dir.join("card/card.html"), "<article>Card</article>");
+
+    let entries = insular::site::components::discover(&dir);
+    let diagnostics = collect_component_diagnostics(&dir, &entries);
+    assert!(diagnostics.is_empty());
+
+    fs::remove_dir_all(&dir).ok();
+}

@@ -4,60 +4,291 @@
  * @module
  */
 
-import { assertEquals } from "./assert.ts";
+import { AssertionError, assert, assertEquals, assertSame } from "./assert.ts";
 import { attrValue, concat, h, raw, text } from "../src/vdom.ts";
+import type { Child, VNode } from "../src/vdom.ts";
 
-test("h creates an element node", () => {
-  const node = h("div", { id: "main" }, ["hello"]);
+function assertTextChildren(children: VNode[], expected: string[]): void {
+  assertEquals(children.length, expected.length, "child count");
+
+  children.forEach((child, index) => {
+    if (child === null || child.kind !== "text") {
+      throw new AssertionError(`child ${index} should be a text node`);
+    }
+
+    assertEquals(child.value, expected[index], `child ${index}`);
+  });
+}
+
+interface HShapeCase {
+  readonly name: string;
+  readonly tag: string;
+  readonly props?: Record<string, unknown>;
+  readonly key: string | number | undefined;
+}
+
+test.each<HShapeCase>([
+  {
+    name: "omitted props default to an empty object",
+    tag: "div",
+    key: undefined,
+  },
+  {
+    name: "props without key leave key undefined",
+    tag: "p",
+    props: { id: "main" },
+    key: undefined,
+  },
+  {
+    name: "string key is copied to node.key",
+    tag: "li",
+    props: { key: "a" },
+    key: "a",
+  },
+  {
+    name: "numeric key is copied to node.key",
+    tag: "li",
+    props: { key: 7 },
+    key: 7,
+  },
+])("h $name", ({ tag, props, key }) => {
+  const node = props === undefined ? h(tag) : h(tag, props);
 
   assertEquals(node.kind, "element");
-  assertEquals(node.tag, "div");
-  assertEquals(node.props, { id: "main" });
-  assertEquals(node.children.length, 1);
+  assertEquals(node.tag, tag);
+  assertEquals(node.children, []);
+  assert(
+    node.key === key,
+    `expected key ${String(key)}, got ${String(node.key)}`,
+  );
+
+  if (props === undefined) {
+    assertEquals(node.props, {});
+    return;
+  }
+
+  assertSame(node.props, props);
 });
 
-test("text creates a text node", () => {
-  const node = text("hello");
+interface HChildrenCase {
+  readonly name: string;
+  readonly children: Child;
+  readonly expected: string[];
+}
+
+test.each<HChildrenCase>([
+  {
+    name: "normalizes null children to none",
+    children: null,
+    expected: [],
+  },
+  {
+    name: "normalizes undefined children to none",
+    children: undefined,
+    expected: [],
+  },
+  {
+    name: "normalizes empty arrays to none",
+    children: [],
+    expected: [],
+  },
+  {
+    name: "normalizes a single string to text",
+    children: "hello",
+    expected: ["hello"],
+  },
+  {
+    name: "normalizes a single number to text",
+    children: 42,
+    expected: ["42"],
+  },
+  {
+    name: "normalizes NaN to text",
+    children: NaN,
+    expected: ["NaN"],
+  },
+  {
+    name: "normalizes true to text",
+    children: true,
+    expected: ["true"],
+  },
+  {
+    name: "normalizes false to text",
+    children: false,
+    expected: ["false"],
+  },
+  {
+    name: "normalizes empty strings to empty text nodes",
+    children: "",
+    expected: [""],
+  },
+  {
+    name: "normalizes arrays of scalars in order",
+    children: ["a", 1, false],
+    expected: ["a", "1", "false"],
+  },
+  {
+    name: "flattens nested arrays recursively",
+    children: [["a", ["b"]], "c"],
+    expected: ["a", "b", "c"],
+  },
+  {
+    name: "skips null and undefined entries in nested arrays",
+    children: [null, undefined, "a", [null, ["b"], undefined]],
+    expected: ["a", "b"],
+  },
+])("h $name", ({ children, expected }) => {
+  assertTextChildren(h("div", {}, children).children, expected);
+});
+
+test("h preserves element, text, and raw child references", () => {
+  const span = h("span", {}, "x");
+  const textNode = text("y");
+  const rawNode = raw("<b>z</b>");
+  const node = h("div", {}, [span, textNode, rawNode]);
+
+  assertSame(node.children[0], span);
+  assertSame(node.children[1], textNode);
+  assertSame(node.children[2], rawNode);
+
+  const single = h("div", {}, span);
+  assertSame(single.children[0], span);
+});
+
+interface TextCase {
+  readonly name: string;
+  readonly input: unknown;
+  readonly expected: string;
+}
+
+test.each<TextCase>([
+  { name: "keeps strings unchanged", input: "hello", expected: "hello" },
+  { name: "keeps empty strings unchanged", input: "", expected: "" },
+  { name: "stringifies numbers", input: 42, expected: "42" },
+  { name: "stringifies NaN", input: NaN, expected: "NaN" },
+  { name: "stringifies negative zero as zero", input: -0, expected: "0" },
+  { name: "stringifies true", input: true, expected: "true" },
+  { name: "stringifies false", input: false, expected: "false" },
+  { name: "turns null into empty text", input: null, expected: "" },
+  { name: "turns undefined into empty text", input: undefined, expected: "" },
+  { name: "JSON stringifies objects", input: { a: 1 }, expected: '{"a":1}' },
+  {
+    name: "JSON stringifies arrays",
+    input: [1, "x"],
+    expected: '[1,"x"]',
+  },
+  {
+    name: "JSON stringifies nested values",
+    input: { a: [true, null] },
+    expected: '{"a":[true,null]}',
+  },
+])("text $name", ({ input, expected }) => {
+  const node = text(input);
 
   assertEquals(node.kind, "text");
-  assertEquals(node.value, "hello");
+  assertEquals(node.value, expected);
 });
 
-test("text stringifies values", () => {
-  assertEquals(text(42).value, "42");
-  assertEquals(text(null).value, "");
-  assertEquals(text(true).value, "true");
-});
+interface RawCase {
+  readonly name: string;
+  readonly input: unknown;
+  readonly expected: string;
+}
 
-test("raw creates a raw html node", () => {
-  const node = raw("<b>hi</b>");
+test.each<RawCase>([
+  {
+    name: "preserves HTML strings",
+    input: "<b>hi</b>",
+    expected: "<b>hi</b>",
+  },
+  { name: "preserves empty strings", input: "", expected: "" },
+  { name: "turns null into empty HTML", input: null, expected: "" },
+  { name: "turns undefined into empty HTML", input: undefined, expected: "" },
+  { name: "stringifies numbers", input: 42, expected: "42" },
+  { name: "stringifies zero", input: 0, expected: "0" },
+  { name: "stringifies false", input: false, expected: "false" },
+  {
+    name: "stringifies objects with default stringification",
+    input: { a: 1 },
+    expected: "[object Object]",
+  },
+  {
+    name: "stringifies arrays with default stringification",
+    input: [1, 2],
+    expected: "1,2",
+  },
+])("raw $name", ({ input, expected }) => {
+  const node = raw(input);
 
   assertEquals(node.kind, "raw");
-  assertEquals(node.html, "<b>hi</b>");
+  assertEquals(node.html, expected);
 });
 
-test("h normalizes nested children", () => {
-  const node = h("ul", {}, [
-    [h("li", {}, "a")],
-    null,
-    h("li", {}, "b"),
-  ]);
+interface ConcatCase {
+  readonly name: string;
+  readonly values: unknown[];
+  readonly expected: string;
+}
 
-  assertEquals(node.children.length, 2);
-  assertEquals((node.children[0] as { tag: string }).tag, "li");
-  assertEquals((node.children[1] as { tag: string }).tag, "li");
+test.each<ConcatCase>([
+  { name: "joins no values into an empty string", values: [], expected: "" },
+  {
+    name: "joins strings",
+    values: ["Hello ", "world"],
+    expected: "Hello world",
+  },
+  {
+    name: "joins numbers and booleans",
+    values: ["Count: ", 5, true, false],
+    expected: "Count: 5truefalse",
+  },
+  {
+    name: "treats null and undefined as empty strings",
+    values: ["Prefix: ", null, undefined, " suffix"],
+    expected: "Prefix:  suffix",
+  },
+  { name: "stringifies NaN", values: ["x", NaN], expected: "xNaN" },
+  {
+    name: "JSON stringifies objects and arrays",
+    values: [{ a: 1 }, [1, 2]],
+    expected: '{"a":1}[1,2]',
+  },
+  {
+    name: "keeps empty string values as nothing",
+    values: ["", "a", ""],
+    expected: "a",
+  },
+])("concat $name", ({ values, expected }) => {
+  assertEquals(concat(...values), expected);
 });
 
-test("concat joins values treating null as empty", () => {
-  assertEquals(concat("Hello ", "world"), "Hello world");
-  assertEquals(concat("Count: ", 5), "Count: 5");
-  assertEquals(concat("Prefix: ", null, " suffix"), "Prefix:  suffix");
-});
+interface AttrValueCase {
+  readonly name: string;
+  readonly input: unknown;
+  readonly expected: string | boolean | null;
+}
 
-test("attrValue matches insular attribute semantics", () => {
-  assertEquals(attrValue(true), true);
-  assertEquals(attrValue(false), null);
-  assertEquals(attrValue(null), null);
-  assertEquals(attrValue(0), "0");
-  assertEquals(attrValue("hi"), "hi");
+test.each<AttrValueCase>([
+  { name: "returns bare true for true", input: true, expected: true },
+  { name: "omits false as null", input: false, expected: null },
+  { name: "omits null as null", input: null, expected: null },
+  { name: "omits undefined as null", input: undefined, expected: null },
+  { name: "keeps strings", input: "hi", expected: "hi" },
+  { name: "keeps empty strings", input: "", expected: "" },
+  { name: "stringifies zero", input: 0, expected: "0" },
+  { name: "stringifies negative zero as zero", input: -0, expected: "0" },
+  { name: "stringifies NaN", input: NaN, expected: "NaN" },
+  { name: "stringifies numbers", input: 42, expected: "42" },
+  {
+    name: "JSON stringifies arrays",
+    input: [1, 2],
+    expected: "[1,2]",
+  },
+  {
+    name: "JSON stringifies objects",
+    input: { a: 1 },
+    expected: '{"a":1}',
+  },
+])("attrValue $name", ({ input, expected }) => {
+  assertEquals(attrValue(input), expected);
 });

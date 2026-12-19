@@ -43,7 +43,7 @@ function matchesModifier(event, filter) {
 * Non-keyboard events always return `false`.
 */
 function matches(event, filters) {
-  if (!/^key/.test(event.type)) {
+  if (!event.type.startsWith("key")) {
     return false;
   }
   const keyEvent = event;
@@ -56,13 +56,69 @@ function matches(event, filters) {
   }
   return true;
 }
-const HANDLERS = new WeakMap();
-function parseBinding(value) {
-  const parsed = JSON.parse(value);
+function fail(error) {
   return {
-    modifiers: parsed.m,
-    filters: parsed.f,
-    action: parsed.a
+    ok: false,
+    error
+  };
+}
+function isObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function parseObject(raw) {
+  try {
+    const value = JSON.parse(raw);
+    return isObject(value) ? {
+      ok: true,
+      value
+    } : fail("not an object");
+  } catch (error) {
+    return fail(String(error));
+  }
+}
+function parseFields(raw, spec) {
+  const parsed = parseObject(raw);
+  if (!parsed.ok) return parsed;
+  const errors = [];
+  const fields = {};
+  for (const [key, required] of Object.entries(spec)) {
+    const value = parsed.value[key];
+    if (typeof value === "string") fields[key] = value;
+    else if (required || value !== undefined) errors.push(`invalid ${key}`);
+  }
+  if (errors.length > 0) return fail(errors.join("; "));
+  return {
+    ok: true,
+    value: {
+      fields,
+      object: parsed.value
+    }
+  };
+}
+const HANDLERS = new WeakMap();
+function stringArray(value, key, errors) {
+  if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+    return value;
+  }
+  errors.push(`invalid ${key}`);
+  return undefined;
+}
+function parseBinding(value) {
+  const parsed = parseObject(value);
+  if (!parsed.ok) return parsed;
+  const object = parsed.value;
+  const errors = [];
+  const m = stringArray(object.m, "m", errors);
+  const f = stringArray(object.f, "f", errors);
+  const a = Array.isArray(object.a) ? object.a : (errors.push("invalid a"), undefined);
+  if (!m || !f || !a) return fail(errors.join("; "));
+  return {
+    ok: true,
+    value: {
+      modifiers: m,
+      filters: f,
+      action: a
+    }
   };
 }
 function getAttributeNames(el) {
@@ -87,23 +143,15 @@ function makeHandler(binding, registry) {
       }
     }
     const [first, ...args] = binding.action;
-    const name = first;
-    if (!name) {
+    if (typeof first !== "string" || first.length === 0) {
       return;
     }
-    const action = registry.actions[name];
+    const action = registry.actions[first];
     if (action) {
       action(event, args);
     }
   };
 }
-/**
-* Scan `scope` for `data-insular-salt-*` attributes, remove any previously
-* attached salt listeners, and attach fresh listeners.
-*
-* This should be called once on page load and again after any island re-render
-* that may have introduced new salt bindings.
-*/
 function mount(scope = document, registry) {
   for (const el of scope.querySelectorAll("*")) {
     const old = HANDLERS.get(el);
@@ -119,9 +167,14 @@ function mount(scope = document, registry) {
         continue;
       }
       const event = name.slice(prefix.length);
+      const parsed = parseBinding(el.getAttribute(name) ?? "{}");
+      if (!parsed.ok) {
+        console.error(`insular: salt binding "${name}": ${parsed.error}`);
+        continue;
+      }
       const binding = {
         event,
-        ...parseBinding(el.getAttribute(name) ?? "{}")
+        ...parsed.value
       };
       const handler = makeHandler(binding, registry);
       el.addEventListener(event, handler);
@@ -134,42 +187,32 @@ function mount(scope = document, registry) {
     }
   }
 }
-/**
-* Return `true` when `value` is a scope target object.
-*/
-function isScopeTarget(value) {
-  return typeof value === "object" && value !== null && "_salt_scope" in value && typeof value._salt_scope.kind === "string";
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-/**
-* Query the document for every selector and return a deduplicated list of
-* matching elements in document order.
-*/
+function isScopeTarget(value) {
+  if (!isRecord(value) || !isRecord(value._salt_scope)) {
+    return false;
+  }
+  return typeof value._salt_scope.kind === "string";
+}
 function queryTargets(selector) {
   const selectors = Array.isArray(selector) ? selector : [selector];
   const seen = new Set();
   const result = [];
   for (const s of selectors) {
-    for (const el of document.querySelectorAll(s)) {
-      if (!seen.has(el)) {
-        seen.add(el);
-        result.push(el);
+    if (typeof s !== "string") continue;
+    try {
+      for (const el of document.querySelectorAll(s)) {
+        if (!seen.has(el)) {
+          seen.add(el);
+          result.push(el);
+        }
       }
-    }
+    } catch {}
   }
   return result;
 }
-/**
-* Resolve a salt target to a list of elements.
-*
-* Handles:
-* - `self` or omitted → the trigger element (`event.currentTarget`).
-* - `document` → `document.body`.
-* - Plain selectors and arrays of selectors.
-* - Scope targets encoded as `{"_salt_scope": {"kind": "...", "selector": "..."}}`.
-*
-* Scope resolution uses the registry populated by the generated bundle at
-* `globalThis.__insularScopeRegistry`.
-*/
 function resolveTargets(target, event) {
   if (target === undefined || target === "self") {
     const el = event?.currentTarget;
@@ -184,9 +227,12 @@ function resolveTargets(target, event) {
   return queryTargets(target);
 }
 function resolveScope(target, event) {
-  const registry = globalThis.__insularScopeRegistry;
-  const resolver = registry?.[target._salt_scope.kind];
-  if (!resolver || !event) {
+  const registry = Object.getOwnPropertyDescriptor(globalThis, "__insularScopeRegistry")?.value;
+  if (!isRecord(registry) || !event) {
+    return [];
+  }
+  const resolver = registry[target._salt_scope.kind];
+  if (typeof resolver !== "function") {
     return [];
   }
   return resolver(target._salt_scope.selector, event);
@@ -237,3 +283,4 @@ mount(document, saltRegistry);
 document.addEventListener("insular:render", (event) => {
   mount(event.target, saltRegistry);
 });
+

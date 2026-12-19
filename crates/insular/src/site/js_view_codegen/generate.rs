@@ -1,0 +1,176 @@
+use super::children::{write_children, write_text};
+use super::expr::expr_to_js;
+use super::js::{is_whitespace_only, js_string_literal};
+use super::props::write_props;
+use super::*;
+
+/// Generate a JavaScript view module for a single-island component template.
+///
+/// The returned string is an ESM module that default-exports a
+/// `view(model, send)` function returning a virtual DOM tree compatible with
+/// the `@insular/runtime` package.
+pub fn generate_view(template: &Template) -> Result<String, JsCodegenError> {
+    let significant_roots: Vec<&Node> = template
+        .roots
+        .iter()
+        .filter(|node| !is_whitespace_only(node))
+        .collect();
+
+    let root = match significant_roots.as_slice() {
+        [] => return Err(JsCodegenError::EmptyTemplate),
+        [single] => *single,
+        [..] => return Err(JsCodegenError::MultipleRoots),
+    };
+
+    let mut out = String::new();
+
+    let mut imports = vec![
+        "h",
+        "text",
+        "raw",
+        "attrValue",
+        "concat",
+        "get",
+        "truthy",
+        "toList",
+        "coalesce",
+        "equal",
+        "less",
+        "lessEqual",
+        "greater",
+        "greaterEqual",
+        "or",
+        "and",
+        "not",
+    ];
+    imports.sort_by_key(|a| a.to_ascii_lowercase());
+    let _ = writeln!(&mut out, "import {{");
+
+    for name in imports {
+        let _ = writeln!(&mut out, "  {name},");
+    }
+    let _ = writeln!(&mut out, "}} from \"@insular/runtime\";");
+    let _ = writeln!(&mut out);
+    let _ = writeln!(&mut out, "export default function view(model, send) {{");
+    let _ = write!(&mut out, "  return ");
+    write_node(&mut out, root, &Scope::default(), 1)?;
+    let _ = writeln!(&mut out, ";");
+    let _ = writeln!(&mut out, "}}");
+
+    Ok(out)
+}
+
+pub(super) fn write_node(
+    out: &mut String,
+    node: &Node,
+    scope: &Scope,
+    indent: usize,
+) -> Result<(), JsCodegenError> {
+    match node {
+        Node::Element(el) => write_element(out, el, scope, indent),
+        Node::Text(chunks) => write_text(out, chunks, scope),
+        Node::Comment(_) => Err(JsCodegenError::UnsupportedNode { what: "comment" }),
+        Node::Doctype(_) => Err(JsCodegenError::UnsupportedNode { what: "doctype" }),
+        Node::Component(ComponentCall {
+            island: Some(_), ..
+        }) => Err(JsCodegenError::UnsupportedNode {
+            what: "island component invocation",
+        }),
+        Node::Component(ComponentCall { island: None, .. }) => {
+            Err(JsCodegenError::UnsupportedNode {
+                what: "component invocation",
+            })
+        }
+        Node::Raw(_) => Err(JsCodegenError::UnsupportedNode {
+            what: "raw mrk node",
+        }),
+    }
+}
+
+fn write_element(
+    out: &mut String,
+    el: &Element,
+    scope: &Scope,
+    indent: usize,
+) -> Result<(), JsCodegenError> {
+    if el.name == "template" {
+        return Err(JsCodegenError::UnsupportedNode {
+            what: "template fragment",
+        });
+    }
+
+    let each = el.directives.iter().find_map(|d| match d {
+        Directive::Each {
+            binding,
+            index,
+            expr,
+        } => Some((binding.clone(), index.clone(), expr.clone())),
+        _ => None,
+    });
+
+    let if_expr = el.directives.iter().find_map(|d| match d {
+        Directive::If(expr) => Some(expr.clone()),
+        _ => None,
+    });
+
+    let html_expr = el.directives.iter().find_map(|d| match d {
+        Directive::Html(expr) => Some(expr.clone()),
+        _ => None,
+    });
+
+    let body_scope = match &each {
+        Some((binding, index, _)) => {
+            let s = scope.with(binding, binding);
+
+            match index {
+                Some(idx) => s.with(idx, idx),
+                None => s,
+            }
+        }
+        None => scope.clone(),
+    };
+
+    let mut body = if let Some(expr) = html_expr {
+        let mut inner = String::new();
+        let _ = write!(&mut inner, "h({}, ", js_string_literal(&el.name));
+        write_props(&mut inner, &el.attributes, &el.salt, &body_scope)?;
+        let _ = write!(&mut inner, ", raw({})", expr_to_js(&expr, &body_scope));
+        let _ = write!(&mut inner, ")");
+        inner
+    } else {
+        let mut inner = String::new();
+        let _ = write!(&mut inner, "h({}, ", js_string_literal(&el.name));
+        write_props(&mut inner, &el.attributes, &el.salt, &body_scope)?;
+        let _ = write!(&mut inner, ", ");
+        write_children(&mut inner, &el.children, &body_scope, indent + 1)?;
+        let _ = write!(&mut inner, ")");
+        inner
+    };
+
+    if let Some((binding, index, expr)) = each {
+        let index_name = index.as_deref().unwrap_or("_i");
+        body = match if_expr {
+            Some(if_expr) => format!(
+                "toList({}).map(({}, {}) => truthy({}) ? {} : null)",
+                expr_to_js(&expr, scope),
+                binding,
+                index_name,
+                expr_to_js(&if_expr, &body_scope),
+                body
+            ),
+            None => format!(
+                "toList({}).map(({}, {}) => {})",
+                expr_to_js(&expr, scope),
+                binding,
+                index_name,
+                body
+            ),
+        };
+    } else if let Some(expr) = if_expr {
+        body = format!("truthy({}) ? {} : null", expr_to_js(&expr, scope), body);
+    }
+
+    let _ = write!(out, "{body}");
+
+    Ok(())
+}

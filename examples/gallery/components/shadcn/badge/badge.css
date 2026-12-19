@@ -1,28 +1,30 @@
+@import url("../../../themes/default.css");
+
 .shadcn-badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.125rem 0.625rem;
-  border: 1px solid transparent;
-  border-radius: 9999px;
-  background: #0f172a;
-  color: #ffffff;
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1rem;
+  padding: var(--space-1) var(--space-5);
+  border: var(--border-width-thin) solid var(--color-transparent);
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-tight);
 }
 
 .shadcn-badge.secondary {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: var(--color-surface-hover);
+  color: var(--color-text);
 }
 
 .shadcn-badge.outline {
-  background: transparent;
-  border-color: #e2e8f0;
-  color: #0f172a;
+  background: var(--color-transparent);
+  border-color: var(--color-border);
+  color: var(--color-text);
 }
 
 .shadcn-badge.destructive {
-  background: #fef2f2;
-  color: #ef4444;
+  background: var(--color-danger-surface);
+  color: var(--color-danger-text);
 }

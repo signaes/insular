@@ -11,7 +11,5 @@ import { resolveTargets } from "../targets.js";
 */
 export function removeClass(event, args) {
   const [target, className] = args;
-  for (const el of resolveTargets(target, event)) {
-    el.classList.remove(className);
-  }
+  for (const el of resolveTargets(target, event)) el.classList.remove(className);
 }

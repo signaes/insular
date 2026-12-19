@@ -1,4 +1,56 @@
+/*
+ * Gallery dark theme: a token swap over the palette in default.css.
+ *
+ * Only custom properties are declared here; no component rule is duplicated.
+ */
 :root {
-  --gallery-bg: #111111;
-  --gallery-fg: #ffffff;
+  --color-scheme: dark;
+  --color-bg: var(--palette-slate-900);
+  --color-surface: var(--palette-slate-800);
+  --color-surface-muted: var(--palette-slate-700);
+  --color-surface-hover: var(--palette-slate-700);
+  --color-text: var(--palette-slate-50);
+  --color-text-muted: var(--palette-slate-300);
+  --color-border: var(--palette-slate-400);
+  --color-primary: var(--palette-slate-50);
+  --color-primary-foreground: var(--palette-slate-900);
+  --color-accent: var(--palette-blue-400);
+  --color-accent-foreground: var(--palette-slate-900);
+  --color-danger: var(--palette-red-600);
+  --color-danger-foreground: var(--palette-white);
+  --color-danger-surface: var(--palette-red-950);
+  --color-danger-text: var(--palette-red-300);
+  --color-danger-border: var(--palette-red-400);
+  --color-disabled-bg: var(--palette-slate-600);
+  --color-disabled-foreground: var(--palette-white);
+  --color-focus: var(--palette-blue-400);
+  --color-overlay: var(--palette-overlay);
+  --color-shadow: var(--palette-shadow);
+  --color-transparent: var(--palette-transparent);
+}
+
+/* Print always uses the light token set, even when dark mode is selected. */
+@media print {
+  :root {
+    --color-scheme: light;
+    --color-bg: var(--palette-white);
+    --color-surface: var(--palette-white);
+    --color-surface-muted: var(--palette-slate-50);
+    --color-surface-hover: var(--palette-slate-100);
+    --color-text: var(--palette-slate-900);
+    --color-text-muted: var(--palette-slate-600);
+    --color-border: var(--palette-slate-500);
+    --color-primary: var(--palette-slate-900);
+    --color-primary-foreground: var(--palette-white);
+    --color-accent: var(--palette-blue-600);
+    --color-accent-foreground: var(--palette-white);
+    --color-danger: var(--palette-red-600);
+    --color-danger-foreground: var(--palette-white);
+    --color-danger-surface: var(--palette-red-50);
+    --color-danger-text: var(--palette-red-700);
+    --color-danger-border: var(--palette-red-600);
+    --color-disabled-bg: var(--palette-slate-500);
+    --color-disabled-foreground: var(--palette-white);
+    --color-focus: var(--palette-blue-600);
+  }
 }

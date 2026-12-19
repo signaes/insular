@@ -24,3 +24,5 @@ plans live in the [`plan/`](../plan/) directory.
 - [Component distribution](./distribution.md) — packaging, adding, cloning, and
   updating versioned components.
 - [LSP support](./lsp.md) — IDE features for insular templates.
+- [Checks](./checks.md) — the local gate, dependency audit cadence, duplicate
+  crates, and feature-flag hygiene.

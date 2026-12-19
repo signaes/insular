@@ -8,7 +8,9 @@ import { test, expect } from '@playwright/test';
  * instead of Playwright's pointer action. The click still exercises the salt
  * event listener attached with `addEventListener`.
  */
-async function domClick(locator: { evaluate(fn: (el: HTMLElement) => void): Promise<void> }) {
+async function domClick(locator: {
+  evaluate(fn: (el: HTMLElement) => void): Promise<void>;
+}) {
   return locator.evaluate((el) => el.click());
 }
 
@@ -28,7 +30,9 @@ test.describe('salt scope targets', () => {
     await expect(card).not.toHaveClass(/expanded/);
   });
 
-  test('siblings scope toggles every sibling except the trigger', async ({ page }) => {
+  test('siblings scope toggles every sibling except the trigger', async ({
+    page,
+  }) => {
     await page.goto('/component/components/scope-demo/scope-demo.html');
 
     const chips = page.locator('.scope-demo__chip');
@@ -53,7 +57,9 @@ test.describe('salt scope targets', () => {
     await expect(chipC).not.toHaveClass(/dimmed/);
   });
 
-  test('scope binding inside an island works after hydration', async ({ page }) => {
+  test('scope binding inside an island works after hydration', async ({
+    page,
+  }) => {
     await page.goto('/component/components/scope-island/scope-island.html');
 
     const card = page.locator('.scope-island__card');

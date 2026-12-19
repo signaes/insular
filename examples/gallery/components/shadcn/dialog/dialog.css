@@ -1,3 +1,5 @@
+@import url("../../../themes/default.css");
+
 .shadcn-dialog {
   display: inline-block;
 }
@@ -6,8 +8,8 @@
   display: none;
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  z-index: 40;
+  background: var(--color-overlay);
+  z-index: var(--z-overlay);
 }
 
 .shadcn-dialog.open .shadcn-dialog__overlay {
@@ -21,13 +23,14 @@
   left: 50%;
   transform: translate(-50%, -50%);
   width: 100%;
-  max-width: 28rem;
-  padding: 1.5rem;
-  border: 1px solid #e2e8f0;
-  border-radius: 0.5rem;
-  background: #ffffff;
-  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
-  z-index: 50;
+  max-width: var(--size-dialog);
+  padding: var(--space-12);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-dialog);
+  z-index: var(--z-dialog);
 }
 
 .shadcn-dialog.open .shadcn-dialog__content {
@@ -35,16 +38,17 @@
 }
 
 .shadcn-dialog__title {
-  margin: 0 0 0.5rem;
-  font-size: 1.125rem;
-  font-weight: 600;
-  color: #0f172a;
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-snug);
+  color: var(--color-text);
 }
 
 .shadcn-dialog__description {
-  margin: 0 0 1.5rem;
-  font-size: 0.875rem;
-  color: #64748b;
+  margin: 0 0 var(--space-12);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
 }
 
 .shadcn-dialog__footer {

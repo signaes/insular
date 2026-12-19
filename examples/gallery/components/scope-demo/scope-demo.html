@@ -2,7 +2,7 @@
   <section class="scope-demo__section">
     <h3>Parent scope</h3>
     <div class="scope-demo__card">
-      <button class="scope-demo__toggle" @click="toggle(scope('parent'), 'expanded')">
+      <button type="button" class="scope-demo__toggle" @click="toggle(scope('parent'), 'expanded')">
         Toggle card
       </button>
       <div class="scope-demo__card-content">
@@ -14,9 +14,9 @@
   <section class="scope-demo__section">
     <h3>Siblings scope</h3>
     <div class="scope-demo__row">
-      <button class="scope-demo__chip" @click="toggle(scope('siblings'), 'dimmed')">A</button>
-      <button class="scope-demo__chip" @click="toggle(scope('siblings'), 'dimmed')">B</button>
-      <button class="scope-demo__chip" @click="toggle(scope('siblings'), 'dimmed')">C</button>
+      <button type="button" class="scope-demo__chip" @click="toggle(scope('siblings'), 'dimmed')">A</button>
+      <button type="button" class="scope-demo__chip" @click="toggle(scope('siblings'), 'dimmed')">B</button>
+      <button type="button" class="scope-demo__chip" @click="toggle(scope('siblings'), 'dimmed')">C</button>
     </div>
   </section>
 </div>

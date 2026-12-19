@@ -15,6 +15,7 @@ use crate::sanitize::{is_full_document, sanitize_email_nodes, strip_scripts_and_
 #[derive(Debug)]
 pub struct EmailTemplate {
     template: Template,
+    // Owns the temporary built-in directory until the template is dropped.
     builtins: BuiltinDir,
     path: PathBuf,
 }
@@ -76,7 +77,6 @@ impl EmailTemplate {
     }
 
     /// Path to the temporary directory holding built-in components.
-    #[allow(dead_code)]
     pub fn builtins_path(&self) -> &Path {
         self.builtins.path()
     }
@@ -84,6 +84,7 @@ impl EmailTemplate {
 
 fn prepend_builtin_imports(source: &str) -> String {
     let mut imports = String::new();
+
     for (tag, _) in crate::components::BUILTINS {
         imports.push_str(&format!(r#"<link rel="insular-import" href="{tag}">"#));
     }
@@ -91,6 +92,7 @@ fn prepend_builtin_imports(source: &str) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 mod tests {
     use super::*;
     use std::fs;
@@ -191,5 +193,50 @@ mod tests {
 
         assert!(html.starts_with("<!DOCTYPE html>"));
         assert!(!html.contains("PUBLIC \"-//W3C//DTD XHTML 1.0"));
+    }
+
+    #[test]
+    fn path_returns_loaded_path() {
+        let dir = temp_dir();
+        let path = dir.join("hello.html");
+        write(&path, "<p>Hello</p>");
+
+        let template = EmailTemplate::load(&path).unwrap();
+        assert_eq!(template.path(), path.as_path());
+    }
+
+    #[test]
+    fn builtins_path_holds_builtin_components() {
+        let dir = temp_dir();
+        let path = dir.join("hello.html");
+        write(&path, "<p>Hello</p>");
+
+        let template = EmailTemplate::load(&path).unwrap();
+        let builtins = template.builtins_path();
+
+        assert!(builtins.is_dir());
+        assert!(builtins.join("components/email-button.html").is_file());
+    }
+
+    #[test]
+    fn load_missing_file_reports_read_error() {
+        let dir = temp_dir();
+        let path = dir.join("missing.html");
+
+        let err = EmailTemplate::load(&path).unwrap_err();
+        assert!(matches!(
+            err,
+            EmailError::Read { path: ref p, .. } if p == &path
+        ));
+    }
+
+    #[test]
+    fn load_malformed_template_reports_template_error() {
+        let dir = temp_dir();
+        let path = dir.join("broken.html");
+        write(&path, r#"<div :if="(">broken</div>"#);
+
+        let err = EmailTemplate::load(&path).unwrap_err();
+        assert!(matches!(err, EmailError::Template { .. }));
     }
 }

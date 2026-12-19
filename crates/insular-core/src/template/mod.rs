@@ -6,7 +6,7 @@ pub mod component_config;
 pub mod render;
 pub mod salt;
 
-pub use crate::template::analyze::{PageAnalysis, validate_tag_name};
+pub use crate::template::analyze::{PageAnalysis, TagNameError, validate_tag_name};
 pub use crate::template::ast::{
     AnalyzedSlots, AttrChunk, Attribute, ComponentCall, ComponentDef, Directive, Element, Node,
     TextChunk,
@@ -160,3 +160,6 @@ impl From<Template> for ast::Template {
         template.analyzed
     }
 }
+
+#[cfg(test)]
+mod tests;

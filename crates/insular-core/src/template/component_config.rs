@@ -90,6 +90,7 @@ pub fn fnv1a_hex(input: &str) -> String {
     const PRIME: u64 = 0x0000_0100_0000_01b3;
 
     let mut hash = OFFSET_BASIS;
+
     for byte in input.as_bytes() {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(PRIME);
@@ -103,6 +104,7 @@ pub fn scope_class(input: &str) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 mod tests {
     use super::*;
 
@@ -128,5 +130,21 @@ mod tests {
     fn fnv1a_is_stable() {
         assert_eq!(fnv1a_hex("button"), fnv1a_hex("button"));
         assert_ne!(fnv1a_hex("button"), fnv1a_hex("card"));
+    }
+
+    #[test]
+    fn malformed_configs_fall_back_to_defaults() {
+        let cases = ["{", "[]", r#"{"css":"local"}"#, r#"{"css":{"scope":1}}"#];
+
+        for source in cases {
+            let config = parse(source);
+            assert_eq!(config.css.scope, CssScope::Global, "{source}");
+        }
+    }
+
+    #[test]
+    fn load_without_config_returns_default() {
+        let config = load(Path::new("does-not-exist/button.html"));
+        assert_eq!(config, ComponentConfig::default());
     }
 }

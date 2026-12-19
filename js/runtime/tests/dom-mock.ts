@@ -29,8 +29,8 @@ export class MockEvent {
   currentTarget: EventTarget | null = null;
   srcElement: EventTarget | null = null;
 
-    returnValue: any = true;
-    cancelBubble: any = false;
+  returnValue: any = true;
+  cancelBubble: any = false;
   defaultPrevented = false;
   private _stopped = false;
   private _stoppedImmediate = false;
@@ -294,9 +294,7 @@ export class MockElement extends MockNode {
   }
 
   get textContent(): string {
-    return this.childNodes
-      .map((child) => child.textContent)
-      .join("");
+    return this.childNodes.map((child) => child.textContent).join("");
   }
 
   set textContent(value: string) {
@@ -309,7 +307,7 @@ export class MockElement extends MockNode {
   get innerHTML(): string {
     return this.childNodes
       .map((child) =>
-        child instanceof MockElement ? child.outerHTML : child.textContent
+        child instanceof MockElement ? child.outerHTML : child.textContent,
       )
       .join("");
   }
@@ -342,7 +340,9 @@ export class MockElement extends MockNode {
   }
 
   get children(): MockElement[] {
-    return this.childNodes.filter((child) => child instanceof MockElement) as MockElement[];
+    return this.childNodes.filter(
+      (child) => child instanceof MockElement,
+    ) as MockElement[];
   }
 
   get className(): string {
@@ -354,9 +354,9 @@ export class MockElement extends MockNode {
   }
 
   get classList(): DOMTokenList {
-    const classes = (this._attributes.get("class") ?? "").split(/\s+/).filter(
-      Boolean,
-    );
+    const classes = (this._attributes.get("class") ?? "")
+      .split(/\s+/)
+      .filter(Boolean);
 
     return {
       length: classes.length,
@@ -400,7 +400,7 @@ export class MockElement extends MockNode {
         callback: (value: string, index: number, list: DOMTokenList) => void,
       ) => {
         classes.forEach((value, index) =>
-          callback(value, index, this.classList)
+          callback(value, index, this.classList),
         );
       },
       item: (index: number) => classes[index] ?? null,
@@ -434,8 +434,8 @@ export class MockElement extends MockNode {
   }
 
   get attributes(): NamedNodeMap {
-    const items = Array.from(this._attributes.entries()).map(([name, value]) =>
-      ({ name, value })
+    const items = Array.from(this._attributes.entries()).map(
+      ([name, value]) => ({ name, value }),
     );
     return items as unknown as NamedNodeMap;
   }

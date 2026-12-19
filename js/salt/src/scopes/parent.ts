@@ -17,20 +17,14 @@ export function resolveParent(
 ): Element[] {
   const trigger = event.currentTarget;
 
-  if (!(trigger instanceof Element)) {
-    return [];
-  }
+  if (!(trigger instanceof Element)) return [];
 
-  if (!selector) {
-    return trigger.parentElement ? [trigger.parentElement] : [];
-  }
+  if (!selector) return trigger.parentElement ? [trigger.parentElement] : [];
 
   let current: Element | null = trigger.parentElement;
 
   while (current) {
-    if (current.matches(selector)) {
-      return [current];
-    }
+    if (current.matches(selector)) return [current];
     current = current.parentElement;
   }
 

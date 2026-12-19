@@ -1,15 +1,24 @@
 {
   "name": "@insular/e2e",
   "version": "0.1.0",
+  "private": true,
   "type": "module",
   "scripts": {
     "test": "playwright test",
     "test:ui": "playwright test --ui",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
   },
   "devDependencies": {
     "@playwright/test": "^1.50.0",
     "@types/node": "^26.6.6",
+    "axe-core": "4.14.1",
+    "html-validate": "11.29.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "typescript": "^5.9.3"
   }
 }

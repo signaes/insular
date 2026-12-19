@@ -4,7 +4,7 @@
 *
 * @module
 */
-import { bridgeRequest } from "../bridge.js";
+import { bridgeRequest, formBody } from "../bridge.js";
 /**
 * Perform a POST request for a component fragment.
 *
@@ -15,14 +15,12 @@ import { bridgeRequest } from "../bridge.js";
 */
 export function postComponent(event, args) {
   const [url, target, swap] = args;
-  const trigger = event.currentTarget;
-  const body = trigger instanceof HTMLFormElement ? new FormData(trigger) : undefined;
   bridgeRequest({
     method: "POST",
     url,
     target,
     swap,
-    body,
+    body: formBody(event),
     event,
     headers: { "X-Insular-Component": "true" }
   });

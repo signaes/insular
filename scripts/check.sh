@@ -12,26 +12,33 @@ cargo test --workspace
 # Exercise server-only tests (gallery, dev handlers).
 cargo test -p insular-cli --features server
 
+cargo doc --workspace --no-deps
+cargo machete
+cargo audit
+
+# Coverage gate: 100% lines and functions (RUST-15 / GEN-19).
+./scripts/coverage.sh
+
 cargo build -p insular-cli
 cargo build -p insular-cli --features server
 
-# Validate the TypeScript runtime: types, tests, and bundle-size budget.
+# Validate example stylesheets: design tokens, OKLCH colors, contrast, print.
+cargo run --quiet --manifest-path "$repo_root/Cargo.toml" -p insular-cli --bin insular -- check --css
+
+# Validate the TypeScript packages: types, lint, format, tests, and size budgets.
 cd "$repo_root/js/runtime"
-npm run typecheck
-npm test
-npm run check-size
+npm run check
 
-# Validate the salt interactivity layer.
 cd "$repo_root/js/salt"
-npm run typecheck
-npm test
-npm run check-size
+npm run check
 
-# Validate gallery components in real browsers.
+# Validate gallery components, accessibility (axe-core), and HTML in real browsers.
 cd "$repo_root/js/e2e"
-npm run typecheck
-npm test
+npm run check
 cd "$repo_root"
+
+# Validate the checked-in example site with the workspace CLI.
+cargo run --quiet --manifest-path "$repo_root/Cargo.toml" -p insular-cli --bin insular -- check examples/site
 
 # Validate the CLI against a freshly scaffolded site so the workspace root
 # (which is not a site) does not confuse the commands.
