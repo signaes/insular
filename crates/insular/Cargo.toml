@@ -22,6 +22,7 @@ mrk = { workspace = true }
 mrk-parse-html = { workspace = true }
 mrk-components = { workspace = true }
 mrk-css = { workspace = true }
+design-md = { workspace = true }
 sha2 = { workspace = true }
 serde_yaml = { workspace = true }
 image = { workspace = true }

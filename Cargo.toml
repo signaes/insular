@@ -8,6 +8,7 @@ mrk = { version = "0.11.1" }
 mrk-parse-html = "0.1.0"
 mrk-components = { path = "../mrk-components", version = "0.0.1" }
 mrk-css = { version = "0.2.0" }
+design-md = "0.2.0"
 insular-core = { path = "crates/insular-core", version = "0.5.1" }
 insular = { path = "crates/insular", version = "0.5.1" }
 insular-macros = { path = "crates/insular-macros", version = "0.5.1" }

@@ -11,6 +11,8 @@
   `tokens-color 0.1.5` from crates.io; the local `mrk`/`mrk-css` paths and
   patches were removed. `mrk-css 0.2.0` still depends on `mrk ^0.10`, so the
   lock contains both `mrk 0.10.0` (for `mrk-css`) and `mrk 0.11.1`.
+- `design-md` 0.2.0 is published on crates.io and is now a direct dependency of
+  insular for generic Google Labs DESIGN.md parsing/flattening.
 - `mrk-parse-html` 0.1.0 is now published on crates.io and insular resolves it
   from the registry (local path removed). `mrk-components` remains a local path
   sibling and is still unpublished; it was updated to require `mrk 0.11.1` and
