@@ -7,8 +7,11 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/insular-lsp"
 description = "Language Server Protocol implementation for insular templates"
-publish = false
+keywords = ["html", "lsp", "language-server", "template", "components"]
+categories = ["development-tools", "template-engine"]
 
 [[bin]]
 name = "insular-lsp"

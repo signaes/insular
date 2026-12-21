@@ -7,8 +7,11 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/insular-cli"
 description = "CLI for the insular static-site generator"
-publish = false
+keywords = ["html", "template", "components", "cli", "static-site"]
+categories = ["command-line-utilities", "template-engine"]
 
 [[bin]]
 name = "insular"

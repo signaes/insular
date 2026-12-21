@@ -308,6 +308,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 156 | Dependency duplication review for alpha (2026-12-21) | Reviewed the six remaining splits (`bitflags`, `hashbrown`, `miniz_oxide`, `syn`, `tower`, `webpki-roots`); no safe in-semver collapse is available (`oxc_*` pinned, `tower-lsp`/`lsp-types`, `serde_yaml`/`design-md`, upstream proc-macro `syn` versions); `ureq` 2→3 migration deferred to a post-alpha card | Avoid destabilizing the alpha release with major dependency migrations; duplicates are documented with concrete blockers in `docs/checks.md` |
 | 157 | GitHub Actions CI (2026-12-21) | Added `.github/workflows/ci.yml` running `./scripts/check.sh` on push to `main`, pull requests, and manual dispatch with Rust 1.99.1, Node.js 24, Cargo tools, npm ci, and Playwright browsers; GitHub (`origin`, `git@github.com:signaes/insular.git`) is now the primary remote, superseding decision 147 | All sibling dependencies are published and a runnable GitHub host exists, so RUST-09 CI half is now satisfied |
 | 158 | First public alpha version (2026-12-21) | Workspace version `0.6.0-alpha.1` across all crates and internal dependency requirements; release tag `v0.6.0-alpha.1` | First public crates.io release is a pre-release alpha; 0.6.0 signals the next minor line while remaining semver pre-1.0 |
+| 159 | Publish CLI, email, and LSP crates (2026-12-21) | Removed `publish = false` from `insular-cli`, `insular-email`, and `insular-lsp`; added per-crate README/LICENSE, readme/documentation metadata, keywords/categories; published all three at `0.6.0-alpha.1` to reserve crates.io names | Reserves the crate names and makes CLI/email/LSP installable from crates.io; supersedes decision 47's exclusion of `insular-cli` |
 
 ---
 
@@ -470,7 +471,7 @@ insular-macros = { path = "crates/insular-macros", version = "0.6.0-alpha.1" }
 insular-lsp = { path = "crates/insular-lsp", version = "0.6.0-alpha.1" }
 ```
 
-`insular-cli` is excluded from publishing; `insular-core`, `insular`, `insular-macros`, and `mrk-parse-html` are published. `mrk-components`, `mrk-ir`, and `mrk-css` are co-owned first-party crates.
+All workspace crates (`insular-core`, `insular`, `insular-macros`, `insular-cli`, `insular-email`, `insular-lsp`) are published as `0.6.0-alpha.1`; `mrk-parse-html`, `mrk-components`, `mrk-css`, and `mrk-ir` are co-owned first-party crates.
 
 ---
 

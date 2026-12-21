@@ -8,9 +8,12 @@ any editor that supports LSP.
 
 ```sh
 insular-lsp
-# or
+# or, when installed with the lsp feature:
 insular lsp
 ```
+
+Install from crates.io with `cargo install insular-lsp --version 0.6.0-alpha.1`
+(or `cargo install insular-cli --version 0.6.0-alpha.1 --features lsp`).
 
 ## Supported features
 

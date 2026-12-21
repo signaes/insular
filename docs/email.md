@@ -18,8 +18,11 @@ runtime artifacts from the output.
 The email surface is opt-in. Build or install the CLI with the `email` feature:
 
 ```sh
-cargo install --path crates/insular-cli --features email
+cargo install insular-cli --version 0.6.0-alpha.1 --features email
 ```
+
+For a local checkout, use `cargo install --path crates/insular-cli --features email`
+instead.
 
 Or use it as a library in your own crate (it is currently distributed with the
 repository rather than published to crates.io):

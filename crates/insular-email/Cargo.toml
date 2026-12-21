@@ -7,8 +7,11 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/insular-email"
 description = "Email-safe HTML rendering for insular components"
-publish = false
+keywords = ["html", "email", "template", "components"]
+categories = ["email", "template-engine"]
 
 [dependencies]
 insular = { workspace = true }

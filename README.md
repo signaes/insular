@@ -22,11 +22,14 @@ directory.
 
 ## Quick start
 
-Install the CLI from this repository:
+Install the CLI from crates.io:
 
 ```sh
-cargo install --path crates/insular-cli
+cargo install insular-cli --version 0.6.0-alpha.1
 ```
+
+For a local checkout of this repository, use
+`cargo install --path crates/insular-cli` instead.
 
 Create a new site and start the dev server:
 
@@ -71,9 +74,11 @@ page will reload automatically.
   comment. Use `--write` to apply changes; without it the command previews.
 - `insular email render <file> [--props <json>] [--out <file>]` — render an
   email template to email-client-safe HTML. Requires the `email` feature:
-  `cargo install --path crates/insular-cli --features email`.
+  `cargo install insular-cli --version 0.6.0-alpha.1 --features email`.
 - `insular lsp` — start the Language Server Protocol server over stdio
-  (requires the `lsp` feature: `cargo install --path crates/insular-cli --features lsp`).
+  (requires the `lsp` feature:
+  `cargo install insular-cli --version 0.6.0-alpha.1 --features lsp`, or
+  install `insular-lsp` directly).
 - `insular version` — show the installed insular version.
 - `insular component <subcommand>` — component lifecycle commands:
   - `insular component generate <name> [--dir <dir>] [--flat] [--no-js]
@@ -121,7 +126,9 @@ insular completions fish > ~/.config/fish/completions/insular.fish
 Install the optional Language Server Protocol binary:
 
 ```sh
-cargo install --path crates/insular-cli --features lsp
+cargo install insular-cli --version 0.6.0-alpha.1 --features lsp
+# or install the standalone server:
+cargo install insular-lsp --version 0.6.0-alpha.1
 ```
 
 Then configure your editor to run `insular lsp` for `html` files inside an
@@ -880,6 +887,7 @@ cargo run
 - `crates/insular` — facade, site model, and `ViewEngine`.
 - `crates/insular-macros` — the `components!` macro (0.2).
 - `crates/insular-cli` — `insular` binary.
+- `crates/insular-email` — email-safe HTML rendering.
 - `crates/insular-lsp` — `insular-lsp` Language Server Protocol binary (optional, separate install).
 - `crates/insular/js/runtime` — TypeScript island runtime (embedded in the `insular` crate).
 - `crates/insular/js/salt` — TypeScript salt interactivity layer (embedded in the `insular` crate).
