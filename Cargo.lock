@@ -1166,7 +1166,7 @@ dependencies = [
 
 [[package]]
 name = "insular"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "design-md",
  "image",
@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "insular-cli"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "axum",
  "clap",
@@ -1213,7 +1213,7 @@ dependencies = [
 
 [[package]]
 name = "insular-core"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "mrk 0.11.1",
  "mrk-parse-html",
@@ -1221,7 +1221,7 @@ dependencies = [
 
 [[package]]
 name = "insular-email"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "insular",
  "insular-core",
@@ -1231,7 +1231,7 @@ dependencies = [
 
 [[package]]
 name = "insular-lsp"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "insular-core",
  "lsp-types",
@@ -1242,7 +1242,7 @@ dependencies = [
 
 [[package]]
 name = "insular-macros"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "insular",
  "insular-core",
