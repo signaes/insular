@@ -2,6 +2,12 @@
 
 An HTML component library for Rust.
 
+> **Status: alpha / active development.** insular is still under active
+> development and the first public releases are pre-release alpha versions.
+> The API, template syntax, CLI surface, generated output, and configuration
+> formats may change before 1.0. Pin exact versions and read the release notes
+> before upgrading.
+
 - **v0.1**: static-site generator over `.html` pages, layouts, and components,
   plus a lightweight client runtime for islands and the `salt` sprinkle
   interactivity layer.

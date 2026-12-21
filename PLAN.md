@@ -4,6 +4,7 @@
 **Date:** 2026-12-21 (revision 43 — mrk-components 0.1.0 registry dependency; release 0.5.3).
 **Current milestone:** M24 done — modularize large source files.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`, `crates/insular-email`; all external sibling dependencies resolve from crates.io.
+**Release status:** alpha / active development — first public release planned as `0.6.0-alpha.1`; APIs and formats may change before 1.0.
 
 This file is the contract and index for what `insular` is, what was decided, and how to resume the work. Detailed specifications live in the `plan/` directory. Any agent picking this up should read this file end to end, then follow the links into `plan/` before writing code.
 

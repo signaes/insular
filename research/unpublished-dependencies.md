@@ -6,6 +6,10 @@
 
 ## Update 2026-12-21
 
+- **Release status: alpha / active development.** The first public release is
+  planned as a pre-release alpha (`0.6.0-alpha.1`); APIs and formats may change
+  before 1.0. Publishable internal crates (`insular-core`, `insular-macros`,
+  `insular`) are still unpublished.
 - Published on crates.io: `mrk 0.11.1`, `mrk-css 0.2.1`, and `tokens-color 0.1.5`.
 - The insular workspace now resolves `mrk 0.11.1`, `mrk-css 0.2.1`, and
   `tokens-color 0.1.5` from crates.io; the local `mrk`/`mrk-css` paths and

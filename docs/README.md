@@ -1,5 +1,9 @@
 # insular documentation
 
+> **Status: alpha / active development.** These guides describe the current
+> pre-release implementation and may change before 1.0. See the repository
+> README for the release status.
+
 This directory contains visual, in-depth guides for the parts of insular that
 benefit from diagrams and worked examples. Design specifications and detailed
 plans live in the [`plan/`](../plan/) directory.
