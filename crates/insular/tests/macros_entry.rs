@@ -1,7 +1,7 @@
 //! Integration test that compiles a macro expansion from the crate root
 //! against a real fixture component and exercises the generated builder.
 
-insular_macros::components!("tests/fixtures/entry" as ui);
+insular::components!("tests/fixtures/entry" as ui);
 
 #[test]
 fn macro_expands_fixture_into_builder_with_setters() {

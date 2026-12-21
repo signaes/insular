@@ -7,9 +7,12 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/insular"
 description = "Facade and site model for the insular HTML component library"
 keywords = ["html", "template", "components"]
 categories = ["template-engine"]
+exclude = ["tests/gallery_parity/**", "tests/site.rs", "tests/fixtures/site_dist/**"]
 
 [features]
 default = ["macros"]

@@ -170,7 +170,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 21 | Dependencies | No third-party deps in `insular-core`, `insular`, or `mrk-html` (`mrk-html` uses first-party `mrk` only); `proc-macro2`/`quote` in macros (0.2); free in CLI. Updated by 92 for `oxc_*` in `insular` | Supply-chain discipline |
 | 22 | Parser source | Extract `mrk-html` from `mrk-pdf`, migrate `mrk-pdf` | One parser |
 | 23 | Errors | `file:line:col` diagnostic from the analyzer, rendered by the CLI | Stable Rust cannot point a proc-macro span into `.html` |
-| 24 | MSRV | 1.88, edition 2024 | Matches ecosystem |
+| 24 | MSRV | 1.99.1, edition 2024 | Matches workspace and dependency floor |
 | 25 | License | MIT | Matches ecosystem |
 | 26 | Public target | Published crates with docs and semver | Maintained library |
 | 27 | Directive namespace | Colon-prefixed (`:html`) | Unambiguous, greppable as template syntax |
@@ -304,6 +304,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 152 | mrk-components 0.1.0 published (2026-12-21) | Workspace resolves `mrk-components = "0.1.0"` from crates.io; the last `[patch.crates-io]` entry was removed; all external dependencies are registry versions | mrk-components 0.1.0 supports mrk 0.11.1; local path co-development is no longer needed |
 | 153 | JS assets inside the insular crate (2026-12-21) | `js/runtime` and `js/salt` (TypeScript sources, tests, and checked-in `dist`) moved to `crates/insular/js/`; `build.rs`, `include_str!` paths, fixture tests, `scripts/check.sh`, `.gitignore`, and docs updated; `cargo package --list -p insular` includes all 105 JS files | The `insular` `.crate` must be self-contained and buildable without the repository checkout; keeping the JS packages under the crate makes `cargo publish` verification work |
 | 154 | mrk-css 0.2.1 (2026-12-21) | Workspace resolves `mrk-css = "0.2.1"` from crates.io; `mrk-css` now depends on `mrk ^0.11`, so the lock deduplicates to a single `mrk 0.11.1` and removes `mrk 0.10.0` | Upstream release aligns `mrk-css` with `mrk 0.11`; eliminates the duplicate `mrk` version recorded in decision 148 |
+| 155 | Release metadata and publish cycle fix (2026-12-21) | Publishable crates (`insular`, `insular-core`, `insular-macros`) include crate-local `README.md` and `LICENSE-MIT`, explicit `readme`/`documentation` metadata, and GitHub repository/homepage URLs; workspace MSRV documented as 1.99.1; `insular-macros` no longer dev-depends on `insular` (entry integration test moved to `crates/insular/tests/macros_entry.rs`), breaking the publish cycle; repo-only `tests/gallery_parity` and `tests/site.rs` excluded from the `insular` package | crates.io requires publishable crates to be self-contained with metadata, and `insular-macros` must be publishable before `insular` |
 
 ---
 
@@ -394,8 +395,8 @@ If a new question appears, add it here with a recommended default and the ticket
 
 ### Git and release
 
-- MIT license, `LICENSE-MIT` at the workspace root.
-- Edition 2024, MSRV 1.88, `rust-version = "1.88"` in every crate.
+- MIT license, `LICENSE-MIT` at the workspace root and in each publishable crate; per-crate READMEs included in packages.
+- Edition 2024, MSRV 1.99.1, `rust-version = "1.99.1"` in every crate.
 - Conventional, imperative commit subjects.
 - `crates.io` metadata: description, repository, homepage, keywords, categories.
 - Semver: `0.x` until the authoring syntax stabilizes.

@@ -1,0 +1,31 @@
+# insular
+
+An HTML component library for Rust: a static-site generator over `.html` pages,
+layouts, and components, plus typed Rust builders that render the same
+components from a Rust backend.
+
+> **Status: alpha / active development.** The API, template syntax, CLI
+> surface, and generated output may change before 1.0.
+
+## Documentation
+
+- [Repository README](https://github.com/signaes/insular#readme)
+- [Guides](https://github.com/signaes/insular/tree/main/docs)
+- [API documentation](https://docs.rs/insular)
+
+## Usage
+
+```toml
+[dependencies]
+insular = { version = "0.6.0-alpha.1", features = ["macros"] }
+```
+
+```rust
+insular::components!("components" as ui);
+
+let html = ui::Greeting::new().name("Insular").render();
+```
+
+## License
+
+MIT

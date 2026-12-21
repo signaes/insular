@@ -1244,7 +1244,6 @@ dependencies = [
 name = "insular-macros"
 version = "0.5.3"
 dependencies = [
- "insular",
  "insular-core",
  "proc-macro2",
  "quote",
