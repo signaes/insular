@@ -1,8 +1,8 @@
 //! Embedded documentation viewer.
 //!
-//! All user-facing documentation from the `docs/` directory is embedded in the
-//! binary at compile time, so the docs are available even when the repository
-//! source is not. Use `insular docs <topic>` to read a topic, `insular docs
+//! All user-facing documentation from the crate-local `docs/` directory is embedded
+//! in the binary at compile time, so the docs are available even when the
+//! repository source is not. Use `insular docs <topic>` to read a topic, `insular docs
 //! --list` to list topics, `insular docs --search <term>` to search across every
 //! topic, and `insular man` to print the full manual.
 

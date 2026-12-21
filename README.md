@@ -17,7 +17,7 @@ An HTML component library for Rust.
 ## Documentation
 
 For architecture diagrams, build-pipeline walkthroughs, and deep-dives into
-islands, salt, ViewEngine, and component distribution, see the [`docs/`](./docs)
+islands, salt, ViewEngine, and component distribution, see the [`docs/`](./crates/insular-cli/docs)
 directory.
 
 ## Quick start
@@ -285,7 +285,7 @@ Use local scoping when a component has concrete selectors that should not leak
 to siblings, or when vendoring third-party components. Keep the default global
 scope for token-driven design systems.
 
-See [`docs/components.md`](./docs/components.md) for the full component model.
+See [`docs/components.md`](./crates/insular-cli/docs/components.md) for the full component model.
 
 ### Imports
 

@@ -9,7 +9,7 @@ components. It composes `.html` templates and strips islands, salt, bridge, and
 ## Documentation
 
 - [Repository README](https://github.com/signaes/insular#readme)
-- [Email guide](https://github.com/signaes/insular/blob/main/docs/email.md)
+- [Email guide](https://github.com/signaes/insular/blob/main/crates/insular-cli/docs/email.md)
 - [API documentation](https://docs.rs/insular-email)
 
 ## License

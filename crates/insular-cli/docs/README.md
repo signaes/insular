@@ -6,7 +6,7 @@
 
 This directory contains visual, in-depth guides for the parts of insular that
 benefit from diagrams and worked examples. Design specifications and detailed
-plans live in the [`plan/`](../plan/) directory.
+plans live in the [`plan/`](../../../plan/) directory.
 
 - [Architecture overview](./architecture.md) — how the crates, the build, and
   the client runtime fit together.

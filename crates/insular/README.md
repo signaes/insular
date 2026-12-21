@@ -10,7 +10,7 @@ components from a Rust backend.
 ## Documentation
 
 - [Repository README](https://github.com/signaes/insular#readme)
-- [Guides](https://github.com/signaes/insular/tree/main/docs)
+- [Guides](https://github.com/signaes/insular/tree/main/crates/insular-cli/docs)
 - [API documentation](https://docs.rs/insular)
 
 ## Usage

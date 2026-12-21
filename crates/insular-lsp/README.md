@@ -18,7 +18,7 @@ The installed binary is named `insular-lsp`.
 ## Documentation
 
 - [Repository README](https://github.com/signaes/insular#readme)
-- [LSP guide](https://github.com/signaes/insular/blob/main/docs/lsp.md)
+- [LSP guide](https://github.com/signaes/insular/blob/main/crates/insular-cli/docs/lsp.md)
 - [API documentation](https://docs.rs/insular-lsp)
 
 ## License

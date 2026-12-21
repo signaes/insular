@@ -1,4 +1,4 @@
-//! Documentation topic metadata embedded from `docs/`.
+//! Documentation topic metadata embedded from the crate-local `docs/` directory.
 
 /// A documentation topic.
 pub(super) struct Topic {
@@ -14,61 +14,61 @@ pub(super) const TOPICS: &[Topic] = &[
     Topic {
         name: "index",
         title: "Documentation index",
-        source: include_str!("../../../../docs/README.md"),
+        source: include_str!("../../docs/README.md"),
     },
     Topic {
         name: "architecture",
         title: "Architecture overview",
-        source: include_str!("../../../../docs/architecture.md"),
+        source: include_str!("../../docs/architecture.md"),
     },
     Topic {
         name: "build-pipeline",
         title: "Build pipeline",
-        source: include_str!("../../../../docs/build-pipeline.md"),
+        source: include_str!("../../docs/build-pipeline.md"),
     },
     Topic {
         name: "components",
         title: "Components",
-        source: include_str!("../../../../docs/components.md"),
+        source: include_str!("../../docs/components.md"),
     },
     Topic {
         name: "design-system",
         title: "Design-system tokens",
-        source: include_str!("../../../../docs/design-system.md"),
+        source: include_str!("../../docs/design-system.md"),
     },
     Topic {
         name: "distribution",
         title: "Component distribution",
-        source: include_str!("../../../../docs/distribution.md"),
+        source: include_str!("../../docs/distribution.md"),
     },
     Topic {
         name: "email",
         title: "Email composition",
-        source: include_str!("../../../../docs/email.md"),
+        source: include_str!("../../docs/email.md"),
     },
     Topic {
         name: "islands",
         title: "Islands",
-        source: include_str!("../../../../docs/islands.md"),
+        source: include_str!("../../docs/islands.md"),
     },
     Topic {
         name: "lsp",
         title: "LSP support",
-        source: include_str!("../../../../docs/lsp.md"),
+        source: include_str!("../../docs/lsp.md"),
     },
     Topic {
         name: "patterns",
         title: "Patterns cookbook",
-        source: include_str!("../../../../docs/patterns.md"),
+        source: include_str!("../../docs/patterns.md"),
     },
     Topic {
         name: "salt",
         title: "Salt",
-        source: include_str!("../../../../docs/salt.md"),
+        source: include_str!("../../docs/salt.md"),
     },
     Topic {
         name: "view-engine",
         title: "ViewEngine",
-        source: include_str!("../../../../docs/view-engine.md"),
+        source: include_str!("../../docs/view-engine.md"),
     },
 ];

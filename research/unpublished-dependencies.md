@@ -151,11 +151,9 @@ Notes:
   on `insular-macros`: a **dev-dependency cycle**. Cargo/crates.io normally
   permits dev-dependencies on not-yet-published crates, but verify this with
   `cargo publish --dry-run -p insular-macros` once `insular-core` is published.
-- `insular-cli`, `insular-email`, and `insular-lsp` are private today. If
-  `insular-cli` is ever published, `insular-email` and `insular-lsp` must be
-  published (or removed from the published feature graph) first; `insular-cli`
-  also has `include_str!` references to `../../../../docs/*.md` outside its
-  crate directory, so its package would be incomplete too.
+- `insular-cli`, `insular-email`, and `insular-lsp` were published as
+  `0.6.0-alpha.1`; the CLI docs were moved into `crates/insular-cli/docs/` so
+  its `include_str!` references are crate-local and the package is complete.
 - `PLAN.md` decision 47 and `plan/milestones.md` T4.4 currently mention only
   `mrk-html → insular-core → insular`; they predate `insular-macros`,
   `mrk-css`/`tokens-color`/`mrk-components` dependencies, and the email/LSP

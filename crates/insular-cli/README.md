@@ -25,7 +25,7 @@ The installed binary is named `insular`.
 ## Documentation
 
 - [Repository README](https://github.com/signaes/insular#readme)
-- [CLI and site guide](https://github.com/signaes/insular/tree/main/docs)
+- [CLI and site guide](https://github.com/signaes/insular/tree/main/crates/insular-cli/docs)
 - [API documentation](https://docs.rs/insular-cli)
 
 ## License
