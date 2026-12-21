@@ -26,10 +26,10 @@ cargo build -p insular-cli --features server
 cargo run --quiet --manifest-path "$repo_root/Cargo.toml" -p insular-cli --bin insular -- check --css
 
 # Validate the TypeScript packages: types, lint, format, tests, and size budgets.
-cd "$repo_root/js/runtime"
+cd "$repo_root/crates/insular/js/runtime"
 npm run check
 
-cd "$repo_root/js/salt"
+cd "$repo_root/crates/insular/js/salt"
 npm run check
 
 # Validate gallery components, accessibility (axe-core), and HTML in real browsers.

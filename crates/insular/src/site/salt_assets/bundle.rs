@@ -79,47 +79,47 @@ pub fn bundle_name(usage: &SaltUsage) -> String {
 
 fn include_salt_module(relative_path: &str) -> String {
     let content = match relative_path {
-        "core.js" => include_str!("../../../../../js/salt/dist/core.js"),
-        "filters/keyboard.js" => include_str!("../../../../../js/salt/dist/filters/keyboard.js"),
-        "targets.js" => include_str!("../../../../../js/salt/dist/targets.js"),
-        "actions/toggle.js" => include_str!("../../../../../js/salt/dist/actions/toggle.js"),
-        "actions/show.js" => include_str!("../../../../../js/salt/dist/actions/show.js"),
-        "actions/hide.js" => include_str!("../../../../../js/salt/dist/actions/hide.js"),
-        "actions/add-class.js" => include_str!("../../../../../js/salt/dist/actions/add-class.js"),
+        "core.js" => include_str!("../../../js/salt/dist/core.js"),
+        "filters/keyboard.js" => include_str!("../../../js/salt/dist/filters/keyboard.js"),
+        "targets.js" => include_str!("../../../js/salt/dist/targets.js"),
+        "actions/toggle.js" => include_str!("../../../js/salt/dist/actions/toggle.js"),
+        "actions/show.js" => include_str!("../../../js/salt/dist/actions/show.js"),
+        "actions/hide.js" => include_str!("../../../js/salt/dist/actions/hide.js"),
+        "actions/add-class.js" => include_str!("../../../js/salt/dist/actions/add-class.js"),
         "actions/remove-class.js" => {
-            include_str!("../../../../../js/salt/dist/actions/remove-class.js")
+            include_str!("../../../js/salt/dist/actions/remove-class.js")
         }
-        "actions/send.js" => include_str!("../../../../../js/salt/dist/actions/send.js"),
-        "actions/get.js" => include_str!("../../../../../js/salt/dist/actions/get.js"),
-        "actions/post.js" => include_str!("../../../../../js/salt/dist/actions/post.js"),
-        "actions/request.js" => include_str!("../../../../../js/salt/dist/actions/request.js"),
+        "actions/send.js" => include_str!("../../../js/salt/dist/actions/send.js"),
+        "actions/get.js" => include_str!("../../../js/salt/dist/actions/get.js"),
+        "actions/post.js" => include_str!("../../../js/salt/dist/actions/post.js"),
+        "actions/request.js" => include_str!("../../../js/salt/dist/actions/request.js"),
         "actions/get-component.js" => {
-            include_str!("../../../../../js/salt/dist/actions/get-component.js")
+            include_str!("../../../js/salt/dist/actions/get-component.js")
         }
         "actions/post-component.js" => {
-            include_str!("../../../../../js/salt/dist/actions/post-component.js")
+            include_str!("../../../js/salt/dist/actions/post-component.js")
         }
         "actions/put-component.js" => {
-            include_str!("../../../../../js/salt/dist/actions/put-component.js")
+            include_str!("../../../js/salt/dist/actions/put-component.js")
         }
-        "bridge.js" => include_str!("../../../../../js/salt/dist/bridge.js"),
-        "bridge-links.js" => include_str!("../../../../../js/salt/dist/bridge-links.js"),
-        "bridge-stream.js" => include_str!("../../../../../js/salt/dist/bridge-stream.js"),
-        "view-transitions.js" => include_str!("../../../../../js/salt/dist/view-transitions.js"),
+        "bridge.js" => include_str!("../../../js/salt/dist/bridge.js"),
+        "bridge-links.js" => include_str!("../../../js/salt/dist/bridge-links.js"),
+        "bridge-stream.js" => include_str!("../../../js/salt/dist/bridge-stream.js"),
+        "view-transitions.js" => include_str!("../../../js/salt/dist/view-transitions.js"),
         "modifiers/prevent-default.js" => {
-            include_str!("../../../../../js/salt/dist/modifiers/prevent-default.js")
+            include_str!("../../../js/salt/dist/modifiers/prevent-default.js")
         }
         "modifiers/stop-propagation.js" => {
-            include_str!("../../../../../js/salt/dist/modifiers/stop-propagation.js")
+            include_str!("../../../js/salt/dist/modifiers/stop-propagation.js")
         }
         "modifiers/stop-immediate-propagation.js" => {
-            include_str!("../../../../../js/salt/dist/modifiers/stop-immediate-propagation.js")
+            include_str!("../../../js/salt/dist/modifiers/stop-immediate-propagation.js")
         }
-        "scopes.js" => include_str!("../../../../../js/salt/dist/scopes.js"),
-        "scopes/parent.js" => include_str!("../../../../../js/salt/dist/scopes/parent.js"),
-        "scopes/closest.js" => include_str!("../../../../../js/salt/dist/scopes/closest.js"),
-        "scopes/children.js" => include_str!("../../../../../js/salt/dist/scopes/children.js"),
-        "scopes/siblings.js" => include_str!("../../../../../js/salt/dist/scopes/siblings.js"),
+        "scopes.js" => include_str!("../../../js/salt/dist/scopes.js"),
+        "scopes/parent.js" => include_str!("../../../js/salt/dist/scopes/parent.js"),
+        "scopes/closest.js" => include_str!("../../../js/salt/dist/scopes/closest.js"),
+        "scopes/children.js" => include_str!("../../../js/salt/dist/scopes/children.js"),
+        "scopes/siblings.js" => include_str!("../../../js/salt/dist/scopes/siblings.js"),
         _ => return String::new(),
     };
 

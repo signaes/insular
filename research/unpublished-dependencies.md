@@ -19,10 +19,15 @@
   entry was removed. All external dependencies are now registry versions.
   `mrk-style` 0.1.0 is also published on crates.io, though insular has no direct
   dependency on it yet.
-- Remaining P0 blockers for publishing `insular`: the `insular` package still
-  omits `js/runtime`/`js/salt` assets used by `build.rs`/`include_str!`; the
-  internal crates `insular-core`, `insular-macros`, and `insular` themselves
-  still need publishing in order.
+- `js/runtime` and `js/salt` moved under `crates/insular/js/`; `build.rs`,
+  `include_str!`, fixture tests, `scripts/check.sh`, `.gitignore`, and docs were
+  updated. `cargo package --list -p insular` now includes all 105 JS files.
+  `cargo publish --dry-run -p insular` passes with local patches for the still
+  unpublished `insular-core` and `insular-macros`; without those patches it
+  fails only on the unpublished `insular-core` dependency.
+- Remaining P0 blockers for publishing `insular`: the internal crates
+  `insular-core`, `insular-macros`, and `insular` themselves still need
+  publishing in order.
 - Updated publish order: `tokens-color 0.1.5` (published) → `mrk 0.11.1`
   (published) → `mrk-parse-html 0.1.0` (published) → `mrk-css 0.2.0` (published) →
   `mrk-components 0.1.0` (published) → `insular-core` → `insular-macros` →
@@ -38,6 +43,7 @@
 2. **The `insular` crate package itself is incomplete**: `build.rs` and
    `include_str!` read `js/runtime/` and `js/salt/` from outside the crate
    directory, so the `.crate` produced by Cargo does not contain them.
+   (Fixed 2026-12-21: both directories moved under `crates/insular/js/`.)
 
 All six internal crate names (`insular`, `insular-core`, `insular-macros`,
 `insular-cli`, `insular-email`, `insular-lsp`) are currently **not present on
@@ -172,13 +178,10 @@ insular-cli`.
 ### P0 — must fix before any `cargo publish`
 
 1. **`insular` package is missing the embedded JS runtime and salt bundles.**
-   `crates/insular/build.rs` reads `../../js/runtime/src` and `../../js/salt/src`
-   and writes `../../js/.../dist`; `runtime.rs` and `salt_assets/bundle.rs` use
-   `include_str!("../../../../../js/...")`. `cargo package --list -p insular`
-   contains no `js/` files, so the packaged crate cannot build/verify. Move the
-   JS sources/dist under the crate (or remove the build-time `../../js`
-   dependency and embed checked-in assets inside `crates/insular`), then re-run
-   `cargo package --list` and `cargo publish --dry-run`.
+   Fixed 2026-12-21: `js/runtime` and `js/salt` moved under `crates/insular/js/`;
+   `build.rs` and `include_str!` now use crate-local paths. `cargo package
+   --list -p insular` includes all JS files and `cargo publish --dry-run`
+   verifies with local patches for the unpublished internal crates.
 2. **Unpublished `mrk-html` 0.1.0** blocks `insular-core` (and therefore
    `insular`). Confirmed by `cargo publish --dry-run -p insular-core`.
 3. **Unpublished `tokens-color` 0.1.0 and `mrk-css` 0.1.5** block `insular`.

@@ -872,8 +872,8 @@ cargo run
 - `crates/insular-macros` — the `components!` macro (0.2).
 - `crates/insular-cli` — `insular` binary.
 - `crates/insular-lsp` — `insular-lsp` Language Server Protocol binary (optional, separate install).
-- `js/runtime` — TypeScript island runtime.
-- `js/salt` — TypeScript salt interactivity layer.
+- `crates/insular/js/runtime` — TypeScript island runtime (embedded in the `insular` crate).
+- `crates/insular/js/salt` — TypeScript salt interactivity layer (embedded in the `insular` crate).
 - `examples/site`, `examples/gallery`, `examples/app`, `examples/backend-axum`.
 
 ## License

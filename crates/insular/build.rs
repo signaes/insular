@@ -9,10 +9,10 @@ use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 use oxc_transformer::{TransformOptions, Transformer};
 
-const RUNTIME_SRC: &str = "../../js/runtime/src";
-const RUNTIME_DIST: &str = "../../js/runtime/dist";
-const SALT_SRC: &str = "../../js/salt/src";
-const SALT_DIST: &str = "../../js/salt/dist";
+const RUNTIME_SRC: &str = "js/runtime/src";
+const RUNTIME_DIST: &str = "js/runtime/dist";
+const SALT_SRC: &str = "js/salt/src";
+const SALT_DIST: &str = "js/salt/dist";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     transpile_flat_dir(Path::new(RUNTIME_SRC), Path::new(RUNTIME_DIST), |stem| {

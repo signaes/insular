@@ -63,8 +63,8 @@ fn salt_binding_renders_as_data_attribute() {
 
 #[test]
 fn generated_directive_demo_fixture_matches_checked_in_view() {
-    let html_path = Path::new("../../js/runtime/tests/fixtures/directive-demo.html");
-    let view_path = Path::new("../../js/runtime/tests/fixtures/directive-demo-view.js");
+    let html_path = Path::new("js/runtime/tests/fixtures/directive-demo.html");
+    let view_path = Path::new("js/runtime/tests/fixtures/directive-demo-view.js");
 
     let source = std::fs::read_to_string(html_path).expect("read fixture html");
     let expected = std::fs::read_to_string(view_path).expect("read fixture view");
@@ -77,8 +77,8 @@ fn generated_directive_demo_fixture_matches_checked_in_view() {
 
 #[test]
 fn generated_static_shell_fixture_matches_checked_in_view() {
-    let html_path = Path::new("../../js/runtime/tests/fixtures/static-shell.html");
-    let view_path = Path::new("../../js/runtime/tests/fixtures/static-shell-view.js");
+    let html_path = Path::new("js/runtime/tests/fixtures/static-shell.html");
+    let view_path = Path::new("js/runtime/tests/fixtures/static-shell-view.js");
 
     let source = std::fs::read_to_string(html_path).expect("read fixture html");
     let expected = std::fs::read_to_string(view_path).expect("read fixture view");

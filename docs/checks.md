@@ -18,7 +18,7 @@ half remains unmet until a CI host is configured.
 - `./scripts/coverage.sh` (100% lines and functions via `cargo llvm-cov`)
 - `cargo build -p insular-cli` (default and `server` features)
 - `insular check --css` (tokens, OKLCH colors, contrast, print rules)
-- `npm run check` in `js/runtime`, `js/salt`, and `js/e2e`
+- `npm run check` in `crates/insular/js/runtime`, `crates/insular/js/salt`, and `js/e2e`
 - `insular check examples/site` and a scaffolded `new`/`check`/`build` smoke
   test
 
