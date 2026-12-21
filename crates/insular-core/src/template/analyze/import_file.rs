@@ -12,7 +12,7 @@ use super::component::compute_scope_class;
 
 pub(super) fn register_directory_import(
     analyzer: &mut Analyzer<'_, '_>,
-    el: &mrk_html::Element,
+    el: &mrk_parse_html::Element,
     root: &Path,
     html_path: &Path,
     tag: &str,
@@ -62,7 +62,7 @@ pub(super) fn register_directory_import(
 
 pub(super) fn register_file_import(
     analyzer: &mut Analyzer<'_, '_>,
-    el: &mrk_html::Element,
+    el: &mrk_parse_html::Element,
     resolved: &Path,
     as_name: Option<&str>,
     href: &str,

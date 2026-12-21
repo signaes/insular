@@ -182,7 +182,7 @@ fn empty_attribute_chunks_and_static_text_are_omitted() {
 
     assert!(matches!(
         render_attribute_value(&[], &props, &locals, &ctx),
-        super::super::attribute::AttributeValue::Omit
+        super::super::attribute::ResolvedAttributeValue::Omit
     ));
     assert!(
         render_text_with_locals(&[TextChunk::Static(String::new())], &props, &locals, &ctx)

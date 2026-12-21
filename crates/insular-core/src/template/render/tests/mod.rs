@@ -136,12 +136,12 @@ fn svg_preserves_camel_case_element_names() {
     let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
     assert_eq!(
         output,
-        r#"<svg viewBox="0 0 10 10"><clipPath id="clip"><rect x="0" y="0" width="10" height="10"></clipPath></svg>"#
+        r#"<svg viewBox="0 0 10 10"><clipPath id="clip"><rect x="0" y="0" width="10" height="10"></rect></clipPath></svg>"#
     );
 }
 
 #[test]
-fn svg_void_elements_auto_close_inside_svg() {
+fn svg_void_elements_render_closing_tags() {
     let template = crate::template::analyze::analyze(
         r#"<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"><line x1="0" y1="0" x2="100" y2="100"></svg>"#,
         std::path::Path::new("page.html"),
@@ -151,6 +151,6 @@ fn svg_void_elements_auto_close_inside_svg() {
     let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
     assert_eq!(
         output,
-        r#"<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"><line x1="0" y1="0" x2="100" y2="100"></svg>"#
+        r#"<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"></circle><line x1="0" y1="0" x2="100" y2="100"></line></svg>"#
     );
 }

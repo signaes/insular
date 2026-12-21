@@ -22,7 +22,7 @@ pub(super) fn render_element(
 ) -> Option<mrk::Node> {
     if el.name == "template" {
         return Some(mrk::Node::Element(mrk::Element {
-            name: Cow::Owned(el.local_name.clone()),
+            name: el.local_name.clone().into(),
             attributes: Vec::new(),
             children: render_nodes_with_locals(&el.children, props, slots, locals, ctx),
         }));
@@ -93,7 +93,7 @@ pub(super) fn build_element_with_locals(
     }
 
     mrk::Element {
-        name: Cow::Owned(el.local_name.clone()),
+        name: el.local_name.clone().into(),
         attributes,
         children: render_nodes_with_locals(&el.children, props, slots, locals, ctx),
     }

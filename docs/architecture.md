@@ -21,7 +21,7 @@ flowchart TB
     macros --> core
     lsp --> lib
 
-    core --> mrk[mrk / mrk-html<br/>markup data model]
+    core --> mrk[mrk / mrk-parse-html<br/>markup data model]
 ```
 
 ## Static-site data flow

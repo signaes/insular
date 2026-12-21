@@ -58,10 +58,11 @@ fn analyze_with_stack(
     stack: &mut import::ImportStack,
     aliases: &Aliases,
 ) -> Result<Template, TemplateError> {
-    let source_map = mrk_html::SourceMap::new(source);
-    let document = mrk_html::parse_document(source).map_err(|err| {
-        let span = err.span;
-        let (line, column) = source_map.line_column(span.start);
+    let source_map = mrk_parse_html::SourceMap::new(source);
+    let document = mrk_parse_html::parse_document(source).map_err(|err| {
+        let span = err.span();
+        let position = source_map.line_column(span.start());
+        let (line, column) = (position.line, position.column);
         TemplateError::new(Diagnostic::new(origin, line, column, err.to_string()))
     })?;
 

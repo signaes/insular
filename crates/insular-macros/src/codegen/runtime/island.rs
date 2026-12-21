@@ -39,7 +39,7 @@ impl super::super::Codegen {
                 let mut __children: ::std::vec::Vec<::insular::insular_core::value::Node> = ::std::vec::Vec::new();
                 __children.extend(#children);
                 let mut nodes = ::std::vec::Vec::from([::insular::insular_core::value::Node::Element(::insular::insular_core::value::Element {
-                    name: ::std::borrow::Cow::Owned(#name.to_string()),
+                    name: ::insular::insular_core::value::TagName::new(#name),
                     attributes: __attrs,
                     children: __children,
                 })]);

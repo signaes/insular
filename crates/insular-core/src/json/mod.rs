@@ -1,7 +1,7 @@
-//! A zero-dependency JSON encoder and decoder for [`Value`].
+//! A zero-dependency JSON encoder and decoder for [`crate::Value`].
 //!
 //! Output is compact and deterministic: object keys are emitted in sorted
-//! order because [`Value::Map`] uses a [`BTreeMap`].
+//! order because [`crate::Value::Map`] uses a [`std::collections::BTreeMap`].
 
 mod encode;
 mod error;

@@ -98,7 +98,7 @@ impl ViewEngine {
 
         let ctx = insular_core::template::render::Context::default();
 
-        let body_nodes = mrk_html::parse_fragment(&parsed.body_html)
+        let body_nodes = mrk_parse_html::parse_fragment(&parsed.body_html)
             .map_err(|err| {
                 ViewEngineError::Diagnostics(vec![Diagnostic::new(
                     &content_relative,
@@ -108,7 +108,7 @@ impl ViewEngine {
                 )])
             })?
             .iter()
-            .map(mrk_html::to_mrk)
+            .map(mrk_parse_html::to_mrk)
             .collect::<Vec<_>>();
 
         let nodes = if let Some(name) = layout_name {

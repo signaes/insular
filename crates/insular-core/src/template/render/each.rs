@@ -1,6 +1,5 @@
 //! `:each` iteration over lists for elements and component calls.
 
-use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use crate::Value;
@@ -85,7 +84,7 @@ fn render_each_item(
 ) -> Option<mrk::Node> {
     if el.name == "template" {
         return Some(mrk::Node::Element(mrk::Element {
-            name: Cow::Owned(el.local_name.clone()),
+            name: el.local_name.clone().into(),
             attributes: Vec::new(),
             children: render_nodes_with_locals(&el.children, props, slots, locals, ctx),
         }));

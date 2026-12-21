@@ -4,6 +4,26 @@
 **Ticket:** insular-0070
 **Mode:** read-only audit (no Cargo.toml, Cargo.lock, source, script, or release tags were changed).
 
+## Update 2026-12-21
+
+- Published on crates.io: `mrk 0.11.1`, `mrk-css 0.2.0`, and `tokens-color 0.1.5`.
+- The insular workspace now resolves `mrk 0.11.1`, `mrk-css 0.2.0`, and
+  `tokens-color 0.1.5` from crates.io; the local `mrk`/`mrk-css` paths and
+  patches were removed. `mrk-css 0.2.0` still depends on `mrk ^0.10`, so the
+  lock contains both `mrk 0.10.0` (for `mrk-css`) and `mrk 0.11.1`.
+- `mrk-parse-html` (sibling directory `../mrk-html`, renamed from `mrk-html`)
+  and `mrk-components` remain local path siblings and are still unpublished;
+  both were updated to require `mrk 0.11.1` and to use the `mrk 0.11` attribute
+  API, and still need commits/tags/publishing. Insular migrated to the new
+  `mrk-parse-html` span/attribute/error API.
+- Remaining P0 blockers for publishing `insular`: the `insular` package still
+  omits `js/runtime`/`js/salt` assets used by `build.rs`/`include_str!`;
+  `mrk-parse-html` is unpublished; `mrk-components` needs a new version; sibling
+  repositories need clean commits/tags before publishing.
+- Updated publish order: `tokens-color 0.1.5` (published) → `mrk 0.11.1`
+  (published) → `mrk-parse-html 0.1.0` → `mrk-css 0.2.0` (published) →
+  `mrk-components <new>` → `insular-core` → `insular-macros` → `insular`.
+
 ## Summary
 
 `insular` cannot be published yet. It has two classes of blockers:

@@ -16,7 +16,7 @@ pub(super) fn resolve_versioned_component(
 ) -> Rc<ComponentDef> {
     if !def.versioned {
         analyzer.diagnostics.push(analyzer.diagnostic(
-            &mrk_html::Span::new(0, 0),
+            &mrk_parse_html::Span::new(0, 0),
             &format!(
                 "`:version` is not allowed on non-versioned component `<{}>`",
                 def.tag
@@ -39,7 +39,7 @@ pub(super) fn resolve_versioned_component(
 
     if !html_path.is_file() {
         analyzer.diagnostics.push(analyzer.diagnostic(
-            &mrk_html::Span::new(0, 0),
+            &mrk_parse_html::Span::new(0, 0),
             &format!(
                 "version `{version}` of component `<{}>` is not available at `{}`",
                 def.tag,
@@ -51,7 +51,7 @@ pub(super) fn resolve_versioned_component(
 
     if analyzer.stack.contains(&html_path) {
         analyzer.diagnostics.push(analyzer.diagnostic(
-            &mrk_html::Span::new(0, 0),
+            &mrk_parse_html::Span::new(0, 0),
             &format!(
                 "cyclic import of version `{version}` of component `<{}>`",
                 def.tag
@@ -64,7 +64,7 @@ pub(super) fn resolve_versioned_component(
         Ok(source) => source,
         Err(err) => {
             analyzer.diagnostics.push(analyzer.diagnostic(
-                &mrk_html::Span::new(0, 0),
+                &mrk_parse_html::Span::new(0, 0),
                 &format!(
                     "cannot read version `{version}` of component `<{}>`: {err}",
                     def.tag

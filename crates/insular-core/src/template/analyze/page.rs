@@ -71,10 +71,11 @@ fn analyze_page_with_stack(
     stack: &mut ImportStack,
     aliases: &Aliases,
 ) -> Result<PageAnalysis, TemplateError> {
-    let source_map = mrk_html::SourceMap::new(source);
-    let document = mrk_html::parse_document(source).map_err(|err| {
-        let span = err.span;
-        let (line, column) = source_map.line_column(span.start);
+    let source_map = mrk_parse_html::SourceMap::new(source);
+    let document = mrk_parse_html::parse_document(source).map_err(|err| {
+        let span = err.span();
+        let position = source_map.line_column(span.start());
+        let (line, column) = (position.line, position.column);
         TemplateError::new(Diagnostic::new(origin, line, column, err.to_string()))
     })?;
 
@@ -84,7 +85,7 @@ fn analyze_page_with_stack(
     let mut content = Vec::new();
 
     for node in &document.nodes {
-        if let mrk_html::Node::Element(el) = node
+        if let mrk_parse_html::Node::Element(el) = node
             && is_import_element(el)
         {
             imports.push(el.clone());
@@ -99,11 +100,11 @@ fn analyze_page_with_stack(
     }
 
     let mut named_slots: BTreeMap<String, Vec<Node>> = BTreeMap::new();
-    let mut body_content: Vec<mrk_html::Node> = Vec::new();
+    let mut body_content: Vec<mrk_parse_html::Node> = Vec::new();
 
     for node in content {
         if let Some((el, slot_attr)) = top_level_slot_template(&node) {
-            let name = slot_attr.value.clone().unwrap_or_default();
+            let name = slot_attr.value.as_deref().unwrap_or_default().to_string();
             let children = analyzer.analyze_children(&el.children)?;
             named_slots.insert(name, children);
             continue;
@@ -160,9 +161,9 @@ fn page_contains_slot(nodes: &[Node]) -> bool {
 }
 
 fn top_level_slot_template(
-    node: &mrk_html::Node,
-) -> Option<(&mrk_html::Element, &mrk_html::Attribute)> {
-    let mrk_html::Node::Element(el) = node else {
+    node: &mrk_parse_html::Node,
+) -> Option<(&mrk_parse_html::Element, &mrk_parse_html::Attribute)> {
+    let mrk_parse_html::Node::Element(el) = node else {
         return None;
     };
 

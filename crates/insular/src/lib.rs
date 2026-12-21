@@ -21,7 +21,10 @@ pub use insular_macros::components;
 pub use insular_core;
 pub use insular_core::expr::ast::{Expr, PathSegment};
 pub use insular_core::expr::eval::eval as eval_expr;
-pub use mrk::{Attribute, AttributeType, Element, Node, Renderable, attr, el, nodes, render};
+pub use mrk::{
+    Attribute, AttributeName, AttributeType, AttributeValue, Element, Node, Renderable, TagName,
+    attr, el, nodes, render,
+};
 
 pub mod codegen;
 

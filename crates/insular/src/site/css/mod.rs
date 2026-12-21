@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use insular_core::Diagnostic;
-use mrk::Renderable;
 
 mod rewrite;
 mod scope;

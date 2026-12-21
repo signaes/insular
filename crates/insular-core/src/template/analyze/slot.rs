@@ -20,7 +20,7 @@ pub(super) fn validate_slots(
 
     if has_unmatched_default_slot(default_slot, &available) {
         analyzer.diagnostics.push(analyzer.diagnostic(
-            &mrk_html::Span::new(0, 0),
+            &mrk_parse_html::Span::new(0, 0),
             &format!("component `<{}>` has no default `<slot>`", def.tag),
         ));
     }
@@ -28,7 +28,7 @@ pub(super) fn validate_slots(
     for name in named_slots.keys() {
         if !available.contains(name.as_str()) {
             analyzer.diagnostics.push(analyzer.diagnostic(
-                &mrk_html::Span::new(0, 0),
+                &mrk_parse_html::Span::new(0, 0),
                 &format!("component `<{}>` has no `<slot name=\"{name}\">`", def.tag),
             ));
         }
@@ -37,7 +37,7 @@ pub(super) fn validate_slots(
 
 pub(super) fn extract_slots(
     analyzer: &mut Analyzer<'_, '_>,
-    children: &[mrk_html::Node],
+    children: &[mrk_parse_html::Node],
 ) -> Result<SlotContents, TemplateError> {
     let mut default_slot = Vec::new();
     let mut named_slots: BTreeMap<String, Vec<Node>> = BTreeMap::new();
@@ -46,7 +46,7 @@ pub(super) fn extract_slots(
 
     while i < children.len() {
         if let Some((template_el, slot_attr)) = slot_template(&children[i]) {
-            let slot_name = slot_attr.value.clone().unwrap_or_default();
+            let slot_name = slot_attr.value.as_deref().unwrap_or_default().to_string();
             let slot_content = analyzer.analyze_children_flat(&template_el.children)?;
             named_slots.insert(slot_name, slot_content);
             i += 1;
@@ -65,7 +65,7 @@ pub(super) fn extract_slots(
 impl<'a, 's> Analyzer<'a, 's> {
     fn analyze_children_flat(
         &mut self,
-        nodes: &[mrk_html::Node],
+        nodes: &[mrk_parse_html::Node],
     ) -> Result<Vec<Node>, TemplateError> {
         let mut result = Vec::new();
 
@@ -110,8 +110,10 @@ fn has_unmatched_default_slot(default_slot: &[Node], available: &BTreeSet<String
     !default_slot.is_empty() && !available.contains("default")
 }
 
-fn slot_template(node: &mrk_html::Node) -> Option<(&mrk_html::Element, &mrk_html::Attribute)> {
-    let mrk_html::Node::Element(template_el) = node else {
+fn slot_template(
+    node: &mrk_parse_html::Node,
+) -> Option<(&mrk_parse_html::Element, &mrk_parse_html::Attribute)> {
+    let mrk_parse_html::Node::Element(template_el) = node else {
         return None;
     };
 

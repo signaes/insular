@@ -15,7 +15,7 @@ fn collect_usage_finds_action_and_modifier() {
 #[test]
 fn collect_usage_from_nodes_finds_action_and_modifier() {
     let nodes = vec![mrk::Node::Element(mrk::Element {
-        name: std::borrow::Cow::Borrowed("button"),
+        name: std::borrow::Cow::Borrowed("button").into(),
         attributes: vec![
             mrk::Attribute::new(std::borrow::Cow::Borrowed("data-insular-salt-click"))
                 .value(r#"{"m":["prevent-default"],"f":[],"a":["toggle",".menu","open"]}"#),

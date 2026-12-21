@@ -67,11 +67,11 @@ fn collect_usage_from_node(node: &mrk::Node, usage: &mut SaltUsage) {
             collect_usage_from_object(&obj, usage);
         }
 
-        if is_bridge_binding_key(&attr.key) {
+        if is_bridge_binding_key(attr.key.as_str()) {
             usage.bridge_links = true;
         }
 
-        if attr.key == "data-insular-bridge-stream" {
+        if attr.key.as_str() == "data-insular-bridge-stream" {
             usage.bridge_stream = true;
         }
     }
@@ -90,15 +90,15 @@ fn is_bridge_binding_key(key: &str) -> bool {
 }
 
 fn salt_usage_object(attr: &mrk::Attribute) -> Option<BTreeMap<String, Value>> {
-    if !attr.key.starts_with("data-insular-salt-") {
+    if !attr.key.as_str().starts_with("data-insular-salt-") {
         return None;
     }
 
-    let mrk::AttributeType::KeyValue(_, value) = &attr.attr else {
+    let mrk::AttributeType::KeyValue(value) = &attr.attr else {
         return None;
     };
 
-    let Ok(Value::Map(obj)) = insular_core::json::decode(value) else {
+    let Ok(Value::Map(obj)) = insular_core::json::decode(value.as_ref()) else {
         return None;
     };
 

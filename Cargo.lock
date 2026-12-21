@@ -431,6 +431,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "color-gamut"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e122aa034172fa13a47446bbe19ca5d78d10423d29b2330904bce77b08f0c45"
+
+[[package]]
 name = "color_quant"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1131,10 +1137,10 @@ dependencies = [
  "image",
  "insular-core",
  "insular-macros",
- "mrk",
+ "mrk 0.11.1",
  "mrk-components",
  "mrk-css",
- "mrk-html",
+ "mrk-parse-html",
  "oxc_allocator",
  "oxc_codegen",
  "oxc_parser",
@@ -1174,8 +1180,8 @@ dependencies = [
 name = "insular-core"
 version = "0.4.3"
 dependencies = [
- "mrk",
- "mrk-html",
+ "mrk 0.11.1",
+ "mrk-parse-html",
 ]
 
 [[package]]
@@ -1184,7 +1190,7 @@ version = "0.4.3"
 dependencies = [
  "insular",
  "insular-core",
- "mrk",
+ "mrk 0.11.1",
  "serde_json",
 ]
 
@@ -1411,28 +1417,40 @@ dependencies = [
 
 [[package]]
 name = "mrk"
-version = "0.10.1"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a72ee128076da905f89e1c2ef568f09ac9c4dadac5e2029a97c3be1890f83331"
+
+[[package]]
+name = "mrk"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "03d3279c97881566e64f1e4988808cb5dc3f2fc59ff1f10bd6038827e537eee0"
 
 [[package]]
 name = "mrk-components"
 version = "0.0.1"
 dependencies = [
- "mrk",
+ "mrk 0.11.1",
 ]
 
 [[package]]
 name = "mrk-css"
-version = "0.1.5"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "30bdcb088dc843415253195056c7c27ac35581da1e201b57e410a26aaffffa73"
 dependencies = [
- "mrk",
+ "color-gamut",
+ "mrk 0.10.0",
  "tokens-color",
+ "tokens-length",
 ]
 
 [[package]]
-name = "mrk-html"
+name = "mrk-parse-html"
 version = "0.1.0"
 dependencies = [
- "mrk",
+ "mrk 0.11.1",
 ]
 
 [[package]]
@@ -2628,7 +2646,15 @@ dependencies = [
 
 [[package]]
 name = "tokens-color"
-version = "0.1.0"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f73726f22e37e5baa983caaf2655d6af0d94547894ac50057406d80168bfb26"
+
+[[package]]
+name = "tokens-length"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6fc6d69857d0d93cebd9aa6f30d1c5bee30908ef6cf3e0f2723a5eb8c0f50ad1"
 
 [[package]]
 name = "tokio"

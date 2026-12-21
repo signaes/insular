@@ -60,7 +60,7 @@ fn salt_binding() -> SaltBinding {
 
 fn raw_mrk_element() -> MrkNode {
     MrkNode::Element(MrkElement {
-        name: Cow::Borrowed("div"),
+        name: Cow::Borrowed("div").into(),
         attributes: vec![
             MrkAttribute::new(Cow::Borrowed("disabled")),
             MrkAttribute::new(Cow::Borrowed("class")).value("card"),

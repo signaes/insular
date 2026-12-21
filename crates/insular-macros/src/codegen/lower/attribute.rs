@@ -75,7 +75,9 @@ impl super::super::Codegen {
                 match ::insular::codegen::render_attribute(#name, &[#(#chunks_tokens),*], props, locals) {
                     Some(attr) => {
                         let value: ::std::borrow::Cow<'static, str> = match attr.attr {
-                            ::insular::AttributeType::KeyValue(_, value) => value,
+                            ::insular::AttributeType::KeyValue(value) => {
+                                ::std::borrow::Cow::Owned(value.to_string())
+                            }
                             ::insular::AttributeType::Bool => ::std::borrow::Cow::Borrowed(""),
                         };
                         ::insular::mrk_components::PropType::String(value)

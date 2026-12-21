@@ -160,8 +160,8 @@ pub(crate) fn select_markdown_layout(
 }
 
 fn parse_markdown_body(body_html: &str, logical_path: &Path) -> Result<Vec<mrk::Node>, Diagnostic> {
-    let parsed = mrk_html::parse_fragment(body_html).map_err(|err| {
+    let parsed = mrk_parse_html::parse_fragment(body_html).map_err(|err| {
         Diagnostic::new(logical_path, 1, 1, format!("markdown HTML error: {err}"))
     })?;
-    Ok(parsed.iter().map(mrk_html::to_mrk).collect())
+    Ok(parsed.iter().map(mrk_parse_html::to_mrk).collect())
 }

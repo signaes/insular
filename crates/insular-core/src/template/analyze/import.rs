@@ -33,21 +33,20 @@ impl ImportStack {
     }
 }
 
-pub(super) fn is_import_element(el: &mrk_html::Element) -> bool {
+pub(super) fn is_import_element(el: &mrk_parse_html::Element) -> bool {
     el.name == "link" && has_import_rel(el)
 }
 
-fn has_import_rel(el: &mrk_html::Element) -> bool {
+fn has_import_rel(el: &mrk_parse_html::Element) -> bool {
     el.attributes.iter().any(is_import_rel_attribute)
 }
 
-fn is_import_rel_attribute(attr: &mrk_html::Attribute) -> bool {
-    attr.name == "rel" && is_import_rel_value(&attr.value)
+fn is_import_rel_attribute(attr: &mrk_parse_html::Attribute) -> bool {
+    attr.name == "rel" && is_import_rel_value(attr.value.as_deref())
 }
 
-fn is_import_rel_value(value: &Option<String>) -> bool {
+fn is_import_rel_value(value: Option<&str>) -> bool {
     value
-        .as_ref()
         .map(|v| v.to_ascii_lowercase().starts_with("insular-import"))
         .unwrap_or(false)
 }
@@ -76,19 +75,19 @@ pub(super) fn directory_tag(
 
 pub(super) fn register_import(
     analyzer: &mut Analyzer<'_, '_>,
-    el: &mrk_html::Element,
+    el: &mrk_parse_html::Element,
 ) -> Result<(), TemplateError> {
-    let Some(href) = el.attributes.iter().find(|attr| attr.name == "href") else {
+    let Some(href_attr) = el.attributes.iter().find(|attr| attr.name == "href") else {
         analyzer.diagnostics.push(
             analyzer.diagnostic(&el.name_span, "import is missing required `href` attribute"),
         );
         return Ok(());
     };
 
-    let Some(href) = &href.value else {
+    let Some(href) = href_attr.value.as_deref() else {
         analyzer
             .diagnostics
-            .push(analyzer.diagnostic(&href.name_span, "import `href` must have a value"));
+            .push(analyzer.diagnostic(&href_attr.name_span, "import `href` must have a value"));
         return Ok(());
     };
 

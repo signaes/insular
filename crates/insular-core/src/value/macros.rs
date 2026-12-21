@@ -1,6 +1,6 @@
 //! The `value!` literal macro.
 
-/// Construct [`Value`] map and list literals.
+/// Construct [`crate::Value`] map and list literals.
 ///
 /// ```
 /// use insular_core::{value, Value};

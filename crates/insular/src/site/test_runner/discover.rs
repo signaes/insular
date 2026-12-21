@@ -168,9 +168,9 @@ fn parse_slot_nodes(value: &Value, path: &Path) -> Result<Vec<mrk::Node>, TestRu
         }
     };
     let nodes =
-        mrk_html::parse_fragment(&html).map_err(|err| TestRunnerError::InvalidSlotHtml {
+        mrk_parse_html::parse_fragment(&html).map_err(|err| TestRunnerError::InvalidSlotHtml {
             path: path.to_path_buf(),
             message: err.to_string(),
         })?;
-    Ok(nodes.iter().map(mrk_html::to_mrk).collect())
+    Ok(nodes.iter().map(mrk_parse_html::to_mrk).collect())
 }

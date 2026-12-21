@@ -48,11 +48,11 @@ fn collect_island_names_from_node(node: &mrk::Node, names: &mut BTreeSet<String>
 }
 
 fn island_name_value(attr: &mrk::Attribute) -> Option<&str> {
-    if attr.key != "data-insular-island" {
+    if attr.key.as_str() != "data-insular-island" {
         return None;
     }
 
-    let mrk::AttributeType::KeyValue(_, value) = &attr.attr else {
+    let mrk::AttributeType::KeyValue(value) = &attr.attr else {
         return None;
     };
 

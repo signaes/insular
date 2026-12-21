@@ -19,7 +19,7 @@ fn sanitize_node(node: &mut Node) {
     match node {
         Node::Element(el) => {
             el.attributes
-                .retain(|attr| !attr.key.starts_with("data-insular-"));
+                .retain(|attr| !attr.key.as_str().starts_with("data-insular-"));
             sanitize_email_nodes(&mut el.children);
         }
         Node::Raw(raw) => {

@@ -27,7 +27,7 @@ pub(super) struct ImportOrigin {
 
 pub(super) struct Analyzer<'a, 's> {
     pub(super) origin: PathBuf,
-    pub(super) source_map: mrk_html::SourceMap<'a>,
+    pub(super) source_map: mrk_parse_html::SourceMap<'a>,
     pub(super) imports: BTreeMap<String, Rc<ComponentDef>>,
     /// Origin location of the first successful import for each tag.
     pub(super) import_origins: BTreeMap<String, ImportOrigin>,
@@ -65,7 +65,7 @@ impl<'a, 's> Analyzer<'a, 's> {
     ) -> Self {
         Self {
             origin: origin.to_path_buf(),
-            source_map: mrk_html::SourceMap::new(source),
+            source_map: mrk_parse_html::SourceMap::new(source),
             imports: BTreeMap::new(),
             import_origins: BTreeMap::new(),
             roots: Vec::new(),
@@ -126,13 +126,15 @@ impl<'a, 's> Analyzer<'a, 's> {
 
     fn diagnostic_at_node(&self, node: &Node, message: &str) -> Diagnostic {
         let span = node_span(node);
-        let (line, column) = self.source_map.line_column(span.start);
+        let position = self.source_map.line_column(span.start());
+        let (line, column) = (position.line, position.column);
         Diagnostic::new(&self.origin, line, column, message)
     }
 
     /// Compute the origin location of the current import element.
-    pub(super) fn import_origin(&self, el: &mrk_html::Element) -> ImportOrigin {
-        let (line, column) = self.source_map.line_column(el.span.start);
+    pub(super) fn import_origin(&self, el: &mrk_parse_html::Element) -> ImportOrigin {
+        let position = self.source_map.line_column(el.span.start());
+        let (line, column) = (position.line, position.column);
         ImportOrigin {
             path: self.origin.clone(),
             line,
@@ -143,12 +145,17 @@ impl<'a, 's> Analyzer<'a, 's> {
     /// Report a duplicate import if `tag` has already been registered.
     ///
     /// Returns `true` when a duplicate was found and a diagnostic was emitted.
-    pub(super) fn report_duplicate_import(&mut self, el: &mrk_html::Element, tag: &str) -> bool {
+    pub(super) fn report_duplicate_import(
+        &mut self,
+        el: &mrk_parse_html::Element,
+        tag: &str,
+    ) -> bool {
         let Some(first) = self.import_origins.get(tag) else {
             return false;
         };
 
-        let (line, column) = self.source_map.line_column(el.span.start);
+        let position = self.source_map.line_column(el.span.start());
+        let (line, column) = (position.line, position.column);
         self.diagnostics.push(Diagnostic::new(
             &self.origin,
             line,
@@ -163,14 +170,15 @@ impl<'a, 's> Analyzer<'a, 's> {
         true
     }
 
-    pub(super) fn diagnostic(&self, span: &mrk_html::Span, message: &str) -> Diagnostic {
-        let (line, column) = self.source_map.line_column(span.start);
+    pub(super) fn diagnostic(&self, span: &mrk_parse_html::Span, message: &str) -> Diagnostic {
+        let position = self.source_map.line_column(span.start());
+        let (line, column) = (position.line, position.column);
         Diagnostic::new(&self.origin, line, column, message)
     }
 }
 
-fn node_span(_node: &Node) -> mrk_html::Span {
+fn node_span(_node: &Node) -> mrk_parse_html::Span {
     // The analyzed AST does not carry source spans, so we return an empty span.
     // Diagnostic line/column therefore falls back to (1, 1) for these checks.
-    mrk_html::Span::new(0, 0)
+    mrk_parse_html::Span::new(0, 0)
 }

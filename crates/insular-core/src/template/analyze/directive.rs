@@ -14,7 +14,7 @@ pub(super) type ExtractedAttrs = (Vec<Directive>, Vec<SaltBinding>, Vec<Attribut
 
 pub(super) fn extract_directives_and_salt(
     analyzer: &mut Analyzer<'_, '_>,
-    el: &mrk_html::Element,
+    el: &mrk_parse_html::Element,
 ) -> Result<ExtractedAttrs, TemplateError> {
     let mut directives = Vec::new();
     let mut salt = Vec::new();
@@ -41,30 +41,31 @@ pub(super) fn extract_directives_and_salt(
 fn parse_directive(
     analyzer: &mut Analyzer<'_, '_>,
     name: &str,
-    attr: &mrk_html::Attribute,
+    attr: &mrk_parse_html::Attribute,
 ) -> Result<Directive, TemplateError> {
     let value = attr.value.as_deref().unwrap_or("");
+    let value_span = attr.value.span();
 
     match name {
-        "each" => parse_each(analyzer, value, &attr.value_span),
-        "if" => parse_expr_directive(analyzer, value, &attr.value_span, Directive::If),
-        "else-if" => parse_expr_directive(analyzer, value, &attr.value_span, Directive::ElseIf),
+        "each" => parse_each(analyzer, value, value_span),
+        "if" => parse_expr_directive(analyzer, value, value_span, Directive::If),
+        "else-if" => parse_expr_directive(analyzer, value, value_span, Directive::ElseIf),
         "else" => Ok(Directive::Else),
-        "html" => parse_expr_directive(analyzer, value, &attr.value_span, Directive::Html),
+        "html" => parse_expr_directive(analyzer, value, value_span, Directive::Html),
         "island" => Ok(Directive::Island(value.to_string())),
         "version" => Ok(Directive::Version(value.to_string())),
         "bridge" => {
             if let Err(err) = validate_bridge_value(value) {
-                analyzer.diagnostics.push(
-                    analyzer.diagnostic(&attr.value_span.unwrap_or_default(), &err.to_string()),
-                );
+                analyzer
+                    .diagnostics
+                    .push(analyzer.diagnostic(&value_span.unwrap_or_default(), &err.to_string()));
             }
             Ok(Directive::Bridge(value.to_string()))
         }
         "bridge-stream" => {
             if value.trim().is_empty() {
                 analyzer.diagnostics.push(analyzer.diagnostic(
-                    &attr.value_span.unwrap_or_default(),
+                    &value_span.unwrap_or_default(),
                     "`:bridge-stream` requires a URL value",
                 ));
             }
@@ -83,7 +84,7 @@ fn parse_directive(
 fn parse_each(
     analyzer: &mut Analyzer<'_, '_>,
     value: &str,
-    span: &Option<mrk_html::Span>,
+    span: Option<mrk_parse_html::Span>,
 ) -> Result<Directive, TemplateError> {
     let parts: Vec<&str> = value.splitn(2, " in ").collect();
 
@@ -122,7 +123,7 @@ fn parse_each(
 fn parse_expr_directive<F>(
     analyzer: &mut Analyzer<'_, '_>,
     value: &str,
-    span: &Option<mrk_html::Span>,
+    span: Option<mrk_parse_html::Span>,
     ctor: F,
 ) -> Result<Directive, TemplateError>
 where
@@ -135,8 +136,8 @@ where
     Ok(ctor(expr))
 }
 
-fn analyze_attribute(attr: &mrk_html::Attribute) -> Attribute {
-    let value = match &attr.value {
+fn analyze_attribute(attr: &mrk_parse_html::Attribute) -> Attribute {
+    let value = match attr.value.as_deref() {
         Some(value) => parse_attr_value(value),
         None => vec![AttrChunk::Static(String::new())],
     };

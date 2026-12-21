@@ -61,7 +61,7 @@ impl super::super::Codegen {
                     .collect();
                 quote! {
                     ::std::vec::Vec::from([::insular::Node::Element(::insular::Element {
-                        name: ::std::borrow::Cow::Borrowed(#name),
+                        name: ::insular::TagName::new(#name),
                         attributes: ::std::vec![#(#attrs),*],
                         children: {
                             let mut __c: ::std::vec::Vec<::insular::Node> = ::std::vec::Vec::new();
@@ -81,7 +81,7 @@ impl super::super::Codegen {
             AttributeType::Bool => {
                 quote! { ::insular::Attribute::new(::std::borrow::Cow::Borrowed(#key)) }
             }
-            AttributeType::KeyValue(_, value) => {
+            AttributeType::KeyValue(value) => {
                 let value = value.as_ref();
                 quote! {
                     ::insular::Attribute::new(::std::borrow::Cow::Borrowed(#key))

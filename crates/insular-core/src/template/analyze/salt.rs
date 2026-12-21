@@ -6,7 +6,7 @@ use super::analyzer::Analyzer;
 
 pub(super) fn parse_salt_binding(
     analyzer: &mut Analyzer<'_, '_>,
-    attr: &mrk_html::Attribute,
+    attr: &mrk_parse_html::Attribute,
 ) -> Option<SaltBinding> {
     let binding = match crate::template::salt::parser::parse_binding(&attr.name) {
         Ok(binding) => binding,
@@ -51,7 +51,7 @@ pub(super) fn parse_salt_binding(
 
     let action = match attr.value.as_deref() {
         None | Some("") => None,
-        Some(value) => parse_salt_action(analyzer, value, &attr.value_span),
+        Some(value) => parse_salt_action(analyzer, value, attr.value.span()),
     };
 
     if is_empty_binding(&binding, action.as_ref()) {
@@ -72,7 +72,7 @@ pub(super) fn parse_salt_binding(
 fn parse_salt_action(
     analyzer: &mut Analyzer<'_, '_>,
     value: &str,
-    span: &Option<mrk_html::Span>,
+    span: Option<mrk_parse_html::Span>,
 ) -> Option<SaltAction> {
     let value = value.trim();
 

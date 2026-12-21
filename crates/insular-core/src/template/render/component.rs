@@ -8,7 +8,7 @@ use crate::template::ast::{AnalyzedSlots, AttrChunk, Attribute, ComponentCall};
 
 use super::Context;
 use super::attribute::{
-    AttributeValue, get_attribute_value, render_attribute_value, set_attribute,
+    ResolvedAttributeValue, get_attribute_value, render_attribute_value, set_attribute,
 };
 use super::node::render_node_list;
 use super::slot::render_slot_content;
@@ -112,15 +112,15 @@ fn apply_forwarded(
     }
 }
 
-fn apply_forwarded_value(el: &mut mrk::Element, name: &str, value: AttributeValue) {
+fn apply_forwarded_value(el: &mut mrk::Element, name: &str, value: ResolvedAttributeValue) {
     match value {
-        AttributeValue::Omit => {
+        ResolvedAttributeValue::Omit => {
             super::attribute::remove_attribute(el, name);
         }
-        AttributeValue::Bare => {
+        ResolvedAttributeValue::Bare => {
             set_attribute(el, name, None);
         }
-        AttributeValue::String(value) => match name {
+        ResolvedAttributeValue::String(value) => match name {
             "class" => {
                 let merged = match get_attribute_value(el, "class") {
                     Some(existing) if !existing.is_empty() => format!("{existing} {value}"),

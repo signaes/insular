@@ -13,4 +13,4 @@ categories = ["template-engine"]
 
 [dependencies]
 mrk = { workspace = true }
-mrk-html = { workspace = true }
+mrk-parse-html = { workspace = true }

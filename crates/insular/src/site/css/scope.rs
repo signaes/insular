@@ -28,6 +28,8 @@ impl std::error::Error for CssScopeError {}
 /// and `@namespace` are emitted unchanged. `@scope` blocks are also left
 /// untouched.
 pub fn scope_css(source: &str, scope_class: &str) -> Result<String, CssScopeError> {
+    use mrk_css::Renderable;
+
     let sheet = mrk_css::css::parse_stylesheet_fallible(source).map_err(CssScopeError::Parse)?;
     let mut items = sheet.items().to_vec();
     scope_items(&mut items, scope_class, false);

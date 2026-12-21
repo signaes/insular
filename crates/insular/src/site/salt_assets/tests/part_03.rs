@@ -200,7 +200,7 @@ fn collect_usage_handles_malformed_attributes_and_scope_args() {
 #[test]
 fn collect_usage_from_nodes_handles_bridge_stream_and_invalid_salt_attrs() {
     let nodes = vec![mrk::Node::Element(mrk::Element {
-        name: std::borrow::Cow::Borrowed("div"),
+        name: std::borrow::Cow::Borrowed("div").into(),
         attributes: vec![
             mrk::Attribute::new(std::borrow::Cow::Borrowed("data-insular-bridge-stream"))
                 .value("/events"),

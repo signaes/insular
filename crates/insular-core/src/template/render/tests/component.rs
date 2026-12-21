@@ -270,6 +270,6 @@ fn svg_component_renders_inside_svg() {
     let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
     assert_eq!(
         output,
-        r#"<svg viewBox="0 0 24 24" fill="none" data-insular-component="icon"><circle cx="12" cy="12" r="10"></svg>"#
+        r#"<svg viewBox="0 0 24 24" fill="none" data-insular-component="icon"><circle cx="12" cy="12" r="10"></circle></svg>"#
     );
 }

@@ -26,7 +26,7 @@ pub(super) fn compute_scope_class(html_path: &Path) -> Option<String> {
 
 pub(super) fn analyze_component_call(
     analyzer: &mut Analyzer<'_, '_>,
-    el: &mrk_html::Element,
+    el: &mrk_parse_html::Element,
     def: &Rc<ComponentDef>,
 ) -> Result<Option<Node>, TemplateError> {
     let (directives, salt, attributes) = extract_directives_and_salt(analyzer, el)?;

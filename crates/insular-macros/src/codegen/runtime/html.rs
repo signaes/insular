@@ -44,7 +44,7 @@ impl super::super::Codegen {
                 __children.extend(#children);
                 __children.push(::insular::insular_core::value::Node::Raw(::std::borrow::Cow::Owned(raw)));
                 ::std::vec::Vec::from([::insular::insular_core::value::Node::Element(::insular::insular_core::value::Element {
-                    name: ::std::borrow::Cow::Owned(#name.to_string()),
+                    name: ::insular::insular_core::value::TagName::new(#name),
                     attributes: __attrs,
                     children: __children,
                 })])

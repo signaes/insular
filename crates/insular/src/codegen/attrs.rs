@@ -22,13 +22,13 @@ pub fn apply_forwarded(
 }
 
 fn apply_forwarded_value(el: &mut Element, attr: Attribute) {
-    let name = attr.key.clone();
+    let name = attr.key.as_str().to_string();
 
     match attr.attr {
         AttributeType::Bool => {
             set_attribute(el, &name, None);
         }
-        AttributeType::KeyValue(_, value) => {
+        AttributeType::KeyValue(value) => {
             if name == "class" {
                 let merged = match get_attribute_value(el, "class") {
                     Some(existing) if !existing.is_empty() => format!("{existing} {value}"),
@@ -51,9 +51,9 @@ fn apply_forwarded_value(el: &mut Element, attr: Attribute) {
 fn get_attribute_value(el: &Element, name: &str) -> Option<String> {
     el.attributes
         .iter()
-        .find(|a| a.key == name)
+        .find(|a| a.key.as_str() == name)
         .map(|a| match &a.attr {
-            AttributeType::KeyValue(_, value) => value.to_string(),
+            AttributeType::KeyValue(value) => value.to_string(),
             AttributeType::Bool => String::new(),
         })
 }
@@ -69,7 +69,7 @@ fn set_attribute(el: &mut Element, name: &str, value: Option<String>) {
 }
 
 fn remove_attribute(el: &mut Element, name: &str) {
-    el.attributes.retain(|a| a.key != name);
+    el.attributes.retain(|a| a.key.as_str() != name);
 }
 
 /// Stamp island attributes on every root element of a node list.

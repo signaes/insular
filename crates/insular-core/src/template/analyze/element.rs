@@ -13,13 +13,13 @@ use super::text::parse_text;
 impl<'a, 's> Analyzer<'a, 's> {
     pub(super) fn analyze_document(
         &mut self,
-        nodes: &[mrk_html::Node],
+        nodes: &[mrk_parse_html::Node],
     ) -> Result<(), TemplateError> {
         let mut imports = Vec::new();
         let mut content = Vec::new();
 
         for node in nodes {
-            if let mrk_html::Node::Element(el) = node
+            if let mrk_parse_html::Node::Element(el) = node
                 && is_import_element(el)
             {
                 imports.push(el.clone());
@@ -56,7 +56,7 @@ impl<'a, 's> Analyzer<'a, 's> {
 
     pub(super) fn analyze_children(
         &mut self,
-        nodes: &[mrk_html::Node],
+        nodes: &[mrk_parse_html::Node],
     ) -> Result<Vec<Node>, TemplateError> {
         let mut result = Vec::new();
         let mut branch_state = BranchState::None;
@@ -82,13 +82,13 @@ impl<'a, 's> Analyzer<'a, 's> {
 
     pub(super) fn analyze_node(
         &mut self,
-        node: &mrk_html::Node,
+        node: &mrk_parse_html::Node,
     ) -> Result<Option<Node>, TemplateError> {
         match node {
-            mrk_html::Node::Doctype(dt) => Ok(Some(Node::Doctype(dt.value.clone()))),
-            mrk_html::Node::Comment(c) => Ok(Some(Node::Comment(c.value.clone()))),
-            mrk_html::Node::Text(t) => Ok(self.analyze_text(&t.value)),
-            mrk_html::Node::Element(el) => self.analyze_element(el),
+            mrk_parse_html::Node::Doctype(dt) => Ok(Some(Node::Doctype(dt.value.clone()))),
+            mrk_parse_html::Node::Comment(c) => Ok(Some(Node::Comment(c.value.clone()))),
+            mrk_parse_html::Node::Text(t) => Ok(self.analyze_text(&t.value)),
+            mrk_parse_html::Node::Element(el) => self.analyze_element(el),
         }
     }
 
@@ -102,7 +102,10 @@ impl<'a, 's> Analyzer<'a, 's> {
         }
     }
 
-    fn analyze_element(&mut self, el: &mrk_html::Element) -> Result<Option<Node>, TemplateError> {
+    fn analyze_element(
+        &mut self,
+        el: &mrk_parse_html::Element,
+    ) -> Result<Option<Node>, TemplateError> {
         if is_import_element(el) {
             return Ok(None);
         }
@@ -142,7 +145,7 @@ impl<'a, 's> Analyzer<'a, 's> {
 
     fn analyze_template_element(
         &mut self,
-        el: &mrk_html::Element,
+        el: &mrk_parse_html::Element,
     ) -> Result<Option<Node>, TemplateError> {
         if el.attributes.iter().any(|attr| attr.name == "slot") {
             self.diagnostics.push(self.diagnostic(
@@ -173,7 +176,7 @@ fn is_whitespace_text(node: &Node) -> bool {
     )
 }
 
-fn invalid_import_rel(el: &mrk_html::Element) -> Option<&mrk_html::Attribute> {
+fn invalid_import_rel(el: &mrk_parse_html::Element) -> Option<&mrk_parse_html::Attribute> {
     let rel = el.attributes.iter().find(|attr| attr.name == "rel")?;
     let value = rel.value.as_deref()?;
 

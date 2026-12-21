@@ -30,11 +30,11 @@ pub(super) fn attr_value(attrs: &[Attribute], key: &str) -> Option<String> {
 }
 
 fn attribute_value<'a>(attr: &'a Attribute, key: &str) -> Option<&'a str> {
-    if attr.key != key {
+    if attr.key.as_str() != key {
         return None;
     }
 
-    let AttributeType::KeyValue(_, value) = &attr.attr else {
+    let AttributeType::KeyValue(value) = &attr.attr else {
         return None;
     };
 

@@ -14,7 +14,10 @@ mod methods;
 #[cfg(test)]
 mod tests;
 
-pub use mrk::{Attribute, AttributeType, Element, Node, Renderable, nodes, render};
+pub use mrk::{
+    Attribute, AttributeName, AttributeType, AttributeValue, Element, Node, Renderable, TagName,
+    nodes, render,
+};
 
 /// An untyped value in the `insular` runtime.
 #[derive(Debug, Clone, PartialEq)]

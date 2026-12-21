@@ -51,12 +51,12 @@ fn island_name_for_uses_file_stem() {
 #[test]
 fn collect_island_names_from_nodes_finds_attributes() {
     let nodes = vec![mrk::Node::Element(mrk::Element {
-        name: std::borrow::Cow::Borrowed("div"),
+        name: std::borrow::Cow::Borrowed("div").into(),
         attributes: vec![
             mrk::Attribute::new(std::borrow::Cow::Borrowed("data-insular-island")).value("cart"),
         ],
         children: vec![mrk::Node::Element(mrk::Element {
-            name: std::borrow::Cow::Borrowed("span"),
+            name: std::borrow::Cow::Borrowed("span").into(),
             attributes: vec![
                 mrk::Attribute::new(std::borrow::Cow::Borrowed("data-insular-island"))
                     .value("user"),
@@ -118,7 +118,7 @@ fn collect_island_names_handles_unclosed_attributes() {
 #[test]
 fn collect_island_names_from_nodes_ignores_boolean_attributes() {
     let nodes = vec![mrk::Node::Element(mrk::Element {
-        name: std::borrow::Cow::Borrowed("div"),
+        name: std::borrow::Cow::Borrowed("div").into(),
         attributes: vec![mrk::Attribute::new(std::borrow::Cow::Borrowed(
             "data-insular-island",
         ))],

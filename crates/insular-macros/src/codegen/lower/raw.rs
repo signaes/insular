@@ -51,7 +51,7 @@ impl super::super::Codegen {
                     )
                 }
             }
-            insular_core::value::AttributeType::KeyValue(_, value) => {
+            insular_core::value::AttributeType::KeyValue(value) => {
                 let key = attr.key.as_ref();
                 let value = value.as_ref();
                 quote! {

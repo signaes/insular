@@ -13,7 +13,7 @@ use super::manifest::read_manifest;
 
 pub(super) fn register_versioned_import(
     analyzer: &mut Analyzer<'_, '_>,
-    el: &mrk_html::Element,
+    el: &mrk_parse_html::Element,
     root: &Path,
     as_name: Option<&str>,
     href: &str,

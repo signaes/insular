@@ -2,7 +2,10 @@
 
 use super::analyzer::Analyzer;
 
-pub(super) fn validate_bridge_element(analyzer: &mut Analyzer<'_, '_>, el: &mrk_html::Element) {
+pub(super) fn validate_bridge_element(
+    analyzer: &mut Analyzer<'_, '_>,
+    el: &mrk_parse_html::Element,
+) {
     if !is_bridge_element(&el.name) {
         analyzer.diagnostics.push(analyzer.diagnostic(
             &el.span,
