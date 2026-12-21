@@ -1,8 +1,9 @@
 # Design-system tokens
 
 Insular projects can declare design tokens in a single `DESIGN.md` file. The
-build reads the YAML front matter and emits `out/insular-tokens.css`, linked
-before theme files so themes can reference or override tokens.
+build reads the YAML front matter using the shared `design-md` 0.2.0 generic
+parser and flattener, then emits `out/insular-tokens.css`, linked before theme
+files so themes can reference or override tokens.
 
 ## File location
 
