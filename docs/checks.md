@@ -141,8 +141,9 @@ ignored, add the ignore with a written reason in this file and in
   2.13.2 (`notify` and the `oxc_*` 0.96.0 set). Collapsing is blocked by the
   pinned `lsp-types`/`tower-lsp` versions.
 - `hashbrown` 0.14.5 (`dashmap` via `tower-lsp` 0.20), 0.16.1 (`oxc_allocator`
-  0.96.0), and 0.17.1 (`indexmap` via `oxc_transformer` and `serde_yaml`).
-  Collapsing is blocked by the pinned `oxc_*` set and `tower-lsp`.
+  0.96.0), and 0.17.1 (`indexmap` via `oxc_transformer` and `serde_yaml`, plus
+  `hashlink` via `saphyr`/`design-md`). Collapsing is blocked by the pinned
+  `oxc_*` set, `tower-lsp`, `design-md`, and `serde_yaml`.
 - `miniz_oxide` 0.8.9 (`png` 0.18.1 via `image`) and 0.9.1 (`flate2` via
   `oxc-browserslist`, `png`, and `ureq`). Collapsing is blocked by the
   transitive `png`/`flate2` versions; revisit when they align.
@@ -154,8 +155,9 @@ ignored, add the ignore with a written reason in this file and in
   via `backend-axum` and `insular-cli`). Collapsing is blocked by
   `tower-lsp` 0.20.
 - `webpki-roots` 0.26.11 (`ureq` 2.12.1 via `insular-cli`) and 1.0.11
-  (`webpki-roots` 0.26.11 depends on it). Collapsing requires `ureq` to depend
-  directly on `webpki-roots` 1.x.
+  (`webpki-roots` 0.26.11 depends on it). Collapsing requires migrating
+  `insular-cli` from `ureq` 2.x to `ureq` 3.x (tracked as a follow-up; not
+  changed for the alpha release).
 
 ## Feature flags
 
