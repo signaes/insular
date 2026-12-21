@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Repository gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Cargo tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-machete,cargo-audit,cargo-llvm-cov
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            crates/insular/js/runtime/package-lock.json
+            crates/insular/js/salt/package-lock.json
+            js/e2e/package-lock.json
+
+      - name: Install JavaScript dependencies
+        run: |
+          (cd crates/insular/js/runtime && npm ci)
+          (cd crates/insular/js/salt && npm ci)
+          (cd js/e2e && npm ci)
+
+      - name: Install Playwright browsers
+        run: cd js/e2e && npx playwright install --with-deps chromium webkit
+
+      - name: Run repository gate
+        run: ./scripts/check.sh

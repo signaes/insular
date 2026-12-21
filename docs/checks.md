@@ -1,9 +1,10 @@
 # Checks
 
-`scripts/check.sh` is the single local gate. No CI configuration is checked in
-(the GitLab remote has no `.gitlab-ci.yml`). All external dependencies now
-resolve from crates.io; run the gate locally before handing off. RUST-09's CI
-half remains unmet until a CI host is configured.
+`scripts/check.sh` is the single repository gate. GitHub Actions runs the same
+gate on pushes to `main` and on pull requests via `.github/workflows/ci.yml`
+(Rust 1.99.1, Node.js 24, Cargo tools, npm dependencies, and Playwright
+browsers are installed first). All external dependencies resolve from
+crates.io; run the gate locally before handing off as well.
 
 ## What the gate runs
 
