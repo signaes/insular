@@ -1,7 +1,10 @@
 +++
 id = "insular-0098"
 title = "Cut alpha release tag (v0.6.0-alpha.1) and bump workspace version"
-state = "idle"
+state = "in_progress"
+owner = "opencode"
+claimed_at = "2026-12-21T09:11:42Z"
+attempts = 1
 created = "2026-12-21T09:07:59Z"
 +++
 

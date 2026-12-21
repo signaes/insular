@@ -1,10 +1,10 @@
 # insular — Plan
 
 **Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; M21 done; M22 done; **M23 done** (`insular-email` crate, built-in email components, `insular email render` feature-gated CLI); **M24 done** (modularize files over 200 lines into smaller modules for readability).
-**Date:** 2026-12-21 (revision 43 — mrk-components 0.1.0 registry dependency; release 0.5.3).
+**Date:** 2026-12-21 (revision 44 — first public alpha release 0.6.0-alpha.1).
 **Current milestone:** M24 done — modularize large source files.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`, `crates/insular-email`; all external sibling dependencies resolve from crates.io.
-**Release status:** alpha / active development — first public release planned as `0.6.0-alpha.1`; APIs and formats may change before 1.0.
+**Release status:** alpha / active development — first public release `0.6.0-alpha.1`; APIs and formats may change before 1.0.
 
 This file is the contract and index for what `insular` is, what was decided, and how to resume the work. Detailed specifications live in the `plan/` directory. Any agent picking this up should read this file end to end, then follow the links into `plan/` before writing code.
 
@@ -307,6 +307,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 155 | Release metadata and publish cycle fix (2026-12-21) | Publishable crates (`insular`, `insular-core`, `insular-macros`) include crate-local `README.md` and `LICENSE-MIT`, explicit `readme`/`documentation` metadata, and GitHub repository/homepage URLs; workspace MSRV documented as 1.99.1; `insular-macros` no longer dev-depends on `insular` (entry integration test moved to `crates/insular/tests/macros_entry.rs`), breaking the publish cycle; repo-only `tests/gallery_parity` and `tests/site.rs` excluded from the `insular` package | crates.io requires publishable crates to be self-contained with metadata, and `insular-macros` must be publishable before `insular` |
 | 156 | Dependency duplication review for alpha (2026-12-21) | Reviewed the six remaining splits (`bitflags`, `hashbrown`, `miniz_oxide`, `syn`, `tower`, `webpki-roots`); no safe in-semver collapse is available (`oxc_*` pinned, `tower-lsp`/`lsp-types`, `serde_yaml`/`design-md`, upstream proc-macro `syn` versions); `ureq` 2→3 migration deferred to a post-alpha card | Avoid destabilizing the alpha release with major dependency migrations; duplicates are documented with concrete blockers in `docs/checks.md` |
 | 157 | GitHub Actions CI (2026-12-21) | Added `.github/workflows/ci.yml` running `./scripts/check.sh` on push to `main`, pull requests, and manual dispatch with Rust 1.99.1, Node.js 24, Cargo tools, npm ci, and Playwright browsers; GitHub (`origin`, `git@github.com:signaes/insular.git`) is now the primary remote, superseding decision 147 | All sibling dependencies are published and a runnable GitHub host exists, so RUST-09 CI half is now satisfied |
+| 158 | First public alpha version (2026-12-21) | Workspace version `0.6.0-alpha.1` across all crates and internal dependency requirements; release tag `v0.6.0-alpha.1` | First public crates.io release is a pre-release alpha; 0.6.0 signals the next minor line while remaining semver pre-1.0 |
 
 ---
 
@@ -463,10 +464,10 @@ mrk = "0.11.1"
 mrk-parse-html = "0.1.0"
 mrk-components = "0.1.0"
 mrk-css = "0.2.1"
-insular-core = { path = "crates/insular-core", version = "0.5.3" }
-insular = { path = "crates/insular", version = "0.5.3" }
-insular-macros = { path = "crates/insular-macros", version = "0.5.3" }
-insular-lsp = { path = "crates/insular-lsp", version = "0.5.3" }
+insular-core = { path = "crates/insular-core", version = "0.6.0-alpha.1" }
+insular = { path = "crates/insular", version = "0.6.0-alpha.1" }
+insular-macros = { path = "crates/insular-macros", version = "0.6.0-alpha.1" }
+insular-lsp = { path = "crates/insular-lsp", version = "0.6.0-alpha.1" }
 ```
 
 `insular-cli` is excluded from publishing; `insular-core`, `insular`, `insular-macros`, and `mrk-parse-html` are published. `mrk-components`, `mrk-ir`, and `mrk-css` are co-owned first-party crates.
