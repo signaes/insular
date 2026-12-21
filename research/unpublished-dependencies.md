@@ -6,10 +6,10 @@
 
 ## Update 2026-12-21
 
-- **Release status: alpha / active development.** The first public release is
-  planned as a pre-release alpha (`0.6.0-alpha.1`); APIs and formats may change
-  before 1.0. Publishable internal crates (`insular-core`, `insular-macros`,
-  `insular`) are still unpublished.
+- **Release status: first public alpha published.** `insular-core`,
+  `insular-macros`, and `insular` `0.6.0-alpha.1` were published to crates.io
+  from tag `v0.6.0-alpha.1`; APIs and formats may still change before 1.0.
+  `insular-cli`, `insular-email`, and `insular-lsp` remain `publish = false`.
 - Published on crates.io: `mrk 0.11.1`, `mrk-css 0.2.1`, and `tokens-color 0.1.5`.
 - The insular workspace now resolves `mrk 0.11.1`, `mrk-css 0.2.1`, and
   `tokens-color 0.1.5` from crates.io; the local `mrk`/`mrk-css` paths and
@@ -30,9 +30,9 @@
   `cargo publish --dry-run -p insular` passes with local patches for the still
   unpublished `insular-core` and `insular-macros`; without those patches it
   fails only on the unpublished `insular-core` dependency.
-- Remaining P0 blockers for publishing `insular`: the internal crates
-  `insular-core`, `insular-macros`, and `insular` themselves still need
-  publishing in order.
+- The remaining P0 blockers from the original audit are resolved: all external
+  dependencies and the internal crates `insular-core`, `insular-macros`, and
+  `insular` now resolve from crates.io for `0.6.0-alpha.1`.
 - Updated publish order: `tokens-color 0.1.5` (published) → `mrk 0.11.1`
   (published) → `mrk-parse-html 0.1.0` (published) → `mrk-css 0.2.0` (published) →
   `mrk-components 0.1.0` (published) → `insular-core` → `insular-macros` →

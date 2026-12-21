@@ -752,8 +752,11 @@ projects.
 
 ```toml
 [dependencies]
-insular = { path = "path/to/crates/insular" }
+insular = "0.6.0-alpha.1"
 ```
+
+For a local checkout of this repository, use
+`insular = { path = "path/to/crates/insular" }` instead.
 
 ```rust
 use insular::{Site, BuildOptions};
@@ -831,7 +834,7 @@ With the `macros` feature you can compile templates into typed builders:
 
 ```toml
 [dependencies]
-insular = { path = "path/to/crates/insular", features = ["macros"] }
+insular = { version = "0.6.0-alpha.1", features = ["macros"] }
 ```
 
 ```rust
