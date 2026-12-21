@@ -134,7 +134,7 @@ ignored, add the ignore with a written reason in this file and in
 
 ## Duplicate crate versions
 
-`cargo tree --workspace --duplicates` reports seven version splits as of
+`cargo tree --workspace --duplicates` reports six version splits as of
 2026-12-21:
 
 - `bitflags` 1.3.2 (`lsp-types` 0.94.1 via `insular-lsp` and `tower-lsp`) and
@@ -143,8 +143,6 @@ ignored, add the ignore with a written reason in this file and in
 - `hashbrown` 0.14.5 (`dashmap` via `tower-lsp` 0.20), 0.16.1 (`oxc_allocator`
   0.96.0), and 0.17.1 (`indexmap` via `oxc_transformer` and `serde_yaml`).
   Collapsing is blocked by the pinned `oxc_*` set and `tower-lsp`.
-- `mrk` 0.10.0 (transitive dependency of `mrk-css` 0.2.0) and 0.11.1
-  (workspace/insular dependency). Collapsing requires a new `mrk-css` release
   that depends on `mrk` 0.11.
 - `miniz_oxide` 0.8.9 (`png` 0.18.1 via `image`) and 0.9.1 (`flate2` via
   `oxc-browserslist`, `png`, and `ureq`). Collapsing is blocked by the

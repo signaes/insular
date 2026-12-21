@@ -7,7 +7,7 @@ resolver = "3"
 mrk = { version = "0.11.1" }
 mrk-parse-html = "0.1.0"
 mrk-components = "0.1.0"
-mrk-css = { version = "0.2.0" }
+mrk-css = { version = "0.2.1" }
 design-md = "0.2.0"
 insular-core = { path = "crates/insular-core", version = "0.5.3" }
 insular = { path = "crates/insular", version = "0.5.3" }

@@ -1172,7 +1172,7 @@ dependencies = [
  "image",
  "insular-core",
  "insular-macros",
- "mrk 0.11.1",
+ "mrk",
  "mrk-components",
  "mrk-css",
  "mrk-parse-html",
@@ -1215,7 +1215,7 @@ dependencies = [
 name = "insular-core"
 version = "0.5.3"
 dependencies = [
- "mrk 0.11.1",
+ "mrk",
  "mrk-parse-html",
 ]
 
@@ -1225,7 +1225,7 @@ version = "0.5.3"
 dependencies = [
  "insular",
  "insular-core",
- "mrk 0.11.1",
+ "mrk",
  "serde_json",
 ]
 
@@ -1452,12 +1452,6 @@ dependencies = [
 
 [[package]]
 name = "mrk"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a72ee128076da905f89e1c2ef568f09ac9c4dadac5e2029a97c3be1890f83331"
-
-[[package]]
-name = "mrk"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03d3279c97881566e64f1e4988808cb5dc3f2fc59ff1f10bd6038827e537eee0"
@@ -1468,17 +1462,17 @@ version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b81fef655159d4d65c45351898d86659faace33eb076ef8bf056c0c479733e7"
 dependencies = [
- "mrk 0.11.1",
+ "mrk",
 ]
 
 [[package]]
 name = "mrk-css"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "30bdcb088dc843415253195056c7c27ac35581da1e201b57e410a26aaffffa73"
+checksum = "18d4d31f899ed426e11c16ae5b2710e8e20c5723c1cdff6fc7cda1e61faaee46"
 dependencies = [
  "color-gamut",
- "mrk 0.10.0",
+ "mrk",
  "tokens-color",
  "tokens-length",
 ]
@@ -1489,7 +1483,7 @@ version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b76fd67484973542ced9ee2949b496ba531d035c10f930ece3c44f019c6a140"
 dependencies = [
- "mrk 0.11.1",
+ "mrk",
 ]
 
 [[package]]

@@ -302,6 +302,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 151 | DESIGN.md generic parsing via design-md 0.2.0 (2026-12-21) | `site::design` uses `design_md::parse_generic`, `GenericDoc::flatten`, `resolve_references`, `front_matter_range`, and `format_font_family`; local serde_yaml DESIGN.md flattening is removed; `serde_yaml` remains for Markdown frontmatter | design-md 0.2.0 owns the generic Google Labs DESIGN.md grammar and CSS token flattening, giving consumers one shared implementation |
 | 152 | mrk-components 0.1.0 published (2026-12-21) | Workspace resolves `mrk-components = "0.1.0"` from crates.io; the last `[patch.crates-io]` entry was removed; all external dependencies are registry versions | mrk-components 0.1.0 supports mrk 0.11.1; local path co-development is no longer needed |
 | 153 | JS assets inside the insular crate (2026-12-21) | `js/runtime` and `js/salt` (TypeScript sources, tests, and checked-in `dist`) moved to `crates/insular/js/`; `build.rs`, `include_str!` paths, fixture tests, `scripts/check.sh`, `.gitignore`, and docs updated; `cargo package --list -p insular` includes all 105 JS files | The `insular` `.crate` must be self-contained and buildable without the repository checkout; keeping the JS packages under the crate makes `cargo publish` verification work |
+| 154 | mrk-css 0.2.1 (2026-12-21) | Workspace resolves `mrk-css = "0.2.1"` from crates.io; `mrk-css` now depends on `mrk ^0.11`, so the lock deduplicates to a single `mrk 0.11.1` and removes `mrk 0.10.0` | Upstream release aligns `mrk-css` with `mrk 0.11`; eliminates the duplicate `mrk` version recorded in decision 148 |
 
 ---
 
@@ -457,7 +458,7 @@ All external dependencies use registry versions:
 mrk = "0.11.1"
 mrk-parse-html = "0.1.0"
 mrk-components = "0.1.0"
-mrk-css = "0.2.0"
+mrk-css = "0.2.1"
 insular-core = { path = "crates/insular-core", version = "0.5.3" }
 insular = { path = "crates/insular", version = "0.5.3" }
 insular-macros = { path = "crates/insular-macros", version = "0.5.3" }

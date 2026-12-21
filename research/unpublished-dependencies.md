@@ -6,11 +6,12 @@
 
 ## Update 2026-12-21
 
-- Published on crates.io: `mrk 0.11.1`, `mrk-css 0.2.0`, and `tokens-color 0.1.5`.
-- The insular workspace now resolves `mrk 0.11.1`, `mrk-css 0.2.0`, and
+- Published on crates.io: `mrk 0.11.1`, `mrk-css 0.2.1`, and `tokens-color 0.1.5`.
+- The insular workspace now resolves `mrk 0.11.1`, `mrk-css 0.2.1`, and
   `tokens-color 0.1.5` from crates.io; the local `mrk`/`mrk-css` paths and
-  patches were removed. `mrk-css 0.2.0` still depends on `mrk ^0.10`, so the
-  lock contains both `mrk 0.10.0` (for `mrk-css`) and `mrk 0.11.1`.
+  patches were removed. `mrk-css 0.2.1` now depends on `mrk ^0.11`, so the lock
+  deduplicates to a single `mrk 0.11.1` (the earlier `mrk 0.10.0` entry from
+  `mrk-css 0.2.0` is gone).
 - `design-md` 0.2.0 is published on crates.io and is now a direct dependency of
   insular for generic Google Labs DESIGN.md parsing/flattening.
 - `mrk-parse-html` 0.1.0 is now published on crates.io and insular resolves it
