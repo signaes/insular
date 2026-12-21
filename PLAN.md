@@ -1,7 +1,7 @@
 # insular — Plan
 
 **Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; M21 done; M22 done; **M23 done** (`insular-email` crate, built-in email components, `insular email render` feature-gated CLI); **M24 done** (modularize files over 200 lines into smaller modules for readability).
-**Date:** 2026-12-21 (revision 40 — mrk 0.11.1 / mrk-css 0.2.0 migration; release 0.5.0).
+**Date:** 2026-12-21 (revision 41 — mrk 0.11.1 / mrk-css 0.2.0 migration; release 0.5.1).
 **Current milestone:** M24 done — modularize large source files.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`, `crates/insular-email`; `mrk-parse-html` 0.1.0 resolves from crates.io; `mrk-components` remains a sibling checkout at `../mrk-components`.
 
@@ -455,10 +455,10 @@ mrk = "0.11.1"
 mrk-parse-html = "0.1.0"
 mrk-components = { path = "../mrk-components", version = "0.0.1" }
 mrk-css = "0.2.0"
-insular-core = { path = "crates/insular-core", version = "0.5.0" }
-insular = { path = "crates/insular", version = "0.5.0" }
-insular-macros = { path = "crates/insular-macros", version = "0.5.0" }
-insular-lsp = { path = "crates/insular-lsp", version = "0.5.0" }
+insular-core = { path = "crates/insular-core", version = "0.5.1" }
+insular = { path = "crates/insular", version = "0.5.1" }
+insular-macros = { path = "crates/insular-macros", version = "0.5.1" }
+insular-lsp = { path = "crates/insular-lsp", version = "0.5.1" }
 ```
 
 `insular-cli` is excluded from publishing; `insular-core`, `insular`, `insular-macros`, and `mrk-parse-html` are published. `mrk-components`, `mrk-ir`, and `mrk-css` are co-owned first-party crates.
