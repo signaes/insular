@@ -1464,7 +1464,9 @@ checksum = "03d3279c97881566e64f1e4988808cb5dc3f2fc59ff1f10bd6038827e537eee0"
 
 [[package]]
 name = "mrk-components"
-version = "0.0.1"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b81fef655159d4d65c45351898d86659faace33eb076ef8bf056c0c479733e7"
 dependencies = [
  "mrk 0.11.1",
 ]

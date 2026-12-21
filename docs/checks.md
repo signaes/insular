@@ -1,13 +1,9 @@
 # Checks
 
-`scripts/check.sh` is the single local gate. No CI configuration is checked in:
-the GitLab remote has no `.gitlab-ci.yml`, and the workspace cannot build from a
-clean checkout because `mrk-parse-html` (package directory `../mrk-html`) and
-`mrk-components` are unpublished sibling path crates referenced from
-`[workspace.dependencies]`; `mrk`, `mrk-css`, and `tokens-color` now resolve
-from crates.io. Run the gate locally before
-handing off; RUST-09's CI half remains unmet until those crates are published
-and a CI host is configured.
+`scripts/check.sh` is the single local gate. No CI configuration is checked in
+(the GitLab remote has no `.gitlab-ci.yml`). All external dependencies now
+resolve from crates.io; run the gate locally before handing off. RUST-09's CI
+half remains unmet until a CI host is configured.
 
 ## What the gate runs
 

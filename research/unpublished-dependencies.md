@@ -14,18 +14,19 @@
 - `design-md` 0.2.0 is published on crates.io and is now a direct dependency of
   insular for generic Google Labs DESIGN.md parsing/flattening.
 - `mrk-parse-html` 0.1.0 is now published on crates.io and insular resolves it
-  from the registry (local path removed). `mrk-components` remains a local path
-  sibling and is still unpublished; it was updated to require `mrk 0.11.1` and
-  to use the `mrk 0.11` attribute API, and still needs commits/tags/publishing.
+  from the registry (local path removed). `mrk-components` 0.1.0 is now published
+  on crates.io and resolves from the registry; the last `[patch.crates-io]`
+  entry was removed. All external dependencies are now registry versions.
   `mrk-style` 0.1.0 is also published on crates.io, though insular has no direct
   dependency on it yet.
 - Remaining P0 blockers for publishing `insular`: the `insular` package still
-  omits `js/runtime`/`js/salt` assets used by `build.rs`/`include_str!`;
-  `mrk-parse-html` is published; `mrk-components` needs a new version; sibling
-  repositories need clean commits/tags before publishing.
+  omits `js/runtime`/`js/salt` assets used by `build.rs`/`include_str!`; the
+  internal crates `insular-core`, `insular-macros`, and `insular` themselves
+  still need publishing in order.
 - Updated publish order: `tokens-color 0.1.5` (published) → `mrk 0.11.1`
   (published) → `mrk-parse-html 0.1.0` (published) → `mrk-css 0.2.0` (published) →
-  `mrk-components <new>` → `insular-core` → `insular-macros` → `insular`.
+  `mrk-components 0.1.0` (published) → `insular-core` → `insular-macros` →
+  `insular`.
 
 ## Summary
 
