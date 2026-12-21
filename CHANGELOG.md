@@ -6,7 +6,7 @@ alpha versions until 1.0.
 ## 0.6.0-alpha.1 (2026-12-21)
 
 First public alpha release on crates.io (`insular`, `insular-core`,
-`insular-macros`).
+`insular-macros`, `insular-email`, `insular-lsp`, and `insular-cli`).
 
 - Static-site generator over `.html` pages, layouts, and components, with
   islands, Salt interactivity, and `ViewEngine` backend rendering.

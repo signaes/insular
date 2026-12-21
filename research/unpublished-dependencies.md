@@ -7,11 +7,12 @@
 ## Update 2026-12-21
 
 - **Release status: first public alpha published.** `insular-core`,
-  `insular-macros`, `insular`, `insular-email`, `insular-lsp`, and
-  `insular-cli` `0.6.0-alpha.1` are published to crates.io from tag
-  `v0.6.0-alpha.1`; APIs and formats may still change before 1.0. The CLI,
-  email, and LSP crates no longer carry `publish = false`, reserving their
-  crates.io names.
+  `insular-macros`, and `insular` `0.6.0-alpha.1` were published from tag
+  `v0.6.0-alpha.1` (`96b8153`). `insular-email`, `insular-lsp`, and
+  `insular-cli` `0.6.0-alpha.1` were published immediately after removing
+  `publish = false` and moving CLI docs into the crate (commits `104d747` and
+  `9bc5fbe`); the existing tag was not moved (append-only). APIs and formats
+  may still change before 1.0.
 - Published on crates.io: `mrk 0.11.1`, `mrk-css 0.2.1`, and `tokens-color 0.1.5`.
 - The insular workspace now resolves `mrk 0.11.1`, `mrk-css 0.2.1`, and
   `tokens-color 0.1.5` from crates.io; the local `mrk`/`mrk-css` paths and
