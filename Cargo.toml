@@ -5,7 +5,7 @@ resolver = "3"
 
 [workspace.dependencies]
 mrk = { version = "0.11.1" }
-mrk-parse-html = { path = "../mrk-html", version = "0.1.0" }
+mrk-parse-html = "0.1.0"
 mrk-components = { path = "../mrk-components", version = "0.0.1" }
 mrk-css = { version = "0.2.0" }
 insular-core = { path = "crates/insular-core", version = "0.5.0" }

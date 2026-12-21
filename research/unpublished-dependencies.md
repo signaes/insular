@@ -11,17 +11,18 @@
   `tokens-color 0.1.5` from crates.io; the local `mrk`/`mrk-css` paths and
   patches were removed. `mrk-css 0.2.0` still depends on `mrk ^0.10`, so the
   lock contains both `mrk 0.10.0` (for `mrk-css`) and `mrk 0.11.1`.
-- `mrk-parse-html` (sibling directory `../mrk-html`, renamed from `mrk-html`)
-  and `mrk-components` remain local path siblings and are still unpublished;
-  both were updated to require `mrk 0.11.1` and to use the `mrk 0.11` attribute
-  API, and still need commits/tags/publishing. Insular migrated to the new
-  `mrk-parse-html` span/attribute/error API.
+- `mrk-parse-html` 0.1.0 is now published on crates.io and insular resolves it
+  from the registry (local path removed). `mrk-components` remains a local path
+  sibling and is still unpublished; it was updated to require `mrk 0.11.1` and
+  to use the `mrk 0.11` attribute API, and still needs commits/tags/publishing.
+  `mrk-style` 0.1.0 is also published on crates.io, though insular has no direct
+  dependency on it yet.
 - Remaining P0 blockers for publishing `insular`: the `insular` package still
   omits `js/runtime`/`js/salt` assets used by `build.rs`/`include_str!`;
-  `mrk-parse-html` is unpublished; `mrk-components` needs a new version; sibling
+  `mrk-parse-html` is published; `mrk-components` needs a new version; sibling
   repositories need clean commits/tags before publishing.
 - Updated publish order: `tokens-color 0.1.5` (published) → `mrk 0.11.1`
-  (published) → `mrk-parse-html 0.1.0` → `mrk-css 0.2.0` (published) →
+  (published) → `mrk-parse-html 0.1.0` (published) → `mrk-css 0.2.0` (published) →
   `mrk-components <new>` → `insular-core` → `insular-macros` → `insular`.
 
 ## Summary

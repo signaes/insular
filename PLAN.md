@@ -3,7 +3,7 @@
 **Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; M21 done; M22 done; **M23 done** (`insular-email` crate, built-in email components, `insular email render` feature-gated CLI); **M24 done** (modularize files over 200 lines into smaller modules for readability).
 **Date:** 2026-12-21 (revision 40 — mrk 0.11.1 / mrk-css 0.2.0 migration; release 0.5.0).
 **Current milestone:** M24 done — modularize large source files.
-**Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`, `crates/insular-email`; `mrk-parse-html` (package directory `../mrk-html`) is a sibling checkout.
+**Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`, `crates/insular-email`; `mrk-parse-html` 0.1.0 resolves from crates.io; `mrk-components` remains a sibling checkout at `../mrk-components`.
 
 This file is the contract and index for what `insular` is, what was decided, and how to resume the work. Detailed specifications live in the `plan/` directory. Any agent picking this up should read this file end to end, then follow the links into `plan/` before writing code.
 
@@ -297,7 +297,8 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 146 | Restored email path methods (2026-12-19) | `insular-0067` restored `BuiltinDir::path` and `EmailTemplate::builtins_path` after review; no public API was removed | Restores published API surface and covers it with a `builtins_path` test |
 | 147 | Local gate only until CI is runnable (2026-12-19) | `scripts/check.sh` is the single gate; no CI config is claimed or shipped while the remote is GitLab and the workspace depends on unpublished sibling path crates (`../mrk-*`, `../tokens-color`) | A GitHub workflow would never run on GitLab and could not build a clean checkout; docs must state the current truth (GEN-08) until the sibling crates are published and a runnable pipeline exists |
 | 148 | mrk 0.11.1 / mrk-css 0.2.0 / tokens-color 0.1.5 migration (2026-12-21) | Workspace depends on published `mrk 0.11.1`, `mrk-css 0.2.0`, and `tokens-color 0.1.5`; local `mrk`/`mrk-css` paths and patches removed; `mrk-parse-html` (renamed from `mrk-html`) and `mrk-components` path siblings updated to registry `mrk 0.11.1`. `mrk 0.11` renders SVG elements with closing tags, replacing the old auto-close behavior recorded in decision 139; `mrk-css 0.2.0` still depends on `mrk ^0.10`, so the lock contains both `mrk 0.10.0` and `0.11.1` | Upstream published releases and API changes required migrating `TagName`/`AttributeName`/`AttributeValue`/`AttributeType::KeyValue`; closing SVG tags are valid XML/HTML and match `mrk 0.11`; the duplicate `mrk` version is isolated to `mrk-css` until it updates its dependency |
-| 149 | Parser crate rename to mrk-parse-html (2026-12-21) | Sibling package `mrk-html` renamed to `mrk-parse-html`; insular depends on `mrk-parse-html = { path = "../mrk-html", version = "0.1.0" }` and migrated to its `AttributeValue` enum, `Span::start()`/`Position`, and `ParseErrors` API | Upstream rename and span/attribute API changes; package directory remains `../mrk-html` |
+| 149 | Parser crate rename to mrk-parse-html (2026-12-21) | Sibling package `mrk-html` renamed to `mrk-parse-html`; insular depends on `mrk-parse-html = "0.1.0"` and migrated to its `AttributeValue` enum, `Span::start()`/`Position`, and `ParseErrors` API | Upstream rename and span/attribute API changes; package directory remains `../mrk-html` |
+| 150 | mrk-parse-html and mrk-style 0.1.0 published (2026-12-21) | `mrk-parse-html` 0.1.0 and `mrk-style` 0.1.0 are published on crates.io; insular resolves `mrk-parse-html = "0.1.0"` from crates.io (path removed); `mrk-components` remains the only local patched sibling; insular has no direct dependency on `mrk-style` | Use published parser crate; keep `mrk-components` local until a compatible release exists; record `mrk-style` availability for future style-resolution work |
 
 ---
 
@@ -446,12 +447,12 @@ insular/
 
 All fixtures live under `crates/insular/tests/` (interpreter golden files, whole-site builds, analyzer diagnostics); there is no second fixture root. `insular-core` keeps only inline unit tests, so the fixtures exercise the public facade exactly as a user would.
 
-Sibling path dependencies during development. Published dependencies use registry versions; path dependencies still carry a `version`, matching the `mrk-pdf` pattern, so a published crate resolves the registry copy:
+Published dependencies use registry versions; only `mrk-components` remains a sibling path dependency during development and still carries a `version`, matching the `mrk-pdf` pattern, so a published crate resolves the registry copy:
 
 ```toml
 [workspace.dependencies]
 mrk = "0.11.1"
-mrk-parse-html = { path = "../mrk-html", version = "0.1.0" }
+mrk-parse-html = "0.1.0"
 mrk-components = { path = "../mrk-components", version = "0.0.1" }
 mrk-css = "0.2.0"
 insular-core = { path = "crates/insular-core", version = "0.5.0" }

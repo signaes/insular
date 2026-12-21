@@ -1449,6 +1449,8 @@ dependencies = [
 [[package]]
 name = "mrk-parse-html"
 version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b76fd67484973542ced9ee2949b496ba531d035c10f930ece3c44f019c6a140"
 dependencies = [
  "mrk 0.11.1",
 ]
