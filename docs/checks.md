@@ -143,7 +143,6 @@ ignored, add the ignore with a written reason in this file and in
 - `hashbrown` 0.14.5 (`dashmap` via `tower-lsp` 0.20), 0.16.1 (`oxc_allocator`
   0.96.0), and 0.17.1 (`indexmap` via `oxc_transformer` and `serde_yaml`).
   Collapsing is blocked by the pinned `oxc_*` set and `tower-lsp`.
-  that depends on `mrk` 0.11.
 - `miniz_oxide` 0.8.9 (`png` 0.18.1 via `image`) and 0.9.1 (`flate2` via
   `oxc-browserslist`, `png`, and `ureq`). Collapsing is blocked by the
   transitive `png`/`flate2` versions; revisit when they align.

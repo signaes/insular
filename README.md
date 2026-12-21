@@ -125,8 +125,8 @@ cargo install --path crates/insular-cli --features lsp
 ```
 
 Then configure your editor to run `insular lsp` for `html` files inside an
-insular project. The server currently initializes over stdio and will gain
-diagnostics, completion, and go-to-definition in later milestones.
+insular project. The server communicates over stdio and provides diagnostics,
+go-to-definition, autocomplete, and hover for insular templates and directives.
 
 ## Site structure
 

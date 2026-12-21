@@ -21,7 +21,8 @@ The email surface is opt-in. Build or install the CLI with the `email` feature:
 cargo install --path crates/insular-cli --features email
 ```
 
-Or use it as a library in your own crate:
+Or use it as a library in your own crate (it is currently distributed with the
+repository rather than published to crates.io):
 
 ```toml
 [dependencies]

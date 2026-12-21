@@ -12,13 +12,17 @@ flowchart TB
         lib[insular<br/>Site + ViewEngine]
         core[insular-core<br/>parser / analyzer / renderer]
         macros[insular-macros<br/>components! macro]
+        email[insular-email<br/>email-safe rendering]
         lsp[insular-lsp<br/>language server]
     end
 
     cli --> lib
     cli --> lsp
+    cli -. email feature .-> email
     lib --> core
     macros --> core
+    email --> lib
+    email --> core
     lsp --> lib
 
     core --> mrk[mrk / mrk-parse-html<br/>markup data model]
@@ -92,7 +96,8 @@ sequenceDiagram
 1. **Output is escaped by default.** Only `:html` and `mrk::Node::Raw` produce
    raw output.
 2. **`insular-core` has no third-party dependencies.** It owns the parser,
-   analyzer, expression evaluator, and renderer.
+   analyzer, expression evaluator, and renderer; its only dependencies are the
+   first-party `mrk` and `mrk-parse-html` crates.
 3. **Component tags resolve only from explicit imports.** An unknown tag is
    literal HTML.
 4. **Builds are reproducible.** The same inputs produce byte-identical output
