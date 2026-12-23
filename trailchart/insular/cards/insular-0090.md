@@ -11,4 +11,4 @@ Bump workspace version to 0.5.3 for the crates.io mrk-components 0.1.0 dependenc
 
 ## Done evidence
 
-Released v0.5.3: release commit c6335d6, annotated tag v0.5.3, pushed main and tag to origin (gitlab.com:insularui/insular.git). cargo check/test workspace passed.
+Released v0.5.3: release commit c6335d6, annotated tag v0.5.3, pushed main and tag to origin (private GitLab remote). cargo check/test workspace passed.

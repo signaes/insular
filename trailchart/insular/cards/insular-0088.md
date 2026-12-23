@@ -11,4 +11,4 @@ Bump workspace version to 0.5.2 for the design-md 0.2.0 DESIGN.md migration, upd
 
 ## Done evidence
 
-Released v0.5.2: release commit 14c9533, annotated tag v0.5.2, pushed main and tag to origin (gitlab.com:insularui/insular.git). cargo check/test workspace passed.
+Released v0.5.2: release commit 14c9533, annotated tag v0.5.2, pushed main and tag to origin (private GitLab remote). cargo check/test workspace passed.

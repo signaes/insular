@@ -11,4 +11,4 @@ After GLM review and any fixes, commit the migration, bump the workspace version
 
 ## Done evidence
 
-Released v0.5.0: migration commit 186eebe, release bump commit 7ce5342, annotated tag v0.5.0; pushed main and tag to origin (gitlab.com:insularui/insular.git). Working tree clean after card update.
+Released v0.5.0: migration commit 186eebe, release bump commit 7ce5342, annotated tag v0.5.0; pushed main and tag to origin (private GitLab remote). Working tree clean after card update.

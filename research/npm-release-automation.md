@@ -12,7 +12,7 @@ releases handled?
 
 ## Evidence snapshot
 
-- Repository origin is `git@gitlab.com:insularui/insular.git`. At the start of
+- Repository origin is a private GitLab remote. At the start of
   research there was no CI configuration in the tree; during research a
   concurrent uncommitted `.github/workflows/ci.yml` (GitHub Actions running
   `scripts/check.sh`) appeared. The canonical CI/repository host must be
@@ -96,7 +96,7 @@ Release process (manual, small-repo friendly; no extra release dependency):
 
 | Option | Pros | Cons |
 |---|---|---|
-| **GitLab CI** (`.gitlab-ci.yml`) with npm OIDC | Matches actual origin `gitlab.com/insularui/insular`; no mirror; npm supports GitLab.com OIDC + provenance; no token secret | Requires `id_tokens` config and protected GitLab environment/tags; JSR OIDC not available (not needed now) |
+| **GitLab CI** (`.gitlab-ci.yml`) with npm OIDC | Matches the actual private GitLab origin; no mirror; npm supports GitLab.com OIDC + provenance; no token secret | Requires `id_tokens` config and protected GitLab environment/tags; JSR OIDC not available (not needed now) |
 | **GitHub Actions** (`.github/workflows/publish.yml`) with npm OIDC | Common ecosystem, environment protection, JSR-ready later; matches the concurrent `.github/workflows/ci.yml` addition | Origin is currently GitLab; requires a canonical/mirrored GitHub repo and reconciling `repository.url` |
 | Long-lived `NPM_TOKEN` | Works anywhere | Secret theft/rotation risk; unnecessary now; conflicts with provenance/trusted publishing best practice |
 
@@ -106,7 +106,7 @@ host becomes canonical, with **GitHub Actions preferred if the new
 and **GitLab CI OIDC if the project stays GitLab-only**. Do not split the
 identity: npm validates `package.json` `repository.url` against the trusted
 publisher's repository. Settle the canonical URL first (`Cargo.toml` currently
-says `github.com/signaes/insular`, origin is `gitlab.com/insularui/insular`)
+says `github.com/signaes/insular`, origin is a private GitLab remote)
 and make both package metadata and trusted-publisher configuration match it.
 Keep the release job isolated behind one script so the host can change.
 
@@ -174,7 +174,7 @@ Keep the release job isolated behind one script so the host can change.
      placeholder, then configures trust; publishing the real `0.1.0` manually
      is simpler and avoids a throwaway version). No token is stored.
   3. Immediately configure the trusted publisher:
-     `npm trust gitlab @insular/runtime --project insularui/insular --file
+     `npm trust gitlab @insular/runtime --project <group>/insular --file
      .gitlab-ci.yml --env release --allow-publish --yes` (and same for salt;
      use `--allow-stage-publish` too if staged flow is chosen). Add
      `--allow-publish` explicitly because new configs default to stage-only.

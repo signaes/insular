@@ -32,7 +32,7 @@ channel?
   therefore has no runtime dependency on npm or Node.
 - Salt is explicitly standalone: `js/salt/src` does not import the island
   runtime (PLAN decision 72), and the Rust build embeds per-page salt bundles.
-- The repository origin is `git@gitlab.com:insularui/insular.git`, while
+- The repository origin is a private GitLab remote, while
   `Cargo.toml` currently points `repository` at
   `https://github.com/signaes/insular`. At the start of research there was no
   CI workflow checked in; a concurrent uncommitted
@@ -60,7 +60,7 @@ channel?
 |---|---|---|---|
 | **Public npm** (`registry.npmjs.org`, scope `@insular`) | Universal default for npm/pnpm/yarn, bundlers, Node, Deno/Bun via `npm:`, CDNs; supports OIDC trusted publishing and automatic provenance from GitHub Actions or GitLab.com; no registry auth needed for consumers of public packages | Requires npm scope ownership; version immutable; package metadata must match the repository used for trusted publishing | **Recommended primary registry** |
 | **JSR** (`jsr.io/@insular/*`) | Native TypeScript source, generated docs, Deno-first, npm compatibility layer automatically produces JS + `.d.ts`; OIDC publishing from GitHub Actions | Separate registry/config (`jsr.json`), separate release/version source, slow-type checks, GitHub-only OIDC (GitLab needs a token), scope unclaimed, and we already have a built-JS pipeline for the Rust CLI; dual publishing doubles support surface | Defer; revisit only on real Deno/JSR demand |
-| **GitHub Packages** (`npm.pkg.github.com`) | Integrated with GitHub repo permissions/actions if the project lived on GitHub | Requires a GitHub repo/org whose owner matches the package scope (repo is currently on GitLab under `insularui`); npm installs require authentication even for public packages; no anonymous CDN/browser use; no npm trusted publishing/provenance | Reject for public packages |
+| **GitHub Packages** (`npm.pkg.github.com`) | Integrated with GitHub repo permissions/actions if the project lived on GitHub | Requires a GitHub repo/org whose owner matches the package scope (repo is currently on GitLab under a private group); npm installs require authentication even for public packages; no anonymous CDN/browser use; no npm trusted publishing/provenance | Reject for public packages |
 | **Combination** (npm + JSR, or npm + GitHub Packages) | Can serve multiple ecosystems later | Two sources of truth for versions, CI jobs, and support; unnecessary for the current Rust/static-site consumers | Reject now; npm only |
 
 ### Recommendation
@@ -75,8 +75,8 @@ Before writing any publish code:
    existing `insular` scope is owned by this maintainer/org:
    `npm org ls insular` (or check org membership on npmjs.com). If the scope is
    not ours, do not publish under it; choose a fallback scope and record the
-   change in `PLAN.md` §11. The natural fallbacks are `@insularui/*` (matches
-   the GitLab group) or `@signaes/*` (current Cargo metadata).
+   change in `PLAN.md` §11. The natural fallback is `@signaes/*` (current
+   Cargo metadata).
 2. Decide the canonical repository URL before publishing (see versioning and
    metadata below). npm trusted publishing validates `repository.url` against
    the CI repository; GitLab and GitHub currently disagree in this tree.

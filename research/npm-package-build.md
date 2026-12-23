@@ -190,11 +190,11 @@ cargo-build time. The npm package should publish that same `dist` output.
   "author": "Thiago Oliveira <thiago@signaes.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://gitlab.com/insularui/insular.git",
+    "url": "git+https://github.com/signaes/insular.git",
     "directory": "js/runtime"
   },
-  "homepage": "https://gitlab.com/insularui/insular/tree/main/js/runtime",
-  "bugs": { "url": "https://gitlab.com/insularui/insular/issues" },
+  "homepage": "https://github.com/signaes/insular/tree/main/js/runtime",
+  "bugs": { "url": "https://github.com/signaes/insular/issues" },
   "type": "module",
   "sideEffects": false,
   "exports": {

@@ -105,7 +105,7 @@ Runtime (interpreter):
 
 ### 6.6 `mrk-html` extraction
 
-Create `/Users/thiagooliveira/Trabalho/Lib/mrk-html` as a new crate with no third-party dependencies, derived from `mrk-pdf/src/html.rs`, then migrate `mrk-pdf`. Its only dependency is the first-party `mrk` crate, used by the `to_mrk`/`parse` adapters so the conversion exists once and both `mrk-pdf` and `insular-core` reuse it.
+Create `../mrk-html` as a new crate with no third-party dependencies, derived from `mrk-pdf/src/html.rs`, then migrate `mrk-pdf`. Its only dependency is the first-party `mrk` crate, used by the `to_mrk`/`parse` adapters so the conversion exists once and both `mrk-pdf` and `insular-core` reuse it.
 
 Public API:
 

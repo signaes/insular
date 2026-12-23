@@ -61,7 +61,7 @@ owns the three already-published sibling crates (`mrk`, `mrk-components`,
 
 ## Method and evidence
 
-Commands run from `/Users/thiagooliveira/Trabalho/Lib/insular`:
+Commands run from the repository root:
 
 - `cargo metadata --no-deps --format-version 1`
 - `cargo package --list -p <crate> --allow-dirty` for all six crates
@@ -115,9 +115,9 @@ tokens-color = { path = "../tokens-color", version = "0.1" }
 
 | Crate | Local version | crates.io max | Published status | Local tags / git state | Blocking notes |
 |---|---|---|---|---|---|
-| `tokens-color` | 0.1.0 | none (404) | Not published | tag `v0.1.0` at HEAD `d5c5ae7`; clean | Must be published before `mrk-css`. No `LICENSE` file in repo despite `license = "MIT"`; README still says "Status: scaffold. The API is not implemented yet"; repository `https://forgejo.quiescente.com/Quiescente/tokens-color` returned HTTP 404; author email `quiescente.com` differs from other crates. |
+| `tokens-color` | 0.1.0 | none (404) | Not published | tag `v0.1.0` at HEAD `d5c5ae7`; clean | Must be published before `mrk-css`. No `LICENSE` file in repo despite `license = "MIT"`; README still says "Status: scaffold. The API is not implemented yet"; repository URL returned HTTP 404; author email domain differs from other crates. |
 | `mrk` | 0.10.1 | 0.10.0 | 0.10.0 published; 0.10.1 not | tag `v0.10.1` at `f6b9bbb`; HEAD `c6d2bde` is 2 commits ahead; **27 modified tracked files + `.DS_Store` uncommitted** | Workspace version requirement `0.10` can resolve to published 0.10.0, but local build uses `../mrk` via path and patch. HEAD is ahead of tag `v0.10.1`; do not move the existing tag. Commit/dirty state must be resolved; publish 0.10.1 only from the tagged commit, or bump to 0.10.2 for newer changes. |
-| `mrk-html` | 0.1.0 | none (404) | Never published | no tags; clean; single commit `f135a21` | Requires `mrk` (`path = "../mrk", version = "0.10"`); remove path dependency/use registry version, commit, tag `v0.1.0`, publish after `mrk`. Repository metadata says `github.com/signaes/mrk-html` (HTTP 404 observed); remote is `gitlab.com:mrk6025644/mrk-html.git`. |
+| `mrk-html` | 0.1.0 | none (404) | Never published | no tags; clean; single commit `f135a21` | Requires `mrk` (`path = "../mrk", version = "0.10"`); remove path dependency/use registry version, commit, tag `v0.1.0`, publish after `mrk`. Repository metadata says `github.com/signaes/mrk-html` (HTTP 404 observed); remote is a private GitLab repository. |
 | `mrk-components` | 0.0.1 | 0.0.1 | 0.0.1 published, but incompatible with local | tag `v0.0.1` at `0d9896a`; HEAD `2ecd636` on branch `insular-v0.3`, 3 commits ahead of tag; `origin/main` is still at `v0.0.1` | Published 0.0.1 depends on `mrk ^0.9.0`; local HEAD depends on `mrk 0.10` via path and adds `Expr`/`PropType` variants needed by insular. **0.0.1 cannot be republished**; bump version (e.g. 0.0.2 or 0.1.0), update workspace requirement, merge/push branch, tag new version, publish after `mrk`. |
 | `mrk-css` | 0.1.5 | 0.1.3 | 0.1.3 published; 0.1.5 not | tags up to `v0.1.3`; HEAD `e21640a` is 11 commits after `v0.1.3`; local `main`/`gitlab/main` at HEAD, `origin/main` at `a2f56fe` | Workspace requirement is `0.1.5`, which cannot be satisfied from crates.io (only 0.1.3 exists). Local code adds APIs used by insular (`parse_stylesheet_fallible`, public `StyleSheet::from_items`) and adds the `tokens-color` path dependency. Publish `tokens-color` first, remove the `tokens-color` path dependency (keep `version = "0.1"`), create tag `v0.1.5`, publish after `mrk` and `tokens-color`. |
 
@@ -237,14 +237,14 @@ insular-cli`.
   package. crates.io accepts `license = "MIT"`, but adding README/license-file
   and explicit `include`/`exclude` is recommended before release.
 - **`tokens-color` metadata:** declared `license = "MIT"` but no `LICENSE-MIT`
-  file; README still says the API is not implemented; repository URL
-  `https://forgejo.quiescente.com/Quiescente/tokens-color` returned 404;
-  author email is `thiago@quiescente.com` (different from `signaes.com`).
+  file; README still says the API is not implemented; the published
+  repository URL returned 404;
+  author email uses a different domain from `signaes.com`.
 - **`mrk-html` repository metadata:** Cargo.toml points at
   `https://github.com/signaes/mrk-html` (HTTP 404 observed), while the git
-  remote is `gitlab.com:mrk6025644/mrk-html.git`. `insular`'s own
+  remote is a private GitLab repository. `insular`'s own
   `repository`/`homepage` point at `github.com/signaes/insular` (HTTP 200)
-  while `origin` is `gitlab.com:insularui/insular.git`; confirm the intended
+  while `origin` is a private GitLab remote; confirm the intended
   public URL before publishing.
 - **MSRV mismatch with PLAN:** `PLAN.md` decision 24 and conventions say MSRV
   1.88, but workspace and all crate `rust-version` values are `1.99.1`
@@ -296,5 +296,5 @@ insular-cli`.
   dev-dependency cycle cannot be fully tested until `insular-core` (and its
   prerequisites) exist on crates.io.
 - Sibling repository URLs `github.com/signaes/mrk-html` and
-  `forgejo.quiescente.com/Quiescente/tokens-color` returned 404; they may be
+  the published `tokens-color` repository URL returned 404; they may be
   private, renamed, or incorrect, and were not otherwise verified.
