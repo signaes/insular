@@ -17,7 +17,7 @@ components from a Rust backend.
 
 ```toml
 [dependencies]
-insular = { version = "0.6.0-alpha.1", features = ["macros"] }
+insular = { version = "0.6.0-alpha.2", features = ["macros"] }
 ```
 
 ```rust
