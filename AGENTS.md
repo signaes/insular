@@ -287,18 +287,48 @@ before writing code.
   eyeballing the screen.
 <!-- principles:end css -->
 
+The generated principle blocks above are pinned in `principles.lock`. Never edit
+inside `<!-- principles:begin ... -->` / `<!-- principles:end ... -->`; change a
+set with the `principles` tool and keep `principles check` exiting 0.
+
 ## Start here
 
-1. Read `PLAN.md`. Sections 11 (decisions log) and 12 (confirmed decision
-   ledger) are contractual.
+1. Read `PLAN.md` end to end. Sections 11 (decisions log) and 12 (confirmed
+   decision ledger) are contractual; detailed specifications live in `plan/`.
 2. Load the `coding-styleguide` skill. Load `rust` for language work.
 3. Check the current milestone in `PLAN.md` §10 and `git log`. Right now that is
    **M24 done** — modularize large source files. The workspace, CLI, gallery,
-   component lifecycle, git-backed components, email crate, and both
+   component lifecycle, git-backed components, email crate, LSP, and both
    static-site and backend view rendering are implemented; `PLAN.md` records
    any paused or pending earlier items.
 4. Restate the target ticket's acceptance criteria from `PLAN.md` §9 as failing
    tests before implementing. Site tickets use §9.8.
+5. Check the trailchart board with `tt check --dir .` (cards live in
+   `trailchart/insular/`).
+
+## Layout
+
+- `crates/insular-core` — core model, template analyzer and interpreter,
+  expression/JSON/salt parsers. Depends only on the first-party `mrk` crates.
+- `crates/insular` — facade and `Site`, build pipeline, `ViewEngine`, embedded
+  JS runtime, component/island/salt assets.
+- `crates/insular-macros` — `components!` proc macro compiling `.html`
+  components into typed Rust builders.
+- `crates/insular-cli` — the `insular` binary: `new`, `check`, `build`, `dev`,
+  `gallery`, `test`, `component`, `status`, `health`, `email`, `lsp`, and
+  `docs`/`man`. `dev`/`gallery` sit behind the `server` feature (default on).
+- `crates/insular-email` — email-safe HTML rendering for components.
+- `crates/insular-lsp` — Language Server Protocol server over stdio.
+- `crates/insular/js/runtime`, `crates/insular/js/salt` — TypeScript client
+  runtime and salt layer; `dist/` is checked in and embedded via
+  `include_str!`; built with oxc, tested with Vitest.
+- `js/e2e` — Playwright browser tests: accessibility (axe-core), HTML
+  validation, responsive widths, print, islands, salt, scopes.
+- `examples/` — `site`, `app`, `backend-axum`, and `gallery` fixtures.
+- `plan/` — detailed specs referenced by `PLAN.md`; `research/` — decision log.
+  User documentation lives in `crates/insular-cli/docs/`.
+- `scripts/` — `check.sh` (the repository gate, same as CI), `coverage.sh`,
+  `build.sh`.
 
 ## Working rules
 
@@ -307,105 +337,75 @@ before writing code.
 - **Do not stall on new decisions.** Pick a default, append it to §11 with the
   date and reason, and continue.
 - **Do not expand scope.** Ideas that are good but out of scope go to §18.
-- **Keep the tree green.** Run the commands below before handing off.
+- **Keep the tree green.** Run `./scripts/check.sh` before handing off.
 - **Write the test first.** Every behavior in §9 is an executable acceptance
   criterion.
 - **Update `PLAN.md`.** Mark tickets done, record divergences, and keep the
   resume checklist accurate.
-
-## Release tags
-
-- **Never delete or move an existing Git release tag.** If a tag is wrong, cut a
-  new release with the next version rather than rewriting history. Tags are
-  append-only so that installed binaries, lock files, and external references
-  remain reproducible.
+- **No new dependency without an entry in `PLAN.md` §11 and §14.**
 
 ## Checks
+
+`./scripts/check.sh` is the repository gate and CI runs the same script. Run it
+before claiming anything is done. It runs, in order:
 
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p insular-cli --features server --all-targets -- -D warnings
 cargo test --workspace
+cargo test -p insular-cli --features server
 cargo doc --workspace --no-deps
 cargo machete
-insular check examples/site
+cargo audit
+./scripts/coverage.sh
+cargo build -p insular-cli
+cargo build -p insular-cli --features server
+cargo run -p insular-cli --bin insular -- check --css
+(cd crates/insular/js/runtime && npm run check)
+(cd crates/insular/js/salt && npm run check)
+(cd js/e2e && npm run check)
+cargo run -p insular-cli --bin insular -- check examples/site
+# then scaffolds a fresh site with `insular new`, runs `insular check`, and builds it
 ```
 
-The workspace and CLI are implemented. Run the full set. If `examples/site` is
-not present or not relevant, validate with `insular check .` on a scratch site.
+Focused runs: `cargo test -p <crate>`, `cargo test -p insular-cli --features server`,
+and `npm run check` in each JS package (`tsc --noEmit`, `oxlint`,
+`oxfmt --check`, `vitest`/Playwright, size budgets). Validate a scratch site
+with `insular check <dir>`.
 
-## Rust rules
-
-These are the project's Rust rules. They are mandatory unless a rule is marked
-as not applicable below.
-
-### Compilation and lint
-
-- Code must compile without any warnings.
-- Code must be clear of any Clippy warnings.
-- `cargo machete` must not find any unused dependencies.
-- `cargo fmt --check` must confirm file formatting.
-
-### Documentation
-
-- All functions and types must have RustDoc comments. Compile with
-  `#![deny(missing_docs)]` (stricter than the source rule's `#[warn(...)]`,
-  matching `PLAN.md` §14).
-- All modules MUST have a RustDoc header describing what they do.
-
-### Structure
-
-- Prefer `lib.rs` and `main.rs` to be simple.
-- `lib.rs` should export functions and types, include strong module
-  documentation; actual implementations belong in additional modules.
-- Prefer small files/modules to one large file. One file per major type is best.
-- Use a Rust workspace and share dependencies as workspace dependencies when
-  possible.
-- Use a layered design.
-
-### Code style
-
-- Avoid nested `if` statements. Prefer early returns, `match` arms, guard
-  clauses, or small helper functions to keep the happy path left-aligned and
-  readable.
-
-### Services (apply only if a database or REST surface is added)
-
-The v0.1 library and CLI have no database and no public REST API, so these are
-dormant. They apply to the example app or any future service in this repo.
-
-- Database access belongs in one crate, with one module per file.
-- REST access should exclusively call the database crate.
-- ALL endpoints must be documented with Utoipa.
-- No bare identity types in Rust or exposed by the data module. Use newtypes:
-  `fn add_author(author_id: AuthorId, book_id: BookId)` instead of
-  `fn add_author(author_id: i32, book_id: i32)`.
-
-Apply the spirit of the newtype rule to identifiers in `insular` itself
-(`Span`, `ComponentPath`, `TagName`, `SlotName`) where mixing up two strings
-would be a realistic bug.
-
-## Non-negotiable invariants (`PLAN.md` §2)
+## Domain invariants (`PLAN.md` §2)
 
 1. Output is escaped by default. Only `:html` and `mrk::Node::Raw` are raw.
 2. Core crates take no third-party dependencies.
 3. `insular` emits `mrk` types; it does not define a competing markup tree.
 4. Component tags resolve only from explicit imports.
-5. Errors carry `file:line:col`; the interpreter and (in 0.2) the macro must
-   never panic on malformed input.
+5. Errors carry `file:line:col`; the interpreter and the macro must never panic
+   on malformed input.
 6. Source whitespace is preserved in rendered output.
 7. Builds are reproducible: the same inputs produce byte-identical output in
    sorted traversal order.
 8. A build writes only inside `out`; cleaning `out` is guarded by the safety
    checks in `PLAN.md` §7.8.
 
+## Repo-specific notes
+
+- Newtype identifiers in `insular` itself (`Span`, `ComponentPath`, `TagName`,
+  `SlotName`) where mixing up two strings would be a realistic bug.
+- If a database or REST surface is added: database access lives in one crate,
+  one module per file; REST calls only the database crate; every endpoint is
+  documented with Utoipa; no bare identity types across the data module.
+- **Never delete or move an existing Git release tag.** If a tag is wrong, cut a
+  new release with the next version rather than rewriting history. Tags are
+  append-only so installed binaries, lock files, and external references stay
+  reproducible.
+- **Code review is the final step before publishing or tagging a release.**
+
 ## Review checklist
 
 - [ ] Tests were written before the implementation and cover the relevant §9
       table (including §9.8 for site work).
-- [ ] New public items and modules have RustDoc.
 - [ ] No new dependency without an entry in `PLAN.md` §11 and §14.
 - [ ] A site build is byte-reproducible and a failed analysis writes nothing.
 - [ ] `PLAN.md` reflects what was actually built.
-- [ ] Code-review was performed as the final step before publishing or tagging a
-      release; nested `if` statements and other style regressions were addressed.
+- [ ] Code review was performed before publishing or tagging a release.
