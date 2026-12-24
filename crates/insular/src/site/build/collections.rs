@@ -6,7 +6,7 @@ use std::path::Path;
 use insular_core::{Diagnostic, Value};
 
 use super::SiteError;
-use super::output::posix_path;
+use crate::runtime::paths::posix_path;
 use super::page::page_url;
 use crate::site::config::UrlStyle;
 use crate::site::index::SiteIndex;

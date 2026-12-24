@@ -158,5 +158,5 @@ fn has_orphan_named_slots(layout_name: Option<&String>, has_named_slots: bool) -
 }
 
 fn layout_conflicts_with_full_document(has_layout: bool, template: &Template) -> bool {
-    has_layout && crate::site::build::is_full_document(template)
+    has_layout && crate::runtime::paths::is_full_document(template)
 }

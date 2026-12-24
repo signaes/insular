@@ -5,7 +5,7 @@ use std::path::Path;
 
 use insular_core::Value;
 
-use super::output::posix_path;
+use crate::runtime::paths::posix_path;
 use super::page::page_url;
 use super::sidecar::SidecarValue;
 use crate::site::index::PageEntry;

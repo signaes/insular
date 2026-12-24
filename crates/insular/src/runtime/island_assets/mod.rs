@@ -13,8 +13,8 @@ use std::rc::Rc;
 
 use insular_core::template::ast::{ComponentDef, Node, Template};
 
-pub use crate::site::component_assets::SiblingJs;
-pub use crate::site::js_view_codegen::{JsCodegenError, generate_view};
+pub use crate::runtime::component_assets::SiblingJs;
+pub use crate::runtime::js_view_codegen::{JsCodegenError, generate_view};
 
 mod defs;
 mod inject;

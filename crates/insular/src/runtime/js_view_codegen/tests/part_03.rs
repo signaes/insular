@@ -1,7 +1,7 @@
 use super::js::js_key;
 use super::*;
-use crate::site::js_view_codegen::expr::expr_to_js;
-use crate::site::js_view_codegen::props::write_props;
+use crate::runtime::js_view_codegen::expr::expr_to_js;
+use crate::runtime::js_view_codegen::props::write_props;
 use insular_core::template::ast::{SaltAction, ScopeKind};
 use std::path::PathBuf;
 

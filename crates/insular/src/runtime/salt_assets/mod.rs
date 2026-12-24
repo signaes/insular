@@ -14,7 +14,7 @@ mod bundle;
 mod hash;
 mod inject;
 mod mount;
-#[cfg(test)]
+#[cfg(all(test, feature = "site"))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 // Tests fail fast by panicking; production paths deny both lints.
 mod tests;

@@ -11,16 +11,16 @@ impl ViewEngine {
     pub(super) fn content_props(
         &self,
         content_path: &Path,
-        parsed: &crate::site::markdown::ParsedMarkdown,
+        parsed: &crate::runtime::markdown::ParsedMarkdown,
         caller_props: &Props,
     ) -> Result<(Props, Option<Option<String>>), ViewEngineError> {
         reject_reserved_props(content_path, caller_props)?;
 
-        let url = crate::site::build::url_for_page(content_path, self.config.url_style);
+        let url = crate::runtime::paths::url_for_page(content_path, self.config.url_style);
         let mut page_map = BTreeMap::new();
         page_map.insert(
             "path".to_string(),
-            Value::from(crate::site::build::posix_path(content_path)),
+            Value::from(crate::runtime::paths::posix_path(content_path)),
         );
         page_map.insert("url".to_string(), Value::from(url));
         page_map.insert("content".to_string(), Value::from(parsed.body_html.clone()));
@@ -73,7 +73,7 @@ impl ViewEngine {
             Some(insular_core::json::encode(&Value::Map(merged_frontmatter)))
         };
 
-        let mut props = crate::site::props::merge(
+        let mut props = crate::runtime::props::merge(
             &self.config.site,
             &self.data,
             &self.collections,
@@ -100,18 +100,18 @@ impl ViewEngine {
     ) -> Result<Props, ViewEngineError> {
         reject_reserved_props(page_path, caller_props)?;
 
-        let url = crate::site::build::url_for_page(page_path, self.config.url_style);
+        let url = crate::runtime::paths::url_for_page(page_path, self.config.url_style);
         let mut page_map = BTreeMap::new();
         page_map.insert(
             "path".to_string(),
-            Value::from(crate::site::build::posix_path(page_path)),
+            Value::from(crate::runtime::paths::posix_path(page_path)),
         );
         page_map.insert("url".to_string(), Value::from(url));
         let page = Value::Map(page_map);
 
         let sidecar_source = self.pages.get(page_path).and_then(|e| e.sidecar.as_deref());
 
-        let mut props = crate::site::props::merge(
+        let mut props = crate::runtime::props::merge(
             &self.config.site,
             &self.data,
             &self.collections,

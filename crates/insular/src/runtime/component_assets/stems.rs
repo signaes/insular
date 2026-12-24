@@ -9,7 +9,7 @@ use super::*;
 pub fn asset_stem(def: &ComponentDef, components_root: &Path) -> String {
     let normalized_def = normalize_component_path(&def.path);
     let normalized_root = normalize_component_path(components_root);
-    let relative = crate::site::components::relative_path(&normalized_root, &normalized_def)
+    let relative = crate::runtime::components::relative_path(&normalized_root, &normalized_def)
         .unwrap_or_default();
     relative
         .strip_suffix(".html")

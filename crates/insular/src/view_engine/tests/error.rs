@@ -1,7 +1,7 @@
 use super::*;
-use crate::site::config::ConfigError;
-use crate::site::index::IndexError;
-use crate::site::js_view_codegen::JsCodegenError;
+use crate::runtime::config::ConfigError;
+use crate::runtime::index::IndexError;
+use crate::runtime::js_view_codegen::JsCodegenError;
 use crate::view_engine::ViewEngineError;
 use insular_core::{Diagnostic, TemplateError};
 

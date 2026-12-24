@@ -1,27 +1,45 @@
 use super::*;
 
+#[cfg(feature = "site")]
+use pulldown_cmark::{Options, Parser};
+
 /// Parse a markdown source file.
 ///
 /// Returns an error with `file:line:col` pointing at the frontmatter if the
 /// YAML cannot be parsed.
 pub fn parse(source: &str, path: &Path) -> Result<ParsedMarkdown, Diagnostic> {
-    let (frontmatter_source, body) = split_frontmatter(source);
+    #[cfg(feature = "site")]
+    {
+        let (frontmatter_source, body) = split_frontmatter(source);
 
-    let frontmatter = match frontmatter_source {
-        Some(source) => parse_frontmatter(source, path)?,
-        None => BTreeMap::new(),
-    };
+        let frontmatter = match frontmatter_source {
+            Some(source) => parse_frontmatter(source, path)?,
+            None => BTreeMap::new(),
+        };
 
-    let body_html = markdown_to_html(body);
+        let body_html = markdown_to_html(body);
 
-    Ok(ParsedMarkdown {
-        frontmatter,
-        body_markdown: body.to_string(),
-        body_html,
-    })
+        Ok(ParsedMarkdown {
+            frontmatter,
+            body_markdown: body.to_string(),
+            body_html,
+        })
+    }
+
+    #[cfg(not(feature = "site"))]
+    {
+        let _ = source;
+        Err(Diagnostic::new(
+            path,
+            1,
+            1,
+            "markdown parsing requires the `site` feature",
+        ))
+    }
 }
 
 /// Render markdown to HTML with the enabled CommonMark extensions.
+#[cfg(feature = "site")]
 pub fn markdown_to_html(markdown: &str) -> String {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
@@ -38,6 +56,7 @@ pub fn markdown_to_html(markdown: &str) -> String {
 ///
 /// The returned string is still markdown; render it with `markdown_to_html`
 /// afterwards.
+#[cfg(feature = "site")]
 pub fn rewrite_urls(markdown: &str, mut rewrite_url: impl FnMut(&str) -> String) -> String {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
@@ -62,6 +81,7 @@ pub fn rewrite_urls(markdown: &str, mut rewrite_url: impl FnMut(&str) -> String)
     out
 }
 
+#[cfg(feature = "site")]
 fn link_range_for_event<'a>(
     event: &'a pulldown_cmark::Event<'_>,
     range: std::ops::Range<usize>,
@@ -74,6 +94,7 @@ fn link_range_for_event<'a>(
     link_tag_range(tag, range, markdown)
 }
 
+#[cfg(feature = "site")]
 fn split_frontmatter(source: &str) -> (Option<&str>, &str) {
     if !source.starts_with("---") {
         return (None, source);
@@ -95,6 +116,7 @@ fn split_frontmatter(source: &str) -> (Option<&str>, &str) {
     (Some(frontmatter), body)
 }
 
+#[cfg(feature = "site")]
 fn find_frontmatter_close(text: &str) -> Option<usize> {
     for (i, ch) in text.char_indices() {
         if !is_frontmatter_delimiter(text, i, ch) {
@@ -110,14 +132,17 @@ fn find_frontmatter_close(text: &str) -> Option<usize> {
     None
 }
 
+#[cfg(feature = "site")]
 fn is_frontmatter_delimiter(text: &str, index: usize, ch: char) -> bool {
     ch == '-' && text[index..].starts_with("---")
 }
 
+#[cfg(feature = "site")]
 fn ends_frontmatter_delimiter(text: &str, after: usize) -> bool {
     after == text.len() || text[after..].starts_with('\n')
 }
 
+#[cfg(feature = "site")]
 fn parse_frontmatter(source: &str, path: &Path) -> Result<BTreeMap<String, Value>, Diagnostic> {
     let trimmed = source.trim_start_matches('\n');
     let value: serde_yaml::Value = serde_yaml::from_str(trimmed)
@@ -144,6 +169,7 @@ fn parse_frontmatter(source: &str, path: &Path) -> Result<BTreeMap<String, Value
     Ok(out)
 }
 
+#[cfg(feature = "site")]
 fn yaml_to_value(value: serde_yaml::Value) -> Value {
     match value {
         serde_yaml::Value::Null => Value::Null,
@@ -168,6 +194,7 @@ fn yaml_to_value(value: serde_yaml::Value) -> Value {
     }
 }
 
+#[cfg(feature = "site")]
 fn link_tag_range<'a>(
     tag: &'a pulldown_cmark::Tag<'_>,
     range: std::ops::Range<usize>,

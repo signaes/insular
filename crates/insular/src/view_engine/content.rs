@@ -74,7 +74,7 @@ impl ViewEngine {
             )])
         })?;
 
-        let parsed = crate::site::markdown::parse(&source, &content_relative).map_err(|err| {
+        let parsed = crate::runtime::markdown::parse(&source, &content_relative).map_err(|err| {
             ViewEngineError::Diagnostics(vec![Diagnostic::new(
                 &content_relative,
                 err.line,

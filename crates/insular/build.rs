@@ -1,32 +1,52 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 
+#[cfg(feature = "site")]
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "site")]
 use oxc_allocator::Allocator;
+#[cfg(feature = "site")]
 use oxc_codegen::{Codegen, CodegenOptions, IndentChar};
+#[cfg(feature = "site")]
 use oxc_parser::Parser;
+#[cfg(feature = "site")]
 use oxc_semantic::SemanticBuilder;
+#[cfg(feature = "site")]
 use oxc_span::SourceType;
+#[cfg(feature = "site")]
 use oxc_transformer::{TransformOptions, Transformer};
 
+#[cfg(feature = "site")]
 const RUNTIME_SRC: &str = "js/runtime/src";
+#[cfg(feature = "site")]
 const RUNTIME_DIST: &str = "js/runtime/dist";
+#[cfg(feature = "site")]
 const SALT_SRC: &str = "js/salt/src";
+#[cfg(feature = "site")]
 const SALT_DIST: &str = "js/salt/dist";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    transpile_flat_dir(Path::new(RUNTIME_SRC), Path::new(RUNTIME_DIST), |stem| {
-        if stem == "mod" {
-            "runtime.js".to_string()
-        } else {
-            format!("{stem}.js")
-        }
-    })?;
+    if std::env::var_os("CARGO_FEATURE_SITE").is_none() {
+        return Ok(());
+    }
 
-    transpile_tree(Path::new(SALT_SRC), Path::new(SALT_DIST))?;
+    #[cfg(feature = "site")]
+    {
+        transpile_flat_dir(Path::new(RUNTIME_SRC), Path::new(RUNTIME_DIST), |stem| {
+            if stem == "mod" {
+                "runtime.js".to_string()
+            } else {
+                format!("{stem}.js")
+            }
+        })?;
+
+        transpile_tree(Path::new(SALT_SRC), Path::new(SALT_DIST))?;
+    }
+
     Ok(())
 }
 
+#[cfg(feature = "site")]
 fn transpile_flat_dir(
     src_dir: &Path,
     dist_dir: &Path,
@@ -67,6 +87,7 @@ fn transpile_flat_dir(
     Ok(())
 }
 
+#[cfg(feature = "site")]
 fn transpile_tree(src_dir: &Path, dist_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let mut expected = Vec::new();
 
@@ -106,6 +127,7 @@ fn transpile_tree(src_dir: &Path, dist_dir: &Path) -> Result<(), Box<dyn std::er
     Ok(())
 }
 
+#[cfg(feature = "site")]
 fn collect_ts_files(dir: &Path) -> Result<Vec<JsEntry>, Box<dyn std::error::Error>> {
     let mut entries = Vec::new();
     collect_entries(dir, &mut entries)?;
@@ -113,6 +135,7 @@ fn collect_ts_files(dir: &Path) -> Result<Vec<JsEntry>, Box<dyn std::error::Erro
     Ok(entries)
 }
 
+#[cfg(feature = "site")]
 fn collect_entries(dir: &Path, out: &mut Vec<JsEntry>) -> Result<(), Box<dyn std::error::Error>> {
     let read_dir =
         std::fs::read_dir(dir).map_err(|err| format!("cannot read {}: {err}", dir.display()))?;
@@ -129,10 +152,12 @@ fn collect_entries(dir: &Path, out: &mut Vec<JsEntry>) -> Result<(), Box<dyn std
     Ok(())
 }
 
+#[cfg(feature = "site")]
 fn remove_stale_js(dist_dir: &Path, expected: &[String]) {
     remove_stale_js_recursive(dist_dir, dist_dir, expected);
 }
 
+#[cfg(feature = "site")]
 fn remove_stale_js_recursive(root: &Path, dir: &Path, expected: &[String]) {
     let Ok(read_dir) = std::fs::read_dir(dir) else {
         return;
@@ -162,6 +187,7 @@ fn remove_stale_js_recursive(root: &Path, dir: &Path, expected: &[String]) {
     }
 }
 
+#[cfg(feature = "site")]
 fn transpile(source: &str, path: &Path) -> String {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
@@ -195,6 +221,7 @@ fn transpile(source: &str, path: &Path) -> String {
 }
 
 // Minimal stand-in for walkdir::DirEntry so we do not add a dependency.
+#[cfg(feature = "site")]
 struct JsEntry {
     path: PathBuf,
 }

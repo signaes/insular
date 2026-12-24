@@ -3,7 +3,7 @@
 use insular_core::{Diagnostic, Template};
 
 use super::RenderTask;
-use super::page::is_full_document;
+use super::is_full_document;
 use crate::site::config::PropCheck;
 use crate::site::index::PageEntry;
 use crate::site::props as prop_ops;

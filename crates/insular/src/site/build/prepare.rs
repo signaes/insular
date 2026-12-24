@@ -7,7 +7,8 @@ use std::rc::Rc;
 use insular_core::Diagnostic;
 use insular_core::template::ast::ComponentDef;
 
-use super::output::{insert_output_path, posix_path, validate_out};
+use super::output::{insert_output_path, validate_out};
+use crate::runtime::paths::posix_path;
 use super::{BuildOptions, RenderTask, Site, SiteError};
 use crate::site::assets::{AssetFunctions, AssetManifest};
 use crate::site::images::{ImageVariant, process_images};

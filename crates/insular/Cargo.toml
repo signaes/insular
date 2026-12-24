@@ -15,8 +15,20 @@ categories = ["template-engine"]
 exclude = ["tests/gallery_parity/**", "tests/site.rs", "tests/fixtures/site_dist/**"]
 
 [features]
-default = ["macros"]
+default = ["macros", "site"]
 macros = ["dep:insular-macros"]
+site = [
+    "dep:serde_yaml",
+    "dep:image",
+    "dep:ravif",
+    "dep:pulldown-cmark",
+    "dep:oxc_allocator",
+    "dep:oxc_codegen",
+    "dep:oxc_parser",
+    "dep:oxc_semantic",
+    "dep:oxc_span",
+    "dep:oxc_transformer",
+]
 
 [dependencies]
 insular-core = { workspace = true }
@@ -27,24 +39,24 @@ mrk-components = { workspace = true }
 mrk-css = { workspace = true }
 design-md = { workspace = true }
 sha2 = { workspace = true }
-serde_yaml = { workspace = true }
-image = { workspace = true }
-ravif = { workspace = true }
-pulldown-cmark = { workspace = true, features = ["html"] }
-oxc_allocator = { workspace = true }
-oxc_codegen = { workspace = true }
-oxc_parser = { workspace = true }
-oxc_semantic = { workspace = true }
-oxc_span = { workspace = true }
-oxc_transformer = { workspace = true }
+serde_yaml = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
+ravif = { workspace = true, optional = true }
+pulldown-cmark = { workspace = true, features = ["html"], optional = true }
+oxc_allocator = { workspace = true, optional = true }
+oxc_codegen = { workspace = true, optional = true }
+oxc_parser = { workspace = true, optional = true }
+oxc_semantic = { workspace = true, optional = true }
+oxc_span = { workspace = true, optional = true }
+oxc_transformer = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
 
 [build-dependencies]
-oxc_allocator = { workspace = true }
-oxc_codegen = { workspace = true }
-oxc_parser = { workspace = true }
-oxc_semantic = { workspace = true }
-oxc_span = { workspace = true }
-oxc_transformer = { workspace = true }
+oxc_allocator = { workspace = true, optional = true }
+oxc_codegen = { workspace = true, optional = true }
+oxc_parser = { workspace = true, optional = true }
+oxc_semantic = { workspace = true, optional = true }
+oxc_span = { workspace = true, optional = true }
+oxc_transformer = { workspace = true, optional = true }

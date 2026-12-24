@@ -95,9 +95,3 @@ pub(super) fn normalize_path(path: &Path) -> PathBuf {
     result
 }
 
-pub(crate) fn posix_path(path: &Path) -> String {
-    path.components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join("/")
-}

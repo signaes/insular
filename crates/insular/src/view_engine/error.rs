@@ -2,8 +2,8 @@
 
 use insular_core::{Diagnostic, TemplateError};
 
-use crate::site::config::ConfigError;
-use crate::site::js_view_codegen::JsCodegenError;
+use crate::runtime::config::ConfigError;
+use crate::runtime::js_view_codegen::JsCodegenError;
 
 /// Errors that can occur while loading or rendering through `ViewEngine`.
 #[derive(Debug, Clone, PartialEq)]
@@ -12,7 +12,7 @@ pub enum ViewEngineError {
     Config(ConfigError),
 
     /// Site indexing error.
-    Index(crate::site::index::IndexError),
+    Index(crate::runtime::index::IndexError),
 
     /// Template parse or analysis error.
     Template(TemplateError),
@@ -70,8 +70,8 @@ impl From<ConfigError> for ViewEngineError {
     }
 }
 
-impl From<crate::site::index::IndexError> for ViewEngineError {
-    fn from(err: crate::site::index::IndexError) -> Self {
+impl From<crate::runtime::index::IndexError> for ViewEngineError {
+    fn from(err: crate::runtime::index::IndexError) -> Self {
         ViewEngineError::Index(err)
     }
 }

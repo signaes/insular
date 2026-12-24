@@ -7,7 +7,11 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 #![deny(clippy::unwrap_used, clippy::expect_used)]
+// Without the site pipeline the view engine uses only a subset of the runtime
+// support modules; the remaining re-exports stay available for feature parity.
+#![cfg_attr(not(feature = "site"), allow(dead_code, unused_imports))]
 
+#[cfg(feature = "site")]
 pub use crate::site::{BuildOptions, BuildReport, Site, SiteError};
 pub use crate::view_engine::{
     ComponentAssets, RenderMetadata, SaltUsage, ViewEngine, ViewEngineError,
@@ -28,9 +32,16 @@ pub use mrk::{
 
 pub mod codegen;
 
+#[cfg(feature = "site")]
 pub mod site;
 
+#[cfg(feature = "site")]
 pub mod ts_compile;
+
+// The view engine uses a subset of the runtime support modules; the rest of
+// their API belongs to the site pipeline and is unused when `site` is off.
+#[cfg_attr(not(feature = "site"), allow(dead_code))]
+mod runtime;
 
 pub mod view_engine;
 

@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use crate::site::config::UrlStyle;
-use crate::site::index::{ContentEntry, SiteIndex};
+use crate::runtime::config::UrlStyle;
+use crate::runtime::index::{ContentEntry, SiteIndex};
 use crate::view_engine::collections::parse_collections;
 use crate::view_engine::{ComponentAssets, RenderMetadata, SaltUsage, ViewEngine, ViewEngineError};
 

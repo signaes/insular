@@ -9,17 +9,18 @@ use std::path::Path;
 
 use insular_core::{Diagnostic, Value};
 use mrk::{Attribute, AttributeType, Element, Node};
-use pulldown_cmark::{Options, Parser};
 
 mod parse;
-#[cfg(test)]
+#[cfg(all(test, feature = "site"))]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 // Tests fail fast by panicking; production paths deny both lints.
 mod tests;
 mod to_markdown;
 mod to_markdown_text;
 
-pub use self::parse::{markdown_to_html, parse, rewrite_urls};
+#[cfg(feature = "site")]
+pub use self::parse::{markdown_to_html, rewrite_urls};
+pub use self::parse::parse;
 pub use self::to_markdown::mrk_nodes_to_markdown;
 
 /// A parsed markdown content page.

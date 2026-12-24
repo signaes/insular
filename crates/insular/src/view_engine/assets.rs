@@ -38,7 +38,7 @@ impl ViewEngine {
             })?;
 
         let template = Template::parse_file_with_aliases(&entry.html_path, &self.config.aliases)?;
-        Ok(crate::site::js_view_codegen::generate_view(
+        Ok(crate::runtime::js_view_codegen::generate_view(
             template.analyzed(),
         )?)
     }
@@ -53,7 +53,7 @@ impl ViewEngine {
                 name: tag.to_string(),
             })?;
 
-        let (css, js) = crate::site::island_assets::island_sibling_assets(&entry.html_path);
+        let (css, js) = crate::runtime::island_assets::island_sibling_assets(&entry.html_path);
         let js_path = js.map(|sibling| sibling.path().to_path_buf());
 
         Ok(ComponentAssets { css, js: js_path })
@@ -61,7 +61,7 @@ impl ViewEngine {
 
     /// Generate a tree-shaken salt bundle for the requested usage.
     pub fn salt_bundle(&self, usage: &SaltUsage) -> String {
-        crate::site::salt_assets::generate_bundle(usage)
+        crate::runtime::salt_assets::generate_bundle(usage)
     }
 }
 

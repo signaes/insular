@@ -9,8 +9,8 @@ use super::ViewEngineError;
 
 pub(super) fn parse_collections(
     _root: &Path,
-    index: &crate::site::index::SiteIndex,
-    url_style: crate::site::config::UrlStyle,
+    index: &crate::runtime::index::SiteIndex,
+    url_style: crate::runtime::config::UrlStyle,
     _site: &Value,
 ) -> Result<BTreeMap<String, Vec<Value>>, ViewEngineError> {
     let mut collections: BTreeMap<String, Vec<Value>> = BTreeMap::new();
@@ -60,7 +60,7 @@ pub(super) fn parse_collections(
             )])
         })?;
 
-        let parsed = crate::site::markdown::parse(&md_source, relative).map_err(|err| {
+        let parsed = crate::runtime::markdown::parse(&md_source, relative).map_err(|err| {
             ViewEngineError::Diagnostics(vec![Diagnostic::new(
                 relative,
                 err.line,
@@ -72,11 +72,11 @@ pub(super) fn parse_collections(
         let mut record = parsed.frontmatter;
         record.insert(
             "url".to_string(),
-            Value::from(crate::site::build::url_for_page(relative, url_style)),
+            Value::from(crate::runtime::paths::url_for_page(relative, url_style)),
         );
         record.insert(
             "path".to_string(),
-            Value::from(crate::site::build::posix_path(relative)),
+            Value::from(crate::runtime::paths::posix_path(relative)),
         );
         record.insert("content".to_string(), Value::from(parsed.body_html));
 

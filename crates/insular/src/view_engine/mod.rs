@@ -22,11 +22,11 @@ use insular_core::Value;
 
 pub use self::assets::ComponentAssets;
 pub use self::error::ViewEngineError;
-pub use crate::site::salt_assets::SaltUsage;
+pub use crate::runtime::salt_assets::SaltUsage;
 
-use crate::site::components::ComponentEntry;
-use crate::site::config::SiteConfig;
-use crate::site::index::{ContentEntry, PageEntry};
+use crate::runtime::components::ComponentEntry;
+use crate::runtime::config::SiteConfig;
+use crate::runtime::index::{ContentEntry, PageEntry};
 
 /// Client-side asset requirements discovered from a rendered fragment.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -70,10 +70,10 @@ impl ViewEngine {
     /// `content/` if they exist. Reads `insular.json` for aliases, default
     /// layout, and other settings when present; missing config uses defaults.
     pub fn load(root: &Path) -> Result<Self, ViewEngineError> {
-        let config = crate::site::config::load(root)?;
-        let index = crate::site::index::index(root)?;
+        let config = crate::runtime::config::load(root)?;
+        let index = crate::runtime::index::index(root)?;
         let components: BTreeMap<String, ComponentEntry> =
-            crate::site::components::discover(&root.join("components"))
+            crate::runtime::components::discover(&root.join("components"))
                 .into_iter()
                 .map(|entry| (entry.name.clone(), entry))
                 .collect();
@@ -135,8 +135,8 @@ impl ViewEngine {
 
 pub(super) fn metadata_from_nodes(nodes: &[mrk::Node]) -> RenderMetadata {
     RenderMetadata {
-        islands: crate::site::island_assets::collect_island_names_from_nodes(nodes),
-        salt: crate::site::salt_assets::collect_usage_from_nodes(nodes),
+        islands: crate::runtime::island_assets::collect_island_names_from_nodes(nodes),
+        salt: crate::runtime::salt_assets::collect_usage_from_nodes(nodes),
     }
 }
 
