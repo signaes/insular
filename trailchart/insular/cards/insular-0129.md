@@ -1,7 +1,9 @@
 +++
 id = "insular-0129"
 title = "Render Insular components inside markdown content pages"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 2
 created = "2026-12-25T01:55:02Z"
 +++
 
@@ -20,3 +22,7 @@ Done when:
 - `insular check` reports unknown components and invalid props in markdown with file:line.
 - Tests: a fixture site with a markdown page using a component (props, children, an island) snapshots the rendered HTML; negative cases for an unknown component and an invalid prop produce the diagnostics.
 - Documented in the docs/manual with an example. The adabwahisab markdown-component card references this one.
+
+## Done evidence
+
+Implemented raw HTML markdown component syntax with imports, props, slots, :if, islands, salt and asset discovery in site pipeline + ViewEngine; added markdown source-map diagnostics (unknown component/invalid prop/malformed HTML at markdown file:line), fixture snapshot test, ViewEngine/site tests and docs/manual markdown topic. Ran ./scripts/check.sh (fmt, clippy, cargo test workspace + server, doc, machete, audit, coverage 100% lines/functions, CLI builds, check --css, runtime/salt/e2e npm checks, example site check, scaffold build): passed. Commit 99753b3.

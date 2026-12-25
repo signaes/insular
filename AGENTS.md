@@ -220,6 +220,11 @@ before writing code.
   Rolldown, test with Vitest, lint with Oxlint, format with Oxfmt: the VoidZero
   open-source toolchain, one tool per job. No second one beside them (webpack,
   Jest, ESLint, Prettier): configure what the toolchain ships, not a substitute.
+- **TS-11 Blank lines frame blocks and returns.** A blank line before and after
+  an `if`, loop or `switch` block, and a blank line before a `return` or a
+  function's last statement, so the setup, the branch and the result each read
+  as their own step. Never glue a closing brace to the next statement or a
+  `return` to the line that computes it. Narrows GEN-16.
 <!-- principles:end typescript -->
 
 <!-- principles:begin html -->
