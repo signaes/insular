@@ -8,6 +8,7 @@ use super::bridge::validate_bridge_element;
 use super::component::analyze_component_call;
 use super::directive::extract_directives_and_salt;
 use super::import::{has_invalid_import_rel, is_import_element, register_import};
+use super::literal::{has_literal_content, literal_nodes};
 use super::text::parse_text;
 
 impl<'a, 's> Analyzer<'a, 's> {
@@ -131,7 +132,11 @@ impl<'a, 's> Analyzer<'a, 's> {
             validate_bridge_element(self, el);
         }
 
-        let children = self.analyze_children(&el.children)?;
+        let children = if has_literal_content(&el.name) {
+            literal_nodes(&el.children)
+        } else {
+            self.analyze_children(&el.children)?
+        };
 
         Ok(Some(Node::Element(Element {
             name: el.name.clone(),

@@ -11,6 +11,7 @@ mod html_elements;
 mod import;
 mod import_file;
 mod import_versioned;
+mod literal;
 mod manifest;
 mod names;
 mod page;

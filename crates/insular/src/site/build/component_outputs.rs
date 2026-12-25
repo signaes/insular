@@ -39,6 +39,9 @@ pub(super) fn plan_component_assets(
         .map(|page| (page.island_defs.clone(), page.regular_defs.clone()))
         .collect();
     let mut component_assets_to_write: BTreeMap<PathBuf, String> = BTreeMap::new();
+    // Pages share component definitions, so each asset stem is planned once
+    // per build; planning it again for another page would report the same
+    // hashed output path as a collision while every page still gets its URLs.
     let mut planned_css: BTreeSet<String> = BTreeSet::new();
     let mut planned_js: BTreeSet<String> = BTreeSet::new();
 

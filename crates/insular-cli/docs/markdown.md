@@ -60,13 +60,20 @@ their `islands/` assets and script tags.
   </card>
   ```
 
-  A blank line ends a raw HTML block in CommonMark. If you want markdown syntax
-  rendered inside a component's children, separate the opening tag, the
-  markdown content, and the closing tag with blank lines.
+  Keep the opening tag on one line. A blank line ends a raw HTML block in
+  CommonMark; if you want markdown syntax rendered inside a component's
+  children, separate the opening tag, the markdown content, and the closing tag
+  with blank lines. A multi-line or inline component tag can be split by
+  markdown into unbalanced HTML and is reported with a hint.
 - Component tags resolve only through explicit imports, the same rule as HTML
   pages. A tag that is not imported stays literal HTML.
-- Markdown text can still use `{{ expr }}` and the page props from frontmatter,
-  the sidecar, `data/`, and `site`.
+- Markdown body text and component props are interpolated and prop-checked
+  with the same `prop_check` setting as HTML pages (strict by default). The
+  page props come from frontmatter, the sidecar, `data/`, and `site`.
+- Code stays literal: fenced and indented code blocks, inline code spans, and
+  `<pre>`/`<code>` elements are never interpolated, prop-checked, or expanded
+  as components, so samples such as `{{ item.name }}` or Go templates render
+  exactly as written.
 
 ## Diagnostics
 

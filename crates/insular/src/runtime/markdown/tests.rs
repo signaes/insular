@@ -374,6 +374,26 @@ fn parse_body_reports_malformed_html_at_markdown_line() {
 }
 
 #[test]
+fn parse_body_explains_mismatched_component_tags() {
+    let err = parse_body(
+        "Intro <card title=\"x\">\n  <p>Body</p>\n</card>\n",
+        0,
+        0,
+        Path::new("content/post.md"),
+        Path::new("content/post.md"),
+        &Aliases::new(),
+    )
+    .unwrap_err();
+
+    let message = &err.diagnostics[0].message;
+    assert!(message.contains("mismatched end tag"), "{message}");
+    assert!(
+        message.contains("raw HTML component tags must be balanced"),
+        "{message}"
+    );
+}
+
+#[test]
 fn parse_body_reports_unknown_component_and_invalid_prop_at_markdown_line() {
     let dir = markdown_temp_dir("diagnostics");
     write_markdown_file(

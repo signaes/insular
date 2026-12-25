@@ -71,7 +71,7 @@ pub(super) fn render_html_page(
             &task.logical_path,
             1,
             1,
-            "page has top-level `<template slot=\"...\">` but no layout is selected",
+            crate::runtime::diagnostics::ORPHAN_NAMED_SLOT_MESSAGE,
         ));
     }
 

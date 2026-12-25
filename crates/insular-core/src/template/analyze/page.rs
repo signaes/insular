@@ -11,6 +11,7 @@ use crate::template::render;
 use super::Aliases;
 use super::analyzer::Analyzer;
 use super::import::{ImportStack, is_import_element, register_import};
+use super::literal::has_literal_content;
 
 /// Analyzed page template, separating the page body from top-level named
 /// slot fillers intended for a layout.
@@ -141,11 +142,12 @@ fn page_contains_slot(nodes: &[Node]) -> bool {
     for node in nodes {
         match node {
             Node::Element(el) if el.name == "slot" => return true,
-            Node::Element(el) => {
+            Node::Element(el) if !has_literal_content(&el.name) => {
                 if page_contains_slot(&el.children) {
                     return true;
                 }
             }
+            Node::Element(_) => {}
             Node::Component(call)
                 // Slot definitions inside a component definition are allowed;
                 // do not recurse into the component body. Slot content passed

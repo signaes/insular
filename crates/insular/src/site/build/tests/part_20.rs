@@ -339,6 +339,82 @@ fn markdown_and_html_pages_sharing_component_assets_emit_them_once() {
 }
 
 #[test]
+fn html_pages_sharing_component_assets_emit_them_once() {
+    let dir = make_temp();
+    write_component_site(&dir);
+    write_file(
+        &dir,
+        "pages/one.html",
+        "<link rel=\"insular-import\" href=\"../components/card/card.html\">\n\
+         <card title=\"One\">\n\
+           <p>First</p>\n\
+         </card>\n",
+    );
+    write_file(
+        &dir,
+        "pages/two.html",
+        "<link rel=\"insular-import\" href=\"../components/card/card.html\">\n\
+         <card title=\"Two\">\n\
+           <p>Second</p>\n\
+         </card>\n",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+    assert_eq!(report.pages, 2);
+
+    let card_css = hashed_asset_url(&report.out, "/components/card/card.css").unwrap();
+    let card_js = hashed_asset_url(&report.out, "/components/card/card.js").unwrap();
+    assert!(report.out.join(card_css.trim_start_matches('/')).exists());
+    assert!(report.out.join(card_js.trim_start_matches('/')).exists());
+
+    for relative in ["one/index.html", "two/index.html"] {
+        let html = std::fs::read_to_string(report.out.join(relative)).unwrap();
+        assert_eq!(html.matches(&card_css).count(), 1, "{relative}: {html}");
+        assert_eq!(html.matches(&card_js).count(), 1, "{relative}: {html}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn markdown_code_samples_stay_literal_under_strict_prop_check() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "content/code.md",
+        "---\ntitle: Code\n---\n\n\
+         Inline `<span>{{ item.name }}</span>` sample.\n\n\
+         ```html\n<p>{{ item.name }}</p>\n```\n\n\
+         Indented sample:\n\n    {{ item.name }}\n\n\
+         ```go\n{{ if .Enabled }}yes{{ end }}\n```\n",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let html = std::fs::read_to_string(report.out.join("code/index.html")).unwrap();
+
+    assert!(
+        html.contains("<code>&lt;span&gt;{{ item.name }}&lt;/span&gt;</code>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<pre><code class=\"language-html\">&lt;p&gt;{{ item.name }}&lt;/p&gt;"),
+        "{html}"
+    );
+    assert!(html.contains("<pre><code>{{ item.name }}"), "{html}");
+    assert!(
+        html.contains("<pre><code class=\"language-go\">{{ if .Enabled }}yes{{ end }}"),
+        "{html}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn markdown_page_component_if_directive_filters_output() {
     let dir = make_temp();
     write_component_site(&dir);

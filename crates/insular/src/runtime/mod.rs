@@ -3,6 +3,7 @@
 pub mod component_assets;
 pub mod components;
 pub mod config;
+pub mod diagnostics;
 pub mod index;
 pub mod island_assets;
 pub mod js_view_codegen;

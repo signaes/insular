@@ -144,7 +144,7 @@ pub(super) fn render_markdown_page(
                     &task.logical_path,
                     1,
                     1,
-                    crate::runtime::markdown::ORPHAN_NAMED_SLOT_MESSAGE,
+                    crate::runtime::diagnostics::ORPHAN_NAMED_SLOT_MESSAGE,
                 ));
             }
 

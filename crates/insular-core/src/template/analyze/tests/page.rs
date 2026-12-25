@@ -16,6 +16,17 @@ fn page_mode_extracts_top_level_named_slots() {
 }
 
 #[test]
+fn page_mode_ignores_slots_inside_literal_code() {
+    let page = analyze_page(
+        "<pre><code><slot></slot></code></pre>",
+        Path::new("page.html"),
+    )
+    .unwrap();
+
+    assert_eq!(page.template.analyzed().roots.len(), 1);
+}
+
+#[test]
 fn page_mode_rejects_top_level_slot() {
     let err = analyze_page("<slot></slot>", Path::new("page.html")).unwrap_err();
     assert!(err.to_string().contains("pages cannot contain `<slot>`"));

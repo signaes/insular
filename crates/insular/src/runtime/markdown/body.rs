@@ -96,7 +96,7 @@ pub(crate) fn parse_body(
             display_path,
             line,
             column,
-            format!("markdown HTML error: {err}"),
+            markdown_html_error_message(&err),
         )));
     }
 
@@ -144,6 +144,25 @@ pub(crate) fn parse_body(
         1,
         "markdown parsing requires the `site` feature",
     )))
+}
+
+#[cfg(feature = "site")]
+fn markdown_html_error_message(err: &mrk_parse_html::ParseErrors) -> String {
+    let base = format!("markdown HTML error: {err}");
+    let has_mismatched_end_tag = err.errors().iter().any(|error| {
+        matches!(
+            error.kind,
+            mrk_parse_html::ParseErrorKind::MismatchedEndTag { .. }
+        )
+    });
+
+    if has_mismatched_end_tag {
+        format!(
+            "{base} (raw HTML component tags must be balanced and form a complete HTML block with the opening tag on one line)"
+        )
+    } else {
+        base
+    }
 }
 
 #[cfg(feature = "site")]

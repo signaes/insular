@@ -3,8 +3,11 @@
 use std::path::Path;
 
 use super::super::Aliases;
+use super::super::analyze;
 use super::super::analyzer::Analyzer;
 use super::super::import::ImportStack;
+use super::make_temp;
+use super::write_file;
 
 #[test]
 fn empty_text_produces_no_node() {
@@ -17,6 +20,62 @@ fn empty_text_produces_no_node() {
     });
 
     assert!(analyzer.analyze_node(&node).unwrap().is_none());
+}
+
+#[test]
+fn code_and_pre_content_stays_literal() {
+    let template = analyze(
+        "<p>Before {{ name }}</p><pre><code class=\"lang\">{{ item.name }}\n&lt;span&gt;</code></pre><p><code>{{ inline }}</code></p>",
+        Path::new("page.html"),
+    )
+    .unwrap();
+
+    assert_eq!(template.props, vec!["name".to_string()]);
+
+    let props = crate::Props::from([("name".to_string(), crate::Value::from("Ada"))]);
+    let html = crate::template::render::render(
+        &template,
+        &props,
+        &crate::template::ast::AnalyzedSlots::default(),
+    );
+    assert!(html.contains("<p>Before Ada</p>"), "{html}");
+    assert!(
+        html.contains("<pre><code class=\"lang\">{{ item.name }}\n&lt;span&gt;</code></pre>"),
+        "{html}"
+    );
+    assert!(html.contains("<p><code>{{ inline }}</code></p>"), "{html}");
+}
+
+#[test]
+fn components_and_directives_inside_code_stay_literal() {
+    let dir = make_temp();
+    write_file(&dir, "card.html", "<article>{{ title }}</article>");
+    write_file(
+        &dir,
+        "page.html",
+        r#"<link rel="insular-import" href="./card.html"><pre><!doctype x><!-- note --><code disabled><card title="x" :if="false">{{ title }}</card></code></pre>"#,
+    );
+
+    let template = analyze(
+        &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+        &dir.join("page.html"),
+    )
+    .unwrap();
+
+    assert!(template.props.is_empty());
+    let html = crate::template::render::render(
+        &template,
+        &crate::Props::new(),
+        &crate::template::ast::AnalyzedSlots::default(),
+    );
+    assert!(
+        html.contains(
+            "<pre><!doctype x><!-- note --><code disabled><card title=\"x\" :if=\"false\">{{ title }}</card></code></pre>"
+        ),
+        "{html}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

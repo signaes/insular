@@ -144,6 +144,28 @@ fn render_content_layout_from_frontmatter() {
 }
 
 #[test]
+fn render_content_keeps_code_samples_literal() {
+    let root = temp_root();
+    write(
+        root.join("content/code.md"),
+        "Inline `{{ item.name }}` sample.\n\n\
+         ```go\n{{ if .Enabled }}yes{{ end }}\n```\n\n    {{ item.name }}\n",
+    );
+
+    let engine = ViewEngine::load(&root).unwrap();
+    let html = engine
+        .render_content("code", &BTreeMap::new(), None)
+        .unwrap();
+
+    assert!(html.contains("<code>{{ item.name }}</code>"), "{html}");
+    assert!(
+        html.contains("<code class=\"language-go\">{{ if .Enabled }}yes{{ end }}"),
+        "{html}"
+    );
+    assert!(html.contains("<pre><code>{{ item.name }}"), "{html}");
+}
+
+#[test]
 fn render_content_expands_markdown_components_with_metadata_and_slots() {
     let root = temp_root();
     write(
