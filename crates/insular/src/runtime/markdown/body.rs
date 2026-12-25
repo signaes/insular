@@ -54,7 +54,8 @@ impl MarkdownBody {
     }
 
     fn locate_name(&self, name: &str) -> Option<(usize, usize)> {
-        let offset = find_identifier(&self.body_markdown, name)?;
+        let offset = find_interpolation_identifier(&self.body_markdown, name)
+            .or_else(|| find_identifier(&self.body_markdown, name))?;
         let (body_line, body_column) = line_column_at(&self.body_markdown, offset);
         let line = body_line + self.offsets.line;
         let column = if body_line == 1 {
@@ -192,6 +193,29 @@ fn missing_prop_name(message: &str) -> Option<&str> {
     message
         .strip_prefix("missing prop `")
         .and_then(|rest| rest.strip_suffix('`'))
+}
+
+fn find_interpolation_identifier(text: &str, name: &str) -> Option<usize> {
+    let mut rest = text;
+    let mut base = 0;
+
+    while let Some(open) = rest.find("{{") {
+        let after_open = &rest[open + 2..];
+
+        let close = after_open.find("}}")?;
+
+        let expression = &after_open[..close];
+
+        if let Some(index) = find_identifier(expression, name) {
+            return Some(base + open + 2 + index);
+        }
+
+        let consumed = open + 2 + close + 2;
+        base += consumed;
+        rest = &rest[consumed..];
+    }
+
+    None
 }
 
 pub(super) fn find_identifier(text: &str, name: &str) -> Option<usize> {

@@ -39,6 +39,8 @@ pub(super) fn plan_component_assets(
         .map(|page| (page.island_defs.clone(), page.regular_defs.clone()))
         .collect();
     let mut component_assets_to_write: BTreeMap<PathBuf, String> = BTreeMap::new();
+    let mut planned_css: BTreeSet<String> = BTreeSet::new();
+    let mut planned_js: BTreeSet<String> = BTreeSet::new();
 
     for (island_defs, regular_defs) in &page_components {
         let (css_stems, js_stems) =
@@ -57,6 +59,10 @@ pub(super) fn plan_component_assets(
                 continue;
             };
             css_urls.insert(url.to_string());
+
+            if !planned_css.insert(stem.clone()) {
+                continue;
+            }
 
             let src = def.path.with_extension("css");
             let dst = out.join(url.trim_start_matches('/'));
@@ -118,6 +124,10 @@ pub(super) fn plan_component_assets(
                 continue;
             };
             js_urls.insert(url.to_string());
+
+            if !planned_js.insert(stem.clone()) {
+                continue;
+            }
 
             let ts_path = def.path.with_extension("ts");
             let is_typescript = ts_path.is_file();

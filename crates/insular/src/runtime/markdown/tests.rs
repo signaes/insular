@@ -524,3 +524,41 @@ fn source_map_maps_mismatched_segments_and_clamps_boundaries() {
     assert_eq!(short.map_position("a\nb\nc", "x", 4), (1, 2));
     assert_eq!(line_column_at("é", 1), (1, 1));
 }
+
+#[test]
+fn relocate_prop_diagnostic_prefers_interpolation_over_prose() {
+    let body = parse_body(
+        "The author of this post is on line one.\n\n{{ author }}\n",
+        0,
+        0,
+        Path::new("content/post.md"),
+        Path::new("content/post.md"),
+        &Aliases::new(),
+    )
+    .unwrap();
+
+    let moved = body.relocate_prop_diagnostic(Diagnostic::new(
+        "content/post.md",
+        1,
+        1,
+        "missing prop `author`",
+    ));
+    assert_eq!((moved.line, moved.column), (3, 4));
+
+    let unclosed = parse_body(
+        "{{ author\n",
+        0,
+        0,
+        Path::new("content/post.md"),
+        Path::new("content/post.md"),
+        &Aliases::new(),
+    )
+    .unwrap();
+    let fallback = unclosed.relocate_prop_diagnostic(Diagnostic::new(
+        "content/post.md",
+        1,
+        1,
+        "missing prop `author`",
+    ));
+    assert_eq!((fallback.line, fallback.column), (1, 4));
+}
