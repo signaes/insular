@@ -1,7 +1,9 @@
 +++
 id = "insular-0131"
 title = "Resolve insular-import through a build-time path helper, like static()"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-25T16:42:38Z"
 +++
 
@@ -24,3 +26,7 @@ Done when:
 - A component import via the helper resolves from a page at any depth and from an alias; moving the page does not break it.
 - A missing component path via the helper is a `insular check` diagnostic at the right file:line and fails the build.
 - Markdown body, HTML page, layout, component-to-component import, `insular check`, ViewEngine and LSP share the resolution; docs updated (`docs/markdown.md`, the HTML-pages/ViewEngine docs); tests cover helper import from markdown, from an HTML page, from inside a component, via an alias, and the missing path; `./scripts/check.sh` passes.
+
+## Done evidence
+
+Commit 28e698a: <link rel="insular-import" href="{{ components('card/card.html') }}"> resolves at analysis time via Aliases::resolve_component — an alias name wins, else the path joins the site's components root (config load sets components_root = <root>/components, included in the default config when insular.json is missing; LSP loader and insular-email builtins set it too). parse_import_href accepts only components('one-string-literal'); other expressions, malformed expressions, paths with .. / leading slash / backslash and unknown components produce diagnostics (unknown component `path`, invalid component path, must be components('path')). Works for markdown content at any depth, HTML pages, layouts and component-to-component imports, in build, check, ViewEngine and LSP; relative href and bare alias keep working. Docs updated (markdown.md, components.md import table, view-engine.md, patterns.md). Tests: core helper_import (10) + site part_21 (5). ./scripts/check.sh passed (fmt, clippy, tests, doc, machete, audit, coverage 100%/100%, CLI builds, CSS, npm + e2e).
