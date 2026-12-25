@@ -81,8 +81,9 @@ fn load_resolves_alias_paths_relative_to_root() {
     .unwrap();
 
     let config = load(&dir).unwrap();
-    assert!(config.aliases["shadcn-button"].is_absolute());
-    assert!(config.aliases["shadcn-button"].starts_with(&dir));
+    let alias = config.aliases.get("shadcn-button").unwrap();
+    assert!(alias.is_absolute());
+    assert!(alias.starts_with(&dir));
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -100,14 +100,6 @@ impl Aliases {
     }
 }
 
-impl std::ops::Index<&str> for Aliases {
-    type Output = PathBuf;
-
-    fn index(&self, name: &str) -> &Self::Output {
-        &self.aliases[name]
-    }
-}
-
 /// Analyze a template source string.
 pub fn analyze(source: &str, origin: &Path) -> Result<Template, TemplateError> {
     analyze_with_aliases(source, origin, &Aliases::new())

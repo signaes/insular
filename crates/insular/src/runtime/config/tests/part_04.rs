@@ -123,7 +123,10 @@ fn load_normalizes_curdir_and_parent_segments() {
     .unwrap();
 
     let config = load(&dir).unwrap();
-    assert_eq!(config.aliases["x"], dir.join("components").join("card"));
+    assert_eq!(
+        config.aliases.get("x"),
+        Some(&dir.join("components").join("card"))
+    );
     assert_eq!(config.theme, vec![dir.join("themes").join("a.css")]);
 
     // A root containing `..` normalizes to outside of itself.

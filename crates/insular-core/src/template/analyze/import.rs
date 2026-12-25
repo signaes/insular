@@ -154,7 +154,7 @@ pub(super) fn register_import(
         ImportHref::Invalid(message) => {
             analyzer
                 .diagnostics
-                .push(analyzer.diagnostic(&href_attr.name_span, message));
+                .push(analyzer.diagnostic(&el.span, message));
             return Ok(());
         }
     };

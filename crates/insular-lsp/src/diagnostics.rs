@@ -31,9 +31,9 @@ pub fn find_project_root(start: &Path) -> PathBuf {
 /// Load global aliases from `insular.json` in the project root, together with
 /// the site's components root for `{{ components('...') }}` imports.
 pub fn load_aliases(root: &Path) -> Aliases {
-    let aliases = Aliases::new().with_components_root(root.join("components"));
-    let path = root.join("insular.json");
-    let Ok(contents) = std::fs::read_to_string(&path) else {
+    let mut aliases = Aliases::new().with_components_root(root.join("components"));
+
+    let Ok(contents) = std::fs::read_to_string(root.join("insular.json")) else {
         return aliases;
     };
 
@@ -41,24 +41,18 @@ pub fn load_aliases(root: &Path) -> Aliases {
         return aliases;
     };
 
-    let Some(obj) = value.as_object() else {
+    let Some(map) = value
+        .as_object()
+        .and_then(|obj| obj.get("aliases"))
+        .and_then(|aliases| aliases.as_object())
+    else {
         return aliases;
     };
 
-    let Some(aliases_value) = obj.get("aliases") else {
-        return aliases;
-    };
-
-    let Some(map) = aliases_value.as_object() else {
-        return aliases;
-    };
-
-    let mut aliases = aliases;
     for (key, value) in map {
-        let Some(target) = value.as_str() else {
-            continue;
-        };
-        aliases.insert(key.clone(), root.join(target));
+        if let Some(target) = value.as_str() {
+            aliases.insert(key.clone(), root.join(target));
+        }
     }
 
     aliases
