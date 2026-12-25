@@ -37,8 +37,6 @@ pub use error::SiteError;
 pub use options::{BuildOptions, BuildReport};
 pub use site::Site;
 
-pub(crate) use crate::runtime::paths::{
-    is_full_document, output_path_for_page, url_for_page,
-};
+pub(crate) use crate::runtime::paths::{is_full_document, output_path_for_page, url_for_page};
 pub(crate) use crate::site::pipeline::render::{RenderSource, RenderTask};
 pub(crate) use sidecar::SidecarValue;

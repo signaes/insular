@@ -18,9 +18,9 @@ mod tests;
 mod to_markdown;
 mod to_markdown_text;
 
+pub use self::parse::parse;
 #[cfg(feature = "site")]
 pub use self::parse::{markdown_to_html, rewrite_urls};
-pub use self::parse::parse;
 pub use self::to_markdown::mrk_nodes_to_markdown;
 
 /// A parsed markdown content page.

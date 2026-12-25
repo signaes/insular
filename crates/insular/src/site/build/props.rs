@@ -5,9 +5,9 @@ use std::path::Path;
 
 use insular_core::Value;
 
-use crate::runtime::paths::posix_path;
 use super::page::page_url;
 use super::sidecar::SidecarValue;
+use crate::runtime::paths::posix_path;
 use crate::site::index::PageEntry;
 use crate::site::props::{self as prop_ops, PropError};
 

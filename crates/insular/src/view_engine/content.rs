@@ -74,14 +74,15 @@ impl ViewEngine {
             )])
         })?;
 
-        let parsed = crate::runtime::markdown::parse(&source, &content_relative).map_err(|err| {
-            ViewEngineError::Diagnostics(vec![Diagnostic::new(
-                &content_relative,
-                err.line,
-                err.column,
-                err.message,
-            )])
-        })?;
+        let parsed =
+            crate::runtime::markdown::parse(&source, &content_relative).map_err(|err| {
+                ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                    &content_relative,
+                    err.line,
+                    err.column,
+                    err.message,
+                )])
+            })?;
 
         let (content_props, layout_from_sidecar) =
             self.content_props(&content_relative, &parsed, props)?;

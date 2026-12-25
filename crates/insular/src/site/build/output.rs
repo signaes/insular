@@ -94,4 +94,3 @@ pub(super) fn normalize_path(path: &Path) -> PathBuf {
 
     result
 }
-
