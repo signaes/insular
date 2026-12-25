@@ -395,6 +395,7 @@ with `insular check <dir>`.
 - If a database or REST surface is added: database access lives in one crate,
   one module per file; REST calls only the database crate; every endpoint is
   documented with Utoipa; no bare identity types across the data module.
+- **Agent model budget.** Never run an opencode session with a model more expensive than `deepinfra/deepseek-ai/DeepSeek-V4.1-Flash-1214` (the default). A GLM review uses `deepinfra/zai-org/GLM-5.3-Flash` — never `GLM-5.4`; the review is read-only, one round per card, and re-run only after a blocking-defect fix.
 - **Never delete or move an existing Git release tag.** If a tag is wrong, cut a
   new release with the next version rather than rewriting history. Tags are
   append-only so installed binaries, lock files, and external references stay
