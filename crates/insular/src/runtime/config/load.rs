@@ -6,7 +6,9 @@ pub fn load(root: &Path) -> Result<SiteConfig, ConfigError> {
     let path = root.join("insular.json");
 
     if !path.exists() {
-        return Ok(SiteConfig::default());
+        let mut config = SiteConfig::default();
+        config.aliases = config.aliases.with_components_root(root.join("components"));
+        return Ok(config);
     }
 
     let source = std::fs::read_to_string(&path).map_err(|err| ConfigError::Io(format!("{err}")))?;
@@ -22,13 +24,10 @@ pub fn load(root: &Path) -> Result<SiteConfig, ConfigError> {
     Ok(config)
 }
 
-fn resolve_aliases(
-    root: &Path,
-    aliases: &BTreeMap<String, PathBuf>,
-) -> Result<BTreeMap<String, PathBuf>, ConfigError> {
-    let mut out = BTreeMap::new();
+fn resolve_aliases(root: &Path, aliases: &Aliases) -> Result<Aliases, ConfigError> {
+    let mut out = Aliases::new();
 
-    for (key, path) in aliases {
+    for (key, path) in aliases.iter() {
         if path.is_absolute() {
             return Err(ConfigError::InvalidValue {
                 field: "aliases".to_string(),
@@ -45,7 +44,7 @@ fn resolve_aliases(
         }
         out.insert(key.clone(), resolved);
     }
-    Ok(out)
+    Ok(out.with_components_root(root.join("components")))
 }
 
 /// Normalize a path by resolving `.` and `..` segments without touching the

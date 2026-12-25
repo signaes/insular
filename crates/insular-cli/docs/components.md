@@ -38,6 +38,24 @@ and snapshot fixtures next to its template:
 TypeScript siblings are transpiled to JavaScript at build time. If both `.js`
 and `.ts` exist, `.ts` wins and a warning is printed.
 
+## Importing a component
+
+A page, a layout, a markdown content file or another component imports a
+component with a `<link rel="insular-import">` tag on its own line. Three `href`
+forms are accepted:
+
+| `href` | Resolved against | Example |
+| --- | --- | --- |
+| `{{ components('path') }}` (recommended) | the site's `components/` directory, or an alias name | `<link rel="insular-import" href="{{ components('card/card.html') }}">` |
+| alias name | `aliases` in `insular.json` | `<link rel="insular-import" href="my-card">` |
+| relative path (compatibility) | the importing file's directory | `<link rel="insular-import" href="../components/card/card.html">` |
+
+The helper form is resolved at analysis time and does not depend on the
+importing file's location; a path that does not exist is an
+`unknown component` diagnostic at the import line in `insular check` and the
+build. Aliases work with both the bare `href="alias"` form and inside the
+helper (`href="{{ components('alias') }}"`).
+
 ## Component config
 
 A directory component can include a config file named after the component:

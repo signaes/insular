@@ -3,7 +3,11 @@ use super::*;
 #[test]
 fn missing_config_uses_defaults() {
     let config = load(Path::new("/nonexistent")).unwrap();
-    assert_eq!(config, SiteConfig::default());
+    let expected = SiteConfig {
+        aliases: Aliases::new().with_components_root(PathBuf::from("/nonexistent/components")),
+        ..SiteConfig::default()
+    };
+    assert_eq!(config, expected);
 }
 
 #[test]

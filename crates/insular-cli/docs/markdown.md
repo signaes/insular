@@ -27,8 +27,8 @@ count: 3
 
 # Demo page
 
-<link rel="insular-import" href="../components/card/card.html">
-<link rel="insular-import" href="../components/counter/counter.html">
+<link rel="insular-import" href="{{ components('card/card.html') }}">
+<link rel="insular-import" href="{{ components('counter/counter.html') }}">
 
 <card title="{{ title }}">
   <p>Child paragraph.</p>
@@ -48,9 +48,12 @@ their `islands/` assets and script tags.
 ## Rules
 
 - Put `<link rel="insular-import" href="...">` lines on their own lines at the
-  top of the markdown body, before the content. Imports are resolved relative
-  to the markdown file, so from `content/demo.md` a component in
-  `components/card/card.html` is `../components/card/card.html`.
+  top of the markdown body, before the content. Prefer the build-time path
+  helper `href="{{ components('card/card.html') }}"`: the path is relative to
+  the site's `components/` directory (or an alias from `insular.json`), so the
+  page can move to any depth without breaking the import. The relative form
+  (`href="../components/card/card.html"`) still works but depends on where the
+  markdown file sits.
 - Write component tags as raw HTML, with the opening tag on its own line when
   the component is a block:
 

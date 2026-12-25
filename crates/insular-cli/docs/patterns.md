@@ -69,7 +69,7 @@ selected. A full-document page (`<!DOCTYPE html>` root) cannot use a layout.
 Usage:
 
 ```html
-<link rel="insular-import" href="./components/card.html">
+<link rel="insular-import" href="{{ components('card.html') }}">
 <card>
   <p>Body</p>
   <template slot="footer"><a href="/more">More</a></template>
@@ -254,7 +254,7 @@ export function init({ props, emit }) {
 Usage:
 
 ```html
-<link rel="insular-import" href="./components/counter.html">
+<link rel="insular-import" href="{{ components('counter.html') }}">
 <counter :island="counter" count="{{ 0 }}"></counter>
 ```
 

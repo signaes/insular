@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use insular_core::template::analyze::Aliases;
 use insular_core::template::validate_tag_name;
 use insular_core::{JsonError, Value};
 

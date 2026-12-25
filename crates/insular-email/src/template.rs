@@ -29,7 +29,13 @@ impl EmailTemplate {
     /// file.
     pub fn load(path: &Path) -> Result<Self, EmailError> {
         let builtins = BuiltinDir::create()?;
-        let aliases = builtins.aliases().clone();
+        let mut aliases = insular_core::template::analyze::Aliases::new();
+
+        for (name, alias_path) in builtins.aliases() {
+            aliases.insert(name.clone(), alias_path.clone());
+        }
+
+        let aliases = aliases.with_components_root(builtins.path().join("components"));
         let source = std::fs::read_to_string(path).map_err(|err| EmailError::Read {
             path: path.to_path_buf(),
             message: err.to_string(),

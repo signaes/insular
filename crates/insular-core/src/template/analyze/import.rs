@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::Value;
 use crate::error::TemplateError;
+use crate::expr::{Expr, parse as parse_expr};
 
 use super::analyzer::Analyzer;
 use super::import_file::{register_directory_import, register_file_import};
@@ -73,6 +75,47 @@ pub(super) fn directory_tag(
     dir_name.to_string()
 }
 
+/// How an import `href` names its target.
+enum ImportHref {
+    /// A relative path or an alias name, resolved as before.
+    Literal(String),
+    /// The argument of `{{ components('...') }}`, resolved against the site's
+    /// components root (or an alias name).
+    Component(String),
+    /// A template expression that is not a single `components('...')` call.
+    Invalid(&'static str),
+}
+
+fn parse_import_href(href: &str) -> ImportHref {
+    let trimmed = href.trim();
+
+    let Some(inner) = trimmed
+        .strip_prefix("{{")
+        .and_then(|rest| rest.strip_suffix("}}"))
+    else {
+        return ImportHref::Literal(href.to_string());
+    };
+
+    match parse_expr(inner.trim()) {
+        Ok(Expr::Call { name, args }) if name == "components" => match args.as_slice() {
+            [Expr::Literal(Value::Str(path))] => ImportHref::Component(path.to_string()),
+            _ => ImportHref::Invalid(
+                "import `href` must be `components('path')` with one string literal",
+            ),
+        },
+        Ok(_) => ImportHref::Invalid("import `href` expression must be `components('path')`"),
+        Err(_) => ImportHref::Invalid("import `href` expression is not a valid expression"),
+    }
+}
+
+/// Only relative paths that stay inside the components root are accepted.
+fn is_safe_component_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && !path.split('/').any(|segment| segment == "..")
+}
+
 pub(super) fn register_import(
     analyzer: &mut Analyzer<'_, '_>,
     el: &mrk_parse_html::Element,
@@ -105,19 +148,62 @@ pub(super) fn register_import(
         return Ok(());
     }
 
-    let is_alias = analyzer.aliases.contains_key(href);
-    let target = if let Some(aliased) = analyzer.aliases.get(href) {
-        aliased.clone()
-    } else {
-        analyzer.origin.parent().unwrap_or(Path::new("")).join(href)
+    let (href, component_path) = match parse_import_href(href) {
+        ImportHref::Literal(text) => (text, None),
+        ImportHref::Component(path) => (path.clone(), Some(path)),
+        ImportHref::Invalid(message) => {
+            analyzer
+                .diagnostics
+                .push(analyzer.diagnostic(&href_attr.name_span, message));
+            return Ok(());
+        }
     };
 
+    let is_alias = analyzer.aliases.contains_key(&href);
+    let target = if let Some(path) = &component_path {
+        if !is_safe_component_path(path) {
+            analyzer.diagnostics.push(analyzer.diagnostic(
+                &href_attr.name_span,
+                &format!(
+                    "invalid component path `{path}`: must be relative to the components root"
+                ),
+            ));
+            return Ok(());
+        }
+
+        match analyzer.aliases.resolve_component(path) {
+            Some(resolved) => resolved,
+            None => {
+                analyzer.diagnostics.push(analyzer.diagnostic(
+                    &el.span,
+                    &format!("unknown component `{path}`: no components root is configured"),
+                ));
+                return Ok(());
+            }
+        }
+    } else if let Some(aliased) = analyzer.aliases.get(&href) {
+        aliased.clone()
+    } else {
+        analyzer
+            .origin
+            .parent()
+            .unwrap_or(Path::new(""))
+            .join(&href)
+    };
+
+    if component_path.is_some() && !target.exists() {
+        analyzer
+            .diagnostics
+            .push(analyzer.diagnostic(&el.span, &format!("unknown component `{href}`")));
+        return Ok(());
+    }
+
     if is_versioned_component_dir(&target) {
-        return register_versioned_import(analyzer, el, &target, as_name, href, is_alias);
+        return register_versioned_import(analyzer, el, &target, as_name, &href, is_alias);
     }
 
     if !target.is_dir() {
-        return register_file_import(analyzer, el, &target, as_name, href, is_alias);
+        return register_file_import(analyzer, el, &target, as_name, &href, is_alias);
     }
 
     let dir_name = target
@@ -125,14 +211,14 @@ pub(super) fn register_import(
         .and_then(|s| s.to_str())
         .unwrap_or("")
         .to_lowercase();
-    let tag = directory_tag(as_name, is_alias, href, &dir_name);
+    let tag = directory_tag(as_name, is_alias, &href, &dir_name);
     let html_path = target.join(format!("{dir_name}.html"));
 
     if html_path.is_file() {
         return register_directory_import(analyzer, el, &target, &html_path, &tag);
     }
 
-    register_file_import(analyzer, el, &target, as_name, href, is_alias)
+    register_file_import(analyzer, el, &target, as_name, &href, is_alias)
 }
 
 fn is_versioned_component_dir(target: &Path) -> bool {

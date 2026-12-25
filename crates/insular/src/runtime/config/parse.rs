@@ -147,7 +147,7 @@ fn parse_prop_check(value: &Value) -> Result<PropCheck, ConfigError> {
     }
 }
 
-fn parse_aliases(value: &Value) -> Result<BTreeMap<String, PathBuf>, ConfigError> {
+fn parse_aliases(value: &Value) -> Result<Aliases, ConfigError> {
     let Value::Map(map) = value else {
         return Err(ConfigError::InvalidValue {
             field: "aliases".to_string(),
@@ -155,7 +155,7 @@ fn parse_aliases(value: &Value) -> Result<BTreeMap<String, PathBuf>, ConfigError
         });
     };
 
-    let mut out = BTreeMap::new();
+    let mut out = Aliases::new();
 
     for (key, val) in map {
         if let Err(message) = validate_tag_name(key) {

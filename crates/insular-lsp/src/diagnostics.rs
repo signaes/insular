@@ -28,18 +28,19 @@ pub fn find_project_root(start: &Path) -> PathBuf {
     }
 }
 
-/// Load global aliases from `insular.json` in the project root.
+/// Load global aliases from `insular.json` in the project root, together with
+/// the site's components root for `{{ components('...') }}` imports.
 pub fn load_aliases(root: &Path) -> Aliases {
+    let aliases = Aliases::new().with_components_root(root.join("components"));
     let path = root.join("insular.json");
     let Ok(contents) = std::fs::read_to_string(&path) else {
-        return Aliases::new();
+        return aliases;
     };
 
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&contents) else {
-        return Aliases::new();
+        return aliases;
     };
 
-    let mut aliases = Aliases::new();
     let Some(obj) = value.as_object() else {
         return aliases;
     };
@@ -52,6 +53,7 @@ pub fn load_aliases(root: &Path) -> Aliases {
         return aliases;
     };
 
+    let mut aliases = aliases;
     for (key, value) in map {
         let Some(target) = value.as_str() else {
             continue;
@@ -196,8 +198,9 @@ mod tests {
 
             let aliases = load_aliases(&dir);
             assert_eq!(aliases.len(), expected.len(), "case {name}");
+            assert_eq!(aliases.is_empty(), expected.is_empty(), "case {name}");
             for (key, target) in *expected {
-                assert_eq!(aliases.get(*key), Some(&dir.join(target)), "case {name}");
+                assert_eq!(aliases.get(key), Some(&dir.join(target)), "case {name}");
             }
         }
     }

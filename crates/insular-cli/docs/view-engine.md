@@ -110,4 +110,8 @@ Inside templates you can use:
 - `components(path)` → hashed URL for a `components/` file.
 - `root(page)` → site URL for a page.
 
-These helpers are resolved by the engine at render time.
+These helpers are resolved by the engine at render time. The same
+`components('...')` path helper is also understood in an import:
+`<link rel="insular-import" href="{{ components('card/card.html') }}">`
+resolves against the site's `components/` directory (or an alias) at analysis
+time, independent of the importing file's location.

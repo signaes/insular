@@ -7,6 +7,7 @@ mod bridge;
 mod component;
 mod directives;
 mod element;
+mod helper_import;
 mod import;
 mod import_duplicates;
 mod manifest;

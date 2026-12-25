@@ -23,7 +23,7 @@ pub struct SiteConfig {
     /// Keys are tag names; values are unresolved component paths relative to
     /// the site root. `load()` resolves these to absolute paths before storing
     /// them in the returned config.
-    pub aliases: BTreeMap<String, PathBuf>,
+    pub aliases: Aliases,
 
     /// Site theme CSS files declared in `insular.json`.
     ///
@@ -98,7 +98,7 @@ impl Default for SiteConfig {
             url_style: UrlStyle::Pretty,
             prop_check: PropCheck::Strict,
             site: Value::Map(BTreeMap::new()),
-            aliases: BTreeMap::new(),
+            aliases: Aliases::new(),
             theme: Vec::new(),
             markdown_output: false,
             images: ImageConfig::default(),

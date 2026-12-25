@@ -33,11 +33,80 @@ use crate::template::ast::Template;
 pub use self::names::{STANDARD_HTML_ELEMENTS, TagNameError, validate_tag_name};
 pub use self::page::{PageAnalysis, analyze_page, analyze_page_with_aliases};
 
-/// Resolved global aliases for component imports.
+/// Resolved global aliases for component imports plus the site's components
+/// root.
 ///
 /// Keys are the alias names used in `href` attributes; values are absolute
-/// component paths resolved by the site loader.
-pub type Aliases = BTreeMap<String, PathBuf>;
+/// component paths resolved by the site loader. `components_root` is the
+/// directory that `{{ components('...') }}` import paths resolve against.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Aliases {
+    aliases: BTreeMap<String, PathBuf>,
+    components_root: Option<PathBuf>,
+}
+
+impl Aliases {
+    /// An empty alias table with no components root.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add one alias name to a component path.
+    pub fn insert(&mut self, name: impl Into<String>, path: impl Into<PathBuf>) {
+        self.aliases.insert(name.into(), path.into());
+    }
+
+    /// The component path an alias name points at.
+    pub fn get(&self, name: &str) -> Option<&PathBuf> {
+        self.aliases.get(name)
+    }
+
+    /// Whether an alias name is declared.
+    pub fn contains_key(&self, name: &str) -> bool {
+        self.aliases.contains_key(name)
+    }
+
+    /// Number of declared aliases.
+    pub fn len(&self) -> usize {
+        self.aliases.len()
+    }
+
+    /// Whether no alias is declared.
+    pub fn is_empty(&self) -> bool {
+        self.aliases.is_empty()
+    }
+
+    /// Iterate the declared aliases in name order.
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &PathBuf)> {
+        self.aliases.iter()
+    }
+
+    /// Set the site's components root: the directory `components('...')`
+    /// import paths are relative to.
+    pub fn with_components_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.components_root = Some(root.into());
+        self
+    }
+
+    /// Resolve the argument of `{{ components('...') }}`: an alias name wins,
+    /// otherwise the path is taken relative to the components root.
+    pub fn resolve_component(&self, path: &str) -> Option<PathBuf> {
+        if let Some(aliased) = self.aliases.get(path) {
+            return Some(aliased.clone());
+        }
+
+        let root = self.components_root.as_ref()?;
+        Some(root.join(path))
+    }
+}
+
+impl std::ops::Index<&str> for Aliases {
+    type Output = PathBuf;
+
+    fn index(&self, name: &str) -> &Self::Output {
+        &self.aliases[name]
+    }
+}
 
 /// Analyze a template source string.
 pub fn analyze(source: &str, origin: &Path) -> Result<Template, TemplateError> {
