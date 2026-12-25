@@ -70,6 +70,12 @@ their `islands/` assets and script tags.
   markdown into unbalanced HTML and is reported with a hint.
 - Component tags resolve only through explicit imports, the same rule as HTML
   pages. A tag that is not imported stays literal HTML.
+- A component that declares only named slots and no default `<slot>` cannot be
+  invoked as a raw HTML block: the newline and indentation between its tags
+  count as default-slot content, and `insular check` reports
+  `` component `<name>` has no default `<slot>` ``. Give the component a
+  default `<slot>` (it renders that whitespace, which is invisible) or keep
+  the invocation's tags adjacent on the same line.
 - Markdown body text and component props are interpolated and prop-checked
   with the same `prop_check` setting as HTML pages (strict by default). The
   page props come from frontmatter, the sidecar, `data/`, and `site`.
