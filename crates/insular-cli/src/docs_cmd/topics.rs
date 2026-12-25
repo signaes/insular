@@ -57,6 +57,11 @@ pub(super) const TOPICS: &[Topic] = &[
         source: include_str!("../../docs/lsp.md"),
     },
     Topic {
+        name: "markdown",
+        title: "Components in markdown",
+        source: include_str!("../../docs/markdown.md"),
+    },
+    Topic {
         name: "patterns",
         title: "Patterns cookbook",
         source: include_str!("../../docs/patterns.md"),

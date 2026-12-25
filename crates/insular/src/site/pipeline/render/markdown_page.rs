@@ -26,7 +26,7 @@ pub(super) fn render_markdown_page(
             Err(err) => return (None, vec![err]),
         };
 
-    let props = match site.markdown_props(&task.logical_path, &parsed, &sidecar_value) {
+    let mut props = match site.markdown_props(&task.logical_path, &parsed, &sidecar_value) {
         Ok(props) => props,
         Err(err) => {
             return (
@@ -39,7 +39,42 @@ pub(super) fn render_markdown_page(
     let body_markdown = markdown::rewrite_urls(&parsed.body_markdown, |url| {
         asset_functions.rewrite_markdown_url(url, &props)
     });
-    let body_html = markdown::markdown_to_html(&body_markdown);
+
+    let body = match markdown::parse_body(
+        &body_markdown,
+        parsed.body_line_offset,
+        parsed.body_column_offset,
+        &md_path,
+        &task.logical_path,
+        &site.config().aliases,
+    ) {
+        Ok(body) => body,
+        Err(err) => {
+            return (
+                None,
+                err.diagnostics
+                    .into_iter()
+                    .map(|d| site.strip_root_diagnostic(d))
+                    .collect(),
+            );
+        }
+    };
+
+    if site.config().prop_check == PropCheck::Strict {
+        for diagnostic in prop_ops::check(body.template(), &props, &task.logical_path) {
+            diagnostics.push(body.relocate_prop_diagnostic(diagnostic));
+        }
+    }
+
+    let (mut page_island_defs, mut page_regular_defs) =
+        component_assets::collect_component_defs(body.template().analyzed());
+
+    let named_slot_names = body.named_slot_names();
+    let body_nodes = body
+        .template()
+        .nodes_with_context(&props, &Slots::default(), ctx);
+    let rendered_body = crate::render_nodes(&body_nodes);
+    set_page_content(&mut props, &rendered_body);
 
     let layout_name = match select_markdown_layout(
         &parsed,
@@ -51,7 +86,7 @@ pub(super) fn render_markdown_page(
         Err(err) => return (None, vec![err]),
     };
 
-    let (html, nodes, island_defs, regular_defs) = match layout_name {
+    let (html, nodes) = match layout_name {
         Some(name) => {
             let layout_path = site.root().join("layouts").join(format!("{name}.html"));
             let layout_relative = site.strip_root(&layout_path);
@@ -80,34 +115,40 @@ pub(super) fn render_markdown_page(
 
             let (layout_island_defs, layout_regular_defs) =
                 component_assets::collect_component_defs(layout.analyzed());
+            page_island_defs.extend(layout_island_defs);
+            page_regular_defs.extend(layout_regular_defs);
 
             if site.config().prop_check == PropCheck::Strict {
                 diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
             }
 
-            let body_nodes = match parse_markdown_body(&body_html, &task.logical_path) {
-                Ok(nodes) => nodes,
-                Err(err) => return (None, vec![err]),
-            };
+            let mut named = BTreeMap::new();
+
+            for name in named_slot_names {
+                named.insert(
+                    name.clone(),
+                    body.named_slot_nodes_with_context(&name, &props, ctx),
+                );
+            }
 
             let slots = Slots {
                 default: body_nodes,
-                named: BTreeMap::new(),
+                named,
             };
             let nodes = layout.nodes_with_context(&props, &slots, ctx);
-            (
-                crate::render_nodes(&nodes),
-                nodes,
-                layout_island_defs,
-                layout_regular_defs,
-            )
+            (crate::render_nodes(&nodes), nodes)
         }
         None => {
-            let nodes = match parse_markdown_body(&body_html, &task.logical_path) {
-                Ok(nodes) => nodes,
-                Err(err) => return (None, vec![err]),
-            };
-            (body_html.clone(), nodes, BTreeMap::new(), BTreeMap::new())
+            if !named_slot_names.is_empty() {
+                diagnostics.push(Diagnostic::new(
+                    &task.logical_path,
+                    1,
+                    1,
+                    "page has top-level `<template slot=\"...\">` but no layout is selected",
+                ));
+            }
+
+            (rendered_body, body_nodes)
         }
     };
 
@@ -120,12 +161,18 @@ pub(super) fn render_markdown_page(
         ),
         html,
         nodes,
-        island_defs,
-        regular_defs,
+        island_defs: page_island_defs,
+        regular_defs: page_regular_defs,
         markdown_body: Some(parsed.body_markdown.clone()),
     };
 
     (Some(page), diagnostics)
+}
+
+fn set_page_content(props: &mut insular_core::Props, html: &str) {
+    if let Some(Value::Map(page)) = props.get_mut("page") {
+        page.insert("content".to_string(), Value::from(html.to_string()));
+    }
 }
 
 pub(crate) fn select_markdown_layout(
@@ -157,11 +204,4 @@ pub(crate) fn select_markdown_layout(
     };
 
     Ok(chosen)
-}
-
-fn parse_markdown_body(body_html: &str, logical_path: &Path) -> Result<Vec<mrk::Node>, Diagnostic> {
-    let parsed = mrk_parse_html::parse_fragment(body_html).map_err(|err| {
-        Diagnostic::new(logical_path, 1, 1, format!("markdown HTML error: {err}"))
-    })?;
-    Ok(parsed.iter().map(mrk_parse_html::to_mrk).collect())
 }

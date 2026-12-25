@@ -1,0 +1,5 @@
+{
+  "site": { "title": "Fixture" },
+  "layout": "base",
+  "prop_check": "strict"
+}

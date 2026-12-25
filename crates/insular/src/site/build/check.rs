@@ -164,6 +164,17 @@ impl Site {
                 format!("missing static asset `{missing}`"),
             ));
         }
+
+        if let Ok(body) = crate::site::markdown::parse_body(
+            &parsed.body_markdown,
+            parsed.body_line_offset,
+            parsed.body_column_offset,
+            &md_path,
+            &task.logical_path,
+            &self.config.aliases,
+        ) {
+            self.check_template_assets(body.template(), &task.template_path, manifest, diagnostics);
+        }
     }
 
     fn check_page(&self, task: &RenderTask, diagnostics: &mut Vec<Diagnostic>) {

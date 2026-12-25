@@ -1,7 +1,14 @@
 use super::*;
 
 #[cfg(feature = "site")]
-use pulldown_cmark::{Options, Parser};
+use std::cell::RefCell;
+#[cfg(feature = "site")]
+use std::fmt;
+#[cfg(feature = "site")]
+use std::rc::Rc;
+
+#[cfg(feature = "site")]
+use pulldown_cmark::{Event, Options, Parser};
 
 /// Parse a markdown source file.
 ///
@@ -10,7 +17,7 @@ use pulldown_cmark::{Options, Parser};
 pub fn parse(source: &str, path: &Path) -> Result<ParsedMarkdown, Diagnostic> {
     #[cfg(feature = "site")]
     {
-        let (frontmatter_source, body) = split_frontmatter(source);
+        let (frontmatter_source, body, body_start) = split_frontmatter(source);
 
         let frontmatter = match frontmatter_source {
             Some(source) => parse_frontmatter(source, path)?,
@@ -18,11 +25,14 @@ pub fn parse(source: &str, path: &Path) -> Result<ParsedMarkdown, Diagnostic> {
         };
 
         let body_html = markdown_to_html(body);
+        let (body_line_offset, body_column_offset) = body_offsets(source, body_start);
 
         Ok(ParsedMarkdown {
             frontmatter,
             body_markdown: body.to_string(),
             body_html,
+            body_line_offset,
+            body_column_offset,
         })
     }
 
@@ -41,15 +51,79 @@ pub fn parse(source: &str, path: &Path) -> Result<ParsedMarkdown, Diagnostic> {
 /// Render markdown to HTML with the enabled CommonMark extensions.
 #[cfg(feature = "site")]
 pub fn markdown_to_html(markdown: &str) -> String {
+    markdown_to_html_with_map(markdown).0
+}
+
+/// Render markdown to HTML and record the source range of each event.
+#[cfg(feature = "site")]
+pub(crate) fn markdown_to_html_with_map(markdown: &str) -> (String, MarkdownSourceMap) {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
     options.insert(Options::ENABLE_STRIKETHROUGH);
     options.insert(Options::ENABLE_TASKLISTS);
 
-    let parser = Parser::new_ext(markdown, options);
-    let mut html = String::new();
-    pulldown_cmark::html::push_html(&mut html, parser);
-    html
+    let output = Rc::new(RefCell::new(String::new()));
+    let segments = Rc::new(RefCell::new(Vec::new()));
+    let writer = SharedWriter(Rc::clone(&output));
+    let iter = TrackingIter {
+        inner: Parser::new_ext(markdown, options).into_offset_iter(),
+        output: Rc::clone(&output),
+        segments: Rc::clone(&segments),
+        current: None,
+        marker: std::marker::PhantomData,
+    };
+
+    let _ = pulldown_cmark::html::write_html_fmt(writer, iter);
+
+    let html = output.borrow().clone();
+    let segments = segments.borrow().clone();
+    (html, MarkdownSourceMap::from_segments(segments))
+}
+
+#[cfg(feature = "site")]
+struct SharedWriter(Rc<RefCell<String>>);
+
+#[cfg(feature = "site")]
+impl fmt::Write for SharedWriter {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.0.borrow_mut().push_str(text);
+        Ok(())
+    }
+}
+
+#[cfg(feature = "site")]
+struct TrackingIter<'a, I> {
+    inner: I,
+    output: Rc<RefCell<String>>,
+    segments: Rc<RefCell<Vec<SourceSegment>>>,
+    current: Option<(usize, std::ops::Range<usize>)>,
+    marker: std::marker::PhantomData<Event<'a>>,
+}
+
+#[cfg(feature = "site")]
+impl<'a, I> Iterator for TrackingIter<'a, I>
+where
+    I: Iterator<Item = (Event<'a>, std::ops::Range<usize>)>,
+{
+    type Item = Event<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let length = self.output.borrow().len();
+
+        if let Some((start, range)) = self.current.take() {
+            self.segments.borrow_mut().push(SourceSegment {
+                out_start: start,
+                out_end: length,
+                md_start: range.start,
+                md_end: range.end,
+            });
+        }
+
+        let (event, range) = self.inner.next()?;
+        let start = self.output.borrow().len();
+        self.current = Some((start, range));
+        Some(event)
+    }
 }
 
 /// Rewrite every image/link URL in a markdown body using `rewrite_url`.
@@ -95,14 +169,14 @@ fn link_range_for_event<'a>(
 }
 
 #[cfg(feature = "site")]
-fn split_frontmatter(source: &str) -> (Option<&str>, &str) {
+fn split_frontmatter(source: &str) -> (Option<&str>, &str, usize) {
     if !source.starts_with("---") {
-        return (None, source);
+        return (None, source, 0);
     }
 
     let after_open = &source[3..];
     let Some(close_pos) = find_frontmatter_close(after_open) else {
-        return (None, source);
+        return (None, source, 0);
     };
 
     let frontmatter = &after_open[..close_pos];
@@ -113,7 +187,16 @@ fn split_frontmatter(source: &str) -> (Option<&str>, &str) {
         &source[body_start..]
     };
 
-    (Some(frontmatter), body)
+    (Some(frontmatter), body, body_start)
+}
+
+#[cfg(feature = "site")]
+fn body_offsets(source: &str, body_start: usize) -> (usize, usize) {
+    let prefix = &source[..body_start];
+    let line_offset = prefix.matches('\n').count();
+    let last_line = prefix.rsplit('\n').next().unwrap_or("");
+    let column_offset = last_line.chars().count();
+    (line_offset, column_offset)
 }
 
 #[cfg(feature = "site")]

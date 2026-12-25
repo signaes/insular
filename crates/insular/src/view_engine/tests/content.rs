@@ -142,3 +142,105 @@ fn render_content_layout_from_frontmatter() {
 
     assert_eq!(html, "<article><h1>About</h1>\n</article>");
 }
+
+#[test]
+fn render_content_expands_markdown_components_with_metadata_and_slots() {
+    let root = temp_root();
+    write(
+        root.join("layouts/base.html"),
+        "<main><slot></slot></main><aside><slot name=\"aside\"></slot></aside><div class=\"content\" :html=\"page.content\"></div>",
+    );
+    write(
+        root.join("components/card.html"),
+        "<article class=\"card\"><h2>{{ title }}</h2><slot></slot></article>",
+    );
+    write(
+        root.join("components/counter.html"),
+        "<button @click=\"toggle('.x', 'open')\"><slot></slot>{{ count }}</button>",
+    );
+    write(
+        root.join("content/post.md"),
+        "---\ntitle: Hello\nlayout: base\n---\n\n\
+         <link rel=\"insular-import\" href=\"../components/card.html\">\n\
+         <link rel=\"insular-import\" href=\"../components/counter.html\">\n\n\
+         <card title=\"{{ title }}\">\n\
+           <p>Child</p>\n\
+         </card>\n\n\
+         <counter :island=\"counter\" count=\"2\">\n\
+         </counter>\n\n\
+         <template slot=\"aside\">\n\
+         <card title=\"Side\">\n\
+           <p>Aside</p>\n\
+         </card>\n\
+         </template>\n",
+    );
+
+    let engine = ViewEngine::load(&root).unwrap();
+    let (html, meta) = engine
+        .render_content_with_metadata("post", &BTreeMap::new(), None)
+        .unwrap();
+
+    assert!(html.contains("<h2>Hello</h2>"), "{html}");
+    assert!(html.contains("<p>Child</p>"), "{html}");
+    assert!(html.contains("<h2>Side</h2>"), "{html}");
+    assert!(html.contains("<p>Aside</p>"), "{html}");
+    assert!(html.contains("data-insular-island=\"counter\""), "{html}");
+    assert!(html.contains("data-insular-salt-click"), "{html}");
+    assert!(html.contains("class=\"content\""), "{html}");
+    assert!(!html.contains("<card"), "{html}");
+
+    assert!(meta.islands.contains("counter"), "{meta:?}");
+    assert!(meta.salt.actions.contains("toggle"), "{meta:?}");
+}
+
+#[test]
+fn render_content_reports_component_diagnostics_with_content_path_and_line() {
+    let root = temp_root();
+    write(
+        root.join("components/card.html"),
+        "<article><slot></slot></article>",
+    );
+    write(
+        root.join("content/missing.md"),
+        "Intro\n\n<link rel=\"insular-import\" href=\"../components/nope.html\">\n",
+    );
+    let engine = ViewEngine::load(&root).unwrap();
+    let err = engine
+        .render_content("missing", &BTreeMap::new(), Some(None))
+        .unwrap_err();
+    let text = err.to_string();
+    assert!(text.contains("content/missing.md:3:"), "{text}");
+    assert!(text.contains("unknown component"), "{text}");
+
+    write(
+        root.join("content/duplicate.md"),
+        "Intro\n\n<link rel=\"insular-import\" href=\"../components/card.html\">\n\n\
+         <card title=\"a\" title=\"b\">\n</card>\n",
+    );
+    let engine = ViewEngine::load(&root).unwrap();
+    let err = engine
+        .render_content("duplicate", &BTreeMap::new(), Some(None))
+        .unwrap_err();
+    let text = err.to_string();
+    assert!(text.contains("content/duplicate.md:5:"), "{text}");
+    assert!(text.contains("set more than once"), "{text}");
+
+    write(root.join("content/malformed.md"), "<div>\n</span>\n");
+    let engine = ViewEngine::load(&root).unwrap();
+    let err = engine
+        .render_content("malformed", &BTreeMap::new(), Some(None))
+        .unwrap_err();
+    let text = err.to_string();
+    assert!(text.contains("content/malformed.md:2:"), "{text}");
+    assert!(text.contains("markdown HTML error"), "{text}");
+
+    write(
+        root.join("content/orphan.md"),
+        "<template slot=\"aside\">\n<p>Side</p>\n</template>\n",
+    );
+    let engine = ViewEngine::load(&root).unwrap();
+    let err = engine
+        .render_content("orphan", &BTreeMap::new(), Some(None))
+        .unwrap_err();
+    assert!(err.to_string().contains("no layout is selected"), "{err}");
+}

@@ -1,0 +1,282 @@
+use super::*;
+
+fn write_component_site(dir: &Path) {
+    write_file(
+        dir,
+        "components/card/card.html",
+        "<article class=\"card\"><h2>{{ title }}</h2><slot></slot><footer><slot name=\"footer\"></slot></footer></article>",
+    );
+    write_file(dir, "components/card/card.css", ".card { color: red; }");
+    write_file(dir, "components/card/card.js", "export const card = true;");
+    write_file(
+        dir,
+        "components/counter/counter.html",
+        "<button class=\"counter\"><slot></slot>{{ count }}</button>",
+    );
+    write_file(
+        dir,
+        "components/counter/counter.css",
+        ".counter { color: blue; }",
+    );
+    write_file(
+        dir,
+        "components/counter/counter.js",
+        "export default { init: () => [{}, { tag: 'none' }], update: (msg, model) => [model, { tag: 'none' }], view: () => null };",
+    );
+    write_file(
+        dir,
+        "components/badge.html",
+        "<span class=\"badge\">{{ label }}</span>",
+    );
+    write_file(
+        dir,
+        "layouts/base.html",
+        "<!DOCTYPE html><html><head><title>{{ title }}</title></head><body><main><slot></slot></main></body></html>",
+    );
+}
+
+#[test]
+fn markdown_page_expands_components_props_children_island_and_assets() {
+    let dir = make_temp();
+    write_component_site(&dir);
+    write_file(
+        &dir,
+        "content/post.md",
+        "---\ntitle: Hello\ncount: 3\nlayout: base\n---\n\n# Post\n\n\
+         <link rel=\"insular-import\" href=\"../components/card/card.html\">\n\
+         <link rel=\"insular-import\" href=\"../components/counter/counter.html\">\n\n\
+         <card title=\"{{ title }}\" class=\"extra\">\n\
+           <p>Child text</p>\n\
+           <template slot=\"footer\"><span>Footer</span></template>\n\
+         </card>\n\n\
+         <counter :island=\"counter\" count=\"{{ count }}\">\n\
+         </counter>\n",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let html = std::fs::read_to_string(report.out.join("post/index.html")).unwrap();
+
+    assert!(html.contains("<title>Hello</title>"), "{html}");
+    assert!(html.contains("<h2>Hello</h2>"), "{html}");
+    assert!(html.contains("Child text"), "{html}");
+    assert!(html.contains("<span>Footer</span>"), "{html}");
+    assert!(html.contains(r#"data-insular-component="card""#), "{html}");
+    assert!(html.contains(r#"data-insular-island="counter""#), "{html}");
+    assert!(
+        html.contains(r#"data-insular-props="{&quot;count&quot;:3}""#),
+        "{html}"
+    );
+
+    assert_eq!(report.islands, 1);
+    assert!(report.out.join("islands/counter.view.js").exists());
+    assert!(report.out.join("islands/counter.css").exists());
+    assert!(report.out.join("islands/counter.js").exists());
+
+    let card_css = hashed_asset_url(&report.out, "/components/card/card.css").unwrap();
+    let card_js = hashed_asset_url(&report.out, "/components/card/card.js").unwrap();
+    assert!(report.out.join(card_css.trim_start_matches('/')).exists());
+    assert!(report.out.join(card_js.trim_start_matches('/')).exists());
+    assert!(html.contains(&card_css), "{html}");
+    assert!(html.contains(&card_js), "{html}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn markdown_page_content_prop_is_expanded_and_named_slot_fills_layout() {
+    let dir = make_temp();
+    write_component_site(&dir);
+    write_file(
+        &dir,
+        "layouts/base.html",
+        "<main><div :html=\"page.content\"></div><aside><slot name=\"aside\"></slot></aside></main>",
+    );
+    write_file(
+        &dir,
+        "content/post.md",
+        "---\nlayout: base\n---\n\n\
+         <link rel=\"insular-import\" href=\"../components/badge.html\">\n\n\
+         <badge label=\"Body\"></badge>\n\n\
+         <template slot=\"aside\">\n\
+         <badge label=\"Side\"></badge>\n\
+         </template>\n",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let html = std::fs::read_to_string(report.out.join("post/index.html")).unwrap();
+
+    assert!(html.contains(">Body</span>"), "{html}");
+    assert!(html.contains(">Side</span>"), "{html}");
+    assert!(!html.contains("<badge"), "{html}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn markdown_page_salt_binding_emits_bundle() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "content/post.md",
+        "# Post\n\n<div @click=\"toggle('.menu', 'open')\">\nMenu\n</div>\n",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let html = std::fs::read_to_string(report.out.join("post/index.html")).unwrap();
+
+    assert!(html.contains("data-insular-salt-click"), "{html}");
+    assert!(html.contains("salt-"), "{html}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn markdown_page_orphan_named_slot_is_reported() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "content/post.md",
+        "---\nlayout: null\n---\n\n<template slot=\"aside\">\n<p>Side</p>\n</template>\n",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("no layout is selected")),
+        "{diagnostics:?}"
+    );
+
+    let err = site.build(&BuildOptions::default()).unwrap_err();
+    assert!(err.to_string().contains("no layout is selected"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn markdown_check_reports_component_diagnostics_with_markdown_line() {
+    let dir = make_temp();
+    write_component_site(&dir);
+
+    write_file(
+        &dir,
+        "content/post.md",
+        "---\ntitle: T\n---\n\nIntro\n\n\
+         <link rel=\"insular-import\" href=\"../components/missing.html\">\n",
+    );
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    let unknown = diagnostics
+        .iter()
+        .find(|d| d.message.contains("unknown component"))
+        .expect("unknown component diagnostic");
+    assert_eq!(unknown.path, PathBuf::from("content/post.md"));
+    assert_eq!(unknown.line, 7, "{diagnostics:?}");
+
+    write_file(
+        &dir,
+        "content/post.md",
+        "---\ntitle: T\n---\n\n\
+         <link rel=\"insular-import\" href=\"../components/card/card.html\">\n\n\
+         <card title=\"a\" title=\"b\">\n</card>\n",
+    );
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    let duplicate = diagnostics
+        .iter()
+        .find(|d| d.message.contains("set more than once"))
+        .expect("duplicate prop diagnostic");
+    assert_eq!(duplicate.path, PathBuf::from("content/post.md"));
+    assert_eq!(duplicate.line, 7, "{diagnostics:?}");
+
+    write_file(
+        &dir,
+        "content/post.md",
+        "---\ntitle: T\n---\n\n\
+         <link rel=\"insular-import\" href=\"../components/card/card.html\">\n\n\
+         <card title=\"{{ missing }}\">\n</card>\n",
+    );
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    let missing = diagnostics
+        .iter()
+        .find(|d| d.message.contains("missing prop `missing`"))
+        .expect("missing prop diagnostic");
+    assert_eq!(missing.path, PathBuf::from("content/post.md"));
+    assert_eq!(missing.line, 7, "{diagnostics:?}");
+
+    write_file(
+        &dir,
+        "content/post.md",
+        "---\ntitle: T\n---\n\n<div>\n</span>\n",
+    );
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    let malformed = diagnostics
+        .iter()
+        .find(|d| d.message.contains("markdown HTML error"))
+        .expect("malformed markdown HTML diagnostic");
+    assert_eq!(malformed.path, PathBuf::from("content/post.md"));
+    assert_eq!(malformed.line, 6, "{diagnostics:?}");
+
+    write_file(
+        &dir,
+        "content/post.md",
+        "---\ntitle: T\n---\n\n\
+         <link rel=\"insular-import\" href=\"../components/card/card.html\">\n\n\
+         <card css=\"{{ components('missing.css') }}\">\n</card>\n",
+    );
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    assert!(
+        diagnostics.iter().any(|d| d
+            .message
+            .contains("missing asset `components('missing.css')`")),
+        "{diagnostics:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn markdown_build_reports_component_errors_with_markdown_line() {
+    let dir = make_temp();
+    write_component_site(&dir);
+    write_file(
+        &dir,
+        "content/post.md",
+        "---\ntitle: T\n---\n\n\
+         <link rel=\"insular-import\" href=\"../components/card/card.html\">\n\n\
+         <card title=\"a\" title=\"b\">\n</card>\n",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let err = site.build(&BuildOptions::default()).unwrap_err();
+    let text = err.to_string();
+    assert!(text.contains("content/post.md:7:"), "{text}");
+    assert!(text.contains("set more than once"), "{text}");
+    assert!(!dir.join("dist").exists());
+
+    write_file(
+        &dir,
+        "content/post.md",
+        "---\ntitle: T\n---\n\n\
+         <link rel=\"insular-import\" href=\"../components/card/card.html\">\n\n\
+         <card title=\"{{ missing }}\">\n</card>\n",
+    );
+    let site = Site::load(&dir).unwrap();
+    let err = site.build(&BuildOptions::default()).unwrap_err();
+    let text = err.to_string();
+    assert!(text.contains("content/post.md:7:"), "{text}");
+    assert!(text.contains("missing prop `missing`"), "{text}");
+
+    write_file(&dir, "insular.json", r#"{"prop_check":"lenient"}"#);
+    let site = Site::load(&dir).unwrap();
+    site.build(&BuildOptions::default()).unwrap();
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

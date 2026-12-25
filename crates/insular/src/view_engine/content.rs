@@ -84,7 +84,7 @@ impl ViewEngine {
                 )])
             })?;
 
-        let (content_props, layout_from_sidecar) =
+        let (mut content_props, layout_from_sidecar) =
             self.content_props(&content_relative, &parsed, props)?;
 
         let layout_name: Option<String> = match layout {
@@ -99,18 +99,40 @@ impl ViewEngine {
 
         let ctx = insular_core::template::render::Context::default();
 
-        let body_nodes = mrk_parse_html::parse_fragment(&parsed.body_html)
-            .map_err(|err| {
-                ViewEngineError::Diagnostics(vec![Diagnostic::new(
-                    &content_relative,
-                    1,
-                    1,
-                    format!("markdown HTML error: {err}"),
-                )])
-            })?
-            .iter()
-            .map(mrk_parse_html::to_mrk)
-            .collect::<Vec<_>>();
+        let body = crate::runtime::markdown::parse_body(
+            &parsed.body_markdown,
+            parsed.body_line_offset,
+            parsed.body_column_offset,
+            &content_path,
+            &content_relative,
+            &self.config.aliases,
+        )
+        .map_err(|err| ViewEngineError::Diagnostics(err.diagnostics))?;
+
+        let named_slot_names = body.named_slot_names();
+
+        if layout_name.is_none() && !named_slot_names.is_empty() {
+            return Err(ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                &content_relative,
+                1,
+                1,
+                "page has top-level `<template slot=\"...\">` but no layout is selected",
+            )]));
+        }
+
+        let body_nodes = body.template().nodes_with_context(
+            &content_props,
+            &insular_core::Slots::default(),
+            &ctx,
+        );
+        let rendered_body = crate::render_nodes(&body_nodes);
+
+        if let Some(insular_core::Value::Map(page)) = content_props.get_mut("page") {
+            page.insert(
+                "content".to_string(),
+                insular_core::Value::from(rendered_body),
+            );
+        }
 
         let nodes = if let Some(name) = layout_name {
             let layout_path = self.root.join("layouts").join(format!("{name}.html"));
@@ -129,9 +151,18 @@ impl ViewEngine {
                 }
             };
 
+            let mut named = BTreeMap::new();
+
+            for name in named_slot_names {
+                named.insert(
+                    name.clone(),
+                    body.named_slot_nodes_with_context(&name, &content_props, &ctx),
+                );
+            }
+
             let slots = insular_core::Slots {
                 default: body_nodes,
-                named: BTreeMap::new(),
+                named,
             };
             layout.nodes_with_context(&content_props, &slots, &ctx)
         } else {

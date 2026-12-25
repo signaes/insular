@@ -1,0 +1,90 @@
+# Components in markdown
+
+Markdown content pages under `content/` can use Insular components with the
+same authoring syntax as HTML pages. Raw HTML is passed through by the markdown
+renderer, so a `<link rel="insular-import">` line plus component tags are
+analyzed and expanded exactly like a page under `pages/`.
+
+## Example
+
+`components/card/card.html`:
+
+```html
+<article class="card">
+  <h2>{{ title }}</h2>
+  <div class="card__body"><slot></slot></div>
+  <footer><slot name="footer"></slot></footer>
+</article>
+```
+
+`content/demo.md`:
+
+```markdown
+---
+title: Demo
+count: 3
+---
+
+# Demo page
+
+<link rel="insular-import" href="../components/card/card.html">
+<link rel="insular-import" href="../components/counter/counter.html">
+
+<card title="{{ title }}">
+  <p>Child paragraph.</p>
+  <template slot="footer"><small>Footer note</small></template>
+</card>
+
+<counter :island="counter" count="{{ count }}">
+</counter>
+```
+
+`insular build` renders the component with the same props, default and named
+slots, `:if`/`:each` directives, forwarded attributes, islands, salt bindings,
+and asset links as the equivalent HTML page. Components referenced only from
+markdown have their sibling CSS/JS assets emitted, and island components get
+their `islands/` assets and script tags.
+
+## Rules
+
+- Put `<link rel="insular-import" href="...">` lines on their own lines at the
+  top of the markdown body, before the content. Imports are resolved relative
+  to the markdown file, so from `content/demo.md` a component in
+  `components/card/card.html` is `../components/card/card.html`.
+- Write component tags as raw HTML, with the opening tag on its own line when
+  the component is a block:
+
+  ```markdown
+  <card title="Hello">
+    <p>Children</p>
+  </card>
+  ```
+
+  A blank line ends a raw HTML block in CommonMark. If you want markdown syntax
+  rendered inside a component's children, separate the opening tag, the
+  markdown content, and the closing tag with blank lines.
+- Component tags resolve only through explicit imports, the same rule as HTML
+  pages. A tag that is not imported stays literal HTML.
+- Markdown text can still use `{{ expr }}` and the page props from frontmatter,
+  the sidecar, `data/`, and `site`.
+
+## Diagnostics
+
+`insular check` analyzes the markdown body with the same analyzer as an HTML
+page and reports problems with the markdown file and line:
+
+- an import that cannot be loaded is reported as `unknown component` at the
+  import line;
+- an invalid prop (for example, the same prop set twice) or a malformed
+  directive expression is reported at the component line;
+- malformed HTML in a component block is reported as a markdown HTML error at
+  the offending line;
+- under `"prop_check": "strict"`, a missing page prop used in a component prop
+  or markdown expression is reported at its markdown line.
+
+## ViewEngine
+
+`ViewEngine::render_content` runs the same markdown component expansion. The
+component imports resolve relative to the content file and against configured
+aliases, and the returned `RenderMetadata` reports islands and salt usage found
+in the rendered markdown body.

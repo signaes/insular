@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Demo</title>
+  <link rel="stylesheet" href="/components/card/card.bc3e5d5a5c3127ab.css">
+<script type="importmap">
+{
+  "imports": {
+    "@insular/runtime": "/islands/runtime.js"
+  }
+}
+</script>
+<link rel="stylesheet" href="/islands/counter.css">
+</head>
+  <body>
+    <main>
+      <h1>Demo page</h1>
+
+
+<article class="card highlight" data-insular-component="card">
+  <h2>Demo</h2>
+  <div class="card__body">
+  <p>Child paragraph.</p>
+  
+</div>
+  <footer><small>Footer note</small></footer>
+</article>
+
+<button class="counter" data-insular-salt-click="{&quot;a&quot;:[&quot;toggle&quot;,&quot;.counter&quot;,&quot;active&quot;],&quot;f&quot;:[],&quot;m&quot;:[]}" data-insular-component="counter" data-insular-island="counter" data-insular-props="{&quot;count&quot;:3}">
+3</button>
+
+
+    </main>
+  <script src="/components/card/card.bbf3d6d1bd8a0336.js"></script>
+<script type="module" src="/islands/counter.js"></script>
+<script type="module">
+  import { mountAll } from "@insular/runtime";
+  mountAll(document, document, "/islands/");
+</script>
+<script type="module" src="/salt-cda30bdeeca5fbeb.js"></script></body>
+</html>
