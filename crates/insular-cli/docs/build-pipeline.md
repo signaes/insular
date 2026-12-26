@@ -61,6 +61,12 @@ For every page, layout, and component, the analyzer:
 5. Collects `:each` bindings and slot usage.
 6. Records island names and salt usage.
 
+Markdown content pages under `content/` go through the same analysis after the
+markdown renderer turns the body into HTML: the analyzer sees that HTML, and
+each diagnostic is mapped back to its markdown file and line. Imports, props,
+slots, directives and code-literal handling are described in
+[Components in markdown](./markdown.md).
+
 ```mermaid
 sequenceDiagram
     participant Site
@@ -100,6 +106,10 @@ Where:
 - `data/*` comes from JSON files in `data/`.
 - `sidecar` is the page-specific `pages/<name>.json`.
 - `page` is injected automatically with `path` and `url`.
+
+For a markdown content page the frontmatter fills the sidecar layer together
+with the optional `content/<name>.json` sidecar, and `page` also carries
+`content` (the rendered body HTML) and `markdown` (the body source).
 
 ## 5. Process assets
 
