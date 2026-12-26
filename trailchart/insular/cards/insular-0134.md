@@ -1,9 +1,8 @@
 +++
 id = "insular-0134"
 title = "Analyze markdown content files in insular-lsp (diagnostics, go-to-definition, completion)"
-state = "in_progress"
+state = "done"
 owner = "pi"
-claimed_at = "2026-12-26T15:21:25Z"
 attempts = 1
 created = "2026-12-26T15:21:25Z"
 +++
@@ -17,3 +16,11 @@ Scope:
 - Tests: `insular` unit tests for `analyze` (clean document, frontmatter error, body error with markdown line); `insular-lsp` tests for markdown diagnostics, goto-definition of an imported component tag and prop completion.
 
 Done when: a clean markdown page yields no diagnostics, a broken one reports the error at its markdown line, goto-definition jumps from a component tag inside a markdown HTML block to the imported component file, completion offers the component props, `./scripts/check.sh` passes at 100% lines/functions, and the docs mention markdown support.
+
+## Done evidence
+
+markdown::analyze public entry; insular-lsp analyzes *.md for diagnostics, goto and completion; docs + tests; commit 8633600
+
+## Done evidence
+
+Commit 8633600: `insular::site::markdown::analyze(source, path, aliases)` parses frontmatter and runs the body through `parse_body`, returning the analyzed `Template` or `TemplateError` diagnostics located at markdown lines. `insular-lsp` depends on `insular` (default features off, `site` on) and `diagnostics::analyze_source` picks the analyzer by file type (`*.md`, `pages/`/`layouts/`, otherwise component); `analyze_document` publishes those diagnostics and the new `parse_document` backs `goto::find_definition` and `completion::provide_completions`, so component tags and props inside markdown HTML blocks resolve. Tests: `analyze_resolves_components_in_a_markdown_document`, `analyze_reports_frontmatter_and_body_errors_at_markdown_lines`; `analyze_document_handles_markdown_content_files`, `finds_definition_for_a_component_tag_in_markdown`, `completes_imported_component_props_in_markdown`. Docs: `lsp.md` feature table, markdown section, VS Code note; insular-cli docs README; insular-lsp README. `./scripts/check.sh` passed in the pre-commit hook (100% lines/functions). Site `site` feature gate documented separately in 3eec0ba.
