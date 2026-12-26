@@ -36,6 +36,49 @@ fn write_component_site(dir: &Path) {
 }
 
 #[test]
+fn markdown_and_html_pages_invoke_a_named_slots_only_component_across_lines() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/tabs.html",
+        "<div class=\"tabs\"><slot name=\"lisan\"></slot><slot name=\"lane\"></slot></div>",
+    );
+    write_file(
+        &dir,
+        "layouts/base.html",
+        "<!DOCTYPE html><html><head><title>{{ title }}</title></head><body><main><slot></slot></main></body></html>",
+    );
+    let invocation = "<tabs>\n  <!-- tabs -->\n  <template slot=\"lisan\">\n  <p>Lisan</p>\n  </template>\n  <template slot=\"lane\">\n  <p>Lane</p>\n  </template>\n</tabs>\n";
+    write_file(
+        &dir,
+        "content/post.md",
+        &format!(
+            "---\ntitle: Tabs\nlayout: base\n---\n\n<link rel=\"insular-import\" href=\"{{{{ components('tabs.html') }}}}\">\n\n{invocation}"
+        ),
+    );
+    write_file(
+        &dir,
+        "pages/tabs.html",
+        &format!(
+            "---\ntitle: Tabs\n---\n<link rel=\"insular-import\" href=\"../components/tabs.html\">\n{invocation}"
+        ),
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let markdown_html = std::fs::read_to_string(report.out.join("post/index.html")).unwrap();
+    assert!(markdown_html.contains("<p>Lisan</p>"), "{markdown_html}");
+    assert!(markdown_html.contains("<p>Lane</p>"), "{markdown_html}");
+    let page_html = std::fs::read_to_string(report.out.join("tabs/index.html")).unwrap();
+    assert!(page_html.contains("<p>Lisan</p>"), "{page_html}");
+    assert!(page_html.contains("<p>Lane</p>"), "{page_html}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn markdown_page_expands_components_props_children_island_and_assets() {
     let dir = make_temp();
     write_component_site(&dir);

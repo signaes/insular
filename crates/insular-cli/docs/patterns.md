@@ -77,7 +77,9 @@ Usage:
 ```
 
 **Gotcha:** `<slot>` fallback content renders only when the slot is empty.
-Whitespace-only caller content counts as empty.
+Whitespace-only caller content counts as empty, so a component that declares
+only named slots accepts whitespace and comments between its tags and rejects
+any other default content with `` component `<name>` has no default `<slot>` ``.
 
 ### Forward attributes to the root
 

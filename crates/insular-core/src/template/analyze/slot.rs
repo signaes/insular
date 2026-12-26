@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::TemplateError;
-use crate::template::ast::{AttrChunk, ComponentDef, Node};
+use crate::template::ast::{AttrChunk, ComponentDef, Node, TextChunk};
 
 use super::analyzer::Analyzer;
 
@@ -107,7 +107,20 @@ fn collect_slot_names(nodes: &[Node]) -> BTreeSet<String> {
 }
 
 fn has_unmatched_default_slot(default_slot: &[Node], available: &BTreeSet<String>) -> bool {
-    !default_slot.is_empty() && !available.contains("default")
+    !available.contains("default") && default_slot.iter().any(|node| !is_trivia(node))
+}
+
+/// Whitespace-only text and comments carry no slot content: an invocation
+/// wrapped over lines around its `<template slot="...">` children has nothing
+/// to place in a default `<slot>`.
+fn is_trivia(node: &Node) -> bool {
+    match node {
+        Node::Text(chunks) => chunks
+            .iter()
+            .all(|chunk| matches!(chunk, TextChunk::Static(text) if text.trim().is_empty())),
+        Node::Comment(_) => true,
+        _ => false,
+    }
 }
 
 fn slot_template(
