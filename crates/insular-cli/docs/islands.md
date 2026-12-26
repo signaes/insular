@@ -14,7 +14,7 @@ a tabs component that keeps state in the URL.
 Mark a component invocation with `:island="name"`:
 
 ```html
-<link rel="insular-import" href="../components/counter.html">
+<link rel="insular-import" href="{{ components('counter.html') }}">
 
 <counter :island="page-counter" start="5"></counter>
 ```
