@@ -1,10 +1,12 @@
 # Checks
 
-`scripts/check.sh` is the single repository gate. GitHub Actions runs the same
-gate on pushes to `main` and on pull requests via `.github/workflows/ci.yml`
-(Rust 1.99.1, Node.js 24, Cargo tools, npm dependencies, and Playwright
-browsers are installed first). All external dependencies resolve from
-crates.io; run the gate locally before handing off as well.
+`scripts/check.sh` is the single repository gate, and it is a pre-release
+check: GitHub Actions runs it for release tags (`v*`) and manual dispatch via
+`.github/workflows/ci.yml` (Rust 1.99.1, Node.js 24, Cargo tools, npm
+dependencies, and Playwright browsers are installed first), and the local
+`pre-push` hook runs it when a release tag is pushed. Ordinary commits only run
+the Rust unit tests in `pre-commit`. All external dependencies resolve from
+crates.io; run the full gate by hand before handing off work.
 
 ## What the gate runs
 
@@ -34,7 +36,8 @@ crates.io; run the gate locally before handing off as well.
   release tag (`refs/tags/v*`); ordinary branch pushes pass straight through.
 
 The full gate is therefore a pre-release check: run `./scripts/check.sh` by
-hand before handing off work and CI runs it on every push.
+hand before handing off work, and CI runs it when a release tag is pushed (or
+dispatched manually).
 
 `scripts/coverage.sh` runs the RUST-15 / GEN-19 gate:
 
