@@ -100,6 +100,7 @@ page and reports problems with the markdown file and line:
 ## ViewEngine
 
 `ViewEngine::render_content` runs the same markdown component expansion. The
-component imports resolve relative to the content file and against configured
-aliases, and the returned `RenderMetadata` reports islands and salt usage found
-in the rendered markdown body.
+component imports resolve through `{{ components('...') }}`, configured
+aliases, or paths relative to the content file, and the returned
+`RenderMetadata` reports islands and salt usage found in the rendered markdown
+body.

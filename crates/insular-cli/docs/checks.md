@@ -167,3 +167,5 @@ workspace dependency uses the explicit set
 `["rt-multi-thread", "macros", "sync", "time", "net", "fs", "io-std", "io-util"]`
 instead of `full`. `image`, `ravif`, `pulldown-cmark`, `clap`, `serde`, and
 `tokio-stream` features are exercised by the crates that depend on them.
+`insular`'s default features are `macros` and `site`; `insular-lsp` depends on
+`insular` with `default-features = false, features = ["site"]`.

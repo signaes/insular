@@ -17,8 +17,8 @@ An HTML component library for Rust.
 ## Documentation
 
 For architecture diagrams, build-pipeline walkthroughs, and deep-dives into
-islands, salt, ViewEngine, and component distribution, see the [`docs/`](./crates/insular-cli/docs)
-directory.
+islands, salt, ViewEngine, components in markdown, the LSP, and component
+distribution, see the [`docs/`](./crates/insular-cli/docs) directory.
 
 ## Quick start
 
@@ -148,7 +148,7 @@ my-site/
 │   └── about.html
 ├── layouts/              # optional layout wrappers
 │   └── base.html
-├── components/           # reusable components, imported by relative path
+├── components/           # reusable components, imported per page
 │   ├── card.html         # flat component
 │   └── card/             # directory component
 │       ├── card.html
@@ -198,7 +198,9 @@ directory are optional.
 
 - `pages/index.html` becomes a page.
 - `pages/index.json` is the optional sidecar with page-specific props.
-- `content/posts/hello.md` becomes a page rendered through the configured layout.
+- `content/posts/hello.md` becomes a page rendered through the configured layout;
+  markdown pages can import and use components like HTML pages (see the
+  Components in markdown guide).
 - `data/nav.json` is exposed as the `nav` prop on every page and layout.
 - Props are merged: `site` < `data/*` < sidecar < injected `page`.
 
@@ -308,6 +310,16 @@ Directory imports work too:
 
 Imports are file-scoped and non-transitive. Only explicitly imported stems are
 components; everything else is literal HTML.
+
+Prefer the build-time path helper so the import does not depend on the file's
+depth (pages, layouts, components, and markdown content pages all resolve it):
+
+```html
+<link rel="insular-import" href="{{ components('greeting.html') }}">
+```
+
+`{{ components('...') }}` resolves against the site's `components/` directory
+or an alias name from `insular.json`; the relative form above still works.
 
 Use the `as` attribute to rename the tag when two imports would otherwise
 collide, or when a nested path produces an unwieldy default tag:

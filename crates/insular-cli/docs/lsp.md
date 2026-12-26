@@ -35,8 +35,9 @@ autocomplete work on component tags inside raw HTML blocks.
 ## Project discovery
 
 The server walks up from the open file looking for `insular.json`. That
-directory is treated as the project root, and aliases declared in the config are
-used when resolving imports and analyzing pages.
+directory is treated as the project root: aliases declared in the config and
+the site's `components/` directory (`{{ components('...') }}` imports) are used
+when resolving imports and analyzing pages and markdown content files.
 
 ## Editor setup examples
 
