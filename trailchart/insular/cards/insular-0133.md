@@ -1,9 +1,8 @@
 +++
 id = "insular-0133"
 title = "Ignore whitespace-only default slot content when validating a component with only named slots"
-state = "in_progress"
+state = "done"
 owner = "pi"
-claimed_at = "2026-12-26T00:24:09Z"
 attempts = 1
 created = "2026-12-26T00:24:08Z"
 +++
@@ -23,3 +22,11 @@ Done when:
 - real default content (text, element, interpolation) still reports `component `<name>` has no default `<slot>``;
 - tests cover whitespace-only default content (no diagnostic) and non-whitespace default content (diagnostic);
 - `crates/insular-cli/docs/markdown.md` no longer tells authors to add a dummy `<slot>`; `./scripts/check.sh` passes at 100% lines/functions.
+
+## Done evidence
+
+slot.rs ignores whitespace-only text and comments in has_unmatched_default_slot; analyzer + site build tests; docs updated; commit 663daf3
+
+## Done evidence
+
+Commit 663daf3: `has_unmatched_default_slot` now fires only when the default slot has a node that is not whitespace-only text or a comment (`is_trivia` in `crates/insular-core/src/template/analyze/slot.rs`), matching the renderer which already treats whitespace-only caller content as empty. Tests: `whitespace_and_comments_in_a_named_slot_only_component_are_not_default_content` and `real_default_content_in_a_named_slot_only_component_is_an_error` (analyzer, element/text/interpolation) plus `markdown_and_html_pages_invoke_a_named_slots_only_component_across_lines` (site build, check empty and slots rendered). `crates/insular-cli/docs/markdown.md` and `patterns.md` no longer advise a dummy default `<slot>`. `./scripts/check.sh` passed in the pre-commit hook (100% lines/functions). Follow-up: adabwahisab 8203d82 dropped the three dummy `<slot></slot>` workarounds.
