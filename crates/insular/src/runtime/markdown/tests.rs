@@ -333,6 +333,60 @@ fn line_column_helpers_round_trip_and_clamp() {
 }
 
 #[test]
+fn analyze_resolves_components_in_a_markdown_document() {
+    let dir = markdown_temp_dir("analyze");
+    write_markdown_file(
+        &dir,
+        "components/card.html",
+        "<article><h2>{{ title }}</h2><slot></slot></article>",
+    );
+    let path = dir.join("content/post.md");
+    let aliases = Aliases::new().with_components_root(dir.join("components"));
+    let source = "---\ntitle: Hi\n---\n\n# Hi\n\n\
+        <link rel=\"insular-import\" href=\"{{ components('card.html') }}\">\n\n\
+        <card title=\"Hi\"><p>Child</p></card>\n";
+
+    let template = analyze(source, &path, &aliases).unwrap();
+    assert!(
+        template
+            .analyzed()
+            .imports
+            .values()
+            .any(|def| def.tag == "card")
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn analyze_reports_frontmatter_and_body_errors_at_markdown_lines() {
+    let dir = markdown_temp_dir("analyze-errors");
+    let path = dir.join("content/post.md");
+    let aliases = Aliases::new();
+
+    let err = analyze("---\ntitle: [\n---\n\nbody\n", &path, &aliases).unwrap_err();
+    assert!(
+        err.diagnostics[0]
+            .message
+            .contains("invalid YAML frontmatter"),
+        "{}",
+        err.diagnostics[0].message
+    );
+    assert_eq!(err.diagnostics[0].path, path);
+
+    let err = analyze("# Hi\n\n<div :foo></div>\n", &path, &aliases).unwrap_err();
+    let diagnostic = &err.diagnostics[0];
+    assert!(
+        diagnostic.message.contains("unknown directive"),
+        "{}",
+        diagnostic.message
+    );
+    assert_eq!(diagnostic.line, 3);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn parse_body_analyzes_markdown_html_as_a_page_fragment() {
     let body = parse_body(
         "Hello {{ name }}\n\n<template slot=\"aside\">\n<p>Side</p>\n</template>\n",

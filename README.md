@@ -131,9 +131,10 @@ cargo install insular-cli --version 0.6.0-alpha.2 --features lsp
 cargo install insular-lsp --version 0.6.0-alpha.2
 ```
 
-Then configure your editor to run `insular lsp` for `html` files inside an
-insular project. The server communicates over stdio and provides diagnostics,
-go-to-definition, autocomplete, and hover for insular templates and directives.
+Then configure your editor to run `insular lsp` for `html` and `markdown` files
+inside an insular project. The server communicates over stdio and provides
+diagnostics, go-to-definition, autocomplete, and hover for insular templates,
+markdown content pages, and directives.
 
 ## Site structure
 

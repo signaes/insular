@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use insular_core::template::Template;
 use lsp_types::{GotoDefinitionResponse, Position, Url};
 
 /// Find the definition location for the component tag at the given position.
@@ -11,10 +10,7 @@ pub fn find_definition(
     origin: &Path,
     position: Position,
 ) -> Option<GotoDefinitionResponse> {
-    let root = super::diagnostics::find_project_root(origin);
-    let aliases = super::diagnostics::load_aliases(&root);
-
-    let template = Template::parse_with_aliases(source, origin, &aliases).ok()?;
+    let template = super::diagnostics::parse_document(source, origin)?;
     let tag = find_tag_at_position(source, position)?;
 
     let analyzed = template.analyzed();
@@ -132,6 +128,25 @@ mod tests {
         let expected = definition_response(&component);
         assert_eq!(result, expected);
         assert!(matches!(result, Some(GotoDefinitionResponse::Scalar(_))));
+    }
+
+    #[test]
+    fn finds_definition_for_a_component_tag_in_markdown() {
+        let dir = temp_dir();
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        std::fs::create_dir_all(dir.join("content")).unwrap();
+        std::fs::write(dir.join("insular.json"), "{}").unwrap();
+        let component = dir.join("components/card.html");
+        std::fs::write(&component, "<article><slot></slot></article>").unwrap();
+        let origin = dir.join("content/post.md");
+        let source = "---\ntitle: Hi\n---\n\n# Hi\n\n<link rel=\"insular-import\" href=\"{{ components('card.html') }}\">\n\n<card><p>Child</p></card>\n";
+        let line = source
+            .lines()
+            .position(|line| line.starts_with("<card"))
+            .unwrap() as u32;
+
+        let result = find_definition(source, &origin, Position::new(line, 2));
+        assert_eq!(result, definition_response(&component));
     }
 
     #[test]

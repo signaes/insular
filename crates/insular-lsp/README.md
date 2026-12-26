@@ -1,8 +1,8 @@
 # insular-lsp
 
 Language Server Protocol implementation for [insular](https://github.com/signaes/insular)
-templates. It provides diagnostics, go-to-definition, autocomplete, and hover
-over stdio.
+templates and markdown content pages. It provides diagnostics, go-to-definition,
+autocomplete, and hover over stdio.
 
 > **Status: alpha / active development.** APIs and editor features may change
 > before 1.0.

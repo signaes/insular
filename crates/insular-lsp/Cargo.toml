@@ -19,6 +19,7 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
+insular = { workspace = true, default-features = false, features = ["site"] }
 insular-core = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }

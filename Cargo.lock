@@ -1233,6 +1233,7 @@ dependencies = [
 name = "insular-lsp"
 version = "0.6.0-alpha.2"
 dependencies = [
+ "insular",
  "insular-core",
  "lsp-types",
  "serde_json",

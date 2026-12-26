@@ -60,21 +60,46 @@ pub fn load_aliases(root: &Path) -> Aliases {
 
 /// Analyze a document and return its diagnostics.
 ///
-/// The file path determines whether page analysis or component analysis is used.
+/// The file path selects the analyzer: markdown content files, pages and
+/// layouts, or components and partials.
 pub fn analyze_document(source: &str, origin: &Path) -> Vec<Diagnostic> {
     let root = find_project_root(origin);
     let aliases = load_aliases(&root);
 
-    let result = if is_page_or_layout(origin) {
-        Template::parse_page_with_aliases(source, origin, &aliases).map(|_| ())
-    } else {
-        Template::parse_with_aliases(source, origin, &aliases).map(|_| ())
-    };
-
-    match result {
+    match analyze_source(source, origin, &aliases) {
         Ok(_) => Vec::new(),
         Err(TemplateError { diagnostics }) => diagnostics,
     }
+}
+
+/// Analyze a document with the project's aliases, returning the analyzed
+/// template or `None` when it has diagnostics.
+pub fn parse_document(source: &str, origin: &Path) -> Option<Template> {
+    let root = find_project_root(origin);
+    let aliases = load_aliases(&root);
+
+    analyze_source(source, origin, &aliases).ok()
+}
+
+/// Choose the analyzer by file type.
+fn analyze_source(
+    source: &str,
+    origin: &Path,
+    aliases: &Aliases,
+) -> Result<Template, TemplateError> {
+    if is_markdown(origin) {
+        insular::site::markdown::analyze(source, origin, aliases)
+    } else if is_page_or_layout(origin) {
+        Template::parse_page_with_aliases(source, origin, aliases).map(|page| page.template)
+    } else {
+        Template::parse_with_aliases(source, origin, aliases)
+    }
+}
+
+/// Determine whether a file is a markdown content document.
+fn is_markdown(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
 }
 
 /// Determine whether a file should be analyzed as a page/layout.
@@ -225,6 +250,36 @@ mod tests {
             let diagnostics = analyze_document(source, Path::new(path));
             assert_eq!(!diagnostics.is_empty(), *has_diagnostics, "path {path}");
         }
+    }
+
+    #[test]
+    fn analyze_document_handles_markdown_content_files() {
+        let dir = temp_dir_with("markdown");
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        std::fs::create_dir_all(dir.join("content")).unwrap();
+        std::fs::write(dir.join("insular.json"), "{}").unwrap();
+        std::fs::write(
+            dir.join("components/card.html"),
+            "<article><h2>{{ title }}</h2><slot></slot></article>",
+        )
+        .unwrap();
+        let path = dir.join("content/post.md");
+        let clean = "---\ntitle: Hi\n---\n\n# Hi\n\n\
+            <link rel=\"insular-import\" href=\"{{ components('card.html') }}\">\n\n\
+            <card title=\"Hi\"><p>Child</p></card>\n";
+        assert!(analyze_document(clean, &path).is_empty());
+
+        let diagnostics = analyze_document("# Hi\n\n<div :foo></div>\n", &path);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.message.contains("unknown directive"))
+        );
+        assert_eq!(diagnostics[0].line, 3);
+        assert!(parse_document(clean, &path).is_some());
+        assert!(parse_document("# Hi\n\n<div :foo></div>\n", &path).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

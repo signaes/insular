@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use insular_core::{Diagnostic, Value};
+use insular_core::template::analyze::Aliases;
+use insular_core::{Diagnostic, Template, TemplateError, Value};
 use mrk::{Attribute, AttributeType, Element, Node};
 
 mod body;
@@ -48,4 +49,24 @@ pub struct ParsedMarkdown {
 
     /// Characters before the body start on the first body line.
     pub body_column_offset: usize,
+}
+
+/// Analyze a markdown content document as the site build does.
+///
+/// Parses the frontmatter and analyzes the rendered body as an Insular page
+/// fragment with the given aliases, resolving component imports, directives
+/// and slots. Diagnostics point at the markdown file's lines.
+pub fn analyze(source: &str, path: &Path, aliases: &Aliases) -> Result<Template, TemplateError> {
+    let parsed = parse(source, path).map_err(TemplateError::new)?;
+
+    let body = parse_body(
+        &parsed.body_markdown,
+        parsed.body_line_offset,
+        parsed.body_column_offset,
+        path,
+        path,
+        aliases,
+    )?;
+
+    Ok(body.template().clone())
 }

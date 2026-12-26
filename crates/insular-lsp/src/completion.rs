@@ -2,17 +2,12 @@
 
 use std::path::Path;
 
-use insular_core::template::Template;
 use lsp_types::{CompletionItem, CompletionItemKind, Position};
 
 /// Provide completion items at the given position.
 pub fn provide_completions(source: &str, origin: &Path, position: Position) -> Vec<CompletionItem> {
-    let root = super::diagnostics::find_project_root(origin);
-    let aliases = super::diagnostics::load_aliases(&root);
-
-    let template = match Template::parse_with_aliases(source, origin, &aliases) {
-        Ok(t) => t,
-        Err(_) => return Vec::new(),
+    let Some(template) = super::diagnostics::parse_document(source, origin) else {
+        return Vec::new();
     };
 
     let tag = match find_tag_at_position(source, position) {
@@ -146,6 +141,26 @@ mod tests {
         let prop = items.iter().find(|item| item.label == "tone").unwrap();
         assert_eq!(prop.kind, Some(CompletionItemKind::PROPERTY));
         assert_eq!(prop.detail.as_deref(), Some("component prop"));
+        assert!(items.iter().any(|item| item.label == ":each"));
+    }
+
+    #[test]
+    fn completes_imported_component_props_in_markdown() {
+        let dir = temp_dir();
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        std::fs::create_dir_all(dir.join("content")).unwrap();
+        std::fs::write(dir.join("insular.json"), "{}").unwrap();
+        std::fs::write(dir.join("components/card.html"), "<div>{{ tone }}</div>").unwrap();
+        let origin = dir.join("content/post.md");
+        let source = "---\ntitle: Hi\n---\n\n# Hi\n\n<link rel=\"insular-import\" href=\"{{ components('card.html') }}\">\n\n<card ></card>\n";
+        let line = source
+            .lines()
+            .position(|line| line.starts_with("<card"))
+            .unwrap() as u32;
+
+        let items = provide_completions(source, &origin, Position::new(line, 6));
+        let prop = items.iter().find(|item| item.label == "tone").unwrap();
+        assert_eq!(prop.kind, Some(CompletionItemKind::PROPERTY));
         assert!(items.iter().any(|item| item.label == ":each"));
     }
 
