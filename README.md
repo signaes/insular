@@ -766,6 +766,15 @@ insular = "0.6.0-alpha.2"
 For a local checkout of this repository, use
 `insular = { path = "path/to/crates/insular" }` instead.
 
+`insular` has two default features:
+
+| Feature | Default | What it enables |
+| --- | --- | --- |
+| `site` | yes | The static-site pipeline behind `Site` and `BuildOptions`: markdown content pages (`pulldown-cmark`), TypeScript transpilation (`oxc_*`), image optimization (`image`, `ravif`), and CSS URL rewriting. With `default-features = false` the crate builds only `ViewEngine`, `Template`, and the `mrk` re-exports; markdown content pages then report that they need the feature. |
+| `macros` | yes | The `components!` proc macro from `insular-macros`. |
+
+`insular-core` has no features and no third-party dependencies.
+
 ```rust
 use insular::{Site, BuildOptions};
 

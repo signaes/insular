@@ -26,6 +26,14 @@ insular::components!("components" as ui);
 let html = ui::Greeting::new().name("Insular").render();
 ```
 
+## Features
+
+- `site` (default): the static-site pipeline — `Site`, `BuildOptions`, markdown
+  content pages, TypeScript transpilation, and image processing. Turn it off
+  with `default-features = false` to use only `ViewEngine`, `Template`, and the
+  `mrk` re-exports.
+- `macros` (default): the `components!` proc macro.
+
 ## License
 
 MIT

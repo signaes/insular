@@ -2,6 +2,11 @@
 
 This page walks through what happens when you run `insular build`.
 
+The whole pipeline lives behind the `site` Cargo feature of the `insular`
+crate, which is on by default (`default = ["macros", "site"]`); building the
+crate with `default-features = false` leaves only `ViewEngine`, `Template`,
+and the `mrk` re-exports.
+
 ## Overview
 
 ```mermaid
