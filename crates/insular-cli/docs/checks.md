@@ -23,7 +23,18 @@ crates.io; run the gate locally before handing off as well.
 - `insular check examples/site` and a scaffolded `new`/`check`/`build` smoke
   test
 
-## Coverage gate
+## Git hooks
+
+`scripts/install-hooks.sh` points Git at the tracked `.githooks/` directory
+(`git config core.hooksPath .githooks`):
+
+- `pre-commit` runs `cargo test --workspace --lib --bins` — the Rust unit
+  tests — so commits stay fast.
+- `pre-push` runs the full `scripts/check.sh` only when the push contains a
+  release tag (`refs/tags/v*`); ordinary branch pushes pass straight through.
+
+The full gate is therefore a pre-release check: run `./scripts/check.sh` by
+hand before handing off work and CI runs it on every push.
 
 `scripts/coverage.sh` runs the RUST-15 / GEN-19 gate:
 

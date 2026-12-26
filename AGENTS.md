@@ -333,7 +333,7 @@ set with the `principles` tool and keep `principles check` exiting 0.
 - `plan/` — detailed specs referenced by `PLAN.md`; `research/` — decision log.
   User documentation lives in `crates/insular-cli/docs/`.
 - `scripts/` — `check.sh` (the repository gate, same as CI), `coverage.sh`,
-  `build.sh`.
+  `build.sh`, `install-hooks.sh`; tracked Git hooks live in `.githooks/`.
 
 ## Working rules
 
@@ -352,7 +352,10 @@ set with the `principles` tool and keep `principles check` exiting 0.
 ## Checks
 
 `./scripts/check.sh` is the repository gate and CI runs the same script. Run it
-before claiming anything is done. It runs, in order:
+before claiming anything is done. Local Git hooks are installed with
+`scripts/install-hooks.sh` (`core.hooksPath=.githooks`): `pre-commit` runs only
+the Rust unit tests (`cargo test --workspace --lib --bins`), and `pre-push` runs
+`check.sh` only when a `v*` release tag is pushed. The script runs, in order:
 
 ```sh
 cargo fmt --all --check
