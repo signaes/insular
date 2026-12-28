@@ -320,6 +320,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 168 | 0.6.0-alpha.3 release (2026-12-26) | Bumped all six crates and internal dependency requirements to `0.6.0-alpha.3` at commit `10bf194`; tag `v0.6.0-alpha.3` annotated on that commit and pushed to GitHub and GitLab; published `insular-core`, `insular-macros`, `insular`, `insular-email`, `insular-lsp`, and `insular-cli` `0.6.0-alpha.3` to crates.io in that order after a GLM-5.3-Flash release review (PASS) and a green GitHub CI run on the pre-bump tree; release includes the `site` feature gate, components in markdown content, the `components()` import helper, the slot trivia fix, markdown LSP support, and the documentation updates | First alpha with components in markdown pages and markdown LSP support; published from the same commit as the tag (decision 161) |
 | 169 | Hooks and CI run the gate at release time (2026-12-26) | Tracked Git hooks in `.githooks/` installed with `scripts/install-hooks.sh` (`core.hooksPath`): `pre-commit` runs only the Rust unit tests (`cargo test --workspace --lib --bins`), `pre-push` runs `scripts/check.sh` only when a `refs/tags/v*` tag is pushed; `.github/workflows/ci.yml` runs the gate on tag pushes (`v*`) and manual dispatch instead of pushes to `main` and pull requests | The full gate takes minutes; running it on every commit and push slowed release work, while the tag push and manual dispatch still run the complete gate before anything is published (supersedes the trigger list of decision 157) |
 | 170 | `insular dev --no-serve` (2026-12-28) | `insular dev` takes `--no-serve`: run the initial build and the watch loop without binding `--port` or starting the HTTP server, for frameworks that serve their own app and consume `dist/`; the watcher also covers `DESIGN.md` | Frameworks such as Peninsular render Insular views at runtime and serve their own HTTP app, so they need only the build-and-watch half; the flag name is fixed because they spawn it directly |
+| 171 | Dev watch loop as library API (2026-12-28) | `insular::dev::{watch, DevWatch, DevOptions, BuildEvent, BuildFailure, should_rebuild}` lives in `insular` behind the `watch` feature (included by `site` and default features); `notify` and `tokio` are optional dependencies under `watch`; watched paths, ignore rules (`dist`/output dir and editor swap files), and debounce timing live only in `insular`; `insular dev` and `--no-serve` wrap the API and keep HTTP/SSE/printing in the CLI | Frameworks embed the build-and-watch loop in-process instead of spawning the CLI and polling `dist/assets.json`; one owner for watch rules, with cancellation through `DevWatch::shutdown` or drop |
 
 ---
 
@@ -403,7 +404,7 @@ If a new question appears, add it here with a recommended default and the ticket
 |---|---|
 | `mrk-parse-html` | no third-party crates; `mrk` (first-party) only |
 | `insular-core` | `mrk`, `mrk-parse-html` |
-| `insular` | `insular-core`, `mrk`, `oxc_allocator`, `oxc_codegen`, `oxc_parser`, `oxc_semantic`, `oxc_span`, `oxc_transformer`, `image`, `ravif` |
+| `insular` | `insular-core`, `mrk`, `oxc_allocator`, `oxc_codegen`, `oxc_parser`, `oxc_semantic`, `oxc_span`, `oxc_transformer`, `image`, `ravif`, `notify`/`tokio` (optional, behind `watch`) |
 | `insular-macros` (0.2) | `insular-core`, `proc-macro2`, `quote` |
 | `insular-cli` | anything reasonable (`axum`, `notify`, …) |
 | dev-dependencies | prefer none; `trybuild` allowed in 0.2 |
@@ -519,6 +520,7 @@ Current status:
 - [x] M15 — Static-site enhancements (T15.1–T15.4).
 - [x] M24 — modularize large source files (T24.1–T24.6).
 - [x] Markdown content pages render Insular components (raw HTML imports/tags, mapped diagnostics, markdown-only asset scan; insular-0129).
+- [x] Dev watch/build loop exposed as `insular::dev::watch` with `insular dev` and `--no-serve` as wrappers (insular-0136).
 
 Steps:
 

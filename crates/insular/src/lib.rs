@@ -3,6 +3,13 @@
 //! In v0.1 it is a static-site generator over plain `.html` pages, layouts, and
 //! components. In 0.2 the same templates will also compile to typed Rust
 //! builders that emit [`mrk::Node`] trees.
+//!
+//! With the `site` feature (on by default) the crate also exposes the
+//! development build-and-watch loop as [`dev::watch`]: it performs the initial
+//! build, rebuilds on source changes, yields [`dev::BuildEvent`] outcomes, and
+//! stops when the returned [`dev::DevWatch`] is dropped or shut down. It does
+//! not serve HTTP or print output, so a framework can embed it next to its own
+//! dev server.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -34,6 +41,9 @@ pub mod codegen;
 
 #[cfg(feature = "site")]
 pub mod site;
+
+#[cfg(feature = "watch")]
+pub mod dev;
 
 #[cfg(feature = "site")]
 pub mod ts_compile;

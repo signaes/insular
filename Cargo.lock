@@ -1176,6 +1176,7 @@ dependencies = [
  "mrk-components",
  "mrk-css",
  "mrk-parse-html",
+ "notify",
  "oxc_allocator",
  "oxc_codegen",
  "oxc_parser",
@@ -1187,6 +1188,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "sha2",
+ "tokio",
 ]
 
 [[package]]

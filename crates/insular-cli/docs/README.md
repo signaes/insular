@@ -16,8 +16,9 @@ plans live in the [`plan/`](../../../plan/) directory.
   config, and CSS scoping.
 - [Design-system tokens](./design-system.md) — `DESIGN.md`, generated token CSS,
   typography defaults, and OKLCH conversion.
-- [Development server](./dev.md) — `insular dev`, live reload, and the
-  watch-only `--no-serve` mode for frameworks that serve their own app.
+- [Development server](./dev.md) — `insular dev`, live reload, the
+  watch-only `--no-serve` mode, and the embeddable `insular::dev::watch` API
+  for frameworks that serve their own app.
 - [Email composition](./email.md) — rendering email-client-safe HTML with
   `insular-email` and the built-in `email-*` components.
 - [Islands](./islands.md) — client-side hydration and the Elm-style island

@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 
-use super::build::initial_build;
 use super::handlers::{
     dev_event_to_sse, guess_mime, inject_overlay_script, overlay_script_handler, sse_handler,
     static_handler,
@@ -107,14 +106,6 @@ fn temp_site(name: &str) -> std::path::PathBuf {
     dir
 }
 
-fn test_state(dir: &Path) -> Arc<RwLock<DevState>> {
-    Arc::new(RwLock::new(DevState {
-        dir: dir.to_path_buf(),
-        out: dir.join("dist"),
-        last_error: None,
-    }))
-}
-
 #[tokio::test]
 async fn static_handler_serves_html_css_and_not_found() {
     use axum::body::to_bytes;
@@ -127,7 +118,6 @@ async fn static_handler_serves_html_css_and_not_found() {
     std::fs::write(out.join("index.html"), "<html><body>Hi</body></html>").unwrap();
     std::fs::write(out.join("style.css"), "body {}").unwrap();
     let state = Arc::new(RwLock::new(DevState {
-        dir: dir.clone(),
         out: out.clone(),
         last_error: None,
     }));
@@ -188,134 +178,19 @@ async fn overlay_and_sse_handlers_emit_responses() {
 }
 
 #[tokio::test]
-async fn build_and_initial_build_cover_success_and_failures() {
-    let dir = temp_site("build");
-    let report = super::build::build(&dir, &dir.join("dist")).await.unwrap();
-    assert_eq!(report.pages, 1);
-    assert!(dir.join("dist/index.html").is_file());
-
-    let other_out = temp_site("other-out").join("dist");
-    let err = super::build::build(&dir, &other_out).await.unwrap_err();
-    assert!(err.to_string().contains("outside the site root"));
-
-    let bad = temp_site("bad-build");
-    std::fs::write(bad.join("pages/bad.html"), "<div :else></div>").unwrap();
-    let err = super::build::build(&bad, &bad.join("dist"))
-        .await
-        .unwrap_err();
-    assert!(err.to_string().contains(':'));
-
-    let state = test_state(&dir);
-    initial_build(&state, Output::Text).await.unwrap();
-    assert!(state.read().await.last_error.is_none());
-
-    let broken = temp_site("broken-initial");
-    std::fs::write(broken.join("insular.json"), "not json").unwrap();
-    let state = test_state(&broken);
-    let err = initial_build(&state, Output::Text).await.unwrap_err();
-    assert!(!err.to_string().is_empty());
-    assert!(state.read().await.last_error.is_some());
-
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(&bad);
-    let _ = std::fs::remove_dir_all(&broken);
-    let _ = std::fs::remove_dir_all(other_out.parent().unwrap());
-}
-
-fn fail_watcher(
-    _tx: tokio::sync::mpsc::Sender<notify::Result<notify::Event>>,
-) -> notify::Result<notify::RecommendedWatcher> {
-    Err(notify::Error::generic("boom"))
-}
-
-fn closed_channel_watcher(
-    _tx: tokio::sync::mpsc::Sender<notify::Result<notify::Event>>,
-) -> notify::Result<notify::RecommendedWatcher> {
-    notify::recommended_watcher(|_res| {})
-}
-
-#[tokio::test]
-async fn watch_loop_with_reports_watcher_error() {
-    let dir = temp_site("watch-error");
-    let state = test_state(&dir);
-    let (tx, _rx) = broadcast::channel(4);
-    let code = super::watch::watch_loop_with(state, tx, fail_watcher).await;
-    assert_eq!(code, ExitCode::FAILURE);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[tokio::test]
-async fn watch_loop_with_returns_success_when_channel_closes() {
-    let dir = temp_site("watch-closed");
-    let state = test_state(&dir);
-    let (tx, _rx) = broadcast::channel(4);
-    let code = super::watch::watch_loop_with(state, tx, closed_channel_watcher).await;
-    assert_eq!(code, ExitCode::SUCCESS);
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-fn modify_event() -> notify::Event {
-    notify::Event::new(notify::EventKind::Modify(notify::event::ModifyKind::Any))
-}
-
-#[tokio::test]
-async fn process_watch_event_covers_all_branches() {
-    use tokio::time::{Duration, Instant};
-
-    let dir = temp_site("process");
-    let state = test_state(&dir);
-    let (tx, mut rx) = broadcast::channel(8);
-    let mut last_build = Instant::now() - Duration::from_secs(1);
-
-    super::watch::process_watch_event(
-        Err(notify::Error::generic("bad")),
-        &state,
-        &tx,
-        &mut last_build,
-    )
-    .await;
-    super::watch::process_watch_event(
-        Ok(notify::Event::new(notify::EventKind::Any)),
-        &state,
-        &tx,
-        &mut last_build,
-    )
-    .await;
-    let mut throttled = Instant::now();
-    super::watch::process_watch_event(Ok(modify_event()), &state, &tx, &mut throttled).await;
-    assert!(rx.try_recv().is_err());
-
-    let mut fresh = Instant::now() - Duration::from_secs(1);
-    super::watch::process_watch_event(Ok(modify_event()), &state, &tx, &mut fresh).await;
-    assert!(matches!(rx.recv().await.unwrap(), DevEvent::Clear));
-    assert!(matches!(rx.recv().await.unwrap(), DevEvent::Reload));
-    assert!(state.read().await.last_error.is_none());
-
-    let broken = temp_site("process-broken");
-    std::fs::write(broken.join("insular.json"), "not json").unwrap();
-    let broken_state = test_state(&broken);
-    let (tx2, mut rx2) = broadcast::channel(8);
-    let mut fresh = Instant::now() - Duration::from_secs(1);
-    super::watch::process_watch_event(Ok(modify_event()), &broken_state, &tx2, &mut fresh).await;
-    assert!(matches!(rx2.recv().await.unwrap(), DevEvent::Error(_)));
-    assert!(broken_state.read().await.last_error.is_some());
-
-    let _ = std::fs::remove_dir_all(&dir);
-    let _ = std::fs::remove_dir_all(&broken);
-}
-
-#[tokio::test]
-async fn watch_loop_rebuilds_on_file_change() {
+async fn pump_events_rebuilds_on_file_change() {
     use tokio::time::{Duration, timeout};
 
-    let dir = temp_site("watch-real");
-    let state = test_state(&dir);
+    let dir = temp_site("pump-real");
+    let watch = insular::dev::watch(&dir, DevOptions::default())
+        .await
+        .unwrap();
+    let state = Arc::new(RwLock::new(DevState {
+        out: dir.join("dist"),
+        last_error: None,
+    }));
     let (tx, mut rx) = broadcast::channel(8);
-    let loop_state = state.clone();
-    let loop_tx = tx.clone();
-    let handle = tokio::spawn(async move {
-        super::watch::watch_loop_with(loop_state, loop_tx, super::watch::make_watcher).await;
-    });
+    let handle = tokio::spawn(pump_events(watch, state, tx));
 
     tokio::time::sleep(Duration::from_millis(400)).await;
     std::fs::write(dir.join("pages/index.html"), "<h1>Changed</h1>").unwrap();
@@ -326,7 +201,70 @@ async fn watch_loop_rebuilds_on_file_change() {
         .unwrap();
     assert!(matches!(event, DevEvent::Clear | DevEvent::Reload));
     handle.abort();
+    let _ = handle.await;
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn pump_events_returns_success_when_watch_ends() {
+    let dir = temp_site("pump-end");
+    let mut watch = insular::dev::watch(&dir, DevOptions::default())
+        .await
+        .unwrap();
+    watch.shutdown().await;
+    let state = Arc::new(RwLock::new(DevState {
+        out: dir.join("dist"),
+        last_error: None,
+    }));
+    let (tx, _rx) = broadcast::channel(4);
+    assert_eq!(pump_events(watch, state, tx).await, ExitCode::SUCCESS);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn handle_event_covers_built_and_failed() {
+    let dir = temp_site("handle-event");
+    let state = Arc::new(RwLock::new(DevState {
+        out: dir.join("dist"),
+        last_error: Some("old".to_string()),
+    }));
+    let (tx, mut rx) = broadcast::channel(8);
+
+    handle_event(
+        BuildEvent::Built(BuildReport {
+            pages: 2,
+            assets: 1,
+            islands: 0,
+            out: dir.join("dist"),
+        }),
+        &state,
+        &tx,
+    )
+    .await;
+    assert!(matches!(rx.recv().await.unwrap(), DevEvent::Clear));
+    assert!(matches!(rx.recv().await.unwrap(), DevEvent::Reload));
+    assert!(state.read().await.last_error.is_none());
+
+    let broken = temp_site("handle-failed");
+    std::fs::write(broken.join("insular.json"), "not json").unwrap();
+    let failure = match insular::dev::watch(&broken, DevOptions::default()).await {
+        Err(DevError::Build(failure)) => failure,
+        _ => panic!("expected an initial build failure"),
+    };
+    handle_event(BuildEvent::Failed(failure), &state, &tx).await;
+    assert!(matches!(rx.recv().await.unwrap(), DevEvent::Error(_)));
+    assert!(state.read().await.last_error.is_some());
+
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&broken);
+}
+
+#[test]
+fn report_watch_error_covers_watcher_error() {
+    assert_eq!(
+        report_watch_error(DevError::Watcher("boom".to_string()), Output::Text),
+        ExitCode::FAILURE
+    );
 }
 
 fn fail_runtime() -> std::io::Result<tokio::runtime::Runtime> {

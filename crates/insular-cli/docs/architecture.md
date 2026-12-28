@@ -9,7 +9,7 @@ runtime. This page shows the high-level relationships.
 flowchart TB
     subgraph Workspace
         cli[insular-cli<br/>commands & dev server]
-        lib[insular<br/>Site + ViewEngine]
+        lib[insular<br/>Site + ViewEngine + dev watch]
         core[insular-core<br/>parser / analyzer / renderer]
         macros[insular-macros<br/>components! macro]
         email[insular-email<br/>email-safe rendering]

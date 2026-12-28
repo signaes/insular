@@ -8,20 +8,26 @@ insular-core (lib)            # v0.1: Value, JSON, expressions, analyzer, interp
 ├── mrk                       # data model: Node, Element, Renderable, escaping
 └── mrk-html                  # HTML parser with spans; no third-party deps (`mrk` only); extracted from mrk-pdf
 
-insular (lib)                 # v0.1: facade, re-exports, site model
+insular (lib)                 # v0.1: facade, re-exports, site model, dev watch loop
 ├── insular-core
-└── mrk
+├── mrk
+└── notify / tokio            # optional, behind the `watch` feature (included by `site`)
 
 insular-cli (bin)             # v0.1: new/check/build/dev/gallery
-├── insular                   # interpreter + site model
+├── insular                   # interpreter + site model + dev watch loop
 ├── axum / tower-http
-└── notify
+└── notify                    # gallery watcher
 
 insular-macros (proc-macro)   # 0.2 only
 ├── insular-core              # never `insular`: that would close a cycle
 ├── proc-macro2
 └── quote
 ```
+
+The dev build-and-watch loop lives in `insular::dev` (behind the `watch`
+feature, which `site` includes): watched paths, ignore rules, and debounce
+timing have one owner, and `insular dev` (including `--no-serve`) wraps it.
+`insular-cli` keeps only the HTTP server, SSE handlers, and printing.
 
 Why `insular-core` exists: a proc macro cannot depend on a crate that re-exports the macro. Keeping the analyzer, `Value`, and the interpreter in `insular-core` lets `insular-macros` depend on it while `insular` re-exports both. In 0.2, `insular` gains an optional `macros` feature (default on) that re-exports `components!`.
 
