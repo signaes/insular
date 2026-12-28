@@ -110,3 +110,12 @@ flowchart LR
     B -->|no| D[skip bundle]
     C --> E[Emit salt-<hash>.js]
 ```
+
+Rendering hosts that serve live pages use the same scanners and bundle
+generator through `insular::salt_assets` and
+`insular::view_engine::metadata_from_nodes` / `metadata_from_html`, all
+available without the `site` feature. `bundle_name` returns the deterministic
+`salt-<hash>.js` name, `generate_bundle` returns the tree-shaken body the static
+build writes, and `inject_salt_script` / `inject_salt_script_nodes` add the
+script tag to rendered HTML or a `mrk::Node` tree. An empty usage yields an
+empty bundle and no tag.

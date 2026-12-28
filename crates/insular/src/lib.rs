@@ -10,6 +10,14 @@
 //! stops when the returned [`dev::DevWatch`] is dropped or shut down. It does
 //! not serve HTTP or print output, so a framework can embed it next to its own
 //! dev server.
+//!
+//! Without the `site` feature the crate still exposes [`ViewEngine`], the
+//! [`view_engine::metadata_from_nodes`] and [`view_engine::metadata_from_html`]
+//! helpers, and the [`salt_assets`] module. Together they derive a
+//! [`RenderMetadata`] / [`SaltUsage`] from rendered nodes or HTML, name and
+//! generate the same tree-shaken `salt-<hash>.js` bundle the static build
+//! writes, and inject its script tag into rendered HTML or a `mrk::Node`
+//! tree, so a framework rendering live pages can ship the client runtime.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -54,6 +62,29 @@ pub mod ts_compile;
 mod runtime;
 
 pub mod view_engine;
+
+/// Salt client-bundle helpers for rendering hosts.
+///
+/// Available with or without the `site` feature. These are the same scanners,
+/// bundle generator, and script injectors the static-site build uses, so a
+/// host that renders pages itself emits the identical `salt-<hash>.js` bundle
+/// the build would write:
+///
+/// - [`collect_usage`] / [`collect_usage_from_nodes`] derive a [`SaltUsage`]
+///   from rendered HTML or a `mrk::Node` tree.
+/// - [`bundle_name`] returns the deterministic `salt-<hash>.js` file name and
+///   [`generate_bundle`] returns the tree-shaken bundle body (empty for an
+///   empty usage).
+/// - [`inject_salt_script`] injects the `<script type="module" src="...">`
+///   tag into rendered HTML; [`inject_salt_script_nodes`] appends the same
+///   script element at the end of a `mrk::Node` tree's `<body>` (and skips it
+///   for an empty usage).
+pub mod salt_assets {
+    pub use crate::runtime::salt_assets::{
+        SaltUsage, bundle_name, collect_usage, collect_usage_from_nodes, generate_bundle,
+        inject_salt_script, inject_salt_script_nodes,
+    };
+}
 
 /// Re-export `mrk-components` so generated builders can reach it through
 /// `::insular::mrk_components` without adding a direct dependency.

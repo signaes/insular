@@ -783,7 +783,7 @@ For a local checkout of this repository, use
 
 | Feature | Default | What it enables |
 | --- | --- | --- |
-| `site` | yes | The static-site pipeline behind `Site` and `BuildOptions`: markdown content pages (`pulldown-cmark`), TypeScript transpilation (`oxc_*`), image optimization (`image`, `ravif`), and CSS URL rewriting. With `default-features = false` the crate builds only `ViewEngine`, `Template`, and the `mrk` re-exports; markdown content pages then report that they need the feature. |
+| `site` | yes | The static-site pipeline behind `Site` and `BuildOptions`: markdown content pages (`pulldown-cmark`), TypeScript transpilation (`oxc_*`), image optimization (`image`, `ravif`), and CSS URL rewriting. With `default-features = false` the crate builds `ViewEngine`, `Template`, the render metadata helpers (`view_engine::metadata_from_nodes` / `metadata_from_html`), the `salt_assets` bundle helpers, and the `mrk` re-exports; markdown content pages then report that they need the feature. |
 | `macros` | yes | The `components!` proc macro from `insular-macros`. |
 
 `insular-core` has no features and no third-party dependencies.
@@ -840,10 +840,21 @@ for name in &meta.islands {
 }
 
 if !meta.salt.is_empty() {
+    let name = insular::salt_assets::bundle_name(&meta.salt); // salt-<hash>.js
     let bundle = engine.salt_bundle(&meta.salt);
-    // serve at /salt/{hash}.js and inject with salt_assets::inject_salt_script
+    // serve at /salt/{name} and inject with insular::salt_assets::inject_salt_script
 }
 ```
+
+`insular::view_engine::metadata_from_nodes` and `metadata_from_html` derive the
+same `RenderMetadata` from a `mrk::Node` tree or rendered HTML without
+`ViewEngine`, and `insular::salt_assets` exposes the same scanner, bundle name
+(`salt-<hash>.js`), tree-shaken bundle body, and HTML/node script injectors the
+static build uses. All of these work with `default-features = false` (no `site`
+feature), so a host rendering templates itself can ship the identical client
+runtime. `inject_salt_script_nodes` appends the `<script type="module" ...>`
+element at the end of the first `<body>` in a node tree, and an empty usage
+produces an empty bundle and no tag.
 
 `render_page` and `render_content` both inject `site`, `data/*`, and
 `collections` into the props bag, so the same templates work in a backend as

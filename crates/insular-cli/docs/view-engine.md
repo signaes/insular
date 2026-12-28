@@ -55,9 +55,39 @@ for name in &meta.islands {
 }
 
 if !meta.salt.is_empty() {
+    let name = insular::salt_assets::bundle_name(&meta.salt); // salt-<hash>.js
     let bundle = engine.salt_bundle(&meta.salt);
+    let html = insular::salt_assets::inject_salt_script(&html, &format!("/{name}"));
 }
 ```
+
+`RenderMetadata::merge` unions every field, including the salt `bridge_links`
+and `bridge_stream` flags, so fragments can be combined before serving a page.
+
+### Metadata without `ViewEngine`
+
+A rendering host that renders templates itself through `insular_core` (with its
+own expression functions) can still derive the same metadata and client runtime
+without the `site` feature:
+
+```rust
+let meta = insular::view_engine::metadata_from_nodes(&nodes);
+// or, from rendered HTML:
+let meta = insular::view_engine::metadata_from_html(&html);
+
+let name = insular::salt_assets::bundle_name(&meta.salt);
+let bundle = insular::salt_assets::generate_bundle(&meta.salt);
+let nodes = insular::salt_assets::inject_salt_script_nodes(&nodes, &meta.salt, &format!("/{name}"));
+```
+
+`metadata_from_nodes`, `metadata_from_html`, and the `insular::salt_assets`
+module are available with `default-features = false`. They call the same
+scanners and bundle generator as the static build, so `bundle_name` and
+`generate_bundle` yield the exact `salt-<hash>.js` file the build would write.
+An empty usage produces an empty bundle and no script tag; node injection
+appends the `<script type="module" src="...">` element at the end of the first
+`<body>` in the tree (or at the end of the top-level nodes when there is no
+body), matching `inject_salt_script` for HTML strings.
 
 ## Component fragments
 

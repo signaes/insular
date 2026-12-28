@@ -11,7 +11,14 @@ const BRIDGE_ACTIONS: &[&str] = &[
 ];
 
 /// Generate a single ESM bundle containing only the used salt features.
+///
+/// An empty usage produces an empty bundle: pages without salt load no script
+/// and the build emits no bundle file for them.
 pub fn generate_bundle(usage: &SaltUsage) -> String {
+    if usage.is_empty() {
+        return String::new();
+    }
+
     let mut parts = Vec::new();
 
     // Core always needs the keyboard filter matcher.

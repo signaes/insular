@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::view_engine::ViewEngine;
+use crate::view_engine::{ViewEngine, metadata_from_html, metadata_from_nodes};
 
 use super::{temp_root, write};
 
@@ -63,4 +63,34 @@ fn render_nodes_with_metadata_returns_nodes_and_metadata() {
 
     assert!(!nodes.is_empty());
     assert!(meta.salt.actions.contains("show"));
+}
+
+#[test]
+fn metadata_from_nodes_and_html_report_islands_and_salt() {
+    let nodes = vec![mrk::Node::Element(
+        mrk::el("div")
+            .append_attrs(vec![
+                mrk::attr("data-insular-island").value("counter"),
+                mrk::attr("data-insular-salt-click")
+                    .value(r#"{"m":["prevent-default"],"a":["toggle",".menu","open"]}"#),
+                mrk::attr("data-insular-bridge-link").value("{}"),
+                mrk::attr("data-insular-bridge-stream").value("/events"),
+            ])
+            .set_children(vec![mrk::Node::from("x")]),
+    )];
+
+    let meta = metadata_from_nodes(&nodes);
+    assert!(meta.islands.contains("counter"));
+    assert!(meta.salt.actions.contains("toggle"));
+    assert!(meta.salt.modifiers.contains("prevent-default"));
+    assert!(meta.salt.bridge_links);
+    assert!(meta.salt.bridge_stream);
+
+    let html = crate::render_nodes(&nodes);
+    let from_html = metadata_from_html(&html);
+    assert!(from_html.islands.contains("counter"));
+    assert!(from_html.salt.actions.contains("toggle"));
+    assert!(from_html.salt.modifiers.contains("prevent-default"));
+    assert!(from_html.salt.bridge_links);
+    assert!(from_html.salt.bridge_stream);
 }

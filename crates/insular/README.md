@@ -30,8 +30,10 @@ let html = ui::Greeting::new().name("Insular").render();
 
 - `site` (default): the static-site pipeline — `Site`, `BuildOptions`, markdown
   content pages, TypeScript transpilation, and image processing. Turn it off
-  with `default-features = false` to use only `ViewEngine`, `Template`, and the
-  `mrk` re-exports.
+  with `default-features = false` to use `ViewEngine`, `Template`, the render
+  metadata helpers (`view_engine::metadata_from_nodes` /
+  `metadata_from_html`), the `salt_assets` bundle helpers, and the `mrk`
+  re-exports.
 - `watch`: the dev build-and-watch loop (`insular::dev::watch`) for embedders;
   included by `site`.
 - `macros` (default): the `components!` proc macro.

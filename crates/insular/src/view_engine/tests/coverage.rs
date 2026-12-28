@@ -62,8 +62,12 @@ fn render_metadata_merge_unions_islands_and_salt_usage() {
     right.salt.actions.insert("show".to_string());
     right.salt.modifiers.insert("stop".to_string());
     right.salt.scopes.insert("closest".to_string());
+    right.salt.bridge_links = true;
+    right.salt.bridge_stream = true;
 
     left.merge(&right);
+    assert!(left.salt.bridge_links);
+    assert!(left.salt.bridge_stream);
     assert_eq!(
         left.islands,
         ["a".to_string(), "b".to_string()].into_iter().collect()
@@ -421,6 +425,7 @@ fn salt_bundle_generates_from_usage() {
     let mut usage = SaltUsage::default();
     usage.actions.insert("toggle".to_string());
     assert!(engine.salt_bundle(&usage).contains("function toggle"));
+    assert!(engine.salt_bundle(&SaltUsage::default()).is_empty());
 }
 
 #[test]

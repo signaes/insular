@@ -6,6 +6,13 @@
 //! render fragments or whole pages with a caller-supplied props bag. It is
 //! framework-neutral: it returns `String` HTML or `Vec<mrk::Node>`, leaving
 //! HTTP responses and asset serving to the caller.
+//!
+//! The metadata helpers [`metadata_from_nodes`] and [`metadata_from_html`]
+//! report the islands and salt usage in rendered output. They are available
+//! without the `site` feature and use the same scanners as the static build,
+//! so a rendering host can ship the identical client runtime. Pair them with
+//! [`crate::salt_assets`] to name and generate the tree-shaken
+//! `salt-<hash>.js` bundle and inject its script tag into a node tree.
 
 mod assets;
 mod collections;
@@ -47,6 +54,8 @@ impl RenderMetadata {
             .modifiers
             .extend(other.salt.modifiers.iter().cloned());
         self.salt.scopes.extend(other.salt.scopes.iter().cloned());
+        self.salt.bridge_links |= other.salt.bridge_links;
+        self.salt.bridge_stream |= other.salt.bridge_stream;
     }
 }
 
@@ -133,10 +142,26 @@ impl ViewEngine {
     }
 }
 
-pub(super) fn metadata_from_nodes(nodes: &[mrk::Node]) -> RenderMetadata {
+/// Compute the client asset metadata for a rendered `mrk::Node` tree.
+///
+/// Collects the island names and salt usage from the nodes using the same
+/// scanners as the static-site build. Available without the `site` feature.
+pub fn metadata_from_nodes(nodes: &[mrk::Node]) -> RenderMetadata {
     RenderMetadata {
         islands: crate::runtime::island_assets::collect_island_names_from_nodes(nodes),
         salt: crate::runtime::salt_assets::collect_usage_from_nodes(nodes),
+    }
+}
+
+/// Compute the client asset metadata for rendered HTML.
+///
+/// Collects the island names and salt usage from the HTML string using the
+/// same scanners as the static-site build. Available without the `site`
+/// feature.
+pub fn metadata_from_html(html: &str) -> RenderMetadata {
+    RenderMetadata {
+        islands: crate::runtime::island_assets::collect_island_names(html),
+        salt: crate::runtime::salt_assets::collect_usage(html),
     }
 }
 

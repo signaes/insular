@@ -60,6 +60,10 @@ impl ViewEngine {
     }
 
     /// Generate a tree-shaken salt bundle for the requested usage.
+    ///
+    /// Returns the same bundle body the static build writes to
+    /// `salt-<hash>.js` (see [`crate::salt_assets::bundle_name`]). An empty
+    /// usage produces an empty string; pages without salt load no script.
     pub fn salt_bundle(&self, usage: &SaltUsage) -> String {
         crate::runtime::salt_assets::generate_bundle(usage)
     }
