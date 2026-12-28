@@ -7,6 +7,7 @@
 import { type Registry, type Scope, mount } from "./core.ts";
 import { matches } from "./filters/keyboard.ts";
 import { toggle } from "./actions/toggle.ts";
+import { toggleExclusive } from "./actions/toggle-exclusive.ts";
 import { show } from "./actions/show.ts";
 import { hide } from "./actions/hide.ts";
 import { addClass } from "./actions/add-class.ts";
@@ -29,6 +30,7 @@ export * from "./core.ts";
 export {
   matches,
   toggle,
+  toggleExclusive,
   show,
   hide,
   addClass,
@@ -57,6 +59,7 @@ export {
 export const registry: Registry = {
   actions: {
     toggle,
+    "toggle-exclusive": toggleExclusive,
     show,
     hide,
     "add-class": addClass,

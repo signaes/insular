@@ -100,6 +100,7 @@ fn parse_salt_action(
 
     const ALLOWED_ACTIONS: &[(&str, usize)] = &[
         ("toggle", 2),
+        ("toggle-exclusive", 3),
         ("show", 1),
         ("hide", 1),
         ("add-class", 2),
