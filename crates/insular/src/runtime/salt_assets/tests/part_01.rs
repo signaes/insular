@@ -85,6 +85,37 @@ fn generate_bundle_includes_set_attr_only_when_used() {
 }
 
 #[test]
+fn collect_usage_finds_set_url_and_its_scope() {
+    let html = r#"<a href="?product=desk" data-insular-salt-click='{"m":[],"f":[],"a":["set-url",{"_salt_scope":{"kind":"closest","selector":".card"}},"href","replace"]}'>x</a>"#;
+    let usage = collect_usage(html);
+
+    assert_eq!(usage.actions, BTreeSet::from(["set-url".to_string()]));
+    assert_eq!(usage.scopes, BTreeSet::from(["closest".to_string()]));
+}
+
+#[test]
+fn generate_bundle_includes_set_url_only_when_used() {
+    let usage = SaltUsage {
+        actions: BTreeSet::from(["set-url".to_string()]),
+        modifiers: BTreeSet::new(),
+        scopes: BTreeSet::from(["closest".to_string()]),
+        bridge_links: false,
+        bridge_stream: false,
+    };
+    let bundle = generate_bundle(&usage);
+
+    assert!(bundle.contains("function setUrl("));
+    assert!(bundle.contains("\"set-url\": setUrl"));
+    assert!(!bundle.contains("function toggle("));
+
+    let toggle_only = generate_bundle(&SaltUsage {
+        actions: BTreeSet::from(["toggle".to_string()]),
+        ..SaltUsage::default()
+    });
+    assert!(!toggle_only.contains("setUrl"));
+}
+
+#[test]
 fn collect_usage_finds_toggle_exclusive_and_its_scope() {
     let html = r#"<button data-insular-salt-click='{"m":[],"f":[],"a":["toggle-exclusive",".item",{"_salt_scope":{"kind":"closest","selector":".item"}},"item--open"]}'>x</button>"#;
     let usage = collect_usage(html);

@@ -881,6 +881,7 @@ test.each([
   "add-class",
   "remove-class",
   "set-attr",
+  "set-url",
   "toggle-exclusive",
   "send",
   "get",

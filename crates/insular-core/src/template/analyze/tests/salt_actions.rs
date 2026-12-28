@@ -189,6 +189,72 @@ fn salt_set_attr_rejects_interpolated_values() {
 }
 
 #[test]
+fn salt_set_url_action_parses_attribute_form_with_scope() {
+    let template = analyze(
+        r#"<button @click="set-url(scope('closest', '.card'), 'href', 'replace')">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap();
+
+    let Node::Element(el) = &template.roots[0] else {
+        panic!("expected element");
+    };
+    let action = el.salt[0].action.as_ref().unwrap();
+    assert_eq!(action.name, "set-url");
+    assert_eq!(action.args.len(), 3);
+
+    let SaltArg::Scope { kind, selector } = &action.args[0] else {
+        panic!("expected scope argument");
+    };
+    assert_eq!(*kind, crate::template::ast::ScopeKind::Closest);
+    assert_eq!(selector.as_deref(), Some(".card"));
+    let SaltArg::String(attr) = &action.args[1] else {
+        panic!("expected attribute argument");
+    };
+    let SaltArg::String(mode) = &action.args[2] else {
+        panic!("expected mode argument");
+    };
+    assert_eq!(attr, "href");
+    assert_eq!(mode, "replace");
+}
+
+#[test]
+fn salt_set_url_action_parses_literal_form() {
+    let template = analyze(
+        r#"<button @click="set-url('?tab=details', 'push')">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap();
+
+    let Node::Element(el) = &template.roots[0] else {
+        panic!("expected element");
+    };
+    let action = el.salt[0].action.as_ref().unwrap();
+    assert_eq!(action.name, "set-url");
+    assert_eq!(action.args.len(), 2);
+}
+
+#[test]
+fn salt_set_url_requires_two_arguments() {
+    let err = analyze(
+        r#"<button @click="set-url('?tab=details')">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("requires at least 2 argument"));
+}
+
+#[test]
+fn salt_set_url_rejects_interpolated_url() {
+    let err = analyze(
+        r#"<button @click="set-url('?product={{ slug }}', 'replace')">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("must be static"));
+}
+
+#[test]
 fn salt_toggle_exclusive_action_parses() {
     let template = analyze(
         r#"<button @click.prevent-default="toggle-exclusive('.accordion .item', scope('closest', '.item'), 'item--open')">x</button>"#,

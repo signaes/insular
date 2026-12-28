@@ -12,6 +12,7 @@ import { hide } from "./actions/hide.js";
 import { addClass } from "./actions/add-class.js";
 import { removeClass } from "./actions/remove-class.js";
 import { setAttr } from "./actions/set-attr.js";
+import { setUrl } from "./actions/set-url.js";
 import { send } from "./actions/send.js";
 import { get } from "./actions/get.js";
 import { post } from "./actions/post.js";
@@ -26,7 +27,7 @@ import { preventDefault } from "./modifiers/prevent-default.js";
 import { stopPropagation } from "./modifiers/stop-propagation.js";
 import { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.js";
 export * from "./core.js";
-export { matches, toggle, toggleExclusive, show, hide, addClass, removeClass, setAttr, send, get, post, request, getComponent, postComponent, putComponent, bridgeRequest, mountBridgeLinks, mountBridgeStreams, preventDefault, stopPropagation, stopImmediatePropagation };
+export { matches, toggle, toggleExclusive, show, hide, addClass, removeClass, setAttr, setUrl, send, get, post, request, getComponent, postComponent, putComponent, bridgeRequest, mountBridgeLinks, mountBridgeStreams, preventDefault, stopPropagation, stopImmediatePropagation };
 /**
 * A registry containing every built-in salt action and modifier.
 *
@@ -42,6 +43,7 @@ export const registry = {
     "add-class": addClass,
     "remove-class": removeClass,
     "set-attr": setAttr,
+    "set-url": setUrl,
     send,
     get,
     post,

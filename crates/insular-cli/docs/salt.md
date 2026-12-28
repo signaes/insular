@@ -32,6 +32,7 @@ Actions receive selectors and payloads. Selectors can be scoped:
 | `add-class` | `add-class('.menu', 'open')` | Add a class. |
 | `remove-class` | `remove-class('.menu', 'open')` | Remove a class. |
 | `set-attr` | `set-attr('.panel', 'aria-expanded', 'true', 'false')` | Set an attribute, or toggle between two values (empty off value removes it). |
+| `set-url` | `set-url('self', 'href', 'replace')` | Reflect state in the browser URL without navigating (`replace` or `push`). |
 | `send` | `send('.menu', 'open')` | Dispatch `Insular.salt:open` to matched elements. |
 
 ### Attribute action
@@ -62,6 +63,37 @@ The attribute can drive styling or behavior with a CSS attribute selector such
 as `[aria-expanded="true"] + .panel`. Use a scope target to reach another
 element, for example
 `set-attr(scope('closest', '.disclosure'), 'data-open', 'true', '')`.
+
+### URL action
+
+`set-url` reflects a state change in the browser URL without navigating. It has
+two forms:
+
+- `set-url(url, mode)` writes a static literal `url`.
+- `set-url(target, attr, mode)` reads `attr` (for example `href` or a
+  `data-` attribute) from the resolved target at event time. The first target
+  with a non-empty value supplies the URL; missing targets or attributes are a
+  no-op.
+
+`mode` is `'replace'` (calls `history.replaceState`) or `'push'` (calls
+`history.pushState`). `target` follows the normal selector, `self`/`document`,
+selector-list, and `scope(...)` rules. Arguments are static, so a per-row URL is
+read from the trigger or its scope target at event time rather than
+interpolated. An invalid mode or non-string URL/attribute name logs an error
+and is a no-op; when no URL resolves or `history` is unavailable, the action
+does nothing.
+
+```html
+<a href="?product=desk" @click.prevent-default="set-url('self', 'href', 'replace')">
+  Desk
+</a>
+<button @click="set-url('?tab=details', 'push')">Details</button>
+<div class="card" data-url="?product=chair">
+  <button @click="set-url(scope('closest', '.card'), 'data-url', 'push')">
+    Chair
+  </button>
+</div>
+```
 
 ### Exclusive toggle groups
 

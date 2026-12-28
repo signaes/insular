@@ -10,6 +10,7 @@ fn generated_bundle_parses_as_javascript() {
             "add-class".to_string(),
             "remove-class".to_string(),
             "set-attr".to_string(),
+            "set-url".to_string(),
             "toggle-exclusive".to_string(),
             "send".to_string(),
         ]),

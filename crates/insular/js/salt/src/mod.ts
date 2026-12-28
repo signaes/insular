@@ -13,6 +13,7 @@ import { hide } from "./actions/hide.ts";
 import { addClass } from "./actions/add-class.ts";
 import { removeClass } from "./actions/remove-class.ts";
 import { setAttr } from "./actions/set-attr.ts";
+import { setUrl } from "./actions/set-url.ts";
 import { send } from "./actions/send.ts";
 import { get } from "./actions/get.ts";
 import { post } from "./actions/post.ts";
@@ -37,6 +38,7 @@ export {
   addClass,
   removeClass,
   setAttr,
+  setUrl,
   send,
   get,
   post,
@@ -67,6 +69,7 @@ export const registry: Registry = {
     "add-class": addClass,
     "remove-class": removeClass,
     "set-attr": setAttr,
+    "set-url": setUrl,
     send,
     get,
     post,
