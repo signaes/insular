@@ -46,15 +46,15 @@ pub(super) fn plan_component_assets(
     let mut planned_js: BTreeSet<String> = BTreeSet::new();
 
     for (island_defs, regular_defs) in &page_components {
-        let (css_stems, js_stems) =
-            component_assets::regular_asset_stems(island_defs, regular_defs, components_root);
+        let assets =
+            component_assets::resolve_component_assets(island_defs, regular_defs, components_root);
         let mut css_urls: BTreeSet<String> = BTreeSet::new();
         let mut js_urls: BTreeSet<String> = BTreeSet::new();
 
-        for (stem, def) in &css_stems {
+        for (stem, asset) in &assets.css {
             let Some(url) = manifest.component_url(&format!("{stem}.css")) else {
                 diagnostics.push(Diagnostic::new(
-                    &def.path,
+                    &asset.def.path,
                     1,
                     1,
                     format!("cannot hash component CSS `{stem}.css`"),
@@ -67,30 +67,30 @@ pub(super) fn plan_component_assets(
                 continue;
             }
 
-            let src = def.path.with_extension("css");
+            let src = &asset.source;
             let dst = out.join(url.trim_start_matches('/'));
 
             if !insert_output_path(output_paths, &dst) {
                 diagnostics.push(Diagnostic::new(
-                    &def.path,
+                    &asset.def.path,
                     1,
                     1,
                     format!("output collision at `{}`", dst.display()),
                 ));
                 continue;
             }
-            let css_relative = site.strip_root(&src);
-            let content = match std::fs::read_to_string(&src) {
+            let css_relative = site.strip_root(src);
+            let content = match std::fs::read_to_string(src) {
                 Ok(content) => {
                     let rewritten =
                         crate::site::css::rewrite_urls(&content, &css_relative, manifest);
-                    let scoped = match &def.scope_class {
+                    let scoped = match &asset.def.scope_class {
                         Some(scope_class) => {
                             match crate::site::css::scope_css(&rewritten, scope_class) {
                                 Ok(scoped) => scoped,
                                 Err(err) => {
                                     diagnostics.push(Diagnostic::new(
-                                        site.strip_root(&src),
+                                        site.strip_root(src),
                                         1,
                                         1,
                                         format!("cannot scope component CSS: {err}"),
@@ -105,7 +105,7 @@ pub(super) fn plan_component_assets(
                 }
                 Err(err) => {
                     diagnostics.push(Diagnostic::new(
-                        site.strip_root(&src),
+                        site.strip_root(src),
                         1,
                         1,
                         format!("cannot read component CSS: {err}"),
@@ -116,10 +116,10 @@ pub(super) fn plan_component_assets(
             component_assets_to_write.insert(dst, content);
         }
 
-        for (stem, def) in &js_stems {
+        for (stem, asset) in &assets.js {
             let Some(url) = manifest.component_url(&format!("{stem}.js")) else {
                 diagnostics.push(Diagnostic::new(
-                    &def.path,
+                    &asset.def.path,
                     1,
                     1,
                     format!("cannot hash component JS `{stem}.js`"),
@@ -132,31 +132,25 @@ pub(super) fn plan_component_assets(
                 continue;
             }
 
-            let ts_path = def.path.with_extension("ts");
-            let is_typescript = ts_path.is_file();
-            let js_path = if is_typescript {
-                ts_path
-            } else {
-                def.path.with_extension("js")
-            };
+            let is_typescript = asset.sibling.is_typescript();
+            let js_path = asset.sibling.path();
             let dst = out.join(url.trim_start_matches('/'));
 
             if !insert_output_path(output_paths, &dst) {
                 diagnostics.push(Diagnostic::new(
-                    &def.path,
+                    &asset.def.path,
                     1,
                     1,
                     format!("output collision at `{}`", dst.display()),
                 ));
                 continue;
             }
-            let js_logical = format!("/components/{stem}.js");
             let content = if is_typescript {
-                match manifest.compiled_js(&js_logical) {
+                match manifest.compiled_js(&asset.logical_url) {
                     Some(content) => content.to_string(),
                     None => {
                         diagnostics.push(Diagnostic::new(
-                            site.strip_root(&js_path),
+                            site.strip_root(js_path),
                             1,
                             1,
                             format!("cannot find compiled component JS for `{stem}`"),
@@ -165,11 +159,11 @@ pub(super) fn plan_component_assets(
                     }
                 }
             } else {
-                match std::fs::read_to_string(&js_path) {
+                match std::fs::read_to_string(js_path) {
                     Ok(content) => content,
                     Err(err) => {
                         diagnostics.push(Diagnostic::new(
-                            site.strip_root(&js_path),
+                            site.strip_root(js_path),
                             1,
                             1,
                             format!("cannot read component JS: {err}"),

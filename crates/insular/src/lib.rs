@@ -47,6 +47,8 @@ pub use mrk::{
 
 pub mod codegen;
 
+pub use crate::runtime::component_assets;
+
 #[cfg(feature = "site")]
 pub mod site;
 
