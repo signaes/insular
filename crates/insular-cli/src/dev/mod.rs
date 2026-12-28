@@ -36,14 +36,22 @@ pub(super) enum DevEvent {
 }
 
 /// Run `insular dev`.
-pub fn run(dir: &Path, port: u16, open: bool, output: Output) -> ExitCode {
-    run_with_runtime(dir, port, open, output, tokio::runtime::Runtime::new)
+pub fn run(dir: &Path, port: u16, open: bool, no_serve: bool, output: Output) -> ExitCode {
+    run_with_runtime(
+        dir,
+        port,
+        open,
+        no_serve,
+        output,
+        tokio::runtime::Runtime::new,
+    )
 }
 
 fn run_with_runtime(
     dir: &Path,
     port: u16,
     open: bool,
+    no_serve: bool,
     output: Output,
     create_runtime: fn() -> std::io::Result<tokio::runtime::Runtime>,
 ) -> ExitCode {
@@ -54,10 +62,10 @@ fn run_with_runtime(
             return ExitCode::FAILURE;
         }
     };
-    runtime.block_on(run_async(dir, port, open, output))
+    runtime.block_on(run_async(dir, port, open, no_serve, output))
 }
 
-async fn run_async(dir: &Path, port: u16, open: bool, output: Output) -> ExitCode {
+async fn run_async(dir: &Path, port: u16, open: bool, no_serve: bool, output: Output) -> ExitCode {
     let out = dir.join("dist");
     let state = Arc::new(RwLock::new(DevState {
         dir: dir.to_path_buf(),
@@ -74,6 +82,11 @@ async fn run_async(dir: &Path, port: u16, open: bool, output: Output) -> ExitCod
 
     let watcher_state = state.clone();
     let watcher_tx = event_tx.clone();
+
+    if no_serve {
+        return watch_loop_with(watcher_state, watcher_tx, make_watcher).await;
+    }
+
     tokio::spawn(watch_loop_with(watcher_state, watcher_tx, make_watcher));
 
     let app = Router::new()

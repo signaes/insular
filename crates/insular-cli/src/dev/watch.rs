@@ -1,5 +1,6 @@
 //! Filesystem watcher loop that rebuilds the dev site on changes.
 
+use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,7 +27,7 @@ pub(super) async fn watch_loop_with(
     state: Arc<RwLock<DevState>>,
     event_tx: broadcast::Sender<DevEvent>,
     create_watcher: WatcherFactory,
-) {
+) -> ExitCode {
     let (notify_tx, mut notify_rx) =
         tokio::sync::mpsc::channel::<notify::Result<notify::Event>>(32);
 
@@ -35,7 +36,7 @@ pub(super) async fn watch_loop_with(
         Ok(w) => w,
         Err(err) => {
             eprintln!("error: cannot start file watcher: {err}");
-            return;
+            return ExitCode::FAILURE;
         }
     };
 
@@ -47,6 +48,7 @@ pub(super) async fn watch_loop_with(
         "components",
         "static",
         "insular.json",
+        "DESIGN.md",
     ];
 
     for name in paths {
@@ -69,6 +71,8 @@ pub(super) async fn watch_loop_with(
     while let Some(res) = notify_rx.recv().await {
         process_watch_event(res, &state, &event_tx, &mut last_build).await;
     }
+
+    ExitCode::SUCCESS
 }
 
 pub(super) async fn process_watch_event(

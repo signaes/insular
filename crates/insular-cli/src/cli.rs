@@ -108,6 +108,10 @@ enum Command {
         /// Open the site in a browser.
         #[arg(long)]
         open: bool,
+
+        /// Build and watch for changes without serving over HTTP.
+        #[arg(long)]
+        no_serve: bool,
     },
 
     /// Serve a component gallery.
@@ -177,4 +181,38 @@ pub(crate) fn run() -> ExitCode {
     let cli = Cli::parse();
     let output = Output::from_json_flag(cli.json);
     dispatch::run(cli.command, output)
+}
+
+#[cfg(all(test, feature = "server"))]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dev_parses_with_defaults_without_no_serve() {
+        let cli = Cli::try_parse_from(["insular", "dev", "site"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Dev {
+                ref dir,
+                port: 4000,
+                open: false,
+                no_serve: false,
+            } if dir.as_deref() == Some(std::path::Path::new("site"))
+        ));
+    }
+
+    #[test]
+    fn dev_parses_no_serve_flag() {
+        let cli = Cli::try_parse_from(["insular", "dev", "--no-serve", "site"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Dev {
+                ref dir,
+                port: 4000,
+                open: false,
+                no_serve: true,
+            } if dir.as_deref() == Some(std::path::Path::new("site"))
+        ));
+    }
 }

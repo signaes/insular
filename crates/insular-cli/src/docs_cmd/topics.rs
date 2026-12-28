@@ -37,6 +37,11 @@ pub(super) const TOPICS: &[Topic] = &[
         source: include_str!("../../docs/design-system.md"),
     },
     Topic {
+        name: "dev",
+        title: "Development server",
+        source: include_str!("../../docs/dev.md"),
+    },
+    Topic {
         name: "distribution",
         title: "Component distribution",
         source: include_str!("../../docs/distribution.md"),

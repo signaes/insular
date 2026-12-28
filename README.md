@@ -48,8 +48,9 @@ page will reload automatically.
 - `insular check [dir]` — validate a site or a tree of components.
 - `insular build [dir] [--out <dir>] [--no-clean] [--dry-run]` — build a static
   site.
-- `insular dev [dir] [--port <port>] [--open]` — build, serve, and watch for
-  changes with live reload.
+- `insular dev [dir] [--port <port>] [--open] [--no-serve]` — build, serve,
+  and watch for changes with live reload. `--no-serve` runs only the build and
+  watch loop without binding a port, for frameworks that serve their own app.
 - `insular gallery [components-dir] [--port <port>] [--open]` — serve a gallery
   of standalone components with optional `.preview.json` props and named
   variants.

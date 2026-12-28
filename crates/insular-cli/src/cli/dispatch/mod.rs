@@ -63,9 +63,14 @@ pub(super) fn run(command: Command, output: Output) -> ExitCode {
             health::run(&dir, output)
         }
         #[cfg(feature = "server")]
-        Command::Dev { dir, port, open } => {
+        Command::Dev {
+            dir,
+            port,
+            open,
+            no_serve,
+        } => {
             let dir = dir::resolve_site_dir(dir.as_deref(), Path::new("."));
-            dev::run(&dir, port, open, output)
+            dev::run(&dir, port, open, no_serve, output)
         }
         #[cfg(feature = "server")]
         Command::Gallery {
