@@ -67,26 +67,16 @@ pub fn regular_asset_stems(
     BTreeMap<String, Rc<ComponentDef>>,
     BTreeMap<String, Rc<ComponentDef>>,
 ) {
-    let island_paths: BTreeSet<&Path> = island_defs.values().map(|d| d.path.as_path()).collect();
-
-    let mut css = BTreeMap::new();
-    let mut js = BTreeMap::new();
-
-    for def in regular_defs.values() {
-        if island_paths.contains(def.path.as_path()) {
-            continue;
-        }
-        let stem = asset_stem(def, components_root);
-        let (css_path, js_asset) = sibling_assets(def);
-
-        if css_path.is_some() {
-            css.insert(stem.clone(), def.clone());
-        }
-
-        if js_asset.is_some() {
-            js.insert(stem, def.clone());
-        }
-    }
-
+    let plan = super::resolve_component_assets(island_defs, regular_defs, components_root);
+    let css = plan
+        .css
+        .into_iter()
+        .map(|(stem, asset)| (stem, asset.def))
+        .collect();
+    let js = plan
+        .js
+        .into_iter()
+        .map(|(stem, asset)| (stem, asset.def))
+        .collect();
     (css, js)
 }

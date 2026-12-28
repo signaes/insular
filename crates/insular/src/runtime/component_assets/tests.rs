@@ -192,3 +192,131 @@ fn collect_component_defs_walks_nested_components_and_slots() {
     assert!(regular.contains_key("leaf"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn plan_page_assets_includes_nested_components_slots_and_layout() {
+    let dir = temp_dir();
+    write_file(&dir.join("components/leaf.html"), "<span>leaf</span>");
+    write_file(&dir.join("components/leaf.css"), "span { color: green; }");
+    write_file(
+        &dir.join("components/leaf.ts"),
+        "export const leaf: number = 1;",
+    );
+    write_file(
+        &dir.join("components/card.html"),
+        "<link rel=\"insular-import\" href=\"./leaf.html\"><div><leaf></leaf><slot></slot><slot name=\"body\"></slot></div>",
+    );
+    write_file(&dir.join("components/card.css"), "div { color: red; }");
+    write_file(&dir.join("components/side.html"), "<aside>side</aside>");
+    write_file(&dir.join("components/side.css"), "aside { color: blue; }");
+    write_file(
+        &dir.join("layouts/base.html"),
+        "<link rel=\"insular-import\" href=\"../components/side.html\"><side></side><slot></slot>",
+    );
+    let page_path = dir.join("pages/index.html");
+    write_file(
+        &page_path,
+        "<link rel=\"insular-import\" href=\"../components/card.html\">\n\
+         <link rel=\"insular-import\" href=\"../components/leaf.html\">\n\
+         <card><leaf></leaf><template slot=\"body\"><leaf></leaf></template></card>",
+    );
+    let layout_path = dir.join("layouts/base.html");
+
+    let page = insular_core::Template::parse_page_file(&page_path).unwrap();
+    let layout = insular_core::Template::parse_file(&layout_path).unwrap();
+    let components_root = dir.join("components");
+
+    let plan = plan_page_assets(&page.template, Some(&layout), &components_root);
+    assert!(plan.css.contains_key("card"));
+    assert!(plan.css.contains_key("leaf"));
+    assert!(plan.css.contains_key("side"));
+    assert!(plan.js.contains_key("leaf"));
+    assert!(plan.css["leaf"].source.ends_with("components/leaf.css"));
+    assert!(plan.css["leaf"].source.is_file());
+    assert_eq!(plan.css["leaf"].logical_url, "/components/leaf.css");
+    assert_eq!(plan.js["leaf"].logical_url, "/components/leaf.js");
+    assert!(plan.js["leaf"].sibling.is_typescript());
+    assert_eq!(plan.css["side"].logical_url, "/components/side.css");
+
+    let page_only = plan_page_assets(&page.template, None, &components_root);
+    assert!(page_only.css.contains_key("leaf"));
+    assert!(!page_only.css.contains_key("side"));
+
+    let single = plan_template_assets(&page.template, &components_root);
+    assert!(single.css.contains_key("card"));
+    assert!(single.js.contains_key("leaf"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn plan_prefers_typescript_sibling_and_omits_components_without_assets() {
+    let dir = temp_dir();
+    write_file(&dir.join("components/both.html"), "<div></div>");
+    write_file(&dir.join("components/both.css"), ".both {}");
+    write_file(
+        &dir.join("components/both.ts"),
+        "export const a: number = 1;",
+    );
+    write_file(&dir.join("components/both.js"), "export const a = 1;");
+    write_file(&dir.join("components/plain.html"), "<p></p>");
+    write_file(
+        &dir.join("components/plain.js"),
+        "export const plain = true;",
+    );
+    write_file(&dir.join("components/bare.html"), "<span></span>");
+    let page_path = dir.join("page.html");
+    write_file(
+        &page_path,
+        "<link rel=\"insular-import\" href=\"./components/both.html\">\n\
+         <link rel=\"insular-import\" href=\"./components/plain.html\">\n\
+         <link rel=\"insular-import\" href=\"./components/bare.html\">\n\
+         <both></both><plain></plain><bare></bare>",
+    );
+    let template = insular_core::Template::parse_file(&page_path).unwrap();
+    let plan = plan_template_assets(&template, &dir.join("components"));
+
+    assert_eq!(plan.css.len(), 1);
+    assert_eq!(plan.js.len(), 2);
+    assert!(plan.css.contains_key("both"));
+    assert!(!plan.css.contains_key("bare"));
+    assert!(!plan.js.contains_key("bare"));
+    match &plan.js["both"].sibling {
+        SiblingJs::TypeScript(path) => assert_eq!(path, &dir.join("components/both.ts")),
+        other => panic!("expected TypeScript sibling, got {other:?}"),
+    }
+    assert_eq!(plan.js["both"].logical_url, "/components/both.js");
+    match &plan.js["plain"].sibling {
+        SiblingJs::JavaScript(path) => assert_eq!(path, &dir.join("components/plain.js")),
+        other => panic!("expected JavaScript sibling, got {other:?}"),
+    }
+    assert_eq!(plan.js["plain"].logical_url, "/components/plain.js");
+    assert_eq!(
+        component_css_url("about/team"),
+        "/components/about/team.css"
+    );
+    assert_eq!(component_js_url("about/team"), "/components/about/team.js");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn plan_excludes_components_used_as_islands() {
+    let dir = temp_dir();
+    write_file(&dir.join("components/counter.html"), "<button></button>");
+    write_file(&dir.join("components/counter.css"), "button {}");
+    write_file(&dir.join("components/counter.js"), "export default {};");
+    let page_path = dir.join("page.html");
+    write_file(
+        &page_path,
+        "<link rel=\"insular-import\" href=\"./components/counter.html\">\n\
+         <counter></counter><counter :island=\"counter\"></counter>",
+    );
+    let template = insular_core::Template::parse_file(&page_path).unwrap();
+    let plan = plan_template_assets(&template, &dir.join("components"));
+
+    assert!(plan.css.is_empty());
+    assert!(plan.js.is_empty());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

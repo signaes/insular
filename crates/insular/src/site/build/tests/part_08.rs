@@ -172,3 +172,65 @@ fn nested_flat_component_assets_preserve_path_with_hash() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn component_asset_plan_logical_urls_match_build_manifest() {
+    let dir = make_temp();
+    write_file(&dir, "components/leaf.html", "<i>leaf</i>");
+    write_file(&dir, "components/leaf.css", "i { color: green; }");
+    write_file(&dir, "components/leaf.ts", "export const leaf: number = 1;");
+    write_file(
+        &dir,
+        "components/card.html",
+        "<link rel=\"insular-import\" href=\"./leaf.html\"><article><leaf></leaf><slot></slot></article>",
+    );
+    write_file(&dir, "components/card.css", "article { color: red; }");
+    write_file(&dir, "components/side.html", "<aside>side</aside>");
+    write_file(&dir, "components/side.css", "aside { color: blue; }");
+    write_file(
+        &dir,
+        "layouts/base.html",
+        "<link rel=\"insular-import\" href=\"../components/side.html\"><side></side><slot></slot>",
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<link rel=\"insular-import\" href=\"../components/card.html\">\n\
+         <link rel=\"insular-import\" href=\"../components/leaf.html\">\n\
+         <card><leaf></leaf></card>",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+
+    let page = insular_core::Template::parse_page_file(&dir.join("pages/index.html")).unwrap();
+    let layout = insular_core::Template::parse_file(&dir.join("layouts/base.html")).unwrap();
+    let plan = crate::component_assets::plan_page_assets(
+        &page.template,
+        Some(&layout),
+        &dir.join("components"),
+    );
+
+    for (stem, asset) in &plan.css {
+        assert_eq!(asset.logical_url, format!("/components/{stem}.css"));
+        assert!(
+            hashed_asset_url(&report.out, &asset.logical_url).is_some(),
+            "missing CSS manifest entry {}",
+            asset.logical_url
+        );
+    }
+    for (stem, asset) in &plan.js {
+        assert_eq!(asset.logical_url, format!("/components/{stem}.js"));
+        assert!(
+            hashed_asset_url(&report.out, &asset.logical_url).is_some(),
+            "missing JS manifest entry {}",
+            asset.logical_url
+        );
+    }
+    assert!(plan.css.contains_key("leaf"));
+    assert!(plan.css.contains_key("card"));
+    assert!(plan.css.contains_key("side"));
+    assert!(plan.js.contains_key("leaf"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
