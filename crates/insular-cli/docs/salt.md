@@ -26,11 +26,57 @@ Actions receive selectors and payloads. Selectors can be scoped:
 | Action | Example | Meaning |
 |---|---|---|
 | `toggle` | `toggle('.menu', 'open')` | Toggle a class on matched elements. |
+| `toggle-exclusive` | `toggle-exclusive('.accordion .item', scope('closest', '.item'), 'item--open')` | Toggle a class on the trigger's item within a single-open group. |
 | `show` | `show('.menu')` | Remove `hidden` attribute. |
 | `hide` | `hide('.menu')` | Set `hidden` attribute. |
 | `add-class` | `add-class('.menu', 'open')` | Add a class. |
 | `remove-class` | `remove-class('.menu', 'open')` | Remove a class. |
 | `send` | `send('.menu', 'open')` | Dispatch `Insular.salt:open` to matched elements. |
+
+### Exclusive toggle groups
+
+`toggle-exclusive(group, target, className)` toggles `className` on the
+trigger's own item while keeping at most one member of the group open:
+
+- `group` is a selector or array of selectors matching every member of the
+  group (resolved and deduplicated like the selector arguments above; use a
+  scoped CSS selector such as `.accordion .item` when a page has more than one
+  group).
+- `target` is the trigger's own item, resolved through the normal target and
+  scope rules. Use `scope('closest', '.item')` to pick the item containing the
+  trigger; if `target` resolves to several elements, the first is the item. If
+  no item matches, the action is a no-op.
+- `className` is the class that marks an open member.
+
+When the item does not carry `className`, the action adds it to the item and
+removes it from every other member of the group. When the item already carries
+`className`, the action removes it from the item. At most one group member
+carries `className` after any click. If the group matches no elements, the item
+still toggles; a missing or empty `className` logs an error and is a no-op.
+
+```html
+<div class="accordion">
+  <div class="item">
+    <button
+      @click.prevent-default="toggle-exclusive('.accordion .item', scope('closest', '.item'), 'item--open')"
+    >
+      First panel
+    </button>
+    <div class="panel">…</div>
+  </div>
+  <div class="item">
+    <button
+      @click.prevent-default="toggle-exclusive('.accordion .item', scope('closest', '.item'), 'item--open')"
+    >
+      Second panel
+    </button>
+    <div class="panel">…</div>
+  </div>
+</div>
+```
+
+Only pages that use `toggle-exclusive` include its module and the scope helpers
+referenced by its arguments.
 
 ## Bridge actions
 

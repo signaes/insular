@@ -117,3 +117,66 @@ fn salt_scope_unknown_kind_is_an_error() {
     .unwrap_err();
     assert!(err.to_string().contains("unknown salt scope kind"));
 }
+
+#[test]
+fn salt_toggle_exclusive_action_parses() {
+    let template = analyze(
+        r#"<button @click.prevent-default="toggle-exclusive('.accordion .item', scope('closest', '.item'), 'item--open')">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap();
+
+    let Node::Element(el) = &template.roots[0] else {
+        panic!("expected element");
+    };
+    let action = el.salt[0].action.as_ref().unwrap();
+    assert_eq!(action.name, "toggle-exclusive");
+    assert_eq!(action.args.len(), 3);
+
+    let SaltArg::Scope { kind, selector } = &action.args[1] else {
+        panic!("expected scope argument");
+    };
+    assert_eq!(*kind, crate::template::ast::ScopeKind::Closest);
+    assert_eq!(selector.as_deref(), Some(".item"));
+}
+
+#[test]
+fn salt_toggle_exclusive_accepts_selector_list_group() {
+    let template = analyze(
+        r#"<button @click="toggle-exclusive(['.a', '.b'], scope('closest', '.item'), 'open')">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap();
+
+    let Node::Element(el) = &template.roots[0] else {
+        panic!("expected element");
+    };
+    let action = el.salt[0].action.as_ref().unwrap();
+    assert_eq!(action.name, "toggle-exclusive");
+    assert_eq!(action.args.len(), 3);
+
+    let SaltArg::Strings(group) = &action.args[0] else {
+        panic!("expected selector list argument");
+    };
+    assert_eq!(group, &vec![".a".to_string(), ".b".to_string()]);
+}
+
+#[test]
+fn salt_toggle_exclusive_requires_three_arguments() {
+    let err = analyze(
+        r#"<button @click="toggle-exclusive('.item', scope('closest', '.item'))">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("requires at least 3 argument"));
+}
+
+#[test]
+fn salt_toggle_exclusive_rejects_interpolated_values() {
+    let err = analyze(
+        r#"<button @click="toggle-exclusive('{{ group }}', scope('closest', '.item'), 'open')">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("must be static"));
+}

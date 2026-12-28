@@ -6,6 +6,7 @@
 import { mount } from "./core.js";
 import { matches } from "./filters/keyboard.js";
 import { toggle } from "./actions/toggle.js";
+import { toggleExclusive } from "./actions/toggle-exclusive.js";
 import { show } from "./actions/show.js";
 import { hide } from "./actions/hide.js";
 import { addClass } from "./actions/add-class.js";
@@ -24,7 +25,7 @@ import { preventDefault } from "./modifiers/prevent-default.js";
 import { stopPropagation } from "./modifiers/stop-propagation.js";
 import { stopImmediatePropagation } from "./modifiers/stop-immediate-propagation.js";
 export * from "./core.js";
-export { matches, toggle, show, hide, addClass, removeClass, send, get, post, request, getComponent, postComponent, putComponent, bridgeRequest, mountBridgeLinks, mountBridgeStreams, preventDefault, stopPropagation, stopImmediatePropagation };
+export { matches, toggle, toggleExclusive, show, hide, addClass, removeClass, send, get, post, request, getComponent, postComponent, putComponent, bridgeRequest, mountBridgeLinks, mountBridgeStreams, preventDefault, stopPropagation, stopImmediatePropagation };
 /**
 * A registry containing every built-in salt action and modifier.
 *
@@ -34,6 +35,7 @@ export { matches, toggle, show, hide, addClass, removeClass, send, get, post, re
 export const registry = {
   actions: {
     toggle,
+    "toggle-exclusive": toggleExclusive,
     show,
     hide,
     "add-class": addClass,

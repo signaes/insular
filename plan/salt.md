@@ -17,7 +17,7 @@ Salt is a small client-only layer for adding interactions to regular HTML elemen
 | In v1 | Deferred |
 |---|---|
 | `@event[filter]` bindings on regular HTML elements | Bindings on component invocations (`<card @click=…>`) |
-| Built-in actions: `toggle`, `show`, `hide`, `add-class`, `remove-class`, `send` | Custom user-defined actions |
+| Built-in actions: `toggle`, `toggle-exclusive`, `show`, `hide`, `add-class`, `remove-class`, `send` | Custom user-defined actions |
 | Bridge actions: `get`, `post`, `request` | Navigation keys, automatic triggers (`@load`, `@visible`) |
 | `scope(kind, selector?)` target helper with `parent`, `closest`, `children`, `siblings` | More scope kinds |
 | Modifiers: `.prevent-default`, `.stop-propagation`, `.stop-immediate-propagation` | `.once`, `.passive`, `.capture`, click modifiers |
@@ -81,6 +81,7 @@ Keys:
 | Action | Signature | Behavior |
 |---|---|---|
 | `toggle` | `toggle(selector, className)` | Toggle `className` on every matching element. |
+| `toggle-exclusive` | `toggle-exclusive(group, target, className)` | Exclusive toggle: open the trigger's item (`target`) and close every other member of `group`; clicking the open item closes it, so at most one member carries `className`. |
 | `show` | `show(selector)` | Remove the `hidden` attribute. |
 | `hide` | `hide(selector)` | Set the `hidden` attribute. |
 | `add-class` | `add-class(selector, className)` | Add `className`. |
@@ -122,6 +123,7 @@ Examples:
 <button @click="toggle(scope('parent', '.menu'), 'open')">Open parent menu</button>
 <button @click="send(scope('siblings'), 'select')">Select siblings</button>
 <button @click="add-class(scope('children', '.item'), 'active')">Activate children</button>
+<button @click="toggle-exclusive('.accordion .item', scope('closest', '.item'), 'item--open')">Open panel</button>
 ```
 
 Only the scope kinds used on a page are included in its salt bundle; each kind is a separate ESM module for tree-shaking.
@@ -215,6 +217,7 @@ js/salt/
 │   ├── scopes.ts        # scope target types and discriminator
 │   ├── actions/
 │   │   ├── toggle.ts
+│   │   ├── toggle-exclusive.ts
 │   │   ├── show.ts
 │   │   ├── hide.ts
 │   │   ├── add-class.ts
@@ -257,6 +260,6 @@ The build scans each rendered page, collects the used actions, modifiers, and sc
 - The generated `salt-<hash>.js` bundles are validated by the Rust build pipeline:
   - `salt_assets::generate_bundle` produces valid JavaScript (parsed with `oxc_parser`).
   - The bundle runs to completion under Deno with a minimal DOM mock.
-  - A size budget is enforced by `js/salt/scripts/check-size.sh` (20 KiB raw, 10 KiB gzipped for the worst-case full bundle including bridge and all scope kinds).
+  - A size budget is enforced by `js/salt/scripts/check-size.sh` (28 KiB raw, 13 KiB gzipped for the worst-case full bundle including bridge and all scope kinds).
 - `insular test` generates `.snapshot.salt.js` for any fixture whose rendered HTML contains salt bindings, catching regressions in the bundle generator.
 - `insular gallery` renders salt-enabled component previews by injecting the tree-shaken salt bundle inline before `</body>`.

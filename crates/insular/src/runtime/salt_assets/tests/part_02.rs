@@ -9,6 +9,7 @@ fn generated_bundle_parses_as_javascript() {
             "hide".to_string(),
             "add-class".to_string(),
             "remove-class".to_string(),
+            "toggle-exclusive".to_string(),
             "send".to_string(),
         ]),
         modifiers: BTreeSet::from([
@@ -16,7 +17,7 @@ fn generated_bundle_parses_as_javascript() {
             "stop-propagation".to_string(),
             "stop-immediate-propagation".to_string(),
         ]),
-        scopes: BTreeSet::new(),
+        scopes: BTreeSet::from(["closest".to_string()]),
         bridge_links: false,
         bridge_stream: false,
     };

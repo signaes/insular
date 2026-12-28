@@ -83,6 +83,9 @@ fn include_salt_module(relative_path: &str) -> String {
         "filters/keyboard.js" => include_str!("../../../js/salt/dist/filters/keyboard.js"),
         "targets.js" => include_str!("../../../js/salt/dist/targets.js"),
         "actions/toggle.js" => include_str!("../../../js/salt/dist/actions/toggle.js"),
+        "actions/toggle-exclusive.js" => {
+            include_str!("../../../js/salt/dist/actions/toggle-exclusive.js")
+        }
         "actions/show.js" => include_str!("../../../js/salt/dist/actions/show.js"),
         "actions/hide.js" => include_str!("../../../js/salt/dist/actions/hide.js"),
         "actions/add-class.js" => include_str!("../../../js/salt/dist/actions/add-class.js"),
