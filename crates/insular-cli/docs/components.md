@@ -38,6 +38,13 @@ and snapshot fixtures next to its template:
 TypeScript siblings are transpiled to JavaScript at build time. If both `.js`
 and `.ts` exist, `.ts` wins and a warning is printed.
 
+Runtime hosts resolve siblings in the same order: component discovery records
+`<name>.ts` over `<name>.js` (warning when both exist), and
+`ViewEngine::component_assets` / `ViewEngine::island_assets` return that source
+path. A `.ts` path is the script source the build compiles, not compiled
+JavaScript; a runtime host must compile it or map it to the compiled asset
+before serving it to a browser.
+
 ## Importing a component
 
 A page, a layout, a markdown content file or another component imports a

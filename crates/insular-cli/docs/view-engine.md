@@ -89,6 +89,26 @@ appends the `<script type="module" src="...">` element at the end of the first
 `<body>` in the tree (or at the end of the top-level nodes when there is no
 body), matching `inject_salt_script` for HTML strings.
 
+## Component registry and sibling assets
+
+`ViewEngine::components()` exposes the discovered component registry keyed by
+tag. Each entry records its optional CSS sibling and a `script` field of type
+`SiblingJs`:
+
+- `SiblingJs::TypeScript(path)` — a `.ts` sibling was found.
+- `SiblingJs::JavaScript(path)` — a `.js` sibling was found.
+
+Sibling resolution prefers `.ts` over `.js` for flat and directory components.
+When both exist, `.ts` wins and a warning is printed to stderr. This matches
+the static build.
+
+`ViewEngine::component_assets(tag)` and `ViewEngine::island_assets(tag)` return
+`ComponentAssets { css, js }` using the same resolution order. The `js` path is
+the script source found next to the template; when it ends in `.ts` it is not
+compiled JavaScript. A runtime host serving component scripts must compile
+that TypeScript (or map the source path to the compiled `.js` asset produced by
+the build) before sending it to the browser.
+
 ## Component fragments
 
 When a request carries `X-Insular-Component: true`, a backend can return only

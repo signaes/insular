@@ -9,7 +9,7 @@ fn entry_for(_root: &Path, name: &str, html: &Path) -> ComponentEntry {
         name: name.to_string(),
         html_path: html.to_path_buf(),
         css_path: None,
-        js_path: None,
+        script: None,
     }
 }
 

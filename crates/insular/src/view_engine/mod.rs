@@ -29,6 +29,7 @@ use insular_core::Value;
 
 pub use self::assets::ComponentAssets;
 pub use self::error::ViewEngineError;
+pub use crate::runtime::component_assets::SiblingJs;
 pub use crate::runtime::salt_assets::SaltUsage;
 
 use crate::runtime::components::ComponentEntry;

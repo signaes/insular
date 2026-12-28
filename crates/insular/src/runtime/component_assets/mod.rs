@@ -58,6 +58,7 @@ use insular_core::template::ast::{ComponentDef, Node, Template};
 mod defs;
 mod inject;
 mod plan;
+mod siblings;
 mod stems;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -70,6 +71,7 @@ pub use self::plan::{
     ComponentAssetPlan, ComponentCssAsset, ComponentJsAsset, component_css_url, component_js_url,
     plan_page_assets, plan_template_assets, resolve_component_assets,
 };
+pub(crate) use self::siblings::resolve_sibling_assets;
 pub use self::stems::{asset_stem, regular_asset_stems};
 
 /// Resolved JavaScript sibling for a component.

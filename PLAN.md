@@ -523,6 +523,7 @@ Current status:
 - [x] Markdown content pages render Insular components (raw HTML imports/tags, mapped diagnostics, markdown-only asset scan; insular-0129).
 - [x] Dev watch/build loop exposed as `insular::dev::watch` with `insular dev` and `--no-serve` as wrappers (insular-0136).
 - [x] Render metadata and salt bundle helpers exposed without the `site` feature (`view_engine::metadata_from_nodes` / `metadata_from_html`, `insular::salt_assets`) (insular-0137).
+- [x] Runtime component discovery recognises `.ts` siblings over `.js`, reports the script source via `SiblingJs`, and `ViewEngine::component_assets` returns it (insular-0139).
 
 Steps:
 

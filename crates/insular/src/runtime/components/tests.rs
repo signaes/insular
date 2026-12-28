@@ -29,7 +29,7 @@ fn discovers_flat_component() {
     assert_eq!(found[0].name, "button");
     assert_eq!(found[0].html_path, dir.join("button.html"));
     assert!(found[0].css_path.is_none());
-    assert!(found[0].js_path.is_none());
+    assert!(found[0].script.is_none());
 }
 
 #[test]
@@ -63,7 +63,10 @@ fn finds_css_and_js_siblings() {
 
     let found = discover(&dir);
     assert_eq!(found[0].css_path, Some(dir.join("button.css")));
-    assert_eq!(found[0].js_path, Some(dir.join("button.js")));
+    assert_eq!(
+        found[0].script,
+        Some(SiblingJs::JavaScript(dir.join("button.js")))
+    );
 }
 
 #[test]
@@ -75,7 +78,74 @@ fn finds_css_and_js_inside_directory_component() {
 
     let found = discover(&dir);
     assert_eq!(found[0].css_path, Some(dir.join("card/card.css")));
-    assert_eq!(found[0].js_path, Some(dir.join("card/card.js")));
+    assert_eq!(
+        found[0].script,
+        Some(SiblingJs::JavaScript(dir.join("card/card.js")))
+    );
+}
+
+#[test]
+fn finds_typescript_sibling_for_flat_component() {
+    let dir = temp_dir();
+    write_file(&dir.join("button.html"), "<button>Hi</button>");
+    write_file(&dir.join("button.ts"), "export default {};");
+
+    let found = discover(&dir);
+    assert_eq!(
+        found[0].script,
+        Some(SiblingJs::TypeScript(dir.join("button.ts")))
+    );
+}
+
+#[test]
+fn finds_typescript_sibling_inside_directory_component() {
+    let dir = temp_dir();
+    write_file(&dir.join("card/card.html"), "<article>Card</article>");
+    write_file(&dir.join("card/card.ts"), "export default {};");
+
+    let found = discover(&dir);
+    assert_eq!(
+        found[0].script,
+        Some(SiblingJs::TypeScript(dir.join("card/card.ts")))
+    );
+}
+
+#[test]
+fn prefers_typescript_over_javascript_for_flat_component() {
+    let dir = temp_dir();
+    write_file(&dir.join("button.html"), "<button>Hi</button>");
+    write_file(&dir.join("button.ts"), "export default {};");
+    write_file(&dir.join("button.js"), "export default {};");
+
+    let found = discover(&dir);
+    assert_eq!(
+        found[0].script,
+        Some(SiblingJs::TypeScript(dir.join("button.ts")))
+    );
+}
+
+#[test]
+fn prefers_typescript_over_javascript_inside_directory_component() {
+    let dir = temp_dir();
+    write_file(&dir.join("card/card.html"), "<article>Card</article>");
+    write_file(&dir.join("card/card.ts"), "export default {};");
+    write_file(&dir.join("card/card.js"), "export default {};");
+
+    let found = discover(&dir);
+    assert_eq!(
+        found[0].script,
+        Some(SiblingJs::TypeScript(dir.join("card/card.ts")))
+    );
+}
+
+#[test]
+fn directory_component_without_siblings_has_no_script() {
+    let dir = temp_dir();
+    write_file(&dir.join("card/card.html"), "<article>Card</article>");
+
+    let found = discover(&dir);
+    assert!(found[0].css_path.is_none());
+    assert!(found[0].script.is_none());
 }
 
 #[test]
