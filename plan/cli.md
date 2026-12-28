@@ -148,7 +148,7 @@ Analysis runs to completion before `out` is cleaned, so a template error leaves 
 insular new <dir>
 insular check [dir]
 insular build [dir] [--out <dir>] [--no-clean]
-insular dev [dir] [--port 4000] [--open]
+insular dev [dir] [--port 4000] [--open] [--no-serve]
 insular gallery [components-dir] [--port 4002] [--open]
 insular version
 insular component <subcommand>
@@ -173,7 +173,7 @@ insular component downgrade <path> --version <version> [--force] [--yes] [--dry-
 - `component generate` defaults to `./components` if it exists, otherwise the current directory.
 - `check`: a site when `insular.json` or `pages/` exists, otherwise a component tree. Exit `0` clean, `1` on diagnostics.
 - `build`: requires a site. Exit `0` on success, `1` on error.
-- `dev`: build, serve `out/` on the port, watch `pages/`, `layouts/`, `data/`, `components/`, `static/`, and `insular.json`; rebuild on change and reload the browser over SSE. A build error renders as an overlay while the last good page stays visible.
+- `dev`: build, serve `out/` on the port, watch `pages/`, `layouts/`, `content/`, `data/`, `components/`, `static/`, `insular.json`, and `DESIGN.md`; rebuild on change and reload the browser over SSE. A build error renders as an overlay while the last good page stays visible. With `--no-serve`, run only the initial build and the watch loop without binding a port or starting the HTTP server.
 - `gallery`: the component gallery from §7.11. It does not need a site.
 - `component package`: copies the current root files of a versioned component into `dist/v<version>/`, writes the version manifest with SHA-256 hashes, and updates the root `manifest.json` version. Run inside the component directory or pass the component path.
 - `component add`: downloads a versioned component from a URL, local path, or git repository into the local `components/` tree, verifies file hashes, and skips overwriting when hashes match. The URL may end with `/v<version>` to pin a version; otherwise the root manifest's default version is used. For git sources, `--tag`, `--branch`, and `--rev` pin a ref and `--path` selects a subdirectory; the user's existing `git` CLI handles authentication.

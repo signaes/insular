@@ -228,12 +228,29 @@ fn fail_watcher(
     Err(notify::Error::generic("boom"))
 }
 
+fn closed_channel_watcher(
+    _tx: tokio::sync::mpsc::Sender<notify::Result<notify::Event>>,
+) -> notify::Result<notify::RecommendedWatcher> {
+    notify::recommended_watcher(|_res| {})
+}
+
 #[tokio::test]
 async fn watch_loop_with_reports_watcher_error() {
     let dir = temp_site("watch-error");
     let state = test_state(&dir);
     let (tx, _rx) = broadcast::channel(4);
-    super::watch::watch_loop_with(state, tx, fail_watcher).await;
+    let code = super::watch::watch_loop_with(state, tx, fail_watcher).await;
+    assert_eq!(code, ExitCode::FAILURE);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn watch_loop_with_returns_success_when_channel_closes() {
+    let dir = temp_site("watch-closed");
+    let state = test_state(&dir);
+    let (tx, _rx) = broadcast::channel(4);
+    let code = super::watch::watch_loop_with(state, tx, closed_channel_watcher).await;
+    assert_eq!(code, ExitCode::SUCCESS);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -319,7 +336,7 @@ fn fail_runtime() -> std::io::Result<tokio::runtime::Runtime> {
 #[test]
 fn run_with_runtime_reports_runtime_error() {
     assert_eq!(
-        run_with_runtime(Path::new("."), 0, false, Output::Text, fail_runtime),
+        run_with_runtime(Path::new("."), 0, false, true, Output::Text, fail_runtime),
         ExitCode::FAILURE
     );
 }
@@ -353,7 +370,7 @@ async fn run_async_starts_and_reports_initial_build_error() {
     use tokio::time::Duration;
 
     let dir = temp_site("run-async");
-    let handle = tokio::spawn(async move { run_async(&dir, 0, false, Output::Text).await });
+    let handle = tokio::spawn(async move { run_async(&dir, 0, false, false, Output::Text).await });
     tokio::time::sleep(Duration::from_millis(200)).await;
     handle.abort();
     let _ = handle.await;
@@ -361,7 +378,7 @@ async fn run_async_starts_and_reports_initial_build_error() {
     let missing = temp_site("run-async-missing");
     std::fs::write(missing.join("insular.json"), "not json").unwrap();
     assert_eq!(
-        run_async(&missing, 0, false, Output::Text).await,
+        run_async(&missing, 0, false, false, Output::Text).await,
         ExitCode::FAILURE
     );
 
@@ -369,7 +386,7 @@ async fn run_async_starts_and_reports_initial_build_error() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     assert_eq!(
-        run_async(&bind_dir, port, false, Output::Text).await,
+        run_async(&bind_dir, port, false, false, Output::Text).await,
         ExitCode::FAILURE
     );
     drop(listener);
@@ -377,10 +394,37 @@ async fn run_async_starts_and_reports_initial_build_error() {
     let _ = std::fs::remove_dir_all(&bind_dir);
 }
 
+#[tokio::test]
+async fn run_async_no_serve_builds_and_watches_without_binding_a_port() {
+    use tokio::time::Duration;
+
+    let dir = temp_site("no-serve");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let run_dir = dir.clone();
+    let handle =
+        tokio::spawn(async move { run_async(&run_dir, port, false, true, Output::Text).await });
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        !handle.is_finished(),
+        "no-serve must keep watching instead of binding the port"
+    );
+    assert!(dir.join("dist/index.html").is_file());
+
+    handle.abort();
+    let _ = handle.await;
+    drop(listener);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn run_reports_initial_build_error() {
     let missing = temp_site("run-error");
     std::fs::write(missing.join("insular.json"), "not json").unwrap();
-    assert_eq!(run(&missing, 0, false, Output::Text), ExitCode::FAILURE);
+    assert_eq!(
+        run(&missing, 0, false, false, Output::Text),
+        ExitCode::FAILURE
+    );
     let _ = std::fs::remove_dir_all(&missing);
 }
