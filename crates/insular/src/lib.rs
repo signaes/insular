@@ -21,7 +21,7 @@
 #[cfg(feature = "site")]
 pub use crate::site::{BuildOptions, BuildReport, Site, SiteError};
 pub use crate::view_engine::{
-    ComponentAssets, RenderMetadata, SaltUsage, ViewEngine, ViewEngineError,
+    ComponentAssets, RenderMetadata, SaltUsage, SiblingJs, ViewEngine, ViewEngineError,
 };
 pub use insular_core::{
     Diagnostic, JsonError, PageAnalysis, Props, Slots, Template, TemplateError, Value, ValueError,

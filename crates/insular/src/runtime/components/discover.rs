@@ -7,11 +7,11 @@ use super::*;
 /// directories are not recursively searched for nested components.
 pub fn discover(root: &Path) -> Vec<ComponentEntry> {
     let mut out = Vec::new();
-    discover_recursive(root, root, &mut out);
+    discover_recursive(root, &mut out);
     out
 }
 
-fn discover_recursive(root: &Path, current: &Path, out: &mut Vec<ComponentEntry>) {
+fn discover_recursive(current: &Path, out: &mut Vec<ComponentEntry>) {
     let Ok(entries) = std::fs::read_dir(current) else {
         return;
     };
@@ -39,7 +39,7 @@ fn discover_recursive(root: &Path, current: &Path, out: &mut Vec<ComponentEntry>
         .filter_map(|path| component_name(path).map(|name| (path, name)))
     {
         taken.insert(name.clone());
-        out.push(entry_for(root, name, path));
+        out.push(entry_for(name, path));
     }
 
     for (dir, name) in dirs.iter().filter_map(|dir| {
@@ -51,12 +51,12 @@ fn discover_recursive(root: &Path, current: &Path, out: &mut Vec<ComponentEntry>
         let html_inside = dir.join(format!("{name}.html"));
 
         if !html_inside.is_file() {
-            discover_recursive(root, dir, out);
+            discover_recursive(dir, out);
             continue;
         }
 
         if !taken.contains(&name) {
-            out.push(entry_for(root, name, &html_inside));
+            out.push(entry_for(name, &html_inside));
         }
 
         // Do not recurse into component directories; their contents are
@@ -64,16 +64,14 @@ fn discover_recursive(root: &Path, current: &Path, out: &mut Vec<ComponentEntry>
     }
 }
 
-fn entry_for(root: &Path, name: String, html_path: &Path) -> ComponentEntry {
-    let parent = html_path.parent().unwrap_or(root);
-    let css_path = parent.join(format!("{name}.css"));
-    let js_path = parent.join(format!("{name}.js"));
+fn entry_for(name: String, html_path: &Path) -> ComponentEntry {
+    let (css_path, script) = crate::runtime::component_assets::resolve_sibling_assets(html_path);
 
     ComponentEntry {
         name,
         html_path: html_path.to_path_buf(),
-        css_path: css_path.is_file().then_some(css_path),
-        js_path: js_path.is_file().then_some(js_path),
+        css_path,
+        script,
     }
 }
 

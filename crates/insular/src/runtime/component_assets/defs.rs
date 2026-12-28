@@ -71,28 +71,5 @@ fn collect_from_node(
 /// If both `.ts` and `.js` siblings exist, `.ts` is preferred and a warning is
 /// printed to stderr. The emitted artifact is always a `.js` file.
 pub fn sibling_assets(def: &ComponentDef) -> (Option<PathBuf>, Option<SiblingJs>) {
-    let css = def.path.with_extension("css");
-    let ts = def.path.with_extension("ts");
-    let js = def.path.with_extension("js");
-
-    let js_asset = if ts.is_file() {
-        warn_if_js_exists(&ts, &js);
-        Some(SiblingJs::TypeScript(ts))
-    } else if js.is_file() {
-        Some(SiblingJs::JavaScript(js))
-    } else {
-        None
-    };
-
-    (if css.is_file() { Some(css) } else { None }, js_asset)
-}
-
-fn warn_if_js_exists(ts: &Path, js: &Path) {
-    if js.is_file() {
-        eprintln!(
-            "warning: both `{}` and `{}` exist; using TypeScript",
-            ts.display(),
-            js.display()
-        );
-    }
+    resolve_sibling_assets(&def.path)
 }

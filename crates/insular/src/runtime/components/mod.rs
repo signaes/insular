@@ -3,10 +3,12 @@
 //! Components may be flat files (`components/button.html`) or directories
 //! (`components/button/button.html`). Flat files take precedence when both
 //! shapes exist for the same name. Each component may have optional CSS and
-//! JS siblings and preview-prop JSON files.
+//! script (`.js`/`.ts`) siblings and preview-prop JSON files.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+
+use crate::runtime::component_assets::SiblingJs;
 
 mod discover;
 mod preview;
@@ -30,8 +32,11 @@ pub struct ComponentEntry {
     /// Absolute path to the optional `<name>.css` file.
     pub css_path: Option<PathBuf>,
 
-    /// Absolute path to the optional `<name>.js` file.
-    pub js_path: Option<PathBuf>,
+    /// Script sibling found next to the template, if any.
+    ///
+    /// `.ts` wins over `.js` when both exist. A TypeScript path is the source
+    /// file, not compiled JavaScript.
+    pub script: Option<SiblingJs>,
 }
 
 /// A single preview variation of a component.

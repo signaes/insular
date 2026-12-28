@@ -7,7 +7,10 @@ use insular_core::Template;
 use super::{SaltUsage, ViewEngine, ViewEngineError};
 
 impl ViewEngine {
-    /// Return the CSS and JS sibling paths for a component, if they exist.
+    /// Return the CSS and script sibling paths for a component, if they exist.
+    ///
+    /// `.ts` wins over `.js` when both exist. A returned `.ts` path is the
+    /// script source the build compiles, not compiled JavaScript.
     pub fn component_assets(&self, tag: &str) -> Result<ComponentAssets, ViewEngineError> {
         let entry = self
             .components
@@ -19,7 +22,10 @@ impl ViewEngine {
 
         Ok(ComponentAssets {
             css: entry.css_path.clone(),
-            js: entry.js_path.clone(),
+            js: entry
+                .script
+                .as_ref()
+                .map(|sibling| sibling.path().to_path_buf()),
         })
     }
 
@@ -43,7 +49,10 @@ impl ViewEngine {
         )?)
     }
 
-    /// Return the CSS and JS sibling paths for an island component.
+    /// Return the CSS and script sibling paths for an island component.
+    ///
+    /// `.ts` wins over `.js` when both exist. A returned `.ts` path is the
+    /// script source the build compiles, not compiled JavaScript.
     pub fn island_assets(&self, tag: &str) -> Result<ComponentAssets, ViewEngineError> {
         let entry = self
             .components
@@ -65,13 +74,18 @@ impl ViewEngine {
     }
 }
 
-/// Paths to a component's co-located CSS and JS siblings.
+/// Paths to a component's co-located CSS and script siblings.
+///
+/// The `js` path is the script source found next to the template: `.ts` wins
+/// over `.js` when both exist. A `.ts` path is not compiled JavaScript; the
+/// static build compiles it, and a runtime host must compile it (or map it to
+/// the compiled asset) before serving it to a browser.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ComponentAssets {
     /// Absolute path to the optional `.css` sibling.
     pub css: Option<PathBuf>,
 
-    /// Absolute path to the optional `.js` sibling.
+    /// Absolute path to the optional `.js` or `.ts` script source sibling.
     pub js: Option<PathBuf>,
 }
 
@@ -90,7 +104,12 @@ impl ComponentAssets {
         })
     }
 
-    /// Generate a `<script>` tag for the JS file, if any.
+    /// Generate a `<script>` tag for the script sibling, if any.
+    ///
+    /// `url_for` receives the source path. When that path is `.ts`, it is the
+    /// TypeScript source, not compiled JavaScript: the caller must map it to
+    /// the compiled `.js` URL (for example the hashed asset emitted by the
+    /// static build) rather than serving the source directly.
     pub fn script_tag<F>(&self, url_for: F) -> Option<String>
     where
         F: FnOnce(&Path) -> String,

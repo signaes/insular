@@ -40,7 +40,7 @@ pub(super) fn gather_status(dir: &Path) -> Result<StatusResult, CliError> {
                 path: relative,
                 shape,
                 has_css: entry.css_path.is_some(),
-                has_js: entry.js_path.is_some(),
+                has_js: entry.script.is_some(),
             }
         })
         .collect();

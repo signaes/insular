@@ -30,6 +30,29 @@ fn component_assets_returns_sibling_paths() {
 }
 
 #[test]
+fn component_assets_returns_typescript_source_for_ts_only_component() {
+    let root = temp_root();
+    write(root.join("components/card.html"), "<div></div>");
+    write(
+        root.join("components/card.ts"),
+        "export const x: number = 1;",
+    );
+
+    let engine = ViewEngine::load(&root).unwrap();
+    let entry = engine.components().get("card").unwrap();
+    assert_eq!(
+        entry.script,
+        Some(crate::runtime::component_assets::SiblingJs::TypeScript(
+            root.join("components/card.ts")
+        ))
+    );
+
+    let assets = engine.component_assets("card").unwrap();
+    assert_eq!(assets.css, None);
+    assert_eq!(assets.js, Some(root.join("components/card.ts")));
+}
+
+#[test]
 fn island_view_js_generates_view_module() {
     let root = temp_root();
     write(

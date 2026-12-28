@@ -14,6 +14,7 @@ use insular_core::template::ast::{ComponentDef, Node, Template};
 
 mod defs;
 mod inject;
+mod siblings;
 mod stems;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
@@ -22,6 +23,7 @@ mod tests;
 
 pub use self::defs::{collect_component_defs, sibling_assets};
 pub use self::inject::inject_component_assets;
+pub(crate) use self::siblings::resolve_sibling_assets;
 pub use self::stems::{asset_stem, regular_asset_stems};
 
 /// Resolved JavaScript sibling for a component.
