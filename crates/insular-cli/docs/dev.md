@@ -11,7 +11,9 @@ visible. Pass `--open` to launch the site in the default browser.
 
 The watcher covers `pages/`, `layouts/`, `content/`, `data/`, `components/`,
 `static/`, `insular.json`, and `DESIGN.md`, and rebuilds the site when any of
-them changes. Build diagnostics print the same way as `insular build`.
+them changes. Changes under `dist/` and editor swap files (`.swp`, `.swx`,
+`.swo`, `~`, `.#…`, `#…#`, `.DS_Store`) are ignored. Build diagnostics print
+the same way as `insular build`.
 
 ## Watch without serving
 
@@ -26,3 +28,36 @@ insular dev --no-serve my-site
 ```
 
 Ctrl-C (SIGINT) stops the watch loop.
+
+## Embedding the watch loop
+
+The same build-and-watch loop is a library API in the `insular` crate behind
+the `watch` feature (enabled by `site`, and by the default features):
+
+```rust
+use std::path::Path;
+use insular::dev::{BuildEvent, DevError, DevOptions};
+
+async fn watch_site(root: &Path) -> Result<(), DevError> {
+    let mut watch = insular::dev::watch(root, DevOptions::default()).await?;
+    println!("built {} page(s)", watch.initial_report().pages);
+
+    while let Some(event) = watch.recv().await {
+        match event {
+            BuildEvent::Built(report) => println!("rebuilt {}", report.pages),
+            BuildEvent::Failed(failure) => eprintln!("{failure}"),
+        }
+    }
+
+    Ok(())
+}
+```
+
+`insular::dev::watch(root, options)` performs the initial build before it
+returns. The returned `DevWatch` carries the initial `BuildReport`, yields
+`BuildEvent::Built(BuildReport)` or `BuildEvent::Failed(BuildFailure)` for each
+rebuild, and never opens a port, serves HTTP, or prints to stdout. Watched
+paths, ignore rules, and the debounce window live in the library, so the CLI
+and embedders share one definition. `DevWatch::shutdown().await` stops the
+watcher and waits for its task; dropping the handle stops it as well. The
+`watch` feature lives next to `site`, so enabling either brings the loop in.

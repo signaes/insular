@@ -32,6 +32,8 @@ let html = ui::Greeting::new().name("Insular").render();
   content pages, TypeScript transpilation, and image processing. Turn it off
   with `default-features = false` to use only `ViewEngine`, `Template`, and the
   `mrk` re-exports.
+- `watch`: the dev build-and-watch loop (`insular::dev::watch`) for embedders;
+  included by `site`.
 - `macros` (default): the `components!` proc macro.
 
 ## License

@@ -28,7 +28,9 @@ site = [
     "dep:oxc_semantic",
     "dep:oxc_span",
     "dep:oxc_transformer",
+    "watch",
 ]
+watch = ["site", "dep:notify", "dep:tokio"]
 
 [dependencies]
 insular-core = { workspace = true }
@@ -49,6 +51,8 @@ oxc_parser = { workspace = true, optional = true }
 oxc_semantic = { workspace = true, optional = true }
 oxc_span = { workspace = true, optional = true }
 oxc_transformer = { workspace = true, optional = true }
+notify = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

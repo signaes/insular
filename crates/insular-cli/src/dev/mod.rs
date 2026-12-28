@@ -1,8 +1,6 @@
 //! The `insular dev` command.
 
-mod build;
 mod handlers;
-mod watch;
 
 #[cfg(test)]
 mod tests;
@@ -12,17 +10,16 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use axum::{Extension, Router, routing::get};
+use insular::BuildReport;
+use insular::dev::{BuildEvent, DevError, DevOptions, DevWatch, watch};
 use tokio::sync::{RwLock, broadcast};
 
 use crate::output::Output;
 
-use build::initial_build;
 use handlers::{overlay_script_handler, sse_handler, static_handler};
-use watch::{make_watcher, watch_loop_with};
 
 /// Shared dev server state.
 pub(super) struct DevState {
-    pub(super) dir: PathBuf,
     pub(super) out: PathBuf,
     pub(super) last_error: Option<String>,
 }
@@ -65,29 +62,44 @@ fn run_with_runtime(
     runtime.block_on(run_async(dir, port, open, no_serve, output))
 }
 
+fn report_watch_error(err: DevError, output: Output) -> ExitCode {
+    match err {
+        DevError::Build(failure) => output.error(&failure.to_string()),
+        DevError::Watcher(message) => {
+            eprintln!("error: cannot start file watcher: {message}");
+        }
+    }
+    ExitCode::FAILURE
+}
+
+fn print_initial_build(report: &BuildReport, output: Output) {
+    output.print_text(&format!(
+        "Built {} page(s), {} asset(s), {} island(s) → {}",
+        report.pages,
+        report.assets,
+        report.islands,
+        report.out.display()
+    ));
+}
+
 async fn run_async(dir: &Path, port: u16, open: bool, no_serve: bool, output: Output) -> ExitCode {
-    let out = dir.join("dist");
+    let watch = match watch(dir, DevOptions::default()).await {
+        Ok(watch) => watch,
+        Err(err) => return report_watch_error(err, output),
+    };
+    print_initial_build(watch.initial_report(), output);
+
     let state = Arc::new(RwLock::new(DevState {
-        dir: dir.to_path_buf(),
-        out: out.clone(),
+        out: dir.join("dist"),
         last_error: None,
     }));
-
     let (event_tx, _event_rx) = broadcast::channel::<DevEvent>(16);
 
-    if let Err(err) = initial_build(&state, output).await {
-        output.error(&err.to_string());
-        return ExitCode::FAILURE;
-    }
-
-    let watcher_state = state.clone();
-    let watcher_tx = event_tx.clone();
-
     if no_serve {
-        return watch_loop_with(watcher_state, watcher_tx, make_watcher).await;
+        return pump_events(watch, state, event_tx).await;
     }
 
-    tokio::spawn(watch_loop_with(watcher_state, watcher_tx, make_watcher));
+    tokio::spawn(pump_events(watch, state.clone(), event_tx.clone()));
 
     let app = Router::new()
         .route("/__insular_events__", get(sse_handler))
@@ -115,6 +127,41 @@ async fn run_async(dir: &Path, port: u16, open: bool, no_serve: bool, output: Ou
             listener, app,
         )));
     finish_server(server, output).await
+}
+
+async fn pump_events(
+    mut watch: DevWatch,
+    state: Arc<RwLock<DevState>>,
+    event_tx: broadcast::Sender<DevEvent>,
+) -> ExitCode {
+    while let Some(event) = watch.recv().await {
+        handle_event(event, &state, &event_tx).await;
+    }
+    ExitCode::SUCCESS
+}
+
+async fn handle_event(
+    event: BuildEvent,
+    state: &Arc<RwLock<DevState>>,
+    event_tx: &broadcast::Sender<DevEvent>,
+) {
+    match event {
+        BuildEvent::Built(report) => {
+            println!(
+                "Rebuilt {} page(s), {} asset(s)",
+                report.pages, report.assets
+            );
+            state.write().await.last_error = None;
+            let _ = event_tx.send(DevEvent::Clear);
+            let _ = event_tx.send(DevEvent::Reload);
+        }
+        BuildEvent::Failed(failure) => {
+            eprintln!("Build error:\n{failure}");
+            let message = failure.to_string();
+            state.write().await.last_error = Some(message.clone());
+            let _ = event_tx.send(DevEvent::Error(message));
+        }
+    }
 }
 
 async fn finish_server(
