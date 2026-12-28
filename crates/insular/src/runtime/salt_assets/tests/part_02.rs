@@ -9,6 +9,7 @@ fn generated_bundle_parses_as_javascript() {
             "hide".to_string(),
             "add-class".to_string(),
             "remove-class".to_string(),
+            "set-attr".to_string(),
             "toggle-exclusive".to_string(),
             "send".to_string(),
         ]),

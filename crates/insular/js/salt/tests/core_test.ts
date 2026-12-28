@@ -880,6 +880,7 @@ test.each([
   "hide",
   "add-class",
   "remove-class",
+  "set-attr",
   "toggle-exclusive",
   "send",
   "get",

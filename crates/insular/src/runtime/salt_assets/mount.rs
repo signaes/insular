@@ -79,6 +79,7 @@ fn action_to_identifier(name: &str) -> String {
     match name {
         "add-class" => "addClass".to_string(),
         "remove-class" => "removeClass".to_string(),
+        "set-attr" => "setAttr".to_string(),
         "toggle-exclusive" => "toggleExclusive".to_string(),
         "get-component" => "getComponent".to_string(),
         "post-component" => "postComponent".to_string(),

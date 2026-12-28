@@ -99,6 +99,7 @@ fn include_salt_module(relative_path: &str) -> String {
         "actions/remove-class.js" => {
             include_str!("../../../js/salt/dist/actions/remove-class.js")
         }
+        "actions/set-attr.js" => include_str!("../../../js/salt/dist/actions/set-attr.js"),
         "actions/send.js" => include_str!("../../../js/salt/dist/actions/send.js"),
         "actions/get.js" => include_str!("../../../js/salt/dist/actions/get.js"),
         "actions/post.js" => include_str!("../../../js/salt/dist/actions/post.js"),

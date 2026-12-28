@@ -31,7 +31,37 @@ Actions receive selectors and payloads. Selectors can be scoped:
 | `hide` | `hide('.menu')` | Set `hidden` attribute. |
 | `add-class` | `add-class('.menu', 'open')` | Add a class. |
 | `remove-class` | `remove-class('.menu', 'open')` | Remove a class. |
+| `set-attr` | `set-attr('.panel', 'aria-expanded', 'true', 'false')` | Set an attribute, or toggle between two values (empty off value removes it). |
 | `send` | `send('.menu', 'open')` | Dispatch `Insular.salt:open` to matched elements. |
+
+### Attribute action
+
+`set-attr(target, name, value, off?)` writes an HTML attribute on every
+resolved target:
+
+- With three arguments, it sets `name` to `value`.
+- With four arguments, it toggles the pair: when the attribute currently equals
+  `value`, it writes `off`; otherwise it writes `value`. When `off` is the
+  empty string `''`, the attribute is removed instead of written.
+- `target` follows the normal selector, `self`/`document`, selector-list, and
+  `scope(...)` rules. `name`, `value` and `off` are static strings; a missing
+  or non-string name, or a non-string value or `off`, logs an error and is a
+  no-op. A target that matches nothing is a no-op.
+
+```html
+<button
+  aria-expanded="false"
+  @click="set-attr('self', 'aria-expanded', 'true', 'false')"
+>
+  Details
+</button>
+<div class="panel">…</div>
+```
+
+The attribute can drive styling or behavior with a CSS attribute selector such
+as `[aria-expanded="true"] + .panel`. Use a scope target to reach another
+element, for example
+`set-attr(scope('closest', '.disclosure'), 'data-open', 'true', '')`.
 
 ### Exclusive toggle groups
 

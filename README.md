@@ -642,7 +642,7 @@ any element:
 ```
 
 Salt actions include `toggle`, `toggle-exclusive`, `show`, `hide`, `add-class`,
-`remove-class`, and `send`. The `send(selector, kind, ...payload)` action dispatches a custom event
+`remove-class`, `set-attr`, and `send`. The `send(selector, kind, ...payload)` action dispatches a custom event
 `Insular.salt:{kind}` with `{kind, payload: [...]}` to the matched elements;
 other salt handlers can listen for those events.
 

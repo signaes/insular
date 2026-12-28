@@ -119,6 +119,76 @@ fn salt_scope_unknown_kind_is_an_error() {
 }
 
 #[test]
+fn salt_set_attr_action_parses_with_toggle_pair_and_scope() {
+    let template = analyze(
+        r#"<button @click="set-attr(scope('closest', '.item'), 'aria-expanded', 'true', 'false')">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap();
+
+    let Node::Element(el) = &template.roots[0] else {
+        panic!("expected element");
+    };
+    let action = el.salt[0].action.as_ref().unwrap();
+    assert_eq!(action.name, "set-attr");
+    assert_eq!(action.args.len(), 4);
+
+    let SaltArg::Scope { kind, selector } = &action.args[0] else {
+        panic!("expected scope argument");
+    };
+    assert_eq!(*kind, crate::template::ast::ScopeKind::Closest);
+    assert_eq!(selector.as_deref(), Some(".item"));
+    let SaltArg::String(name) = &action.args[1] else {
+        panic!("expected attribute name argument");
+    };
+    let SaltArg::String(value) = &action.args[2] else {
+        panic!("expected attribute value argument");
+    };
+    let SaltArg::String(off) = &action.args[3] else {
+        panic!("expected toggle off argument");
+    };
+    assert_eq!(name, "aria-expanded");
+    assert_eq!(value, "true");
+    assert_eq!(off, "false");
+}
+
+#[test]
+fn salt_set_attr_accepts_literal_value_with_three_arguments() {
+    let template = analyze(
+        r#"<button @click="set-attr('#panel', 'aria-expanded', 'true')">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap();
+
+    let Node::Element(el) = &template.roots[0] else {
+        panic!("expected element");
+    };
+    let action = el.salt[0].action.as_ref().unwrap();
+    assert_eq!(action.name, "set-attr");
+    assert_eq!(action.args.len(), 3);
+}
+
+#[test]
+fn salt_set_attr_requires_three_arguments() {
+    let err = analyze(
+        r#"<button @click="set-attr('#panel', 'aria-expanded')">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("requires at least 3 argument"));
+}
+
+#[test]
+fn salt_set_attr_rejects_interpolated_values() {
+    let err = analyze(
+        r#"<button @click="set-attr('#panel', 'aria-expanded', '{{ value }}')">x</button>"#,
+        Path::new("page.html"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("must be static"));
+}
+
+#[test]
 fn salt_toggle_exclusive_action_parses() {
     let template = analyze(
         r#"<button @click.prevent-default="toggle-exclusive('.accordion .item', scope('closest', '.item'), 'item--open')">x</button>"#,

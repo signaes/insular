@@ -17,7 +17,7 @@ Salt is a small client-only layer for adding interactions to regular HTML elemen
 | In v1 | Deferred |
 |---|---|
 | `@event[filter]` bindings on regular HTML elements | Bindings on component invocations (`<card @click=…>`) |
-| Built-in actions: `toggle`, `toggle-exclusive`, `show`, `hide`, `add-class`, `remove-class`, `send` | Custom user-defined actions |
+| Built-in actions: `toggle`, `toggle-exclusive`, `show`, `hide`, `add-class`, `remove-class`, `set-attr`, `send` | Custom user-defined actions |
 | Bridge actions: `get`, `post`, `request` | Navigation keys, automatic triggers (`@load`, `@visible`) |
 | `scope(kind, selector?)` target helper with `parent`, `closest`, `children`, `siblings` | More scope kinds |
 | Modifiers: `.prevent-default`, `.stop-propagation`, `.stop-immediate-propagation` | `.once`, `.passive`, `.capture`, click modifiers |
@@ -86,6 +86,7 @@ Keys:
 | `hide` | `hide(selector)` | Set the `hidden` attribute. |
 | `add-class` | `add-class(selector, className)` | Add `className`. |
 | `remove-class` | `remove-class(selector, className)` | Remove `className`. |
+| `set-attr` | `set-attr(target, name, value, off?)` | Set `name` to `value` on every matching element; with `off`, toggle between `value` and `off` (an empty `off` removes the attribute). |
 | `send` | `send(selector, kind, ...payload)` | Dispatch `CustomEvent('insular:message', { detail: { kind, payload }, bubbles: true })` on every matching element. |
 | `get` | `get(url, target?, swap?)` | Fetch `url` with `GET` and insert the response HTML into `target`. |
 | `post` | `post(url, target?, swap?)` | Fetch `url` with `POST` and insert the response HTML into `target`. On a `<form>` trigger, sends `FormData` automatically. |
@@ -124,6 +125,7 @@ Examples:
 <button @click="send(scope('siblings'), 'select')">Select siblings</button>
 <button @click="add-class(scope('children', '.item'), 'active')">Activate children</button>
 <button @click="toggle-exclusive('.accordion .item', scope('closest', '.item'), 'item--open')">Open panel</button>
+<button @click="set-attr('self', 'aria-expanded', 'true', 'false')">Details</button>
 ```
 
 Only the scope kinds used on a page are included in its salt bundle; each kind is a separate ESM module for tree-shaking.
@@ -222,6 +224,7 @@ js/salt/
 │   │   ├── hide.ts
 │   │   ├── add-class.ts
 │   │   ├── remove-class.ts
+│   │   ├── set-attr.ts
 │   │   ├── send.ts
 │   │   ├── get.ts
 │   │   ├── post.ts

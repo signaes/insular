@@ -105,6 +105,7 @@ fn parse_salt_action(
         ("hide", 1),
         ("add-class", 2),
         ("remove-class", 2),
+        ("set-attr", 3),
         ("send", 2),
         ("get", 1),
         ("post", 1),
