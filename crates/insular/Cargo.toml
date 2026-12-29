@@ -23,6 +23,7 @@ site = [
     "dep:ravif",
     "dep:pulldown-cmark",
     "dep:oxc_allocator",
+    "dep:oxc_ast",
     "dep:oxc_codegen",
     "dep:oxc_parser",
     "dep:oxc_semantic",
@@ -46,6 +47,7 @@ image = { workspace = true, optional = true }
 ravif = { workspace = true, optional = true }
 pulldown-cmark = { workspace = true, features = ["html"], optional = true }
 oxc_allocator = { workspace = true, optional = true }
+oxc_ast = { workspace = true, optional = true }
 oxc_codegen = { workspace = true, optional = true }
 oxc_parser = { workspace = true, optional = true }
 oxc_semantic = { workspace = true, optional = true }

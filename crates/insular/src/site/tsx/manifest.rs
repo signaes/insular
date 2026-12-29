@@ -1,0 +1,559 @@
+//! Static TSX component descriptor extraction for build discovery.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use oxc_allocator::Allocator;
+use oxc_ast::ast::{
+    Argument, ArrayExpressionElement, Declaration, Expression, ObjectExpression,
+    ObjectPropertyKind, Program, PropertyKey, Statement, TSSignature, TSType,
+};
+use oxc_parser::Parser;
+use oxc_span::{GetSpan, SourceType};
+
+use super::TsxError;
+
+/// JSON-compatible value with deterministic numbers preserved as source text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TsxValue {
+    /// JSON null.
+    Null,
+    /// JSON boolean.
+    Boolean(bool),
+    /// JSON number preserved as source text.
+    Number(String),
+    /// JSON string.
+    String(String),
+    /// JSON array.
+    Array(Vec<TsxValue>),
+    /// JSON object with sorted keys.
+    Object(BTreeMap<String, TsxValue>),
+}
+
+/// One declared prop from the component `Props` type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PropSpec {
+    /// Prop name.
+    pub name: String,
+    /// Whether the prop is optional.
+    pub optional: bool,
+    /// Source text of the declared type.
+    pub type_text: String,
+}
+
+/// Component state declaration: initial value and matrix variants.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateSpec {
+    /// Initial state value.
+    pub initial: TsxValue,
+    /// Representative state variants for the matrix.
+    pub variants: Vec<TsxValue>,
+}
+
+/// Static metadata extracted from a TSX component module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TsxComponentManifest {
+    /// Component name from `defineComponent`.
+    pub name: String,
+    /// Export binding of the component descriptor.
+    pub export: String,
+    /// Declared props from `Props`.
+    pub props: Vec<PropSpec>,
+    /// Declared state spec, when present.
+    pub state: Option<StateSpec>,
+    /// Sorted transition names.
+    pub transitions: Vec<String>,
+}
+
+/// A discovered TSX component file and its manifest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredComponent {
+    /// Path to the `.tsx` file.
+    pub source: PathBuf,
+    /// Extracted component manifest.
+    pub manifest: TsxComponentManifest,
+}
+
+/// Extract the component manifest from TSX source without executing it.
+pub fn extract_manifest(source: &str, path: &Path) -> Result<TsxComponentManifest, TsxError> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
+    if !parsed.errors.is_empty() {
+        let message = parsed
+            .errors
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(TsxError::Parse(message));
+    }
+    let props = extract_props(source, &parsed.program, path)?;
+    let (export, options) = find_descriptor(&parsed.program)?;
+    let name = string_property(options, "name").ok_or_else(|| {
+        TsxError::Manifest(format!(
+            "{}: defineComponent requires a static name",
+            path.display()
+        ))
+    })?;
+    let state = state_property(options, &parsed.program)?.map(|spec| StateSpec {
+        initial: spec.initial,
+        variants: spec.variants,
+    });
+    let transitions = transitions_property(options, &parsed.program)?;
+    Ok(TsxComponentManifest {
+        name,
+        export,
+        props,
+        state,
+        transitions,
+    })
+}
+
+/// Discover `.tsx` components in a directory, sorted by path.
+pub fn discover_tsx_components(dir: &Path) -> Result<Vec<DiscoveredComponent>, TsxError> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|error| TsxError::Io(format!("{}: {error}", dir.display())))?;
+    let mut paths = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| TsxError::Io(format!("{}: {error}", dir.display())))?;
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("tsx") {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    let mut components = Vec::new();
+    for path in paths {
+        let source = std::fs::read_to_string(&path)
+            .map_err(|error| TsxError::Io(format!("{}: {error}", path.display())))?;
+        let manifest = extract_manifest(&source, &path)?;
+        components.push(DiscoveredComponent {
+            source: path,
+            manifest,
+        });
+    }
+    Ok(components)
+}
+
+/// Render a manifest as deterministic JSON text.
+pub fn manifest_json(manifest: &TsxComponentManifest) -> String {
+    let mut output = String::from("{\"name\":");
+    write_json_string(&mut output, &manifest.name);
+    output.push_str(",\"export\":");
+    write_json_string(&mut output, &manifest.export);
+    output.push_str(",\"props\":[");
+    for (index, prop) in manifest.props.iter().enumerate() {
+        if index > 0 {
+            output.push(',');
+        }
+        output.push_str("{\"name\":");
+        write_json_string(&mut output, &prop.name);
+        let _ = write!(output, ",\"optional\":{}", prop.optional);
+        output.push_str(",\"type\":");
+        write_json_string(&mut output, &prop.type_text);
+        output.push('}');
+    }
+    output.push_str("],\"state\":");
+    match &manifest.state {
+        None => output.push_str("null"),
+        Some(state) => {
+            output.push_str("{\"initial\":");
+            write_json_value(&mut output, &state.initial);
+            output.push_str(",\"variants\":[");
+            for (index, variant) in state.variants.iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                write_json_value(&mut output, variant);
+            }
+            output.push_str("]}");
+        }
+    }
+    output.push_str(",\"transitions\":[");
+    for (index, transition) in manifest.transitions.iter().enumerate() {
+        if index > 0 {
+            output.push(',');
+        }
+        write_json_string(&mut output, transition);
+    }
+    output.push_str("]}");
+    output
+}
+
+fn write_json_value(output: &mut String, value: &TsxValue) {
+    match value {
+        TsxValue::Null => output.push_str("null"),
+        TsxValue::Boolean(value) => {
+            let _ = write!(output, "{value}");
+        }
+        TsxValue::Number(value) => output.push_str(value),
+        TsxValue::String(value) => write_json_string(output, value),
+        TsxValue::Array(items) => {
+            output.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                write_json_value(output, item);
+            }
+            output.push(']');
+        }
+        TsxValue::Object(map) => {
+            output.push('{');
+            for (index, (key, item)) in map.iter().enumerate() {
+                if index > 0 {
+                    output.push(',');
+                }
+                write_json_string(output, key);
+                output.push(':');
+                write_json_value(output, item);
+            }
+            output.push('}');
+        }
+    }
+}
+
+fn write_json_string(output: &mut String, value: &str) {
+    output.push('"');
+    for character in value.chars() {
+        match character {
+            '"' => output.push_str("\\\""),
+            '\\' => output.push_str("\\\\"),
+            '\n' => output.push_str("\\n"),
+            '\r' => output.push_str("\\r"),
+            '\t' => output.push_str("\\t"),
+            other => output.push(other),
+        }
+    }
+    output.push('"');
+}
+
+fn extract_props(
+    source: &str,
+    program: &Program<'_>,
+    path: &Path,
+) -> Result<Vec<PropSpec>, TsxError> {
+    for statement in &program.body {
+        let Statement::ExportNamedDeclaration(export) = statement else {
+            continue;
+        };
+        let Some(Declaration::TSTypeAliasDeclaration(alias)) = &export.declaration else {
+            continue;
+        };
+        if alias.id.name != "Props" {
+            continue;
+        }
+        let TSType::TSTypeLiteral(literal) = &alias.type_annotation else {
+            return Err(TsxError::Manifest(format!(
+                "{}: Props must be an object type literal",
+                path.display()
+            )));
+        };
+        let mut props = Vec::new();
+        for member in &literal.members {
+            let TSSignature::TSPropertySignature(property) = member else {
+                return Err(TsxError::Manifest(format!(
+                    "{}: unsupported prop signature",
+                    path.display()
+                )));
+            };
+            let Some(name) = property_key(&property.key) else {
+                return Err(TsxError::Manifest(format!(
+                    "{}: unsupported prop key",
+                    path.display()
+                )));
+            };
+            let type_text = property
+                .type_annotation
+                .as_ref()
+                .map(|annotation| {
+                    let span = annotation.type_annotation.span();
+                    source[span.start as usize..span.end as usize]
+                        .trim()
+                        .to_string()
+                })
+                .unwrap_or_else(|| "unknown".to_string());
+            props.push(PropSpec {
+                name,
+                optional: property.optional,
+                type_text,
+            });
+        }
+        return Ok(props);
+    }
+    Ok(Vec::new())
+}
+
+fn find_descriptor<'a>(
+    program: &'a Program<'a>,
+) -> Result<(String, &'a ObjectExpression<'a>), TsxError> {
+    for statement in &program.body {
+        let Statement::ExportNamedDeclaration(export) = statement else {
+            continue;
+        };
+        let Some(Declaration::VariableDeclaration(declaration)) = &export.declaration else {
+            continue;
+        };
+        for declarator in &declaration.declarations {
+            let oxc_ast::ast::BindingPatternKind::BindingIdentifier(ident) = &declarator.id.kind
+            else {
+                continue;
+            };
+            let Some(initializer) = &declarator.init else {
+                continue;
+            };
+            let Expression::CallExpression(call) = unwrap_expression(initializer) else {
+                continue;
+            };
+            let Expression::Identifier(callee) = &call.callee else {
+                continue;
+            };
+            if callee.name != "defineComponent" {
+                continue;
+            }
+            let Some(Argument::ObjectExpression(options)) = call.arguments.first() else {
+                return Err(TsxError::Manifest(
+                    "defineComponent options must be an object literal".to_string(),
+                ));
+            };
+            return Ok((ident.name.to_string(), options));
+        }
+    }
+    Err(TsxError::Manifest(
+        "no exported defineComponent component found".to_string(),
+    ))
+}
+
+struct RawState {
+    initial: TsxValue,
+    variants: Vec<TsxValue>,
+}
+
+fn state_property<'a>(
+    options: &'a ObjectExpression<'a>,
+    program: &'a Program<'a>,
+) -> Result<Option<RawState>, TsxError> {
+    let Some(value) = property_value(options, "state") else {
+        return Ok(None);
+    };
+    let Expression::Identifier(identifier) = unwrap_expression(value) else {
+        return Err(TsxError::Manifest(
+            "state must reference a state<State>() declaration".to_string(),
+        ));
+    };
+    let Some(initializer) = variable_initializer(program, identifier.name.as_str()) else {
+        return Err(TsxError::Manifest(format!(
+            "state declaration `{}` not found",
+            identifier.name
+        )));
+    };
+    let Expression::CallExpression(outer) = unwrap_expression(initializer) else {
+        return Err(TsxError::Manifest(format!(
+            "state declaration `{}` must call state<State>()",
+            identifier.name
+        )));
+    };
+    let Expression::CallExpression(inner) = &outer.callee else {
+        return Err(TsxError::Manifest(
+            "state declaration must call state<State>()".to_string(),
+        ));
+    };
+    let Expression::Identifier(callee) = &inner.callee else {
+        return Err(TsxError::Manifest(
+            "state declaration must call state<State>()".to_string(),
+        ));
+    };
+    if callee.name != "state" {
+        return Err(TsxError::Manifest(
+            "state declaration must call state<State>()".to_string(),
+        ));
+    }
+    let Some(Argument::ObjectExpression(spec)) = outer.arguments.first() else {
+        return Err(TsxError::Manifest(
+            "state<State>() requires an object literal".to_string(),
+        ));
+    };
+    let Some(initial_expr) = property_value(spec, "initial") else {
+        return Err(TsxError::Manifest(
+            "state spec requires an initial value".to_string(),
+        ));
+    };
+    let initial = parse_value(initial_expr)?;
+    let Some(variants_expr) = property_value(spec, "variants") else {
+        return Err(TsxError::Manifest(
+            "state spec requires variants".to_string(),
+        ));
+    };
+    let Expression::ArrayExpression(array) = unwrap_expression(variants_expr) else {
+        return Err(TsxError::Manifest(
+            "state variants must be an array literal".to_string(),
+        ));
+    };
+    let mut variants = Vec::new();
+    for element in &array.elements {
+        variants.push(parse_array_element(element)?);
+    }
+    Ok(Some(RawState { initial, variants }))
+}
+
+fn parse_array_element(element: &ArrayExpressionElement<'_>) -> Result<TsxValue, TsxError> {
+    match element {
+        ArrayExpressionElement::StringLiteral(lit) => Ok(TsxValue::String(lit.value.to_string())),
+        ArrayExpressionElement::NumericLiteral(lit) => Ok(TsxValue::Number(lit.value.to_string())),
+        ArrayExpressionElement::BooleanLiteral(lit) => Ok(TsxValue::Boolean(lit.value)),
+        ArrayExpressionElement::NullLiteral(_) => Ok(TsxValue::Null),
+        ArrayExpressionElement::ObjectExpression(object) => parse_object(object),
+        ArrayExpressionElement::UnaryExpression(unary) => parse_unary(unary),
+        other => Err(TsxError::Manifest(format!(
+            "unsupported state value expression: {other:?}"
+        ))),
+    }
+}
+
+fn transitions_property<'a>(
+    options: &'a ObjectExpression<'a>,
+    program: &'a Program<'a>,
+) -> Result<Vec<String>, TsxError> {
+    let Some(value) = property_value(options, "transitions") else {
+        return Ok(Vec::new());
+    };
+    let object = match unwrap_expression(value) {
+        Expression::ObjectExpression(object) => object,
+        Expression::Identifier(identifier) => {
+            let Some(initializer) = variable_initializer(program, identifier.name.as_str()) else {
+                return Err(TsxError::Manifest(format!(
+                    "transitions declaration `{}` not found",
+                    identifier.name
+                )));
+            };
+            let Expression::ObjectExpression(object) = unwrap_expression(initializer) else {
+                return Err(TsxError::Manifest(format!(
+                    "transitions declaration `{}` must be an object literal",
+                    identifier.name
+                )));
+            };
+            object
+        }
+        _ => {
+            return Err(TsxError::Manifest(
+                "transitions must be an object literal".to_string(),
+            ));
+        }
+    };
+    let mut names = Vec::new();
+    for property in &object.properties {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            continue;
+        };
+        if let Some(name) = property_key(&property.key) {
+            names.push(name);
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+fn variable_initializer<'a>(program: &'a Program<'a>, name: &str) -> Option<&'a Expression<'a>> {
+    for statement in &program.body {
+        let Statement::VariableDeclaration(declaration) = statement else {
+            continue;
+        };
+        for declarator in &declaration.declarations {
+            let oxc_ast::ast::BindingPatternKind::BindingIdentifier(ident) = &declarator.id.kind
+            else {
+                continue;
+            };
+            if ident.name == name {
+                return declarator.init.as_ref();
+            }
+        }
+    }
+    None
+}
+
+fn property_value<'a>(object: &'a ObjectExpression<'a>, name: &str) -> Option<&'a Expression<'a>> {
+    for property in &object.properties {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            continue;
+        };
+        if property_key(&property.key).as_deref() == Some(name) {
+            return Some(&property.value);
+        }
+    }
+    None
+}
+
+fn string_property(object: &ObjectExpression<'_>, name: &str) -> Option<String> {
+    match property_value(object, name).map(unwrap_expression) {
+        Some(Expression::StringLiteral(value)) => Some(value.value.to_string()),
+        _ => None,
+    }
+}
+
+fn property_key(key: &PropertyKey<'_>) -> Option<String> {
+    match key {
+        PropertyKey::StaticIdentifier(ident) => Some(ident.name.to_string()),
+        PropertyKey::StringLiteral(lit) => Some(lit.value.to_string()),
+        _ => None,
+    }
+}
+
+fn unwrap_expression<'a>(mut expression: &'a Expression<'a>) -> &'a Expression<'a> {
+    loop {
+        match expression {
+            Expression::TSSatisfiesExpression(inner) => expression = &inner.expression,
+            Expression::TSAsExpression(inner) => expression = &inner.expression,
+            Expression::ParenthesizedExpression(inner) => expression = &inner.expression,
+            _ => return expression,
+        }
+    }
+}
+
+fn parse_value(expression: &Expression<'_>) -> Result<TsxValue, TsxError> {
+    match unwrap_expression(expression) {
+        Expression::StringLiteral(lit) => Ok(TsxValue::String(lit.value.to_string())),
+        Expression::NumericLiteral(lit) => Ok(TsxValue::Number(lit.value.to_string())),
+        Expression::BooleanLiteral(lit) => Ok(TsxValue::Boolean(lit.value)),
+        Expression::NullLiteral(_) => Ok(TsxValue::Null),
+        Expression::ObjectExpression(object) => parse_object(object),
+        Expression::UnaryExpression(unary) => parse_unary(unary),
+        Expression::ArrayExpression(array) => {
+            let mut items = Vec::new();
+            for element in &array.elements {
+                items.push(parse_array_element(element)?);
+            }
+            Ok(TsxValue::Array(items))
+        }
+        other => Err(TsxError::Manifest(format!(
+            "unsupported state value expression: {other:?}"
+        ))),
+    }
+}
+
+fn parse_unary(unary: &oxc_ast::ast::UnaryExpression<'_>) -> Result<TsxValue, TsxError> {
+    if unary.operator == oxc_ast::ast::UnaryOperator::UnaryNegation
+        && let Expression::NumericLiteral(lit) = unwrap_expression(&unary.argument)
+    {
+        return Ok(TsxValue::Number(format!("-{}", lit.value)));
+    }
+    Err(TsxError::Manifest(
+        "unsupported unary expression in state value".to_string(),
+    ))
+}
+
+fn parse_object(object: &ObjectExpression<'_>) -> Result<TsxValue, TsxError> {
+    let mut map = BTreeMap::new();
+    for property in &object.properties {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            continue;
+        };
+        let Some(key) = property_key(&property.key) else {
+            return Err(TsxError::Manifest(
+                "unsupported object key in state value".to_string(),
+            ));
+        };
+        map.insert(key, parse_value(&property.value)?);
+    }
+    Ok(TsxValue::Object(map))
+}
