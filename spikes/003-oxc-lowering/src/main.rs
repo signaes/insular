@@ -5,9 +5,11 @@ use std::process::ExitCode;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    CallExpression, Expression, IdentifierReference, ImportOrExportKind, MemberExpression,
-    NewExpression,
+    CallExpression, Expression, IdentifierReference, ImportOrExportKind, JSXAttribute,
+    JSXAttributeName, JSXAttributeValue, JSXExpression, MemberExpression,
+    NewExpression, ObjectExpression, PropertyKey,
 };
+use std::collections::BTreeSet;
 use oxc_ast_visit::{Visit, walk};
 use oxc_codegen::{Codegen, CodegenOptions};
 use oxc_parser::Parser;
@@ -247,8 +249,277 @@ fn check_purity(source: &str, path: &Path) -> Result<(), String> {
     if checker.errors.is_empty() { Ok(()) } else { Err(checker.errors.join("\n")) }
 }
 
+
+fn unwrap_expression<'a>(mut expr: &'a Expression<'a>) -> &'a Expression<'a> {
+    loop {
+        match expr {
+            Expression::TSSatisfiesExpression(inner) => expr = &inner.expression,
+            Expression::TSAsExpression(inner) => expr = &inner.expression,
+            Expression::ParenthesizedExpression(inner) => expr = &inner.expression,
+            _ => return expr,
+        }
+    }
+}
+
+struct ComponentLinter {
+    path: String,
+    transitions: BTreeSet<String>,
+    transition_vars: std::collections::BTreeMap<String, BTreeSet<String>>,
+    pending_transition_vars: Vec<String>,
+    salt_actions: Vec<(String, String)>,
+    errors: Vec<String>,
+}
+
+impl ComponentLinter {
+    fn key_name(key: &PropertyKey<'_>) -> Option<String> {
+        match key {
+            PropertyKey::StaticIdentifier(ident) => Some(ident.name.to_string()),
+            PropertyKey::StringLiteral(lit) => Some(lit.value.to_string()),
+            _ => None,
+        }
+    }
+
+    fn static_string(expr: &Expression<'_>) -> Option<String> {
+        match expr {
+            Expression::StringLiteral(lit) => Some(lit.value.to_string()),
+            _ => None,
+        }
+    }
+
+    fn salt_object_literal(&mut self, object: &ObjectExpression<'_>) {
+        for property in &object.properties {
+            let oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property) = property else {
+                continue;
+            };
+            let Some(event) = Self::key_name(&property.key) else { continue };
+            match &property.value {
+                Expression::StringLiteral(action) => {
+                    self.salt_actions.push((event, action.value.to_string()));
+                }
+                Expression::ObjectExpression(inner) => {
+                    let mut found = None;
+                    for nested in &inner.properties {
+                        let oxc_ast::ast::ObjectPropertyKind::ObjectProperty(nested) = nested else { continue };
+                        if let Some(key) = Self::key_name(&nested.key) {
+                            if key == "click" || key == "submit" {
+                                if let Some(action) = Self::static_string(&nested.value) {
+                                    found = Some(action);
+                                }
+                            }
+                        }
+                    }
+                    if let Some(action) = found {
+                        self.salt_actions.push((event, action));
+                    } else {
+                        self.errors.push(format!("{}: salt `{event}` binding must name a string action", self.path));
+                    }
+                }
+                _ => self.errors.push(format!(
+                    "{}: salt `{event}` binding must be a literal action name",
+                    self.path
+                )),
+            }
+        }
+    }
+
+    fn check_bridge(&mut self, object: &ObjectExpression<'_>) {
+        let mut seen = BTreeSet::new();
+        for property in &object.properties {
+            let oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property) = property else { continue };
+            let Some(key) = Self::key_name(&property.key) else { continue };
+            seen.insert(key.clone());
+            if !matches!(key.as_str(), "target" | "swap" | "history" | "url") {
+                self.errors.push(format!("{}: unknown bridge property `{key}`", self.path));
+                continue;
+            }
+            let value = Self::static_string(&property.value);
+            let Some(value) = value else {
+                self.errors.push(format!("{}: bridge `{key}` must be a literal string", self.path));
+                continue;
+            };
+            match key.as_str() {
+                "target" if value.trim().is_empty() => {
+                    self.errors.push(format!("{}: bridge target must not be empty", self.path));
+                }
+                "swap" if !matches!(value.as_str(), "innerHTML" | "outerHTML" | "morph") => {
+                    self.errors.push(format!("{}: unknown bridge swap `{value}`", self.path));
+                }
+                "history" if !matches!(value.as_str(), "push" | "replace" | "none") => {
+                    self.errors.push(format!("{}: unknown bridge history `{value}`", self.path));
+                }
+                _ => {}
+            }
+        }
+        for required in ["target", "swap", "history"] {
+            if !seen.contains(required) {
+                self.errors.push(format!("{}: bridge is missing required property `{required}`", self.path));
+            }
+        }
+    }
+
+    fn check_attribute(&mut self, attribute: &JSXAttribute<'_>) {
+        let JSXAttributeName::Identifier(name) = &attribute.name else { return };
+        let attr_name = name.name.as_str();
+        if attr_name != "salt" && attr_name != "bridge" {
+            return;
+        }
+        let Some(JSXAttributeValue::ExpressionContainer(container)) = &attribute.value else {
+            self.errors.push(format!("{}: `{attr_name}` must be an object expression", self.path));
+            return;
+        };
+        let JSXExpression::ObjectExpression(object) = &container.expression else {
+            self.errors.push(format!("{}: `{attr_name}` must be an object expression", self.path));
+            return;
+        };
+        if attr_name == "salt" {
+            self.salt_object_literal(object);
+        } else {
+            self.check_bridge(object);
+        }
+    }
+
+    fn finish(&mut self) -> Vec<String> {
+        for name in std::mem::take(&mut self.pending_transition_vars) {
+            if let Some(keys) = self.transition_vars.get(&name) {
+                self.transitions.extend(keys.iter().cloned());
+            }
+        }
+        for (event, action) in &self.salt_actions {
+            if !self.transitions.contains(action) {
+                let declared = self.transitions.iter().cloned().collect::<Vec<_>>().join(", ");
+                self.errors.push(format!(
+                    "{}: salt {event} action `{action}` is not declared in transitions ({declared})",
+                    self.path
+                ));
+            }
+        }
+        std::mem::take(&mut self.errors)
+    }
+}
+
+fn is_react_hook(name: &str) -> bool {
+    matches!(
+        name,
+        "useState"
+            | "useEffect"
+            | "useMemo"
+            | "useRef"
+            | "useCallback"
+            | "useContext"
+            | "useReducer"
+            | "useLayoutEffect"
+            | "useImperativeHandle"
+            | "useId"
+            | "useSyncExternalStore"
+    ) || (name.starts_with("use") && name.chars().nth(3).is_some_and(char::is_uppercase))
+}
+
+impl<'a> Visit<'a> for ComponentLinter {
+    fn visit_variable_declarator(&mut self, it: &oxc_ast::ast::VariableDeclarator<'a>) {
+        if let oxc_ast::ast::BindingPatternKind::BindingIdentifier(ident) = &it.id.kind {
+            let init = it.init.as_ref().map(unwrap_expression);
+            if let Some(Expression::ObjectExpression(object)) = init {
+                let mut keys = BTreeSet::new();
+                for property in &object.properties {
+                    let oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property) = property else { continue };
+                    if let Some(key) = ComponentLinter::key_name(&property.key) {
+                        keys.insert(key);
+                    }
+                }
+                self.transition_vars.insert(ident.name.to_string(), keys);
+            }
+        }
+        walk::walk_variable_declarator(self, it);
+    }
+
+    fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
+        if let Expression::Identifier(ident) = &it.callee {
+            if is_react_hook(ident.name.as_str()) {
+                self.errors.push(format!(
+                    "{}: hook `{}` is not allowed in Insular components; use defineComponent transitions/state",
+                    self.path, ident.name
+                ));
+            }
+            if ident.name == "defineComponent" {
+                if let Some(oxc_ast::ast::Argument::ObjectExpression(options)) = it.arguments.first() {
+                    for property in &options.properties {
+                        let oxc_ast::ast::ObjectPropertyKind::ObjectProperty(property) = property else { continue };
+                        if ComponentLinter::key_name(&property.key).as_deref() == Some("transitions") {
+                            match &property.value {
+                                Expression::ObjectExpression(transitions) => {
+                                    for entry in &transitions.properties {
+                                        let oxc_ast::ast::ObjectPropertyKind::ObjectProperty(entry) = entry else { continue };
+                                        if let Some(key) = ComponentLinter::key_name(&entry.key) {
+                                            self.transitions.insert(key);
+                                        }
+                                    }
+                                }
+                                Expression::Identifier(ident) => {
+                                    let name = ident.name.to_string();
+                                    if let Some(keys) = self.transition_vars.get(&name) {
+                                        self.transitions.extend(keys.iter().cloned());
+                                    } else {
+                                        self.pending_transition_vars.push(name);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        walk::walk_call_expression(self, it);
+    }
+
+    fn visit_jsx_attribute(&mut self, it: &JSXAttribute<'a>) {
+        self.check_attribute(it);
+        walk::walk_jsx_attribute(self, it);
+    }
+}
+
+fn lint_component(source: &str, path: &Path) -> Result<(), String> {
+    let allocator = Allocator::default();
+    let ext = path.extension().and_then(|e| e.to_str());
+    let source_type = if ext == Some("tsx") || ext == Some("jsx") {
+        SourceType::tsx()
+    } else {
+        SourceType::ts()
+    };
+    let parsed = Parser::new(&allocator, source, source_type).parse();
+    if !parsed.errors.is_empty() {
+        return Err(format!("parse: {:?}", parsed.errors));
+    }
+    let mut linter = ComponentLinter {
+        path: path.display().to_string(),
+        transitions: BTreeSet::new(),
+        transition_vars: std::collections::BTreeMap::new(),
+        pending_transition_vars: Vec::new(),
+        salt_actions: Vec::new(),
+        errors: Vec::new(),
+    };
+    linter.visit_program(&parsed.program);
+    let errors = linter.finish();
+    if errors.is_empty() { Ok(()) } else { Err(errors.join("\n")) }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--lint-components") {
+        let mut failed = false;
+        for input in &args[1..] {
+            let path = Path::new(input);
+            let source = match std::fs::read_to_string(path) {
+                Ok(source) => source,
+                Err(err) => { eprintln!("error reading {input}: {err}"); return ExitCode::from(1); }
+            };
+            match lint_component(&source, path) {
+                Ok(()) => println!("component lint ok: {input}"),
+                Err(err) => { eprintln!("{err}"); failed = true; }
+            }
+        }
+        return if failed { ExitCode::from(1) } else { ExitCode::SUCCESS };
+    }
     if args.first().map(String::as_str) == Some("--check-purity") {
         let mut failed = false;
         for input in &args[1..] {
