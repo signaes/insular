@@ -4,7 +4,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use oxc_allocator::Allocator;
-use oxc_ast::ast::ImportOrExportKind;
+use oxc_ast::ast::{
+    CallExpression, Expression, IdentifierReference, ImportOrExportKind, MemberExpression,
+    NewExpression,
+};
+use oxc_ast_visit::{Visit, walk};
 use oxc_codegen::{Codegen, CodegenOptions};
 use oxc_parser::Parser;
 use oxc_semantic::SemanticBuilder;
@@ -139,8 +143,127 @@ fn rewrite_relative_imports(code: &str) -> String {
     out
 }
 
+
+struct PurityChecker<'a> {
+    path: &'a str,
+    errors: Vec<String>,
+}
+
+impl<'a> PurityChecker<'a> {
+    fn flag(&mut self, message: String) {
+        self.errors.push(format!("{}: {message}", self.path));
+    }
+
+    fn member_chain(member: &oxc_ast::ast::StaticMemberExpression<'_>) -> Option<String> {
+        let mut parts = vec![member.property.name.to_string()];
+        let mut current = &member.object;
+        loop {
+            match current {
+                Expression::Identifier(ident) => {
+                    parts.push(ident.name.to_string());
+                    break;
+                }
+                Expression::StaticMemberExpression(nested) => {
+                    parts.push(nested.property.name.to_string());
+                    current = &nested.object;
+                }
+                _ => return None,
+            }
+        }
+        parts.reverse();
+        Some(parts.join("."))
+    }
+}
+
+impl<'a> Visit<'a> for PurityChecker<'a> {
+    fn visit_member_expression(&mut self, it: &MemberExpression<'a>) {
+        if let MemberExpression::StaticMemberExpression(member) = it {
+            if let Some(chain) = Self::member_chain(member) {
+                for banned in [
+                    "Math.random",
+                    "Date.now",
+                    "performance.now",
+                    "process.env",
+                    "Deno.env",
+                    "crypto.randomUUID",
+                    "crypto.getRandomValues",
+                ] {
+                    if chain == banned {
+                        self.flag(format!("non-deterministic access `{chain}` is not allowed in components"));
+                    }
+                }
+            }
+            let prop = member.property.name.as_str();
+            if matches!(prop, "toLocaleString" | "toLocaleDateString" | "toLocaleTimeString" | "localeCompare") {
+                self.flag(format!("locale-dependent `{prop}` is not allowed in components; pass formatted values as props"));
+            }
+        }
+        walk::walk_member_expression(self, it);
+    }
+
+    fn visit_new_expression(&mut self, it: &NewExpression<'a>) {
+        if let Expression::Identifier(ident) = &it.callee {
+            if ident.name == "Date" && it.arguments.is_empty() {
+                self.flag("non-deterministic `new Date()` without explicit timestamp is not allowed".to_string());
+            }
+        }
+        walk::walk_new_expression(self, it);
+    }
+
+    fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
+        if let Expression::Identifier(ident) = &it.callee {
+            if matches!(ident.name.as_str(), "fetch" | "setTimeout" | "setInterval") {
+                self.flag(format!("impure call `{}()` is not allowed in components", ident.name));
+            }
+        }
+        walk::walk_call_expression(self, it);
+    }
+
+    fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
+        if matches!(it.name.as_str(), "process" | "Deno" | "Intl" | "performance" | "navigator" | "window" | "document" | "crypto") {
+            self.flag(format!(
+                "environment/locale global `{}` is not allowed in components; pass values as props or fixtures",
+                it.name
+            ));
+        }
+        walk::walk_identifier_reference(self, it);
+    }
+}
+
+fn check_purity(source: &str, path: &Path) -> Result<(), String> {
+    let allocator = Allocator::default();
+    let ext = path.extension().and_then(|e| e.to_str());
+    let source_type = if ext == Some("tsx") || ext == Some("jsx") {
+        SourceType::tsx()
+    } else {
+        SourceType::ts()
+    };
+    let parsed = Parser::new(&allocator, source, source_type).parse();
+    if !parsed.errors.is_empty() {
+        return Err(format!("parse: {:?}", parsed.errors));
+    }
+    let mut checker = PurityChecker { path: &path.display().to_string(), errors: Vec::new() };
+    checker.visit_program(&parsed.program);
+    if checker.errors.is_empty() { Ok(()) } else { Err(checker.errors.join("\n")) }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--check-purity") {
+        let mut failed = false;
+        for input in &args[1..] {
+            let path = Path::new(input);
+            let source = match std::fs::read_to_string(path) {
+                Ok(source) => source,
+                Err(err) => { eprintln!("error reading {input}: {err}"); return ExitCode::from(1); }
+            };
+            match check_purity(&source, path) {
+                Ok(()) => println!("pure component: {input}"),
+                Err(err) => { eprintln!("{err}"); failed = true; }
+            }
+        }
+        return if failed { ExitCode::from(1) } else { ExitCode::SUCCESS };
+    }
     if args.first().map(String::as_str) == Some("--check-imports") {
         let mut failed = false;
         for input in &args[1..] {
