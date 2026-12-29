@@ -10,14 +10,14 @@ snapshot tests, manage versioned components, and convert design colors to OKLCH.
 ## Installation
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.3
+cargo install insular-cli --version 0.6.0-alpha.4
 ```
 
 Optional features:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.3 --features email
-cargo install insular-cli --version 0.6.0-alpha.3 --features lsp
+cargo install insular-cli --version 0.6.0-alpha.4 --features email
+cargo install insular-cli --version 0.6.0-alpha.4 --features lsp
 ```
 
 The installed binary is named `insular`.

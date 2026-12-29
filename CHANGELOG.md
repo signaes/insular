@@ -3,6 +3,53 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.4 (2026-12-29)
+
+Runtime-host APIs without the `site` feature, a library dev watcher, new salt
+actions with bridge link history, and `.svg` files as components.
+
+- **Runtime-host APIs without `site`:** `insular::view_engine::{metadata_from_nodes,
+  metadata_from_html}` and `insular::salt_assets::{collect_usage,
+  collect_usage_from_nodes, bundle_name, generate_bundle, inject_salt_script,
+  inject_salt_script_nodes}` expose render metadata and salt bundle generation
+  to hosts built with `default-features = false`; `RenderMetadata::merge` unions
+  the `bridge_links` and `bridge_stream` fields.
+  `insular::component_assets::{plan_template_assets, plan_page_assets,
+  resolve_component_assets, component_js_url, component_css_url}` plans component
+  client assets through the same code the static build uses.
+- **TypeScript component siblings:** `ComponentEntry` carries
+  `script: Option<SiblingJs>` (`.ts` wins over `.js`, with a warning when both
+  exist) instead of `js_path`; `resolve_sibling_assets` is shared by islands,
+  components and component assets. Host code reading `ComponentEntry::js_path`
+  needs updating.
+- **Library dev watcher and `insular dev --no-serve`:**
+  `insular::dev::{watch, DevWatch, DevOptions, BuildEvent, BuildFailure}`
+  (behind the `watch` feature, pulled in by `site`) runs the initial build and
+  the debounced rebuild loop for embedders; `insular dev --no-serve` runs that
+  loop from the CLI without binding a port.
+- **Salt:** new actions `toggle-exclusive(group, target, className)` for
+  single-open groups, `set-attr(target, name, value, off?)`, and
+  `set-url(url, mode)` / `set-url(target, attr, mode)` (`replace` or `push`,
+  static arguments only). `:bridge` config accepts `history` as `push` (default
+  for links), `replace` or `none` (default for forms): the URL changes only after
+  a successful swap, the target and swap are recorded in `history.state`, and
+  `popstate` re-requests the current URL with the bridge header. Worst-case
+  bundle budgets rise to 34816 bytes raw / 16384 gzip.
+- **`.svg` files as components:**
+  `<link rel="insular-import" href="{{ components('icons/arrow.svg') }}">` (and
+  alias, relative and `as=` forms) imports an `.svg` file as a component named
+  by its file stem. SVG bodies are ordinary templates (props, `{{ … }}`
+  interpolation in text and attributes, `:if`/`:else`, `:each`), keep SVG name
+  casing and paired empty elements, accept a design tool's XML prolog,
+  DOCTYPE/comment header, BOM and `xmlns`, and must resolve to a single `<svg>`
+  root, which renders inline with forwarded attributes and the component stamp.
+  Discovery lists `<name>.svg` flat files and plain subdirectories; when both
+  `<name>.html` and `<name>.svg` exist, `.html` wins with a warning. Any other
+  extension stays an unknown-component error.
+- **Docs:** `components.md` gains an "SVG components" section; `view-engine.md`,
+  `dev.md` and `salt.md` document the host APIs, the dev watcher and the new
+  actions.
+
 ## 0.6.0-alpha.3 (2026-12-26)
 
 Components in markdown content pages, a `site` Cargo feature gate, and markdown
