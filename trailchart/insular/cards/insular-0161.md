@@ -1,7 +1,10 @@
 +++
 id = "insular-0161"
 title = "Production island client runtime maturity for TSX components"
-state = "idle"
+state = "in_progress"
+owner = "hermes"
+claimed_at = "2026-12-29T22:08:31Z"
+attempts = 1
 created = "2026-12-29T21:53:49Z"
 +++
 
