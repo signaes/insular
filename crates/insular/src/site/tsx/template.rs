@@ -274,7 +274,7 @@ fn lower_special_attribute(
             let Some(key) = property_key_name(&property.key) else {
                 return Ok(None);
             };
-            let Some(value) = literal_json_value(&property.value, locals, path)? else {
+            let Some(value) = literal_json_value(&property.value, path)? else {
                 return Ok(None);
             };
             fields.push(format!("{}:{}", json_string(&key), value));
@@ -311,7 +311,7 @@ fn lower_special_attribute(
                             action_name = Some(value.value.to_string());
                         }
                     } else if key == "arg" {
-                        action_arg = literal_json_value(&inner.value, locals, path)?;
+                        action_arg = literal_json_value(&inner.value, path)?;
                     }
                 }
                 let Some(action_name) = action_name else {
@@ -344,7 +344,6 @@ fn property_key_name(key: &PropertyKey<'_>) -> Option<String> {
 
 fn literal_json_value(
     expression: &Expression<'_>,
-    locals: &Locals,
     path: &Path,
 ) -> Result<Option<String>, TsxError> {
     match unwrap_expression(expression) {
@@ -361,27 +360,16 @@ fn literal_json_value(
                 let Some(key) = property_key_name(&property.key) else {
                     return Ok(None);
                 };
-                let Some(value) = literal_json_value(&property.value, locals, path)? else {
+                let Some(value) = literal_json_value(&property.value, path)? else {
                     return Ok(None);
                 };
                 fields.push(format!("{}:{}", json_string(&key), value));
             }
             Ok(Some(format!("{{{}}}", fields.join(","))))
         }
-        Expression::Identifier(identifier) => {
-            if let Some(value) = locals.get(identifier.name.as_str()) {
-                if let Some(parsed) = parse_literal_from_expression_text(value) {
-                    return Ok(Some(parsed));
-                }
-            }
-            Ok(Some(json_string(identifier.name.as_str())))
-        }
+        Expression::Identifier(identifier) => Ok(Some(json_string(identifier.name.as_str()))),
         _ => Ok(None),
     }
-}
-
-fn parse_literal_from_expression_text(_text: &str) -> Option<String> {
-    None
 }
 
 fn json_string(value: &str) -> String {
