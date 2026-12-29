@@ -4,10 +4,11 @@ use std::fmt;
 use std::path::Path;
 
 use oxc_allocator::Allocator;
+use oxc_ast::ast::{ImportDeclarationSpecifier, ModuleExportName, Statement};
 use oxc_codegen::{Codegen, CodegenOptions, IndentChar};
 use oxc_parser::Parser;
 use oxc_semantic::SemanticBuilder;
-use oxc_span::SourceType;
+use oxc_span::{GetSpan, SourceType};
 use oxc_transformer::{JsxOptions, JsxRuntime, TransformOptions, Transformer};
 
 /// Errors produced while lowering TSX source.
@@ -44,6 +45,8 @@ impl std::error::Error for TsxError {}
 /// The path determines the source flavour (`.tsx` enables JSX); relative
 /// import specifiers are rewritten for the emitted ESM files.
 pub fn lower_tsx(source: &str, path: &Path) -> Result<String, TsxError> {
+    let source = inline_json_imports(source, path)?;
+    let source = source.as_str();
     let allocator = Allocator::default();
     let source_type = if path.extension().and_then(|ext| ext.to_str()) == Some("tsx") {
         SourceType::tsx()
@@ -126,5 +129,111 @@ fn rewrite_specifier(specifier: &str) -> String {
         specifier.to_string()
     } else {
         format!("{specifier}.js")
+    }
+}
+
+fn inline_json_imports(source: &str, path: &Path) -> Result<String, TsxError> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
+    if !parsed.errors.is_empty() {
+        return Err(TsxError::Parse(format_errors(&parsed.errors)));
+    }
+    let mut replacements = Vec::new();
+    for statement in &parsed.program.body {
+        let Statement::ImportDeclaration(import) = statement else {
+            continue;
+        };
+        let specifier = import.source.value.as_str();
+        if !specifier.ends_with(".json") {
+            continue;
+        }
+        if !specifier.starts_with("./") && !specifier.starts_with("../") {
+            return Err(TsxError::Transform(format!(
+                "{}: JSON import `{specifier}` must be a relative path",
+                path.display()
+            )));
+        }
+        let json_path = path.parent().unwrap_or(Path::new("")).join(specifier);
+        let raw = std::fs::read_to_string(&json_path).map_err(|error| {
+            TsxError::Io(format!(
+                "cannot read JSON import `{}`: {error}",
+                json_path.display()
+            ))
+        })?;
+        insular_core::json::decode(&raw).map_err(|error| {
+            TsxError::Transform(format!(
+                "{}: invalid JSON import `{specifier}`: {error}",
+                path.display()
+            ))
+        })?;
+        let literal = raw.trim();
+        let mut declaration = String::new();
+        let mut default_local: Option<String> = None;
+        let mut named = Vec::new();
+        if let Some(specifiers) = &import.specifiers {
+            for specifier in specifiers {
+                match specifier {
+                    ImportDeclarationSpecifier::ImportDefaultSpecifier(default) => {
+                        default_local = Some(default.local.name.to_string());
+                    }
+                    ImportDeclarationSpecifier::ImportNamespaceSpecifier(namespace) => {
+                        declaration
+                            .push_str(&format!("const {} = {literal};\n", namespace.local.name));
+                    }
+                    ImportDeclarationSpecifier::ImportSpecifier(named_specifier) => {
+                        let imported = export_name(&named_specifier.imported);
+                        let local = named_specifier.local.name.to_string();
+                        let property = if imported == local {
+                            imported
+                        } else {
+                            format!("{}: {}", json_property_key(&imported), local)
+                        };
+                        named.push(property);
+                    }
+                }
+            }
+        }
+        if let Some(local) = &default_local {
+            declaration.push_str(&format!("const {local} = {literal};\n"));
+        }
+        if !named.is_empty() {
+            let target = default_local.clone().unwrap_or_else(|| literal.to_string());
+            declaration.push_str(&format!("const {{ {} }} = {target};\n", named.join(", ")));
+        }
+        let span = import.span();
+        replacements.push((span.start as usize, span.end as usize, declaration));
+    }
+    if replacements.is_empty() {
+        return Ok(source.to_string());
+    }
+    let mut output = source.to_string();
+    replacements.sort_by(|a, b| b.0.cmp(&a.0));
+    for (start, end, replacement) in replacements {
+        output.replace_range(start..end, &replacement);
+    }
+    Ok(output)
+}
+
+fn export_name(name: &ModuleExportName<'_>) -> String {
+    match name {
+        ModuleExportName::IdentifierName(identifier) => identifier.name.to_string(),
+        ModuleExportName::IdentifierReference(identifier) => identifier.name.to_string(),
+        ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+    }
+}
+
+fn json_property_key(name: &str) -> String {
+    if !name.is_empty()
+        && name.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '_' || character == '$'
+        })
+        && !name
+            .chars()
+            .next()
+            .is_some_and(|character| character.is_ascii_digit())
+    {
+        name.to_string()
+    } else {
+        format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
     }
 }

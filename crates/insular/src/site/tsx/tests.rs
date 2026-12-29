@@ -615,3 +615,83 @@ export const A = defineComponent({
     assert!(usage.actions.contains("update"), "{usage:?}");
     assert!(usage.bridge_links, "{usage:?}");
 }
+
+fn json_fixture_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "insular-tsx-json-{}-{tag}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    ));
+    std::fs::create_dir_all(&dir).expect("fixture dir");
+    dir
+}
+
+#[test]
+fn lowers_default_named_namespace_and_side_effect_json_imports() {
+    let dir = json_fixture_dir("imports");
+    std::fs::write(
+        dir.join("data.json"),
+        r#"{"title":"Oi","items":["a","b"],"bad-key":1}"#,
+    )
+    .expect("json fixture");
+    let source = r#"
+import data from "./data.json";
+import { title, "bad-key" as badKey, items as entries } from "./data.json";
+import * as everything from "./data.json";
+import "./data.json";
+type Props = { label: string };
+const render = ({ props }: { props: Props }) => (
+  <p>{props.label} {data.title} {title} {badKey} {everything.title} {entries.length}</p>
+);
+export const DataCard = defineComponent({ name: "data-card", transitions: {}, render });
+"#;
+    let path = dir.join("card.tsx");
+    let js = lower_tsx(source, &path).expect("lowering should succeed");
+    assert!(!js.contains(".json"), "{js}");
+    assert!(js.contains("const data ="), "{js}");
+    assert!(js.contains("const everything ="), "{js}");
+    assert!(js.contains("Oi"), "{js}");
+    assert!(
+        js.contains("bad-key: badKey") || js.contains("\"bad-key\": badKey"),
+        "{js}"
+    );
+    assert!(js.contains("items: entries"), "{js}");
+    assert!(js.contains("h(\"p\""), "{js}");
+
+    let named_path = dir.join("named.tsx");
+    std::fs::write(dir.join("nested.json"), r#"{"label":"Hi"}"#).expect("nested");
+    let named = lower_tsx(
+        "import { label } from \"./nested.json\"; export const x = label;",
+        &named_path,
+    )
+    .expect("named json import");
+    assert!(named.contains("const { label } ="), "{named}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn reports_json_import_errors() {
+    let dir = json_fixture_dir("errors");
+    let path = dir.join("card.tsx");
+    let missing = lower_tsx("import data from \"./missing.json\";", &path)
+        .expect_err("missing JSON should fail");
+    assert!(matches!(missing, TsxError::Io(_)), "{missing}");
+    std::fs::write(dir.join("bad.json"), "{not json").expect("bad json");
+    let invalid =
+        lower_tsx("import data from \"./bad.json\";", &path).expect_err("invalid JSON should fail");
+    assert!(matches!(invalid, TsxError::Transform(_)), "{invalid}");
+    assert!(
+        invalid.to_string().contains("invalid JSON import"),
+        "{invalid}"
+    );
+    let bare = lower_tsx("import data from \"pkg/data.json\";", &path)
+        .expect_err("bare JSON import should fail");
+    assert!(
+        bare.to_string().contains("must be a relative path"),
+        "{bare}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
