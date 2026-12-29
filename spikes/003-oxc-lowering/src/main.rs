@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use oxc_allocator::Allocator;
+use oxc_ast::ast::ImportOrExportKind;
 use oxc_codegen::{Codegen, CodegenOptions};
 use oxc_parser::Parser;
 use oxc_semantic::SemanticBuilder;
@@ -48,8 +49,85 @@ fn compile(source: &str, path: &Path) -> Result<String, String> {
     Ok(code)
 }
 
+const NODE_BUILTINS: &[&str] = &[
+    "assert", "async_hooks", "buffer", "child_process", "cluster", "console", "crypto",
+    "dgram", "diagnostics_channel", "dns", "domain", "events", "fs", "http", "http2",
+    "https", "inspector", "module", "net", "os", "path", "perf_hooks", "process",
+    "punycode", "querystring", "readline", "repl", "stream", "string_decoder", "sys",
+    "timers", "tls", "trace_events", "tty", "url", "util", "v8", "vm", "wasi",
+    "worker_threads", "zlib",
+];
+
+fn check_imports(source: &str, path: &Path) -> Result<Vec<String>, String> {
+    let allocator = Allocator::default();
+    let ext = path.extension().and_then(|e| e.to_str());
+    let source_type = if ext == Some("tsx") || ext == Some("jsx") {
+        SourceType::tsx()
+    } else {
+        SourceType::ts()
+    };
+    let parsed = Parser::new(&allocator, source, source_type).parse();
+    if !parsed.errors.is_empty() {
+        return Err(format!("parse: {:?}", parsed.errors));
+    }
+    let mut imports = Vec::new();
+    let mut errors = Vec::new();
+    for statement in &parsed.program.body {
+        let oxc_ast::ast::Statement::ImportDeclaration(decl) = statement else {
+            continue;
+        };
+        if decl.import_kind == ImportOrExportKind::Type {
+            continue;
+        }
+        let specifier = decl.source.value.as_str();
+        imports.push(specifier.to_string());
+        let bare = specifier.strip_prefix("node:").unwrap_or(specifier);
+        let root = bare.split('/').next().unwrap_or(bare);
+        if specifier.starts_with("node:") || NODE_BUILTINS.contains(&root) {
+            errors.push(format!(
+                "{}: Node built-in import {specifier:?} is not browser-safe for components",
+                path.display()
+            ));
+        }
+        if decl.specifiers.is_none() {
+            errors.push(format!(
+                "{}: side-effect-only import {specifier:?} is not allowed in components",
+                path.display()
+            ));
+        }
+    }
+    if errors.is_empty() {
+        Ok(imports)
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--check-imports") {
+        let mut failed = false;
+        for input in &args[1..] {
+            let path = Path::new(input);
+            let source = match std::fs::read_to_string(path) {
+                Ok(source) => source,
+                Err(err) => {
+                    eprintln!("error reading {input}: {err}");
+                    return ExitCode::from(1);
+                }
+            };
+            match check_imports(&source, path) {
+                Ok(imports) => {
+                    println!("allowed imports in {input}: {}", imports.join(", "));
+                }
+                Err(err) => {
+                    eprintln!("{err}");
+                    failed = true;
+                }
+            }
+        }
+        return if failed { ExitCode::from(1) } else { ExitCode::SUCCESS };
+    }
     if args.len() < 2 {
         eprintln!("usage: spike-oxc-lower <out_dir> <file>...");
         return ExitCode::from(2);

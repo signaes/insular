@@ -73,9 +73,25 @@ function selectRuntime(requested) {
   return [found];
 }
 
+function findDenoConfig(startDir) {
+  let dir = path.resolve(startDir);
+  for (;;) {
+    const candidate = path.join(dir, "deno.json");
+    if (fs.existsSync(candidate)) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
 function runOne(rt, jobPath) {
   const runner = path.join(here, "runner.mjs");
-  const args = [...(rt.extraArgs || []), runner, jobPath];
+  const args = [...(rt.extraArgs || [])];
+  if (rt.name === "deno") {
+    const config = findDenoConfig(path.dirname(jobPath));
+    if (config) args.push("--config", config);
+  }
+  args.push(runner, jobPath);
   const result = runCommand(rt.command, args);
   if (result.status !== 0) {
     throw new Error(`${rt.name} runner failed (${result.status}): ${result.stderr || result.stdout}`);

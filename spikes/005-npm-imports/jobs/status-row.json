@@ -1,0 +1,49 @@
+{
+  "module": "../out/StatusRow.js",
+  "export": "SidebarTreeItem",
+  "baseProps": {
+    "catalogSlug": "jardim",
+    "productSlug": "suporte-de-planta-basico"
+  },
+  "fixtures": [
+    {
+      "name": "default",
+      "props": {
+        "label": "Caracter\u00edsticas",
+        "lines": [
+          "Aprox. 90cm",
+          "Cord\u00e3o de algod\u00e3o tran\u00e7ado",
+          "Vasos: 15cm \u2013 25cm"
+        ]
+      }
+    },
+    {
+      "name": "empty",
+      "props": {
+        "label": "Caracter\u00edsticas",
+        "lines": []
+      }
+    }
+  ],
+  "states": [
+    {
+      "name": "collapsed",
+      "state": {
+        "kind": "collapsed"
+      },
+      "referenceSuffix": "collapsed"
+    },
+    {
+      "name": "expanded",
+      "state": {
+        "kind": "expanded",
+        "focusedLeaf": null
+      },
+      "referenceSuffix": "expanded"
+    }
+  ],
+  "bridgeTarget": "#admin-editor",
+  "toggleTransition": "toggle",
+  "toggleReference": "default__expanded.snapshot.html",
+  "referenceDir": "../../001-props-state-matrix/components/tests/status-row"
+}
