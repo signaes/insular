@@ -10,3 +10,6 @@ export * from "./vdom.js";
 export * from "./expr.js";
 export * from "./diffpatch.js";
 export * from "./island.js";
+export * from "./events.js";
+export * from "./focus.js";
+export * from "./drag.js";

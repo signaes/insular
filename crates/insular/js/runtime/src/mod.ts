@@ -11,3 +11,6 @@ export * from "./vdom.ts";
 export * from "./expr.ts";
 export * from "./diffpatch.ts";
 export * from "./island.ts";
+export * from "./events.ts";
+export * from "./focus.ts";
+export * from "./drag.ts";
