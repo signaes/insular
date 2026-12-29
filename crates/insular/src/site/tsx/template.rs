@@ -202,12 +202,9 @@ fn lower_element_with(
                 );
             }
             Some(JSXAttributeValue::ExpressionContainer(container)) => {
-                if let Some(rendered) = lower_special_attribute(
-                    name.name.as_str(),
-                    &container.expression,
-                    locals,
-                    path,
-                )? {
+                if let Some(rendered) =
+                    lower_special_attribute(name.name.as_str(), &container.expression, path)?
+                {
                     attributes.push_str(&rendered);
                 } else {
                     attributes.push_str(&lower_attribute_expression(
@@ -240,7 +237,6 @@ fn lower_element_with(
 fn lower_special_attribute(
     name: &str,
     expression: &JSXExpression<'_>,
-    locals: &Locals,
     path: &Path,
 ) -> Result<Option<String>, TsxError> {
     if name == "class" {
