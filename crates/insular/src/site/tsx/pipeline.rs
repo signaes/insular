@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use super::TsxError;
 use super::lower::lower_tsx;
 use super::manifest::{discover_tsx_components, manifest_json};
+use super::template::lower_template;
 
 /// One TSX component compiled to lowered JavaScript and a static manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +15,8 @@ pub struct CompiledComponent {
     pub source: PathBuf,
     /// Lowered ESM JavaScript.
     pub js: String,
+    /// Lowered Insular HTML template for server rendering.
+    pub template: String,
     /// Component manifest extracted from the source.
     pub manifest: super::TsxComponentManifest,
 }
@@ -34,9 +37,11 @@ pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError
         let source = std::fs::read_to_string(&component.source)
             .map_err(|error| TsxError::Io(format!("{}: {error}", component.source.display())))?;
         let js = lower_tsx(&source, &component.source)?;
+        let template = lower_template(&source, &component.source)?;
         compiled.push(CompiledComponent {
             source: component.source,
             js,
+            template,
             manifest: component.manifest,
         });
     }
@@ -53,6 +58,8 @@ pub fn components_json(components: &[CompiledComponent]) -> String {
         output.push_str("{\"source\":");
         let source = component.source.to_string_lossy();
         write_json_string(&mut output, &source);
+        output.push_str(",\"template\":");
+        write_json_string(&mut output, &component.template);
         output.push_str(",\"manifest\":");
         output.push_str(&manifest_json(&component.manifest));
         output.push('}');
@@ -67,9 +74,12 @@ pub fn compile_to_dir(dir: &Path, out_dir: &Path) -> Result<Vec<CompiledComponen
     std::fs::create_dir_all(out_dir)
         .map_err(|error| TsxError::Io(format!("{}: {error}", out_dir.display())))?;
     for component in &components {
-        let path = out_dir.join(format!("{}.js", component.manifest.name));
-        std::fs::write(&path, &component.js)
-            .map_err(|error| TsxError::Io(format!("{}: {error}", path.display())))?;
+        let js_path = out_dir.join(format!("{}.js", component.manifest.name));
+        std::fs::write(&js_path, &component.js)
+            .map_err(|error| TsxError::Io(format!("{}: {error}", js_path.display())))?;
+        let template_path = out_dir.join(format!("{}.html", component.manifest.name));
+        std::fs::write(&template_path, &component.template)
+            .map_err(|error| TsxError::Io(format!("{}: {error}", template_path.display())))?;
     }
     let manifest_path = out_dir.join("components.json");
     std::fs::write(&manifest_path, components_json(&components))

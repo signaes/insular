@@ -323,7 +323,7 @@ fn compiles_directory_and_writes_artifacts() {
     std::fs::write(dir.join("b.tsx"), SAMPLE).expect("fixture should write");
     std::fs::write(
         dir.join("a.tsx"),
-        "export const A = defineComponent({ name: \"alpha\", transitions: {} });",
+        "const render = () => <p>ok</p>;\nexport const A = defineComponent({ name: \"alpha\", transitions: {}, render });",
     )
     .expect("fixture should write");
 
@@ -333,16 +333,24 @@ fn compiles_directory_and_writes_artifacts() {
     assert!(compiled[0].js.contains("defineComponent"));
     assert_eq!(compiled[1].manifest.name, "counter-card");
     assert!(compiled[1].js.contains("h(\"span\""), "{}", compiled[1].js);
+    assert!(
+        compiled[0].template.contains("<p>ok</p>"),
+        "{}",
+        compiled[0].template
+    );
 
     let json = components_json(&compiled);
     assert!(json.contains("\"schemaVersion\":1"), "{json}");
     assert!(json.contains("\"name\":\"counter-card\""), "{json}");
     assert!(json.contains("\"manifest\":"), "{json}");
+    assert!(json.contains("\"template\":"), "{json}");
 
     let written = compile_to_dir(&dir, &out).expect("artifact write should succeed");
     assert_eq!(written.len(), 2);
     assert!(out.join("alpha.js").is_file());
+    assert!(out.join("alpha.html").is_file());
     assert!(out.join("counter-card.js").is_file());
+    assert!(out.join("counter-card.html").is_file());
     let manifest = std::fs::read_to_string(out.join("components.json")).expect("manifest exists");
     assert_eq!(manifest, json);
     let _ = std::fs::remove_dir_all(&dir);
@@ -353,6 +361,7 @@ fn components_json_escapes_quotes_and_rejects_duplicates_and_io_errors() {
     let component = CompiledComponent {
         source: PathBuf::from("a\"b\\c\n.tsx"),
         js: String::new(),
+        template: "<p>\"x\"</p>".to_string(),
         manifest: TsxComponentManifest {
             name: "demo".to_string(),
             export: "Demo".to_string(),
@@ -369,12 +378,12 @@ fn components_json_escapes_quotes_and_rejects_duplicates_and_io_errors() {
     std::fs::create_dir_all(&dir).expect("temp dir should be created");
     std::fs::write(
         dir.join("a.tsx"),
-        "export const A = defineComponent({ name: \"same\", transitions: {} });",
+        "const render = () => <p>a</p>;\nexport const A = defineComponent({ name: \"same\", transitions: {}, render });",
     )
     .expect("fixture should write");
     std::fs::write(
         dir.join("b.tsx"),
-        "export const B = defineComponent({ name: \"same\", transitions: {} });",
+        "const render = () => <p>b</p>;\nexport const B = defineComponent({ name: \"same\", transitions: {}, render });",
     )
     .expect("fixture should write");
     let duplicate = compile_components(&dir).expect_err("duplicate names should fail");
