@@ -8,6 +8,7 @@ pub mod design;
 pub mod images;
 pub mod pipeline;
 pub mod test_runner;
+pub mod tsx;
 
 pub use crate::runtime::{
     component_assets, components, config, index, island_assets, js_view_codegen, markdown, props,
