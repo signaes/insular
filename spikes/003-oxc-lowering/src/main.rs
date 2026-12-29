@@ -11,6 +11,7 @@ use oxc_ast::ast::{
 };
 use std::collections::BTreeSet;
 use oxc_ast_visit::{Visit, walk};
+use oxc_span::GetSpan;
 use oxc_codegen::{Codegen, CodegenOptions};
 use oxc_parser::Parser;
 use oxc_semantic::SemanticBuilder;
@@ -503,9 +504,75 @@ fn lint_component(source: &str, path: &Path) -> Result<(), String> {
     if errors.is_empty() { Ok(()) } else { Err(errors.join("\n")) }
 }
 
+
+fn props_metadata(source: &str, path: &Path) -> Result<String, String> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
+    if !parsed.errors.is_empty() {
+        return Err(format!("parse: {:?}", parsed.errors));
+    }
+    let mut fields: Vec<(String, bool, String)> = Vec::new();
+    let mut found = false;
+    for statement in &parsed.program.body {
+        let oxc_ast::ast::Statement::ExportNamedDeclaration(export) = statement else { continue };
+        let Some(oxc_ast::ast::Declaration::TSTypeAliasDeclaration(alias)) = &export.declaration else { continue };
+        if alias.id.name != "Props" {
+            continue;
+        }
+        found = true;
+        let oxc_ast::ast::TSType::TSTypeLiteral(literal) = &alias.type_annotation else {
+            return Err(format!("{}: Props must be an object type literal", path.display()));
+        };
+        for member in &literal.members {
+            let oxc_ast::ast::TSSignature::TSPropertySignature(prop) = member else { continue };
+            let name = match &prop.key {
+                PropertyKey::StaticIdentifier(ident) => ident.name.to_string(),
+                PropertyKey::StringLiteral(lit) => lit.value.to_string(),
+                _ => return Err(format!("{}: unsupported prop key", path.display())),
+            };
+            let type_text = prop
+                .type_annotation
+                .as_ref()
+                .map(|annotation| {
+                    let span = annotation.type_annotation.span();
+                    source[span.start as usize..span.end as usize].trim().to_string()
+                })
+                .unwrap_or_else(|| "unknown".to_string());
+            fields.push((name, prop.optional, type_text));
+        }
+    }
+    if !found {
+        return Err(format!("{}: missing exported `type Props`", path.display()));
+    }
+    let mut out = String::from("{\"props\":[");
+    for (index, (name, optional, type_text)) in fields.iter().enumerate() {
+        if index > 0 { out.push(','); }
+        let escape = |value: &str| value.replace('\\', "\\\\").replace('"', "\\\"");
+        out.push_str(&format!(
+            "{{\"name\":\"{}\",\"optional\":{},\"type\":\"{}\"}}",
+            escape(name), optional, escape(type_text)
+        ));
+    }
+    out.push_str("]}\n");
+    Ok(out)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("--lint-components") {
+    if args.first().map(String::as_str) == Some("--props-metadata") {
+        let Some(input) = args.get(1) else {
+            eprintln!("usage: --props-metadata <types.ts>");
+            return ExitCode::from(2);
+        };
+        let source = match std::fs::read_to_string(input) {
+            Ok(source) => source,
+            Err(err) => { eprintln!("read {input}: {err}"); return ExitCode::from(1); }
+        };
+        return match props_metadata(&source, Path::new(input)) {
+            Ok(json) => { print!("{json}"); ExitCode::SUCCESS }
+            Err(err) => { eprintln!("{err}"); ExitCode::from(1) }
+        };
+    } else if args.first().map(String::as_str) == Some("--lint-components") {
         let mut failed = false;
         for input in &args[1..] {
             let path = Path::new(input);
