@@ -1,0 +1,8 @@
+{
+  "name": "insular-island-bundling-spike",
+  "private": true,
+  "devDependencies": {
+    "clsx": "2.1.1",
+    "rolldown": "^1.0.0"
+  }
+}
