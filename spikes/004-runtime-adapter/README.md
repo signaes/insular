@@ -20,6 +20,10 @@ PASS [node v26.12.1] rendered 4 cells
 PASS [deno 2.9.8] rendered 4 cells
 PASS node and deno produced byte-identical cells, toggle output and metadata
 PASS explicit runtime selection (node) wrote only the node result
+PASS Deno adapter host ran both runtimes, diffed byte-identical cells and recorded host metadata
+PASS Deno adapter host explicit --runtime deno selected only deno
+PASS Deno adapter host auto prefers node
+PASS Deno adapter host honours INSULAR_JS_RUNTIME=deno
 PASS env runtime selection (INSULAR_JS_RUNTIME=deno) chose deno
 ```
 
