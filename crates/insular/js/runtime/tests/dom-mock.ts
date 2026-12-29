@@ -286,11 +286,24 @@ export class MockElement extends MockNode {
 
   private _attributes = new Map<string, string>();
   private _listeners = new Map<string, EventListenerOrEventListenerObject[]>();
+  selectionStart: number | null = null;
+  selectionEnd: number | null = null;
 
   constructor(tag: string) {
     super();
     this.nodeName = tag.toUpperCase();
     this.tagName = tag.toUpperCase();
+  }
+
+  focus(): void {
+    if (this.ownerDocument) {
+      this.ownerDocument.activeElement = this;
+    }
+  }
+
+  setSelectionRange(start: number, end: number): void {
+    this.selectionStart = start;
+    this.selectionEnd = end;
   }
 
   get textContent(): string {
@@ -628,17 +641,22 @@ class MockRawContainer extends MockNode {
 export class MockDocument {
   body = new MockElement("body");
   documentElement = new MockElement("html");
+  activeElement: MockElement | null = null;
 
   constructor() {
     this.documentElement.appendChild(this.body);
   }
 
   createElement(tag: string): MockElement {
-    return new MockElement(tag);
+    const element = new MockElement(tag);
+    element.ownerDocument = this;
+    return element;
   }
 
   createTextNode(data: string): MockTextNode {
-    return new MockTextNode(data);
+    const node = new MockTextNode(data);
+    node.ownerDocument = this;
+    return node;
   }
 
   createEvent(type: string): MockEvent {

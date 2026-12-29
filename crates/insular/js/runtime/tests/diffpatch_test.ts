@@ -5,7 +5,7 @@
  */
 
 import { AssertionError, assert, assertEquals, assertSame } from "./assert.ts";
-import { create, patch } from "../src/diffpatch.ts";
+import { captureFocus, create, patch, restoreFocus } from "../src/diffpatch.ts";
 import { h, raw, text } from "../src/vdom.ts";
 import type { Child, VNode } from "../src/vdom.ts";
 import { MockDocument, MockElement } from "./dom-mock.ts";
@@ -751,4 +751,94 @@ test.each<ChildrenPatchCase>([
       );
     }
   });
+});
+
+test("keeps keyed DOM nodes when children reorder", () => {
+  const doc = new MockDocument();
+  const oldView = h("ul", {}, [
+    h("li", { key: "a" }, "A"),
+    h("li", { key: "b" }, "B"),
+    h("li", { key: "c" }, "C"),
+  ]);
+  const node = required(create(oldView, asDoc(doc)), "expected list");
+  const [first, second, third] = node.childNodes;
+  const newView = h("ul", {}, [
+    h("li", { key: "c" }, "C2"),
+    h("li", { key: "a" }, "A"),
+    h("li", { key: "d" }, "D"),
+  ]);
+
+  patch(asNode(asMockElement(node)), newView, oldView, asDoc(doc));
+  const children = node.childNodes;
+
+  assertEquals(children.length, 3);
+  assertSame(children[0], third);
+  assertSame(children[1], first);
+  assertEquals(children[0].textContent, "C2");
+  assertEquals(children[2].textContent, "D");
+  assertEquals(second.parentNode, null);
+});
+
+test("restores focus and selection after replacing the focused input", () => {
+  const doc = new MockDocument();
+  const oldView = h("input", {
+    id: "field",
+    "data-focus-key": "query",
+    value: "ab",
+  });
+  const node = required(create(oldView, asDoc(doc)), "expected input");
+  doc.body.appendChild(asMockNode(node));
+  const input = asMockElement(node);
+  input.focus();
+  input.setSelectionRange(1, 2);
+  const newView = h("input", {
+    key: "replacement",
+    id: "field",
+    "data-focus-key": "query",
+    value: "ab",
+  });
+
+  patch(asNode(input), newView, oldView, asDoc(doc));
+  const active = required(doc.activeElement, "expected restored focus");
+
+  assertEquals(active.getAttribute("data-focus-key"), "query");
+  assertEquals(active.selectionStart, 1);
+  assertEquals(active.selectionEnd, 2);
+  assertEquals(active === input, false);
+});
+
+test("updates value and checked DOM properties and clears them", () => {
+  const doc = new MockDocument();
+  const oldView = h("input", { value: "old", checked: false });
+  const node = required(create(oldView, asDoc(doc)), "expected input");
+  const control = node as unknown as {
+    value?: string;
+    checked?: boolean;
+    setAttribute: (name: string, value: string) => void;
+  };
+  Object.defineProperty(control, "value", { value: "old", writable: true });
+  Object.defineProperty(control, "checked", { value: false, writable: true });
+
+  const nextView = h("input", { value: "new", checked: true });
+  patch(asNode(asMockElement(node)), nextView, oldView, asDoc(doc));
+  assertEquals(control.value, "new");
+  assertEquals(control.checked, true);
+
+  const cleared = h("input", {});
+  patch(asNode(asMockElement(node)), cleared, nextView, asDoc(doc));
+  assertEquals(control.value, "");
+  assertEquals(control.checked, false);
+});
+
+test("captureFocus returns null for body focus", () => {
+  const doc = new MockDocument();
+  const node = required(
+    create(h("p", {}, "x"), asDoc(doc)),
+    "expected paragraph",
+  );
+  doc.body.appendChild(asMockNode(node));
+  doc.activeElement = doc.body;
+
+  assertEquals(captureFocus(asDoc(doc)), null);
+  restoreFocus(asDoc(doc), null);
 });

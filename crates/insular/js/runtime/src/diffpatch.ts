@@ -6,6 +6,14 @@
 
 import type { ElementNode, VNode } from "./vdom.ts";
 
+/** Snapshot of the focused element and text selection before a patch. */
+export interface FocusSnapshot {
+  focusKey: string | null;
+  id: string | null;
+  selectionStart: number | null;
+  selectionEnd: number | null;
+}
+
 /**
  * Create a real DOM node from a virtual node.
  *
@@ -44,7 +52,79 @@ export function create(vnode: VNode, doc: Document = document): Node | null {
 }
 
 /**
+ * Capture focus and text selection for restoration around a patch.
+ */
+export function captureFocus(doc: Document = document): FocusSnapshot | null {
+  const active = doc.activeElement as HTMLElement | null;
+
+  if (!active || active === doc.body || active === doc.documentElement) {
+    return null;
+  }
+
+  const field = active as HTMLInputElement;
+
+  return {
+    focusKey: active.getAttribute("data-focus-key"),
+    id: active.getAttribute("id"),
+    selectionStart:
+      typeof field.selectionStart === "number" ? field.selectionStart : null,
+    selectionEnd:
+      typeof field.selectionEnd === "number" ? field.selectionEnd : null,
+  };
+}
+
+/**
+ * Restore focus and selection captured before a patch.
+ */
+export function restoreFocus(
+  doc: Document = document,
+  snapshot: FocusSnapshot | null = null,
+): void {
+  if (!snapshot) {
+    return;
+  }
+
+  let target: Element | null = null;
+
+  if (snapshot.focusKey != null) {
+    target = doc.querySelector(`[data-focus-key="${snapshot.focusKey}"]`);
+  }
+
+  if (!target && snapshot.id != null) {
+    target = doc.querySelector(`#${snapshot.id}`);
+  }
+
+  if (!target) {
+    return;
+  }
+
+  const active = doc.activeElement as HTMLElement | null;
+
+  if (active !== target) {
+    (target as HTMLElement).focus?.();
+  }
+
+  if (snapshot.selectionStart != null && snapshot.selectionEnd != null) {
+    const field = target as unknown as {
+      selectionStart?: number | null;
+      selectionEnd?: number | null;
+      setSelectionRange?: (start: number, end: number) => void;
+    };
+
+    if (typeof field.setSelectionRange === "function") {
+      field.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd);
+    } else {
+      field.selectionStart = snapshot.selectionStart;
+      field.selectionEnd = snapshot.selectionEnd;
+    }
+  }
+}
+
+/**
  * Patch an existing DOM node so it matches a new virtual node.
+ *
+ * Focus and selection are captured before patching and restored afterwards so
+ * keyed moves and in-place updates do not drop the caret.
  *
  * @param node - Existing DOM node.
  * @param newVNode - Desired virtual node.
@@ -56,6 +136,20 @@ export function patch(
   newVNode: VNode,
   oldVNode: VNode,
   doc: Document = document,
+): Node | null {
+  const focus = captureFocus(doc);
+  const result = patchNode(node, newVNode, oldVNode, doc);
+
+  restoreFocus(doc, focus);
+
+  return result;
+}
+
+function patchNode(
+  node: Node,
+  newVNode: VNode,
+  oldVNode: VNode,
+  doc: Document,
 ): Node | null {
   if (newVNode == null) {
     removeNode(node);
@@ -176,6 +270,26 @@ function setProp(
     return;
   }
 
+  if (key === "value" || key === "checked") {
+    const control = el as unknown as { value?: unknown; checked?: unknown };
+
+    if (key === "value" && "value" in control) {
+      const next = value == null ? "" : String(value);
+
+      if (control.value !== next) {
+        control.value = next;
+      }
+
+      return;
+    }
+
+    if (key === "checked" && "checked" in control) {
+      control.checked = Boolean(value);
+
+      return;
+    }
+  }
+
   if (key.startsWith("on") && typeof value === "function") {
     const event = key.slice(2).toLowerCase();
 
@@ -208,9 +322,24 @@ function unsetProp(el: Element, key: string, value: unknown): void {
     return;
   }
 
+  if (key === "value" || key === "checked") {
+    const control = el as unknown as { value?: unknown; checked?: unknown };
+
+    if (key === "value" && "value" in control) {
+      control.value = "";
+
+      return;
+    }
+
+    if (key === "checked" && "checked" in control) {
+      control.checked = false;
+
+      return;
+    }
+  }
+
   if (key.startsWith("on") && typeof value === "function") {
     const event = key.slice(2).toLowerCase();
-
     el.removeEventListener(event, value as EventListener);
 
     return;
@@ -219,56 +348,89 @@ function unsetProp(el: Element, key: string, value: unknown): void {
   el.removeAttribute(key);
 }
 
+interface OldEntry {
+  vnode: VNode;
+  node: Node;
+}
+
 function patchChildren(
   parent: Element,
   newChildren: VNode[],
   oldChildren: VNode[],
   doc: Document,
 ): void {
-  const oldLen = oldChildren.length;
-  const newLen = newChildren.length;
+  const oldNodes = Array.from(parent.childNodes);
+  const keyed = new Map<string | number, OldEntry>();
+  const unkeyed: OldEntry[] = [];
 
-  // Remove surplus children from the end so earlier indices stay stable.
-  for (let i = oldLen - 1; i >= newLen; i--) {
-    const node = parent.childNodes[i];
+  oldChildren.forEach((vnode, index) => {
+    const node = oldNodes[index];
 
-    if (node) {
-      removeNode(node);
-    }
-  }
-
-  const common = Math.min(oldLen, newLen);
-
-  for (let i = 0; i < common; i++) {
-    const oldChildVNode = oldChildren[i];
-    const newChildVNode = newChildren[i];
-    const node = parent.childNodes[i];
-
-    if (!newChildVNode && node) {
-      removeNode(node);
-      continue;
+    if (!node || !vnode) {
+      return;
     }
 
-    if (!oldChildVNode && newChildVNode) {
-      const newNode = create(newChildVNode, doc);
+    const entry = { vnode, node };
 
-      if (newNode) {
-        parent.appendChild(newNode);
+    if (vnode.kind === "element" && vnode.key != null) {
+      keyed.set(vnode.key, entry);
+    } else {
+      unkeyed.push(entry);
+    }
+  });
+
+  const matched = new Set<Node>();
+  let unkeyedIndex = 0;
+  let cursor = 0;
+
+  for (const newVNode of newChildren) {
+    let entry: OldEntry | undefined;
+
+    if (newVNode && newVNode.kind === "element" && newVNode.key != null) {
+      entry = keyed.get(newVNode.key);
+      keyed.delete(newVNode.key);
+    } else {
+      const candidate = unkeyed[unkeyedIndex];
+
+      if (candidate && sameVNode(candidate.vnode, newVNode)) {
+        entry = candidate;
+        unkeyedIndex++;
+      } else if (newVNode && newVNode.kind === "text") {
+        const textCandidate = unkeyed.find(
+          (item) => !matched.has(item.node) && item.vnode?.kind === "text",
+        );
+
+        if (textCandidate) {
+          entry = textCandidate;
+        }
       }
+    }
 
+    let node: Node | null;
+
+    if (entry) {
+      matched.add(entry.node);
+      node = patchNode(entry.node, newVNode, entry.vnode, doc);
+    } else {
+      node = create(newVNode, doc);
+    }
+
+    if (!node) {
       continue;
     }
 
-    if (oldChildVNode && newChildVNode && node) {
-      patch(node, newChildVNode, oldChildVNode, doc);
+    const reference = parent.childNodes[cursor] ?? null;
+
+    if (reference !== node) {
+      parent.insertBefore(node, reference);
     }
+
+    cursor++;
   }
 
-  for (let i = oldLen; i < newLen; i++) {
-    const newNode = create(newChildren[i], doc);
-
-    if (newNode) {
-      parent.appendChild(newNode);
+  for (const node of oldNodes) {
+    if (!matched.has(node) && node.parentNode === parent) {
+      removeNode(node);
     }
   }
 }
