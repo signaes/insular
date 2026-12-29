@@ -1,0 +1,8 @@
+{
+  "name": "insular-pilot-bookmarks",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "rolldown": "^1.0.0"
+  }
+}

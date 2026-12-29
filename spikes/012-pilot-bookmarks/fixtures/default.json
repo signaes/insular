@@ -1,0 +1,15 @@
+{
+  "title": "Meus favoritos",
+  "subtitle": "Organize links por tags",
+  "tags": [
+    { "id": "design", "label": "Design" },
+    { "id": "dev", "label": "Desenvolvimento" },
+    { "id": "reading", "label": "Leitura" }
+  ],
+  "bookmarks": [
+    { "id": "b1", "label": "Figma", "url": "https://figma.com", "tagId": "design" },
+    { "id": "b2", "label": "MDN Web Docs", "url": "https://developer.mozilla.org", "tagId": "dev" },
+    { "id": "b3", "label": "Rust Book", "url": "https://doc.rust-lang.org/book/", "tagId": "reading" },
+    { "id": "b4", "label": "Type Scale", "url": "https://typescale.com", "tagId": "design" }
+  ]
+}
