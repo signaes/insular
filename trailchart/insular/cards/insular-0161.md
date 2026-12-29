@@ -1,9 +1,8 @@
 +++
 id = "insular-0161"
 title = "Production island client runtime maturity for TSX components"
-state = "in_progress"
+state = "done"
 owner = "hermes"
-claimed_at = "2026-12-29T22:08:31Z"
 attempts = 1
 created = "2026-12-29T21:53:49Z"
 +++
@@ -16,3 +15,7 @@ Build a production island runtime for TSX components: keyed DOM reconciliation p
 - Vue 3 style: keyed list diffing with patch flags/block tree to skip static subtrees; event delegation on the island root; controlled input/value synchronization after patch; TransitionGroup-style FLIP animation hooks for reorder and enter/leave; hydration mismatch diagnostics.
 - Solid/Svelte signals-inspired: transitions already yield a new state; the runtime can derive minimal changed paths (dirty keys) and skip untouched subtrees, while keeping the pure `render(props, state)` contract.
 - Built-in directives/actions to cover editor needs: `key` on list items, focus save/restore by `data-focus-key`, `scrollIntoView` with reduced-motion guard, modal focus trap/Escape handling, drag/drop reorder hooks, and CSRF-safe bridge/form submission.
+
+## Done evidence
+
+Production island runtime implemented: keyed diff + focus/selection restore, focus trap/keyboard/Escape, scrollIntoView with reduced-motion, drag reorder listeners, delegated salt/bridge payload handling, CSRF-safe bridge form submission, hydration mismatch diagnostics and TSX island mount/auto-mount; 430 tests pass, lint/typecheck/size checks clean.
