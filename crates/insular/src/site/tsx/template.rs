@@ -1,0 +1,668 @@
+//! Lower a TSX component `render` function into an Insular HTML template.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+
+use oxc_allocator::Allocator;
+use oxc_ast::ast::{
+    Argument, ArrowFunctionExpression, BindingPatternKind, Declaration, Expression, FunctionBody,
+    JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXElement, JSXElementName,
+    JSXExpression, JSXExpressionContainer, ObjectExpression, ObjectPropertyKind, PropertyKey,
+    Statement,
+};
+use oxc_parser::Parser;
+use oxc_span::SourceType;
+use oxc_syntax::operator::{BinaryOperator, LogicalOperator, UnaryOperator};
+
+use super::TsxError;
+
+type Locals = BTreeMap<String, String>;
+
+/// Lower the `render` function of a TSX component into an Insular HTML template.
+pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
+    if !parsed.errors.is_empty() {
+        let message = parsed
+            .errors
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(TsxError::Parse(message));
+    }
+    let options = find_component_options(&parsed.program, path)?;
+    let Some(render_value) = property_value(options, "render") else {
+        return Err(TsxError::Template(format!(
+            "{}: defineComponent requires render",
+            path.display()
+        )));
+    };
+    let render_init = match unwrap_expression(render_value) {
+        Expression::Identifier(identifier) => {
+            variable_initializer(&parsed.program, identifier.name.as_str()).ok_or_else(|| {
+                TsxError::Template(format!(
+                    "{}: render `{}` not found",
+                    path.display(),
+                    identifier.name
+                ))
+            })?
+        }
+        other => other,
+    };
+    let body: &FunctionBody = match unwrap_expression(render_init) {
+        Expression::ArrowFunctionExpression(arrow) => &arrow.body,
+        Expression::FunctionExpression(function) => function.body.as_deref().ok_or_else(|| {
+            TsxError::Template(format!("{}: render must have a body", path.display()))
+        })?,
+        _ => {
+            return Err(TsxError::Template(format!(
+                "{}: render must be a function",
+                path.display()
+            )));
+        }
+    };
+    let (locals, return_expression) = function_return(body, path)?;
+    let Expression::JSXElement(element) = unwrap_expression(return_expression) else {
+        return Err(TsxError::Template(format!(
+            "{}: render must return a JSX element",
+            path.display()
+        )));
+    };
+    lower_element_with(element, None, &locals, path)
+}
+
+fn find_component_options<'a>(
+    program: &'a oxc_ast::ast::Program<'a>,
+    path: &Path,
+) -> Result<&'a ObjectExpression<'a>, TsxError> {
+    for statement in &program.body {
+        let Statement::ExportNamedDeclaration(export) = statement else {
+            continue;
+        };
+        let Some(Declaration::VariableDeclaration(declaration)) = &export.declaration else {
+            continue;
+        };
+        for declarator in &declaration.declarations {
+            let Some(initializer) = &declarator.init else {
+                continue;
+            };
+            let Expression::CallExpression(call) = unwrap_expression(initializer) else {
+                continue;
+            };
+            let Expression::Identifier(callee) = &call.callee else {
+                continue;
+            };
+            if callee.name != "defineComponent" {
+                continue;
+            }
+            let Some(Argument::ObjectExpression(options)) = call.arguments.first() else {
+                return Err(TsxError::Template(format!(
+                    "{}: defineComponent options must be an object literal",
+                    path.display()
+                )));
+            };
+            return Ok(options);
+        }
+    }
+    Err(TsxError::Template(format!(
+        "{}: no exported defineComponent component found",
+        path.display()
+    )))
+}
+
+fn function_return<'a>(
+    body: &'a FunctionBody<'a>,
+    path: &Path,
+) -> Result<(Locals, &'a Expression<'a>), TsxError> {
+    let mut locals = Locals::new();
+    let mut result: Option<&'a Expression<'a>> = None;
+    for statement in &body.statements {
+        match statement {
+            Statement::VariableDeclaration(declaration) => {
+                for declarator in &declaration.declarations {
+                    let BindingPatternKind::BindingIdentifier(identifier) = &declarator.id.kind
+                    else {
+                        continue;
+                    };
+                    let Some(init) = &declarator.init else {
+                        continue;
+                    };
+                    let lowered = lower_expression(init, &locals, path)?;
+                    locals.insert(identifier.name.to_string(), lowered);
+                }
+            }
+            Statement::ReturnStatement(return_statement) => {
+                let Some(argument) = &return_statement.argument else {
+                    return Err(TsxError::Template(format!(
+                        "{}: render return is empty",
+                        path.display()
+                    )));
+                };
+                result = Some(argument);
+            }
+            Statement::ExpressionStatement(expression_statement) => {
+                result = Some(&expression_statement.expression);
+            }
+            other => {
+                return Err(TsxError::Template(format!(
+                    "{}: unsupported render statement: {other:?}",
+                    path.display()
+                )));
+            }
+        }
+    }
+    result.map(|expr| (locals, expr)).ok_or_else(|| {
+        TsxError::Template(format!("{}: render does not return JSX", path.display()))
+    })
+}
+
+fn lower_element_with(
+    element: &JSXElement<'_>,
+    directive: Option<(&str, String)>,
+    locals: &Locals,
+    path: &Path,
+) -> Result<String, TsxError> {
+    let tag = element_name(&element.opening_element.name, path)?;
+    let mut attributes = String::new();
+    if let Some((name, value)) = directive {
+        if value.is_empty() {
+            let _ = write!(attributes, " {name}");
+        } else {
+            let _ = write!(attributes, " {name}=\"{value}\"");
+        }
+    }
+    for item in &element.opening_element.attributes {
+        let JSXAttributeItem::Attribute(attribute) = item else {
+            return Err(TsxError::Template(format!(
+                "{}: spread attributes are not supported",
+                path.display()
+            )));
+        };
+        let JSXAttributeName::Identifier(name) = &attribute.name else {
+            return Err(TsxError::Template(format!(
+                "{}: namespaced attributes are not supported",
+                path.display()
+            )));
+        };
+        if name.name == "key" {
+            continue;
+        }
+        match &attribute.value {
+            None => {
+                let _ = write!(attributes, " {}", name.name);
+            }
+            Some(JSXAttributeValue::StringLiteral(literal)) => {
+                let _ = write!(
+                    attributes,
+                    " {}=\"{}\"",
+                    name.name,
+                    escape_attribute(literal.value.as_str())
+                );
+            }
+            Some(JSXAttributeValue::ExpressionContainer(container)) => {
+                attributes.push_str(&lower_attribute_expression(
+                    name.name.as_str(),
+                    &container.expression,
+                    locals,
+                    path,
+                )?);
+            }
+            Some(_) => {
+                return Err(TsxError::Template(format!(
+                    "{}: unsupported attribute value for `{}`",
+                    path.display(),
+                    name.name
+                )));
+            }
+        }
+    }
+    let mut children = String::new();
+    for child in &element.children {
+        children.push_str(&lower_child(child, locals, path)?);
+    }
+    if is_void(tag.as_str()) {
+        return Ok(format!("<{tag}{attributes}>"));
+    }
+    Ok(format!("<{tag}{attributes}>{children}</{tag}>"))
+}
+
+fn lower_attribute_expression(
+    name: &str,
+    expression: &JSXExpression<'_>,
+    locals: &Locals,
+    path: &Path,
+) -> Result<String, TsxError> {
+    match expression {
+        JSXExpression::StringLiteral(literal) => Ok(format!(
+            " {name}=\"{}\"",
+            escape_attribute(literal.value.as_str())
+        )),
+        JSXExpression::NumericLiteral(literal) => Ok(format!(" {name}=\"{}\"", literal.value)),
+        JSXExpression::BooleanLiteral(literal) => {
+            if literal.value {
+                Ok(format!(" {name}"))
+            } else {
+                Ok(String::new())
+            }
+        }
+        JSXExpression::NullLiteral(_) => Ok(String::new()),
+        _ => {
+            let lowered = lower_jsx_expression(expression, locals, path)?;
+            Ok(format!(" {name}=\"{{{{ {lowered} }}}}\""))
+        }
+    }
+}
+
+fn lower_child(child: &JSXChild<'_>, locals: &Locals, path: &Path) -> Result<String, TsxError> {
+    match child {
+        JSXChild::Text(text) => Ok(escape_text(&normalize_jsx_text(text.value.as_str()))),
+        JSXChild::Element(element) => lower_element_with(element, None, locals, path),
+        JSXChild::Fragment(_) => Err(TsxError::Template(format!(
+            "{}: JSX fragments are not supported",
+            path.display()
+        ))),
+        JSXChild::Spread(_) => Err(TsxError::Template(format!(
+            "{}: JSX spread children are not supported",
+            path.display()
+        ))),
+        JSXChild::ExpressionContainer(container) => lower_child_expression(container, locals, path),
+    }
+}
+
+fn lower_child_expression(
+    container: &JSXExpressionContainer<'_>,
+    locals: &Locals,
+    path: &Path,
+) -> Result<String, TsxError> {
+    match &container.expression {
+        JSXExpression::EmptyExpression(_) => Ok(String::new()),
+        JSXExpression::NullLiteral(_) => Ok(String::new()),
+        JSXExpression::BooleanLiteral(literal) if !literal.value => Ok(String::new()),
+        JSXExpression::StringLiteral(literal) => Ok(escape_text(literal.value.as_str())),
+        JSXExpression::NumericLiteral(literal) => Ok(literal.value.to_string()),
+        JSXExpression::ConditionalExpression(conditional) => {
+            let condition = lower_expression(&conditional.test, locals, path)?;
+            let consequent = branch_element(&conditional.consequent, path)?;
+            let alternate = branch_element(&conditional.alternate, path)?;
+            match (consequent, alternate) {
+                (Some(c), Some(a)) => Ok(format!(
+                    "{}{}",
+                    lower_element_with(c, Some((":if", condition)), locals, path)?,
+                    lower_element_with(a, Some((":else", String::new())), locals, path)?
+                )),
+                (Some(c), None) => lower_element_with(c, Some((":if", condition)), locals, path),
+                (None, Some(a)) => {
+                    lower_element_with(a, Some((":if", format!("!({condition})"))), locals, path)
+                }
+                (None, None) => Ok(String::new()),
+            }
+        }
+        JSXExpression::LogicalExpression(logical) if logical.operator == LogicalOperator::And => {
+            let condition = lower_expression(&logical.left, locals, path)?;
+            let Some(element) = branch_element(&logical.right, path)? else {
+                return Ok(String::new());
+            };
+            lower_element_with(element, Some((":if", condition)), locals, path)
+        }
+        JSXExpression::CallExpression(call) => lower_map_call(call, locals, path),
+        other => {
+            let lowered = lower_jsx_expression(other, locals, path)?;
+            Ok(format!("{{{{ {lowered} }}}}"))
+        }
+    }
+}
+
+fn branch_element<'a>(
+    expression: &'a Expression<'a>,
+    path: &Path,
+) -> Result<Option<&'a JSXElement<'a>>, TsxError> {
+    match unwrap_expression(expression) {
+        Expression::NullLiteral(_) => Ok(None),
+        Expression::BooleanLiteral(literal) if !literal.value => Ok(None),
+        Expression::JSXElement(element) => Ok(Some(element)),
+        _ => Err(TsxError::Template(format!(
+            "{}: conditional branch must be a JSX element or null",
+            path.display()
+        ))),
+    }
+}
+
+fn lower_map_call(
+    call: &oxc_ast::ast::CallExpression<'_>,
+    locals: &Locals,
+    path: &Path,
+) -> Result<String, TsxError> {
+    let Expression::StaticMemberExpression(member) = &call.callee else {
+        return Err(TsxError::Template(format!(
+            "{}: only .map() calls are supported in JSX children",
+            path.display()
+        )));
+    };
+    if member.property.name != "map" {
+        return Err(TsxError::Template(format!(
+            "{}: only .map() calls are supported in JSX children",
+            path.display()
+        )));
+    }
+    let collection = lower_expression(&member.object, locals, path)?;
+    let Some(Argument::ArrowFunctionExpression(arrow)) = call.arguments.first() else {
+        return Err(TsxError::Template(format!(
+            "{}: .map() callback must be an arrow function",
+            path.display()
+        )));
+    };
+    let mut bindings = Vec::new();
+    for parameter in &arrow.params.items {
+        let BindingPatternKind::BindingIdentifier(identifier) = &parameter.pattern.kind else {
+            return Err(TsxError::Template(format!(
+                "{}: .map() parameters must be identifiers",
+                path.display()
+            )));
+        };
+        bindings.push(identifier.name.to_string());
+    }
+    let mut scoped = locals.clone();
+    for binding in &bindings {
+        scoped.insert(binding.clone(), binding.clone());
+    }
+    let expression = arrow_expression(arrow)?;
+    let Expression::JSXElement(element) = unwrap_expression(expression) else {
+        return Err(TsxError::Template(format!(
+            "{}: .map() must return JSX",
+            path.display()
+        )));
+    };
+    let each = if bindings.len() >= 2 {
+        format!("({}, {}) in {}", bindings[0], bindings[1], collection)
+    } else {
+        format!("{} in {}", bindings[0], collection)
+    };
+    lower_element_with(element, Some((":each", each)), &scoped, path)
+}
+
+fn arrow_expression<'a>(
+    arrow: &'a ArrowFunctionExpression<'a>,
+) -> Result<&'a Expression<'a>, TsxError> {
+    for statement in &arrow.body.statements {
+        if let Statement::ReturnStatement(return_statement) = statement
+            && let Some(argument) = &return_statement.argument
+        {
+            return Ok(argument);
+        }
+        if let Statement::ExpressionStatement(expression_statement) = statement {
+            return Ok(&expression_statement.expression);
+        }
+    }
+    Err(TsxError::Template("arrow body does not return".to_string()))
+}
+
+fn lower_jsx_expression(
+    expression: &JSXExpression<'_>,
+    locals: &Locals,
+    path: &Path,
+) -> Result<String, TsxError> {
+    match expression {
+        JSXExpression::StringLiteral(literal) => Ok(single_quoted(literal.value.as_str())),
+        JSXExpression::NumericLiteral(literal) => Ok(literal.value.to_string()),
+        JSXExpression::BooleanLiteral(literal) => Ok(literal.value.to_string()),
+        JSXExpression::NullLiteral(_) => Ok("null".to_string()),
+        JSXExpression::Identifier(identifier) => Ok(locals
+            .get(identifier.name.as_str())
+            .cloned()
+            .unwrap_or_else(|| identifier.name.to_string())),
+        JSXExpression::StaticMemberExpression(member) => {
+            let object = lower_expression(&member.object, locals, path)?;
+            if object == "props" {
+                Ok(member.property.name.to_string())
+            } else {
+                Ok(format!("{object}.{}", member.property.name))
+            }
+        }
+        JSXExpression::BinaryExpression(binary) => {
+            let left = lower_expression(&binary.left, locals, path)?;
+            let right = lower_expression(&binary.right, locals, path)?;
+            let operator = binary_operator(binary.operator, path)?;
+            Ok(format!("({left} {operator} {right})"))
+        }
+        JSXExpression::LogicalExpression(logical) => {
+            let left = lower_expression(&logical.left, locals, path)?;
+            let right = lower_expression(&logical.right, locals, path)?;
+            let operator = logical_operator(logical.operator);
+            Ok(format!("({left} {operator} {right})"))
+        }
+        JSXExpression::UnaryExpression(unary) => {
+            let argument = lower_expression(&unary.argument, locals, path)?;
+            unary_operator(unary.operator, &argument, path)
+        }
+        other => Err(TsxError::Template(format!(
+            "{}: unsupported template expression: {other:?}",
+            path.display()
+        ))),
+    }
+}
+
+fn lower_expression(
+    expression: &Expression<'_>,
+    locals: &Locals,
+    path: &Path,
+) -> Result<String, TsxError> {
+    match unwrap_expression(expression) {
+        Expression::StringLiteral(literal) => Ok(single_quoted(literal.value.as_str())),
+        Expression::NumericLiteral(literal) => Ok(literal.value.to_string()),
+        Expression::BooleanLiteral(literal) => Ok(literal.value.to_string()),
+        Expression::NullLiteral(_) => Ok("null".to_string()),
+        Expression::Identifier(identifier) => Ok(locals
+            .get(identifier.name.as_str())
+            .cloned()
+            .unwrap_or_else(|| identifier.name.to_string())),
+        Expression::StaticMemberExpression(member) => {
+            let object = lower_expression(&member.object, locals, path)?;
+            if object == "props" {
+                Ok(member.property.name.to_string())
+            } else {
+                Ok(format!("{object}.{}", member.property.name))
+            }
+        }
+        Expression::BinaryExpression(binary) => {
+            let left = lower_expression(&binary.left, locals, path)?;
+            let right = lower_expression(&binary.right, locals, path)?;
+            let operator = binary_operator(binary.operator, path)?;
+            Ok(format!("({left} {operator} {right})"))
+        }
+        Expression::LogicalExpression(logical) => {
+            let left = lower_expression(&logical.left, locals, path)?;
+            let right = lower_expression(&logical.right, locals, path)?;
+            let operator = logical_operator(logical.operator);
+            Ok(format!("({left} {operator} {right})"))
+        }
+        Expression::UnaryExpression(unary) => {
+            let argument = lower_expression(&unary.argument, locals, path)?;
+            unary_operator(unary.operator, &argument, path)
+        }
+        other => Err(TsxError::Template(format!(
+            "{}: unsupported template expression: {other:?}",
+            path.display()
+        ))),
+    }
+}
+
+fn binary_operator(operator: BinaryOperator, path: &Path) -> Result<&'static str, TsxError> {
+    match operator {
+        BinaryOperator::Equality | BinaryOperator::StrictEquality => Ok("=="),
+        BinaryOperator::Inequality | BinaryOperator::StrictInequality => Ok("!="),
+        BinaryOperator::LessThan => Ok("<"),
+        BinaryOperator::LessEqualThan => Ok("<="),
+        BinaryOperator::GreaterThan => Ok(">"),
+        BinaryOperator::GreaterEqualThan => Ok(">="),
+        _ => Err(TsxError::Template(format!(
+            "{}: unsupported binary operator in template expression",
+            path.display()
+        ))),
+    }
+}
+
+fn logical_operator(operator: LogicalOperator) -> &'static str {
+    match operator {
+        LogicalOperator::And => "&&",
+        LogicalOperator::Or => "||",
+        _ => "??",
+    }
+}
+
+fn unary_operator(
+    operator: UnaryOperator,
+    argument: &str,
+    path: &Path,
+) -> Result<String, TsxError> {
+    match operator {
+        UnaryOperator::LogicalNot => Ok(format!("!({argument})")),
+        UnaryOperator::UnaryNegation => Ok(format!("-({argument})")),
+        _ => Err(TsxError::Template(format!(
+            "{}: unsupported unary operator in template expression",
+            path.display()
+        ))),
+    }
+}
+
+fn element_name(name: &JSXElementName<'_>, path: &Path) -> Result<String, TsxError> {
+    match name {
+        JSXElementName::Identifier(identifier) => {
+            let name = identifier.name.as_str();
+            if name.chars().next().is_some_and(char::is_uppercase) {
+                return Err(TsxError::Template(format!(
+                    "{}: component tag `<{name}>` is not supported in template lowering",
+                    path.display()
+                )));
+            }
+            Ok(name.to_string())
+        }
+        JSXElementName::IdentifierReference(identifier) => Err(TsxError::Template(format!(
+            "{}: component tag `<{}>` is not supported in template lowering",
+            path.display(),
+            identifier.name
+        ))),
+        _ => Err(TsxError::Template(format!(
+            "{}: unsupported JSX element name",
+            path.display()
+        ))),
+    }
+}
+
+fn property_value<'a>(object: &'a ObjectExpression<'a>, name: &str) -> Option<&'a Expression<'a>> {
+    for property in &object.properties {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            continue;
+        };
+        if property_key(&property.key).as_deref() == Some(name) {
+            return Some(&property.value);
+        }
+    }
+    None
+}
+
+fn property_key(key: &PropertyKey<'_>) -> Option<String> {
+    match key {
+        PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.to_string()),
+        PropertyKey::StringLiteral(literal) => Some(literal.value.to_string()),
+        _ => None,
+    }
+}
+
+fn variable_initializer<'a>(
+    program: &'a oxc_ast::ast::Program<'a>,
+    name: &str,
+) -> Option<&'a Expression<'a>> {
+    for statement in &program.body {
+        let Statement::VariableDeclaration(declaration) = statement else {
+            continue;
+        };
+        for declarator in &declaration.declarations {
+            let BindingPatternKind::BindingIdentifier(identifier) = &declarator.id.kind else {
+                continue;
+            };
+            if identifier.name == name {
+                return declarator.init.as_ref();
+            }
+        }
+    }
+    None
+}
+
+fn unwrap_expression<'a>(mut expression: &'a Expression<'a>) -> &'a Expression<'a> {
+    loop {
+        match expression {
+            Expression::TSSatisfiesExpression(inner) => expression = &inner.expression,
+            Expression::TSAsExpression(inner) => expression = &inner.expression,
+            Expression::ParenthesizedExpression(inner) => expression = &inner.expression,
+            _ => return expression,
+        }
+    }
+}
+
+fn normalize_jsx_text(text: &str) -> String {
+    if !text.contains('\n') {
+        return text.to_string();
+    }
+    let lines: Vec<String> = text
+        .lines()
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect();
+    lines.join(" ")
+}
+
+fn escape_text(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('{', "&#123;")
+        .replace('}', "&#125;")
+}
+
+fn escape_attribute(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('{', "&#123;")
+        .replace('}', "&#125;")
+}
+
+fn single_quoted(value: &str) -> String {
+    let mut out = String::from("'");
+    for character in value.chars() {
+        match character {
+            '\'' => out.push_str("\\'"),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
+    out.push('\'');
+    out
+}
+
+fn is_void(tag: &str) -> bool {
+    matches!(
+        tag,
+        "area"
+            | "base"
+            | "br"
+            | "col"
+            | "embed"
+            | "hr"
+            | "img"
+            | "input"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
+}

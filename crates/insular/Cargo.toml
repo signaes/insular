@@ -28,6 +28,7 @@ site = [
     "dep:oxc_parser",
     "dep:oxc_semantic",
     "dep:oxc_span",
+    "dep:oxc_syntax",
     "dep:oxc_transformer",
     "watch",
 ]
@@ -52,6 +53,7 @@ oxc_codegen = { workspace = true, optional = true }
 oxc_parser = { workspace = true, optional = true }
 oxc_semantic = { workspace = true, optional = true }
 oxc_span = { workspace = true, optional = true }
+oxc_syntax = { workspace = true, optional = true }
 oxc_transformer = { workspace = true, optional = true }
 notify = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }

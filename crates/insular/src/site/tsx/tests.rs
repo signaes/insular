@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use super::{
     CompiledComponent, PropSpec, StateSpec, TsxComponentManifest, TsxError, TsxValue,
     compile_components, compile_to_dir, components_json, discover_tsx_components, extract_manifest,
-    lower_tsx, manifest_json,
+    lower_template, lower_tsx, manifest_json,
 };
 
 const SAMPLE: &str = r#"
@@ -115,6 +115,7 @@ fn formats_errors_for_display() {
     let transform = TsxError::Transform("unsupported syntax".to_string());
     let manifest = TsxError::Manifest("missing component".to_string());
     let io = TsxError::Io("permission denied".to_string());
+    let template = TsxError::Template("bad render".to_string());
     assert_eq!(parse.to_string(), "TSX parse error: unexpected token");
     assert_eq!(
         transform.to_string(),
@@ -125,6 +126,7 @@ fn formats_errors_for_display() {
         "TSX manifest error: missing component"
     );
     assert_eq!(io.to_string(), "TSX io error: permission denied");
+    assert_eq!(template.to_string(), "TSX template error: bad render");
 }
 
 #[test]
@@ -386,4 +388,170 @@ fn components_json_escapes_quotes_and_rejects_duplicates_and_io_errors() {
     let io_error = compile_to_dir(&dir, &blocked).expect_err("file output path should fail");
     assert!(matches!(io_error, TsxError::Io(_)));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+const RENDER_SAMPLE: &str = r#"
+import { defineComponent } from "./runtime";
+
+const render = ({ props, state }: { props: { label: string; lines: string[]; tone?: string }; state: { kind: "collapsed" | "expanded" } }) => {
+  const open = state.kind === "expanded";
+  return (
+    <section class="card" data-tone={props.tone}>
+      <h2>{props.label}</h2>
+      {open ? (
+        <ul class="lines">
+          {props.lines.map((line, index) => (
+            <li class="line" data-index={index}>{line}</li>
+          ))}
+        </ul>
+      ) : (
+        <p class="empty">Sem linhas</p>
+      )}
+    </section>
+  );
+};
+
+export const Card = defineComponent<Props, State>({ name: "card", state: spec, transitions: {}, render });
+"#;
+
+#[test]
+fn lowers_render_to_template_with_props_conditionals_and_loops() {
+    let template = lower_template(RENDER_SAMPLE, Path::new("components/card.tsx"))
+        .expect("template should lower");
+    assert!(
+        template.contains("<section class=\"card\" data-tone=\"{{ tone }}\">"),
+        "{template}"
+    );
+    assert!(template.contains("<h2>{{ label }}</h2>"), "{template}");
+    assert!(template.contains(":if=\""), "{template}");
+    assert!(template.contains(":else"), "{template}");
+    assert!(
+        template.contains(":each=\"(line, index) in lines\""),
+        "{template}"
+    );
+    assert!(
+        template.contains("data-index=\"{{ index }}\""),
+        "{template}"
+    );
+    assert!(template.contains("{{ line }}"), "{template}");
+    assert!(!template.contains("props."), "{template}");
+}
+
+#[test]
+fn renders_lowered_template_with_state_variants_and_escaping() {
+    let template_source = lower_template(RENDER_SAMPLE, Path::new("components/card.tsx"))
+        .expect("template should lower");
+    let analyzed = insular_core::template::analyze::analyze(
+        &template_source,
+        Path::new("components/card.html"),
+    )
+    .expect("template should analyze");
+
+    let mut state_expanded = BTreeMap::new();
+    state_expanded.insert(
+        "kind".to_string(),
+        insular_core::Value::Str("expanded".into()),
+    );
+    let mut props = BTreeMap::new();
+    props.insert(
+        "label".to_string(),
+        insular_core::Value::Str("<b>Linhas</b>".into()),
+    );
+    props.insert("tone".to_string(), insular_core::Value::Str("focus".into()));
+    props.insert(
+        "lines".to_string(),
+        insular_core::Value::List(vec![
+            insular_core::Value::Str("Primeira".into()),
+            insular_core::Value::Str("Segunda".into()),
+        ]),
+    );
+    props.insert(
+        "state".to_string(),
+        insular_core::Value::Map(state_expanded.clone()),
+    );
+    let expanded = insular_core::template::render::render(
+        &analyzed,
+        &props,
+        &insular_core::template::ast::AnalyzedSlots::default(),
+    );
+    assert!(expanded.contains("data-tone=\"focus\""), "{expanded}");
+    assert!(expanded.contains("&lt;b&gt;Linhas&lt;/b&gt;"), "{expanded}");
+    assert!(expanded.contains("Primeira"), "{expanded}");
+    assert!(expanded.contains("Segunda"), "{expanded}");
+    assert!(expanded.contains("data-index=\"0\""), "{expanded}");
+    assert!(!expanded.contains("Sem linhas"), "{expanded}");
+
+    let mut state_collapsed = BTreeMap::new();
+    state_collapsed.insert(
+        "kind".to_string(),
+        insular_core::Value::Str("collapsed".into()),
+    );
+    props.insert(
+        "state".to_string(),
+        insular_core::Value::Map(state_collapsed),
+    );
+    let collapsed = insular_core::template::render::render(
+        &analyzed,
+        &props,
+        &insular_core::template::ast::AnalyzedSlots::default(),
+    );
+    assert!(collapsed.contains("Sem linhas"), "{collapsed}");
+    assert!(!collapsed.contains("<ul"), "{collapsed}");
+}
+
+#[test]
+fn template_lowering_reports_unsupported_constructs() {
+    let cases = [
+        (
+            "export const A = defineComponent({ name: \"a\", transitions: {} });",
+            "requires render",
+        ),
+        (
+            "const render = 1;\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
+            "must be a function",
+        ),
+        (
+            "const render = () => { return 1; };\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
+            "must return a JSX element",
+        ),
+        (
+            "const render = () => (<><span>x</span></>);\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
+            "must return a JSX element",
+        ),
+        (
+            "const render = () => <Card />;\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
+            "component tag",
+        ),
+        (
+            "const render = ({ props }) => <p>{props.items.filter(Boolean)}</p>;\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
+            "only .map() calls",
+        ),
+        (
+            "const render = ({ props }) => <p>{props.items.map((x) => x + 1)}</p>;\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
+            ".map() must return JSX",
+        ),
+        (
+            "const render = ({ props }) => <p>{props.ok ? null : \"x\"}</p>;\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
+            "conditional branch must be a JSX element or null",
+        ),
+        (
+            "const render = ({ props }) => <p>{props.items[0]}</p>;\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
+            "unsupported template expression",
+        ),
+    ];
+    for (source, expected) in cases {
+        let error = lower_template(source, Path::new("components/a.tsx"))
+            .expect_err("unsupported template should fail");
+        let message = error.to_string();
+        assert!(
+            message.contains(expected),
+            "{message} should contain {expected}"
+        );
+    }
+    let missing = lower_template("export const A = 1;", Path::new("components/a.tsx"))
+        .expect_err("missing descriptor should fail");
+    assert!(missing.to_string().contains("no exported defineComponent"));
+    let parse = lower_template("export const A = <div>", Path::new("components/a.tsx"))
+        .expect_err("parse error should fail");
+    assert!(matches!(parse, TsxError::Parse(_)));
 }

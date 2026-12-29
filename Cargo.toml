@@ -37,6 +37,7 @@ oxc_codegen = "=0.96.0"
 oxc_parser = "=0.96.0"
 oxc_semantic = "=0.96.0"
 oxc_span = "=0.96.0"
+oxc_syntax = "=0.96.0"
 oxc_transformer = "=0.96.0"
 pulldown-cmark = { version = "0.13", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }

@@ -19,6 +19,8 @@ pub enum TsxError {
     Transform(String),
     /// The TSX component manifest could not be extracted.
     Manifest(String),
+    /// The TSX render function could not be lowered to a template.
+    Template(String),
     /// A TSX component file or directory could not be read.
     Io(String),
 }
@@ -29,6 +31,7 @@ impl fmt::Display for TsxError {
             Self::Parse(message) => write!(formatter, "TSX parse error: {message}"),
             Self::Transform(message) => write!(formatter, "TSX transform error: {message}"),
             Self::Manifest(message) => write!(formatter, "TSX manifest error: {message}"),
+            Self::Template(message) => write!(formatter, "TSX template error: {message}"),
             Self::Io(message) => write!(formatter, "TSX io error: {message}"),
         }
     }
