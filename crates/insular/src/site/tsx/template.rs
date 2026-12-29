@@ -203,7 +203,7 @@ fn lower_element_with(
             }
             Some(JSXAttributeValue::ExpressionContainer(container)) => {
                 if let Some(rendered) =
-                    lower_special_attribute(name.name.as_str(), &container.expression, path)?
+                    lower_special_attribute(name.name.as_str(), &container.expression)?
                 {
                     attributes.push_str(&rendered);
                 } else {
@@ -237,7 +237,6 @@ fn lower_element_with(
 fn lower_special_attribute(
     name: &str,
     expression: &JSXExpression<'_>,
-    path: &Path,
 ) -> Result<Option<String>, TsxError> {
     if name == "class" {
         let JSXExpression::ArrayExpression(array) = expression else {
@@ -270,7 +269,7 @@ fn lower_special_attribute(
             let Some(key) = property_key_name(&property.key) else {
                 return Ok(None);
             };
-            let Some(value) = literal_json_value(&property.value, path)? else {
+            let Some(value) = literal_json_value(&property.value)? else {
                 return Ok(None);
             };
             fields.push(format!("{}:{}", json_string(&key), value));
@@ -307,7 +306,7 @@ fn lower_special_attribute(
                             action_name = Some(value.value.to_string());
                         }
                     } else if key == "arg" {
-                        action_arg = literal_json_value(&inner.value, path)?;
+                        action_arg = literal_json_value(&inner.value)?;
                     }
                 }
                 let Some(action_name) = action_name else {
@@ -338,10 +337,7 @@ fn property_key_name(key: &PropertyKey<'_>) -> Option<String> {
     }
 }
 
-fn literal_json_value(
-    expression: &Expression<'_>,
-    path: &Path,
-) -> Result<Option<String>, TsxError> {
+fn literal_json_value(expression: &Expression<'_>) -> Result<Option<String>, TsxError> {
     match unwrap_expression(expression) {
         Expression::StringLiteral(literal) => Ok(Some(json_string(literal.value.as_str()))),
         Expression::NumericLiteral(literal) => Ok(Some(literal.value.to_string())),
@@ -356,7 +352,7 @@ fn literal_json_value(
                 let Some(key) = property_key_name(&property.key) else {
                     return Ok(None);
                 };
-                let Some(value) = literal_json_value(&property.value, path)? else {
+                let Some(value) = literal_json_value(&property.value)? else {
                     return Ok(None);
                 };
                 fields.push(format!("{}:{}", json_string(&key), value));
