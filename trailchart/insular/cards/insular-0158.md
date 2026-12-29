@@ -1,7 +1,10 @@
 +++
 id = "insular-0158"
 title = "Allow importing JSON data into Insular TSX and HTML components"
-state = "idle"
+state = "in_progress"
+owner = "hermes"
+claimed_at = "2026-12-29T23:57:44Z"
+attempts = 1
 created = "2026-12-29T21:45:27Z"
 +++
 
