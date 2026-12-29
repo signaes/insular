@@ -1,11 +1,15 @@
-<li class="tree-item {{ state.open && 'tree-item--open' || 'tree-item--closed' }}">
-  <button type="button" class="tree-toggle" aria-expanded="{{ state.open && 'true' || 'false' }}">
-    <span class="tree-disc" aria-hidden="true">›</span>
-    <span class="tree-label">{{ label }}</span>
-  </button>
-  <div class="tree-collapse">
-    <ul class="tree-children">
-      <li :each="line in lines" class="tree-leaf">{{ line }}</li>
+<li class="sidebar-tree-item {{ state.open && 'sidebar-tree-item--open' || 'sidebar-tree-item--closed' }}">
+  <div class="sidebar-tree-row">
+    <button type="button" class="sidebar-tree-toggle" aria-expanded="{{ state.open && 'true' || 'false' }}">
+      <span class="sidebar-tree-disc" aria-hidden="true">›</span>
+      <span class="sidebar-tree-label">Características</span>
+    </button>
+  </div>
+  <div class="sidebar-tree-collapse">
+    <ul class="sidebar-tree-children">
+      <li :each="(line, i) in lines" class="sidebar-tree-leaf">
+        <a class="sidebar-tree-leaf-link" href="/admin/catalogs/jardim?product=suporte-de-planta-basico&edit=details&focus={{ i }}">{{ line }}</a>
+      </li>
     </ul>
   </div>
 </li>
