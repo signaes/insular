@@ -4,6 +4,7 @@
 
 import { defineComponent } from "./runtime";
 
+// oxlint-disable-next-line no-unused-vars
 declare const h: (tag: string, props: Record<string, unknown> | null, ...children: unknown[]) => unknown;
 
 export type TreeItemState =

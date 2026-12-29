@@ -22,3 +22,10 @@ Run: `./run.sh`.
 - The lowering here is a demonstration serializer (`h`), not a production compiler pass; TSX expressions are limited to arrays/objects/strings/maps, no hooks or arbitrary side effects.
 - `salt`/`bridge` encoding is the spike's JSON shape; the real compiler must match Insular's exact attribute grammar (single-quoted salt JSON, escaped bridge JSON).
 - Whitespace normalisation used for comparison; byte equality would require the compiler to mirror template whitespace.
+
+## Rust toolchain validation (tsrs + oxlint on oxc)
+
+`run.sh` also validates the Rust-side tooling on the same component:
+- `tsrs 7.1.0` (TypeScript 7.1.2 port) accepts `StatusRow.tsx` and rejects the missing-kind variant with `TS2322`, matching `tsc --noEmit`.
+- `oxlint` 1.100 (oxc parser) with `--type-aware --type-check --deny-warnings` parses and type-aware-lints the TSX cleanly, and rejects a deliberate lint violation fixture.
+- Setup: `npm install` in this directory installs `tsrs` and `oxlint` (dev-only; node_modules ignored).
