@@ -27,26 +27,20 @@ pub fn run_with_options(root: &Path, options: &RunOptions) -> Result<RunResult, 
     };
     let write_missing = !options.verify;
 
-    for entry in crate::site::components::discover(root) {
+    let entries = collect_test_components(root)?;
+
+    for (entry, template, state) in entries {
         let fixtures = discover_fixtures(root, &entry)?;
 
-        let template = match Template::parse_file(&entry.html_path) {
-            Ok(t) => t,
-            Err(err) => {
-                return Err(TestRunnerError::TemplateParse {
-                    path: entry.html_path.clone(),
-                    messages: err
-                        .diagnostics
-                        .into_iter()
-                        .map(|d| d.message)
-                        .collect::<Vec<_>>()
-                        .join("; "),
-                });
-            }
-        };
-
         for fixture in fixtures {
-            let rendered_html = template.render(&fixture.props, &fixture.slots);
+            let mut props = fixture.props.clone();
+
+            if let Some(state) = &state {
+                props
+                    .entry("state".to_string())
+                    .or_insert_with(|| state.clone());
+            }
+            let rendered_html = template.render(&props, &fixture.slots);
 
             match check_snapshot(
                 &fixture.html_snapshot_path,
@@ -177,4 +171,92 @@ pub fn run_with_options(root: &Path, options: &RunOptions) -> Result<RunResult, 
     }
 
     Ok(result)
+}
+
+fn collect_test_components(
+    root: &Path,
+) -> Result<
+    Vec<(
+        crate::site::components::ComponentEntry,
+        Template,
+        Option<Value>,
+    )>,
+    TestRunnerError,
+> {
+    let mut entries = Vec::new();
+
+    for entry in crate::site::components::discover(root) {
+        let template = match Template::parse_file(&entry.html_path) {
+            Ok(template) => template,
+            Err(err) => {
+                return Err(TestRunnerError::TemplateParse {
+                    path: entry.html_path.clone(),
+                    messages: err
+                        .diagnostics
+                        .into_iter()
+                        .map(|d| d.message)
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                });
+            }
+        };
+        entries.push((entry, template, None));
+    }
+
+    if root.is_dir() {
+        let compiled = crate::site::tsx::compile_components(root).map_err(|error| {
+            TestRunnerError::TemplateParse {
+                path: root.to_path_buf(),
+                messages: error.to_string(),
+            }
+        })?;
+        for component in compiled {
+            let template =
+                Template::parse(&component.template, &component.source).map_err(|err| {
+                    TestRunnerError::TemplateParse {
+                        path: component.source.clone(),
+                        messages: err
+                            .diagnostics
+                            .into_iter()
+                            .map(|d| d.message)
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    }
+                })?;
+            let state = component
+                .manifest
+                .state
+                .as_ref()
+                .map(|spec| tsx_value_to_value(&spec.initial));
+            let entry = crate::site::components::ComponentEntry {
+                name: component.manifest.name,
+                html_path: component.source,
+                css_path: None,
+                script: None,
+            };
+            entries.push((entry, template, state));
+        }
+    }
+
+    Ok(entries)
+}
+
+fn tsx_value_to_value(value: &crate::site::tsx::TsxValue) -> Value {
+    match value {
+        crate::site::tsx::TsxValue::Null => Value::Null,
+        crate::site::tsx::TsxValue::Boolean(flag) => Value::Bool(*flag),
+        crate::site::tsx::TsxValue::Number(number) => number
+            .parse::<i64>()
+            .map(Value::Int)
+            .unwrap_or_else(|_| Value::Float(number.parse::<f64>().unwrap_or(0.0))),
+        crate::site::tsx::TsxValue::String(text) => Value::Str(text.clone().into()),
+        crate::site::tsx::TsxValue::Array(items) => {
+            Value::List(items.iter().map(tsx_value_to_value).collect())
+        }
+        crate::site::tsx::TsxValue::Object(map) => Value::Map(
+            map.iter()
+                .map(|(key, item)| (key.clone(), tsx_value_to_value(item)))
+                .collect(),
+        ),
+    }
 }

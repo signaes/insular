@@ -248,3 +248,37 @@ fn snapshot_helpers_cover_kinds_and_parentless_writes() {
         SnapshotStatus::Created
     ));
 }
+
+#[test]
+fn run_renders_tsx_component_fixtures_and_snapshots() {
+    let dir = temp_dir();
+    write_file(
+        &dir.join("counter-card.tsx"),
+        r#"type Props = { label: string };
+const render = ({ props }: { props: Props }) => (
+  <article class="card"><p>{props.label}</p></article>
+);
+export const CounterCard = defineComponent({ name: "counter-card", transitions: {}, render });
+"#,
+    );
+    write_file(
+        &dir.join("tests/counter-card/default.test.json"),
+        r#"{"props":{"label":"Oi"},"js":false}"#,
+    );
+    let created = run(&dir, true).unwrap();
+    assert!(created.failures.is_empty(), "{created:?}");
+    assert_eq!(created.created.len(), 1);
+    let snapshot =
+        fs::read_to_string(dir.join("tests/counter-card/default.snapshot.html")).unwrap();
+    assert_eq!(snapshot, "<article class=\"card\"><p>Oi</p></article>");
+    let verified = run_with_options(
+        &dir,
+        &RunOptions {
+            update: false,
+            verify: true,
+        },
+    )
+    .unwrap();
+    assert!(verified.failures.is_empty(), "{verified:?}");
+    let _ = fs::remove_dir_all(&dir);
+}

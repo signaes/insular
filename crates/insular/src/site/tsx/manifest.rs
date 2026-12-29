@@ -110,18 +110,10 @@ pub fn extract_manifest(source: &str, path: &Path) -> Result<TsxComponentManifes
     })
 }
 
-/// Discover `.tsx` components in a directory, sorted by path.
+/// Discover `.tsx` components in a directory recursively, sorted by path.
 pub fn discover_tsx_components(dir: &Path) -> Result<Vec<DiscoveredComponent>, TsxError> {
-    let entries = std::fs::read_dir(dir)
-        .map_err(|error| TsxError::Io(format!("{}: {error}", dir.display())))?;
     let mut paths = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|error| TsxError::Io(format!("{}: {error}", dir.display())))?;
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) == Some("tsx") {
-            paths.push(path);
-        }
-    }
+    collect_tsx_paths(dir, &mut paths)?;
     paths.sort();
     let mut components = Vec::new();
     for path in paths {
@@ -134,6 +126,21 @@ pub fn discover_tsx_components(dir: &Path) -> Result<Vec<DiscoveredComponent>, T
         });
     }
     Ok(components)
+}
+
+fn collect_tsx_paths(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<(), TsxError> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|error| TsxError::Io(format!("{}: {error}", dir.display())))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| TsxError::Io(format!("{}: {error}", dir.display())))?;
+        let path = entry.path();
+        if path.is_dir() {
+            collect_tsx_paths(&path, paths)?;
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("tsx") {
+            paths.push(path);
+        }
+    }
+    Ok(())
 }
 
 /// Render a manifest as deterministic JSON text.

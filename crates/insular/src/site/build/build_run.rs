@@ -8,6 +8,7 @@ use super::salt_bundles::plan_salt_bundles;
 use super::sitemap::generate_sitemap_and_robots;
 use super::theme::plan_theme;
 use super::tokens::plan_tokens;
+use super::tsx_components::{plan_tsx_components, write_tsx_components};
 use super::usage::collect_page_usage;
 use super::write::{
     prepare_output_dir, write_component_assets, write_images, write_islands, write_salt_bundles,
@@ -57,6 +58,12 @@ impl Site {
             &mut plan.output_paths,
             &mut plan.diagnostics,
         );
+        let tsx_components = plan_tsx_components(
+            &self.root,
+            &plan.out,
+            &mut plan.output_paths,
+            &mut plan.diagnostics,
+        );
 
         if !plan.diagnostics.is_empty() {
             return Err(SiteError::Diagnostics(plan.diagnostics));
@@ -74,6 +81,7 @@ impl Site {
         prepare_output_dir(&plan.out, options.clean)?;
         write_theme_and_tokens(self, &theme, &tokens, &plan.manifest)?;
         write_component_assets(&components)?;
+        write_tsx_components(&plan.out, &tsx_components)?;
         write_pages(
             self,
             &plan.out,

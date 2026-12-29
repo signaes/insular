@@ -148,3 +148,50 @@ fn theme_links_are_injected_into_every_page() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn build_writes_compiled_tsx_component_artifacts() {
+    let dir = make_temp();
+    write_file(&dir, "pages/index.html", "<p>Home</p>");
+    write_file(
+        &dir,
+        "components/counter-card.tsx",
+        r#"type Props = { label: string };
+const render = ({ props }: { props: Props }) => <p>{props.label}</p>;
+export const CounterCard = defineComponent({ name: "counter-card", transitions: {}, render });
+"#,
+    );
+
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let js = std::fs::read_to_string(report.out.join("tsx/counter-card.js")).unwrap();
+    assert!(js.contains("h(\"p\""), "{js}");
+    let template = std::fs::read_to_string(report.out.join("tsx/counter-card.html")).unwrap();
+    assert_eq!(template, "<p>{{ label }}</p>");
+    let manifest = std::fs::read_to_string(report.out.join("tsx/components.json")).unwrap();
+    assert!(manifest.contains("\"schemaVersion\":1"), "{manifest}");
+    assert!(manifest.contains("\"name\":\"counter-card\""), "{manifest}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn build_and_check_report_invalid_tsx_components() {
+    let dir = make_temp();
+    write_file(&dir, "pages/index.html", "<p>Home</p>");
+    write_file(
+        &dir,
+        "components/broken.tsx",
+        "export const Broken = defineComponent({ name: \"broken\" });",
+    );
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    assert!(
+        diagnostics.iter().any(|d| d.message.contains("TSX")),
+        "{diagnostics:?}"
+    );
+    let error = site.build(&BuildOptions::default()).unwrap_err();
+    assert!(error.to_string().contains("TSX"), "{error}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

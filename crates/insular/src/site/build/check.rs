@@ -43,8 +43,19 @@ impl Site {
 
         self.check_asset_references(&tasks, &manifest, &mut diagnostics);
         self.check_css_files(&manifest, &mut diagnostics);
+        self.check_tsx_components(&mut diagnostics);
 
         diagnostics
+    }
+
+    fn check_tsx_components(&self, diagnostics: &mut Vec<Diagnostic>) {
+        let components_root = self.root.join("components");
+        if !components_root.is_dir() {
+            return;
+        }
+        if let Err(error) = crate::site::tsx::compile_components(&components_root) {
+            diagnostics.push(Diagnostic::new(&components_root, 1, 1, error.to_string()));
+        }
     }
 
     fn check_asset_references(

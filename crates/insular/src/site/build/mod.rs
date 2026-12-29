@@ -25,6 +25,7 @@ mod sitemap_glob;
 mod tasks;
 mod theme;
 mod tokens;
+mod tsx_components;
 mod usage;
 mod write;
 
