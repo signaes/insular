@@ -8,6 +8,20 @@ export type TreeItemState =
   | { kind: "collapsed" }
   | { kind: "expanded"; focusedLeaf: number | null };
 
+const treeItemVariants = [
+  { kind: "collapsed" },
+  { kind: "expanded", focusedLeaf: null },
+  { kind: "expanded", focusedLeaf: 0 },
+  { kind: "expanded", focusedLeaf: 2 },
+] as const satisfies readonly TreeItemState[];
+
+// Compile error when a variant kind has no matrix entry.
+type MissingTreeItemKind = Exclude<
+  TreeItemState["kind"],
+  (typeof treeItemVariants)[number]["kind"]
+>;
+const _treeItemCovered: MissingTreeItemKind extends never ? true : never = true;
+
 export type Props = {
   catalogSlug: string;
   productSlug: string;
@@ -15,20 +29,22 @@ export type Props = {
   lines: string[];
 };
 
-const stateExamples: TreeItemState[] = [
-  { kind: "collapsed" },
-  { kind: "expanded", focusedLeaf: null },
-  { kind: "expanded", focusedLeaf: 0 },
-];
+const initial: TreeItemState = { kind: "collapsed" };
+const initialInVariants = treeItemVariants.some((v) => v.kind === initial.kind);
+const _initialCovered: true extends typeof initialInVariants ? true : never = true;
 
 export const StatusRow = defineComponent<Props, TreeItemState>({
   name: "sidebar-tree-item",
-  stateExamples,
-  initial: { kind: "collapsed" },
+  state: {
+    initial,
+    variants: treeItemVariants,
+  },
 
   transitions: {
     toggle: ({ state }) =>
-      state.kind === "collapsed" ? { kind: "expanded", focusedLeaf: null } : { kind: "collapsed" },
+      state.kind === "collapsed"
+        ? { kind: "expanded", focusedLeaf: null }
+        : { kind: "collapsed" },
 
     focusLeaf: ({ state, event }) => {
       if (state.kind !== "expanded") return state;

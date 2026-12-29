@@ -22,7 +22,7 @@ style = """body{background:#31393b;color:#f5f1e8;font:14px system-ui;padding:2re
 cards = []
 cells = []
 for fixture_name in matrix["fixtures"]:
-    for state_name in matrix["states"]:
+    for state_name in matrix["variants"]:
         cell = f"{fixture_name}__{state_name}"
         snapshot = (tests / f"{cell}.snapshot.html").read_text().strip()
         page = (

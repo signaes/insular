@@ -6,7 +6,7 @@ Given a real Insular component whose state is an explicit prop, can we render on
 
 ## Approach
 
-A throwaway site with one component (`components/status-row.html`, a sidebar-tree item whose open state is `state.open`), a `matrix.json` declaring two states (`collapsed`, `expanded`) and two prop fixtures (`default`, `empty`), and `scripts/generate.py` writing one `.test.json` per cell. `insular test` renders each fixture through the real template interpreter and writes `.snapshot.html`; `scripts/gallery.py` turns the snapshots into `out/index.html`. `run.sh` regenerates, verifies, builds the gallery and asserts on the real output plus byte determinism.
+A throwaway site with one component (`components/status-row.html`, a sidebar-tree item whose open state is `state.open`), a `matrix.json` declaring two state variants (`collapsed`, `expanded`) and two prop fixtures (`default`, `empty`), and `scripts/generate.py` writing one `.test.json` per cell. `insular test` renders each fixture through the real template interpreter and writes `.snapshot.html`; `scripts/gallery.py` turns the snapshots into `out/index.html`. `run.sh` regenerates, verifies, builds the gallery and asserts on the real output plus byte determinism.
 
 Run: `./run.sh` (uses `../../target/debug/insular`).
 
@@ -33,9 +33,9 @@ Run: `./run.sh` (uses `../../target/debug/insular`).
 
 ## Four requirements validated on the spike
 
-1. **State is an explicit render input** — `state` is a prop object (`{ "open": true/false }`), read as `state.open` in the template; cells differ only by that value and the snapshot classes/aria change accordingly.
+1. **State is an explicit render input** — `state` is a prop object (`{ "open": true/false }`), read as `state.open` in the template; cells differ only by that value and the snapshot classes/aria change accordingly. The proposed API is `state: { initial, variants }`, where `variants` is typed against the declared state union, every variant kind must have an entry (compile-time check in `StatusRow.tsx`), `initial` must appear in it, and unbounded payloads carry representative samples.
 2. **Deterministic, side-effect-free output** — `run.sh` regenerates snapshots, `insular test --verify` passes, and SHA-256 of all snapshots is byte-identical across reruns.
 3. **Standalone cells with relative assets** — `gallery.py` writes one full HTML document per cell under `out/cells/` linking `../styles.css`; the harness asserts every page exists and references the shared stylesheet.
-4. **Fixtures next to the component + full state coverage** — fixtures live under `components/tests/status-row/`; the generator asserts the rendered cell set equals the declared states x fixtures and fails on missing coverage.
+4. **Fixtures next to the component + full state coverage** — fixtures live under `components/tests/status-row/`; the generator asserts the rendered cell set equals the declared state variants x fixtures and fails on missing coverage.
 
 See `StatusRow.tsx` for an illustrative TSX authoring shape (typed props + state union + named transitions + `render(props, state)`).

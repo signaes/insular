@@ -1,6 +1,6 @@
 {
   "component": "status-row",
-  "states": {
+  "variants": {
     "collapsed": { "open": false },
     "expanded": { "open": true }
   },

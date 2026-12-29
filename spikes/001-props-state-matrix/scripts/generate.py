@@ -12,7 +12,7 @@ for stale in tests.glob("*.test.json"):
     stale.unlink()
 cells = []
 for fixture_name, props in matrix["fixtures"].items():
-    for state_name, state in matrix["states"].items():
+    for state_name, state in matrix["variants"].items():
         cell = f"{fixture_name}__{state_name}"
         merged = dict(props)
         merged["state"] = state
@@ -22,7 +22,7 @@ for fixture_name, props in matrix["fixtures"].items():
         cells.append(cell)
 print("\n".join(cells))
 
-expected_states = set(matrix["states"])
+expected_states = set(matrix["variants"])
 expected_fixtures = set(matrix["fixtures"])
 if not expected_states or not expected_fixtures:
     raise SystemExit("FAIL matrix declares no fixtures or states")

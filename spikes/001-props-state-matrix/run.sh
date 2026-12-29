@@ -17,7 +17,7 @@ grep -q 'aria-expanded="false"' "$tests/default__collapsed.snapshot.html" || { e
 grep -q 'aria-expanded="true"' "$tests/default__expanded.snapshot.html" || { echo "FAIL aria-expanded true missing"; exit 1; }
 grep -q 'Aprox. 90cm' "$tests/default__expanded.snapshot.html" || { echo "FAIL leaf text missing"; exit 1; }
 ! grep -q 'tree-leaf' "$tests/empty__expanded.snapshot.html" || { echo "FAIL empty fixture rendered leaves"; exit 1; }
-expected=$(python3 -c 'import json; m=json.load(open("matrix.json")); print(len(m["states"])*len(m["fixtures"]))')
+expected=$(python3 -c 'import json; m=json.load(open("matrix.json")); print(len(m["variants"])*len(m["fixtures"]))')
 count=$(ls "$tests"/*.snapshot.html | wc -l | tr -d ' ')
 [ "$count" = "$expected" ] || { echo "FAIL state coverage: $count snapshots for $expected cells"; exit 1; }
 cells=out/cells
