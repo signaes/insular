@@ -10,7 +10,9 @@ pub use self::manifest::{
     DiscoveredComponent, PropSpec, StateSpec, TsxComponentManifest, TsxValue,
     discover_tsx_components, extract_manifest, manifest_json,
 };
-pub use self::pipeline::{CompiledComponent, compile_components, compile_to_dir, components_json};
+pub use self::pipeline::{
+    CompiledComponent, compile_components, compile_to_dir, components_json, island_module,
+};
 pub use self::template::lower_template;
 
 #[cfg(test)]

@@ -212,3 +212,49 @@ fn build_and_check_report_invalid_tsx_components() {
     assert!(error.to_string().contains("TSX"), "{error}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn build_imports_tsx_component_from_page_and_emits_island_module() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/badge.tsx",
+        r##"type Props = { label: string };
+const render = ({ props }: { props: Props }) => (
+  <span class={["tag"]}>{props.label}</span>
+);
+export const Badge = defineComponent({ name: "badge", transitions: {}, render });
+"##,
+    );
+    write_file(
+        &dir,
+        "pages/about.html",
+        r#"<link rel="insular-import" href="../components/badge.tsx"><badge label="Oi"></badge>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let output = std::fs::read_to_string(report.out.join("about/index.html")).unwrap();
+    assert!(
+        output.contains("<span class=\"tag\" data-insular-component=\"badge\">Oi</span>"),
+        "{output}"
+    );
+
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/badge.tsx"><badge :island="badge" label="Oi"></badge>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(output.contains("data-insular-island=\"badge\""), "{output}");
+    assert!(output.contains("/islands/badge.js"), "{output}");
+    let module = std::fs::read_to_string(report.out.join("islands/badge.js")).unwrap();
+    assert!(module.contains("parseSaltBinding"), "{module}");
+    assert!(module.contains("export default"), "{module}");
+    assert!(report.out.join("islands/runtime.js").is_file());
+    assert!(report.out.join("islands/badge.view.js").is_file());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

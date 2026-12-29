@@ -8,6 +8,14 @@
 import { create, patch } from "./diffpatch.js";
 import { delegateSalt } from "./events.js";
 import { installFocusTrap } from "./focus.js";
+/** Define a typed component state spec. */
+export function state() {
+  return (spec) => spec;
+}
+/** Builder for TSX component descriptors. */
+export function defineComponent(options) {
+  return options;
+}
 function normalizeMarkup(html) {
   return html.replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
 }
@@ -34,7 +42,7 @@ export function hydrationMismatch(serverHtml, expectedHtml) {
 */
 export function mountTsxComponent(component, root, props, options = {}) {
   const doc = options.doc ?? document;
-  let state = component.state.initial;
+  let state = component.state?.initial;
   let prevView = null;
   let trapCleanup = null;
   const render = () => {

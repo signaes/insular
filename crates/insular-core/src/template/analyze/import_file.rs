@@ -97,17 +97,21 @@ pub(super) fn register_file_import(
         return Ok(());
     }
 
-    let source = match std::fs::read_to_string(resolved) {
-        Ok(source) => source,
-        Err(err) => {
-            analyzer.diagnostics.push(analyzer.diagnostic(
-                &el.span,
-                &format!(
-                    "cannot read import `{tag}` at `{}`: {err}",
-                    resolved.display()
-                ),
-            ));
-            return Ok(());
+    let source = if let Some(precompiled) = analyzer.aliases.precompiled(resolved) {
+        precompiled.to_string()
+    } else {
+        match std::fs::read_to_string(resolved) {
+            Ok(source) => source,
+            Err(err) => {
+                analyzer.diagnostics.push(analyzer.diagnostic(
+                    &el.span,
+                    &format!(
+                        "cannot read import `{tag}` at `{}`: {err}",
+                        resolved.display()
+                    ),
+                ));
+                return Ok(());
+            }
         }
     };
 

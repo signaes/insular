@@ -25,6 +25,25 @@ export type TransitionResult<State> =
   | State
   | { readonly bridge: BridgeCommand };
 
+/** Define a typed component state spec. */
+export function state<State>() {
+  return <
+    const Spec extends {
+      readonly initial: State;
+      readonly variants: readonly State[];
+    },
+  >(
+    spec: Spec,
+  ): Spec => spec;
+}
+
+/** Builder for TSX component descriptors. */
+export function defineComponent<Props, State>(
+  options: TsxComponent<Props, State>,
+): TsxComponent<Props, State> {
+  return options;
+}
+
 /** TSX component descriptor (as produced by defineComponent). */
 export interface TsxComponent<Props, State> {
   readonly name: string;
@@ -110,7 +129,7 @@ export function mountTsxComponent<Props, State>(
   options: MountOptions = {},
 ): MountedComponent<State> {
   const doc = options.doc ?? document;
-  let state = component.state.initial;
+  let state = component.state?.initial as State;
   let prevView: VNode = null;
   let trapCleanup: (() => void) | null = null;
 

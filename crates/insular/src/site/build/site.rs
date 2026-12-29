@@ -27,7 +27,17 @@ impl Site {
 
     /// Load a site from a root directory.
     pub fn load(root: &Path) -> Result<Self, SiteError> {
-        let config = crate::site::config::load(root)?;
+        let mut config = crate::site::config::load(root)?;
+        let components_root = root.join("components");
+        if components_root.is_dir()
+            && let Ok(compiled) = crate::site::tsx::compile_components(&components_root)
+        {
+            for component in compiled {
+                config.aliases = config
+                    .aliases
+                    .with_precompiled(component.source, component.template);
+            }
+        }
         let index = crate::site::index::index(root)?;
         let collections = parse_collections(root, &index, config.url_style, &config.site)?;
 

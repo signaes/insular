@@ -218,7 +218,7 @@ pub(super) fn register_import(
         return register_file_import(analyzer, el, &target, as_name, &href, is_alias);
     }
 
-    if has_unsupported_extension(&target) {
+    if has_unsupported_extension(&target) && analyzer.aliases.precompiled(&target).is_none() {
         analyzer
             .diagnostics
             .push(analyzer.diagnostic(&el.span, &format!("unknown component `{href}`")));

@@ -130,3 +130,73 @@ fn write_json_string(output: &mut String, value: &str) {
     }
     output.push('"');
 }
+
+/// Wrap lowered component JavaScript in an insular island module that exports
+/// the runtime `init`/`update`/`view`/`listen` contract.
+pub fn island_module(js: &str, export: &str) -> String {
+    let has_import = |name: &str| {
+        js.lines()
+            .any(|line| line.trim_start().starts_with("import") && line.contains(name))
+    };
+    let mut imports = Vec::new();
+    for name in ["h", "defineComponent", "state"] {
+        if !has_import(name) {
+            imports.push(name);
+        }
+    }
+    let prelude = if imports.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "import {{ {} }} from \"./runtime.js\";\n",
+            imports.join(", ")
+        )
+    };
+    format!(
+        r#"{prelude}import {{ parseSaltBinding as __parseSalt }} from "./events.js";
+{js}
+const __component = {export};
+export default {{
+  init: (props, _root) => [
+    {{ props, state: __component.state ? __component.state.initial : null }},
+    {{ tag: "none" }},
+  ],
+  update: (msg, model) => {{
+    const transition = __component.transitions[msg.action];
+    if (!transition) return [model, {{ tag: "none" }}];
+    const result = transition({{
+      state: model.state,
+      props: model.props,
+      event: msg.event,
+      arg: msg.arg,
+    }});
+    if (result && typeof result === "object" && "bridge" in result) {{
+      return [model, {{ tag: "emit", name: "insular:bridge", detail: result.bridge }}];
+    }}
+    return [{{ ...model, state: result }}, {{ tag: "none" }}];
+  }},
+  view: (model) => __component.render({{ props: model.props, state: model.state }}),
+  listen: () =>
+    ["click", "input", "change", "submit"].map((eventName) => ({{
+      tag: "on",
+      event: eventName,
+      selector: `[data-insular-salt-${{eventName}}], [data-insular-salt-${{eventName}}] *`,
+      msg: (event) => {{
+        const target =
+          event.target && event.target.closest
+            ? event.target.closest(`[data-insular-salt-${{eventName}}]`)
+            : null;
+        const binding = __parseSalt(
+          target ? target.getAttribute(`data-insular-salt-${{eventName}}`) : null,
+        );
+        return {{
+          action: binding ? binding.action : "",
+          arg: binding ? binding.arg : undefined,
+          event,
+        }};
+      }},
+    }})),
+}};
+"#
+    )
+}

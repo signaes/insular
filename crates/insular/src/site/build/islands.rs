@@ -106,6 +106,49 @@ pub(super) fn plan_islands(
             }
         }
 
+        if def.path.extension().and_then(|ext| ext.to_str()) == Some("tsx") {
+            let output_path = islands_dir.join(format!("{name}.js"));
+
+            if !insert_output_path(output_paths, &output_path) {
+                diagnostics.push(Diagnostic::new(
+                    site.strip_root(&def.path),
+                    1,
+                    1,
+                    format!("output collision at `{}`", output_path.display()),
+                ));
+                continue;
+            }
+            match std::fs::read_to_string(&def.path) {
+                Ok(source) => match (
+                    crate::site::tsx::lower_tsx(&source, &def.path),
+                    crate::site::tsx::extract_manifest(&source, &def.path),
+                ) {
+                    (Ok(js), Ok(manifest)) => {
+                        let module = crate::site::tsx::island_module(&js, &manifest.export);
+                        islands_with_js.insert(name.clone());
+                        island_queue.push((output_path, IslandAsset::Content(module)));
+                    }
+                    (Err(err), _) | (_, Err(err)) => {
+                        diagnostics.push(Diagnostic::new(
+                            site.strip_root(&def.path),
+                            1,
+                            1,
+                            format!("cannot compile TSX island `{name}`: {err}"),
+                        ));
+                    }
+                },
+                Err(err) => {
+                    diagnostics.push(Diagnostic::new(
+                        site.strip_root(&def.path),
+                        1,
+                        1,
+                        format!("cannot read TSX island: {err}"),
+                    ));
+                }
+            }
+            continue;
+        }
+
         let (_, js_asset) = island_assets::island_sibling_assets(&def.path);
         let Some(js_asset) = js_asset else {
             continue;

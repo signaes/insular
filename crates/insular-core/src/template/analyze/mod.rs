@@ -44,6 +44,7 @@ pub use self::page::{PageAnalysis, analyze_page, analyze_page_with_aliases};
 pub struct Aliases {
     aliases: BTreeMap<String, PathBuf>,
     components_root: Option<PathBuf>,
+    precompiled: BTreeMap<PathBuf, String>,
 }
 
 impl Aliases {
@@ -87,6 +88,31 @@ impl Aliases {
     pub fn with_components_root(mut self, root: impl Into<PathBuf>) -> Self {
         self.components_root = Some(root.into());
         self
+    }
+
+    /// Register a precompiled HTML template for a non-HTML component source
+    /// (for example a `.tsx` file lowered by the site compiler).
+    pub fn with_precompiled(
+        mut self,
+        path: impl Into<PathBuf>,
+        template: impl Into<String>,
+    ) -> Self {
+        let path = path.into();
+        let key = std::fs::canonicalize(&path).unwrap_or(path);
+        self.precompiled.insert(key, template.into());
+        self
+    }
+
+    /// Return the precompiled template for a component source path, if any.
+    pub fn precompiled(&self, path: &Path) -> Option<&str> {
+        self.precompiled
+            .get(path)
+            .or_else(|| {
+                std::fs::canonicalize(path)
+                    .ok()
+                    .and_then(|key| self.precompiled.get(&key))
+            })
+            .map(String::as_str)
     }
 
     /// Resolve the argument of `{{ components('...') }}`: an alias name wins,
