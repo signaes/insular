@@ -7,6 +7,28 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
+const host =
+  typeof Deno !== "undefined"
+    ? { name: "deno", version: Deno.version.deno }
+    : { name: "node", version: process.version };
+
+function runCommand(command, args) {
+  if (typeof Deno !== "undefined") {
+    const output = new Deno.Command(command, {
+      args,
+      stdout: "piped",
+      stderr: "piped",
+    }).outputSync();
+    const decoder = new TextDecoder();
+    return {
+      status: output.code,
+      stdout: decoder.decode(output.stdout),
+      stderr: decoder.decode(output.stderr),
+    };
+  }
+  const result = spawnSync(command, args, { encoding: "utf8" });
+  return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+}
 
 function parseArgs(argv) {
   const args = { runtime: process.env.INSULAR_JS_RUNTIME || "auto", job: "jobs/status-row.json", out: "out" };
@@ -19,11 +41,11 @@ function parseArgs(argv) {
 
 function runtimes() {
   const list = [];
-  const node = spawnSync("node", ["--version"], { encoding: "utf8" });
+  const node = runCommand("node", ["--version"]);
   if (node.status === 0) list.push({ name: "node", version: node.stdout.trim(), command: "node" });
   const denoCandidates = [process.env.DENO_BIN, path.join(os.homedir(), ".deno/bin/deno"), "deno"].filter(Boolean);
   for (const candidate of denoCandidates) {
-    const probe = spawnSync(candidate, ["--version"], { encoding: "utf8" });
+    const probe = runCommand(candidate, ["--version"]);
     if (probe.status === 0) {
       const version = (probe.stdout.match(/deno\s+(\S+)/) || [])[1] || probe.stdout.trim();
       list.push({ name: "deno", version, command: candidate, extraArgs: ["run", "--allow-read", "--allow-write"] });
@@ -54,7 +76,7 @@ function selectRuntime(requested) {
 function runOne(rt, jobPath) {
   const runner = path.join(here, "runner.mjs");
   const args = [...(rt.extraArgs || []), runner, jobPath];
-  const result = spawnSync(rt.command, args, { encoding: "utf8" });
+  const result = runCommand(rt.command, args);
   if (result.status !== 0) {
     throw new Error(`${rt.name} runner failed (${result.status}): ${result.stderr || result.stdout}`);
   }
@@ -62,7 +84,7 @@ function runOne(rt, jobPath) {
   if (parsed.runtime.name !== rt.name) {
     throw new Error(`runner reported ${parsed.runtime.name} but adapter selected ${rt.name}`);
   }
-  parsed.adapter = { runtime: rt.name, version: rt.version };
+  parsed.adapter = { runtime: rt.name, version: rt.version, host };
   return parsed;
 }
 
@@ -80,7 +102,7 @@ const results = selected.map((rt) => {
   for (const cell of result.cells) {
     fs.writeFileSync(path.join(cellsDir, `${cell.name}.html`), cell.html + "\n");
   }
-  console.log(`PASS [${rt.name} ${rt.version}] rendered ${result.cells.length} cells`);
+  console.log(`PASS [${rt.name} ${rt.version} via ${host.name}] rendered ${result.cells.length} cells`);
   return result;
 });
 
