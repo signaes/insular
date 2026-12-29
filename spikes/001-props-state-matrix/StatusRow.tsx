@@ -1,0 +1,86 @@
+// Illustrative proposal only: not wired into the insular compiler yet.
+// Compiled at build time into Insular HTML + salt/bridge attributes (server render)
+// and a small island runtime for local state transitions.
+
+import { defineComponent } from "@insular/runtime";
+
+export type TreeItemState =
+  | { kind: "collapsed" }
+  | { kind: "expanded"; focusedLeaf: number | null };
+
+export type Props = {
+  catalogSlug: string;
+  productSlug: string;
+  label: string;
+  lines: string[];
+};
+
+const stateExamples: TreeItemState[] = [
+  { kind: "collapsed" },
+  { kind: "expanded", focusedLeaf: null },
+  { kind: "expanded", focusedLeaf: 0 },
+];
+
+export const StatusRow = defineComponent<Props, TreeItemState>({
+  name: "sidebar-tree-item",
+  stateExamples,
+  initial: { kind: "collapsed" },
+
+  transitions: {
+    toggle: ({ state }) =>
+      state.kind === "collapsed" ? { kind: "expanded", focusedLeaf: null } : { kind: "collapsed" },
+
+    focusLeaf: ({ state, event }) => {
+      if (state.kind !== "expanded") return state;
+      const index = Number((event.currentTarget as HTMLElement).dataset.index);
+      return { kind: "expanded", focusedLeaf: index };
+    },
+
+    openDetails: ({ props }) => ({
+      bridge: {
+        target: "#admin-editor",
+        swap: "innerHTML",
+        history: "push",
+        url: `/admin/catalogs/${props.catalogSlug}?product=${props.productSlug}&edit=details`,
+      },
+    }),
+  },
+
+  render({ props, state }) {
+    const open = state.kind === "expanded";
+    const focused = open ? state.focusedLeaf : null;
+    return (
+      <li class={["sidebar-tree-item", open && "sidebar-tree-item--open"]}>
+        <div class="sidebar-tree-row">
+          <button
+            type="button"
+            class="sidebar-tree-toggle"
+            aria-expanded={open ? "true" : "false"}
+            salt={{ click: "toggle" }}
+          >
+            <span class="sidebar-tree-disc" aria-hidden="true">
+              <ChevronRight class="sidebar-chevron" />
+            </span>
+            <span class="sidebar-tree-label">Características</span>
+          </button>
+        </div>
+        <div class="sidebar-tree-collapse">
+          <ul class="sidebar-tree-children">
+            {props.lines.map((line, index) => (
+              <li class="sidebar-tree-leaf">
+                <a
+                  class={["sidebar-tree-leaf-link", focused === index && "sidebar-tree-leaf-link--focus"]}
+                  href={`/admin/catalogs/${props.catalogSlug}?product=${props.productSlug}&edit=details&focus=${index}`}
+                  bridge={{ target: "#admin-editor", swap: "innerHTML", history: "push" }}
+                  salt={{ click: "focusLeaf", arg: { index } }}
+                >
+                  {line}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </li>
+    );
+  },
+});

@@ -30,3 +30,12 @@ Run: `./run.sh` (uses `../../target/debug/insular`).
 
 ### Recommendation for the real build
 - Reuse `insular test` as the matrix renderer; add a state-union declaration that generates fixtures automatically, a typed expression layer (or precomputed derived fields) instead of ternary-less interpolation, and an index gallery built from the snapshots. Pilot this on a real studio_shil component after the TSX model lands.
+
+## Four requirements validated on the spike
+
+1. **State is an explicit render input** — `state` is a prop object (`{ "open": true/false }`), read as `state.open` in the template; cells differ only by that value and the snapshot classes/aria change accordingly.
+2. **Deterministic, side-effect-free output** — `run.sh` regenerates snapshots, `insular test --verify` passes, and SHA-256 of all snapshots is byte-identical across reruns.
+3. **Standalone cells with relative assets** — `gallery.py` writes one full HTML document per cell under `out/cells/` linking `../styles.css`; the harness asserts every page exists and references the shared stylesheet.
+4. **Fixtures next to the component + full state coverage** — fixtures live under `components/tests/status-row/`; the generator asserts the rendered cell set equals the declared states x fixtures and fails on missing coverage.
+
+See `StatusRow.tsx` for an illustrative TSX authoring shape (typed props + state union + named transitions + `render(props, state)`).

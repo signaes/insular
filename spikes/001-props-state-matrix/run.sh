@@ -17,6 +17,16 @@ grep -q 'aria-expanded="false"' "$tests/default__collapsed.snapshot.html" || { e
 grep -q 'aria-expanded="true"' "$tests/default__expanded.snapshot.html" || { echo "FAIL aria-expanded true missing"; exit 1; }
 grep -q 'Aprox. 90cm' "$tests/default__expanded.snapshot.html" || { echo "FAIL leaf text missing"; exit 1; }
 ! grep -q 'tree-leaf' "$tests/empty__expanded.snapshot.html" || { echo "FAIL empty fixture rendered leaves"; exit 1; }
+expected=$(python3 -c 'import json; m=json.load(open("matrix.json")); print(len(m["states"])*len(m["fixtures"]))')
+count=$(ls "$tests"/*.snapshot.html | wc -l | tr -d ' ')
+[ "$count" = "$expected" ] || { echo "FAIL state coverage: $count snapshots for $expected cells"; exit 1; }
+cells=out/cells
+for f in "$tests"/*.snapshot.html; do
+  cell=$(basename "$f" .snapshot.html)
+  [ -f "$cells/$cell.html" ] || { echo "FAIL standalone page missing for $cell"; exit 1; }
+  grep -q 'href="../styles.css"' "$cells/$cell.html" || { echo "FAIL standalone page lacks stylesheet link: $cell"; exit 1; }
+done
+[ -f out/styles.css ] || { echo "FAIL shared stylesheet missing"; exit 1; }
 hash1=$(shasum "$tests"/*.snapshot.html | shasum)
 python3 scripts/generate.py >/dev/null
 "$binary" test --verify ./components >/dev/null
@@ -26,3 +36,5 @@ echo "PASS matrix renders 4 cells from real component source"
 echo "PASS collapsed and expanded markup carry state-driven classes and aria"
 echo "PASS empty props fixture renders no leaves"
 echo "PASS snapshots verify cleanly and are byte deterministic"
+echo "PASS every declared state x fixture has a snapshot cell"
+echo "PASS every cell has a standalone page linking the relative stylesheet"
