@@ -33,45 +33,65 @@ pub fn run_with_options(root: &Path, options: &RunOptions) -> Result<RunResult, 
         let fixtures = discover_fixtures(root, &entry)?;
 
         for fixture in fixtures {
-            let mut props = fixture.props.clone();
+            let states: Vec<Option<Value>> = match &state {
+                Some(list) => list.iter().cloned().map(Some).collect(),
+                None => vec![None],
+            };
+            let mut rendered_html = String::new();
 
-            if let Some(state) = &state {
-                props
-                    .entry("state".to_string())
-                    .or_insert_with(|| state.clone());
-            }
-            let rendered_html = template.render(&props, &fixture.slots);
+            for (index, state_value) in states.iter().enumerate() {
+                let mut props = fixture.props.clone();
 
-            match check_snapshot(
-                &fixture.html_snapshot_path,
-                &rendered_html,
-                options.update,
-                write_missing,
-            ) {
-                SnapshotStatus::Matched => {}
-                SnapshotStatus::Created => result.created.push(Created {
-                    component: entry.name.clone(),
-                    fixture: fixture.name.clone(),
-                    kind: "html",
-                    snapshot_path: fixture.html_snapshot_path.clone(),
-                }),
-                SnapshotStatus::Missing => {
-                    result
-                        .failures
-                        .push(missing_failure(&entry, &fixture, "html"));
+                if let Some(state) = state_value {
+                    props
+                        .entry("state".to_string())
+                        .or_insert_with(|| state.clone());
                 }
-                SnapshotStatus::Mismatch { expected, actual } => {
-                    result.failures.push(Failure {
+                let rendered = template.render(&props, &fixture.slots);
+
+                if index == 0 {
+                    rendered_html = rendered.clone();
+                }
+                let snapshot_fixture = if index == 0 {
+                    fixture.clone()
+                } else {
+                    let mut variant = fixture.clone();
+                    variant.html_snapshot_path =
+                        variant_snapshot_path(&fixture.html_snapshot_path, index);
+                    variant
+                };
+
+                match check_snapshot(
+                    &snapshot_fixture.html_snapshot_path,
+                    &rendered,
+                    options.update,
+                    write_missing,
+                ) {
+                    SnapshotStatus::Matched => {}
+                    SnapshotStatus::Created => result.created.push(Created {
                         component: entry.name.clone(),
-                        fixture: fixture.name.clone(),
+                        fixture: snapshot_fixture.name.clone(),
                         kind: "html",
-                        snapshot_path: fixture.html_snapshot_path.clone(),
-                        outcome: SnapshotOutcome::Mismatch { expected, actual },
-                        message: format!(
-                            "HTML snapshot mismatch for {} / {}",
-                            entry.name, fixture.name
-                        ),
-                    });
+                        snapshot_path: snapshot_fixture.html_snapshot_path.clone(),
+                    }),
+                    SnapshotStatus::Missing => {
+                        result
+                            .failures
+                            .push(missing_failure(&entry, &snapshot_fixture, "html"));
+                    }
+                    SnapshotStatus::Mismatch { expected, actual } => {
+                        result.failures.push(Failure {
+                            component: entry.name.clone(),
+                            fixture: snapshot_fixture.name.clone(),
+                            kind: "html",
+                            snapshot_path: snapshot_fixture.html_snapshot_path.clone(),
+                            outcome: SnapshotOutcome::Mismatch { expected, actual },
+                            message: format!(
+                                "HTML snapshot mismatch for {} / {}",
+                                entry.name, snapshot_fixture.name
+                            ),
+                        });
+                    }
                 }
             }
 
@@ -173,16 +193,13 @@ pub fn run_with_options(root: &Path, options: &RunOptions) -> Result<RunResult, 
     Ok(result)
 }
 
-fn collect_test_components(
-    root: &Path,
-) -> Result<
-    Vec<(
-        crate::site::components::ComponentEntry,
-        Template,
-        Option<Value>,
-    )>,
-    TestRunnerError,
-> {
+type TestComponent = (
+    crate::site::components::ComponentEntry,
+    Template,
+    Option<Vec<Value>>,
+);
+
+fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunnerError> {
     let mut entries = Vec::new();
 
     for entry in crate::site::components::discover(root) {
@@ -223,11 +240,17 @@ fn collect_test_components(
                             .join("; "),
                     }
                 })?;
-            let state = component
-                .manifest
-                .state
-                .as_ref()
-                .map(|spec| tsx_value_to_value(&spec.initial));
+            let state = component.manifest.state.as_ref().map(|spec| {
+                let initial = tsx_value_to_value(&spec.initial);
+                let mut variants = vec![initial];
+                for variant in &spec.variants {
+                    let value = tsx_value_to_value(variant);
+                    if !variants.contains(&value) {
+                        variants.push(value);
+                    }
+                }
+                variants
+            });
             let entry = crate::site::components::ComponentEntry {
                 name: component.manifest.name,
                 html_path: component.source,
@@ -239,6 +262,15 @@ fn collect_test_components(
     }
 
     Ok(entries)
+}
+
+fn variant_snapshot_path(base: &Path, index: usize) -> PathBuf {
+    let name = base
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("snapshot.html");
+    let variant_name = name.replace(".snapshot.html", &format!(".state-{index}.snapshot.html"));
+    base.with_file_name(variant_name)
 }
 
 fn tsx_value_to_value(value: &crate::site::tsx::TsxValue) -> Value {

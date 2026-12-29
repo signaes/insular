@@ -17,6 +17,8 @@ pub struct CompiledComponent {
     pub js: String,
     /// Lowered Insular HTML template for server rendering.
     pub template: String,
+    /// Salt and bridge client feature usage detected in the template.
+    pub usage: crate::runtime::salt_assets::SaltUsage,
     /// Component manifest extracted from the source.
     pub manifest: super::TsxComponentManifest,
 }
@@ -38,10 +40,12 @@ pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError
             .map_err(|error| TsxError::Io(format!("{}: {error}", component.source.display())))?;
         let js = lower_tsx(&source, &component.source)?;
         let template = lower_template(&source, &component.source)?;
+        let usage = crate::runtime::salt_assets::collect_usage(&template);
         compiled.push(CompiledComponent {
             source: component.source,
             js,
             template,
+            usage,
             manifest: component.manifest,
         });
     }
@@ -60,6 +64,31 @@ pub fn components_json(components: &[CompiledComponent]) -> String {
         write_json_string(&mut output, &source);
         output.push_str(",\"template\":");
         write_json_string(&mut output, &component.template);
+        output.push_str(",\"usage\":{\"salt\":[");
+        for (index, action) in component.usage.actions.iter().enumerate() {
+            if index > 0 {
+                output.push(',');
+            }
+            write_json_string(&mut output, action);
+        }
+        output.push_str("],\"modifiers\":[");
+        for (index, modifier) in component.usage.modifiers.iter().enumerate() {
+            if index > 0 {
+                output.push(',');
+            }
+            write_json_string(&mut output, modifier);
+        }
+        output.push_str("],\"scopes\":[");
+        for (index, scope) in component.usage.scopes.iter().enumerate() {
+            if index > 0 {
+                output.push(',');
+            }
+            write_json_string(&mut output, scope);
+        }
+        output.push_str(&format!(
+            "],\"bridge\":{}}}",
+            component.usage.bridge_links || component.usage.bridge_stream
+        ));
         output.push_str(",\"manifest\":");
         output.push_str(&manifest_json(&component.manifest));
         output.push('}');

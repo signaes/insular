@@ -202,12 +202,21 @@ fn lower_element_with(
                 );
             }
             Some(JSXAttributeValue::ExpressionContainer(container)) => {
-                attributes.push_str(&lower_attribute_expression(
+                if let Some(rendered) = lower_special_attribute(
                     name.name.as_str(),
                     &container.expression,
                     locals,
                     path,
-                )?);
+                )? {
+                    attributes.push_str(&rendered);
+                } else {
+                    attributes.push_str(&lower_attribute_expression(
+                        name.name.as_str(),
+                        &container.expression,
+                        locals,
+                        path,
+                    )?);
+                }
             }
             Some(_) => {
                 return Err(TsxError::Template(format!(
@@ -226,6 +235,173 @@ fn lower_element_with(
         return Ok(format!("<{tag}{attributes}>"));
     }
     Ok(format!("<{tag}{attributes}>{children}</{tag}>"))
+}
+
+fn lower_special_attribute(
+    name: &str,
+    expression: &JSXExpression<'_>,
+    locals: &Locals,
+    path: &Path,
+) -> Result<Option<String>, TsxError> {
+    if name == "class" {
+        let JSXExpression::ArrayExpression(array) = expression else {
+            return Ok(None);
+        };
+        let mut classes = Vec::new();
+        for element in &array.elements {
+            let oxc_ast::ast::ArrayExpressionElement::StringLiteral(literal) = element else {
+                return Ok(None);
+            };
+            classes.push(literal.value.to_string());
+        }
+        return Ok(Some(format!(
+            " class=\"{}\"",
+            escape_attribute(&classes.join(" "))
+        )));
+    }
+    if name != "salt" && name != "bridge" {
+        return Ok(None);
+    }
+    let JSXExpression::ObjectExpression(object) = expression else {
+        return Ok(None);
+    };
+    if name == "bridge" {
+        let mut fields = Vec::new();
+        for property in &object.properties {
+            let ObjectPropertyKind::ObjectProperty(property) = property else {
+                return Ok(None);
+            };
+            let Some(key) = property_key_name(&property.key) else {
+                return Ok(None);
+            };
+            let Some(value) = literal_json_value(&property.value, locals, path)? else {
+                return Ok(None);
+            };
+            fields.push(format!("{}:{}", json_string(&key), value));
+        }
+        return Ok(Some(format!(
+            " data-insular-bridge-link='{{{}}}'",
+            fields.join(",")
+        )));
+    }
+    let mut rendered = String::new();
+    for property in &object.properties {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            return Ok(None);
+        };
+        let Some(event) = property_key_name(&property.key) else {
+            return Ok(None);
+        };
+        let spec = match &property.value {
+            Expression::StringLiteral(action) => {
+                format!("{{\"a\":[{}]}}", json_string(action.value.as_str()))
+            }
+            Expression::ObjectExpression(action) => {
+                let mut action_name = None;
+                let mut action_arg = None;
+                for inner in &action.properties {
+                    let ObjectPropertyKind::ObjectProperty(inner) = inner else {
+                        continue;
+                    };
+                    let Some(key) = property_key_name(&inner.key) else {
+                        continue;
+                    };
+                    if key == "click" {
+                        if let Expression::StringLiteral(value) = &inner.value {
+                            action_name = Some(value.value.to_string());
+                        }
+                    } else if key == "arg" {
+                        action_arg = literal_json_value(&inner.value, locals, path)?;
+                    }
+                }
+                let Some(action_name) = action_name else {
+                    return Ok(None);
+                };
+                match action_arg {
+                    Some(arg) => format!("{{\"a\":[{} ,{}]}}", json_string(&action_name), arg),
+                    None => format!("{{\"a\":[{}]}}", json_string(&action_name)),
+                }
+            }
+            _ => return Ok(None),
+        };
+        let _ = write!(
+            rendered,
+            " data-insular-salt-{}='{}'",
+            escape_single_quote(&event),
+            spec
+        );
+    }
+    Ok(Some(rendered))
+}
+
+fn property_key_name(key: &PropertyKey<'_>) -> Option<String> {
+    match key {
+        PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.to_string()),
+        PropertyKey::StringLiteral(literal) => Some(literal.value.to_string()),
+        _ => None,
+    }
+}
+
+fn literal_json_value(
+    expression: &Expression<'_>,
+    locals: &Locals,
+    path: &Path,
+) -> Result<Option<String>, TsxError> {
+    match unwrap_expression(expression) {
+        Expression::StringLiteral(literal) => Ok(Some(json_string(literal.value.as_str()))),
+        Expression::NumericLiteral(literal) => Ok(Some(literal.value.to_string())),
+        Expression::BooleanLiteral(literal) => Ok(Some(literal.value.to_string())),
+        Expression::NullLiteral(_) => Ok(Some("null".to_string())),
+        Expression::ObjectExpression(object) => {
+            let mut fields = Vec::new();
+            for property in &object.properties {
+                let ObjectPropertyKind::ObjectProperty(property) = property else {
+                    return Ok(None);
+                };
+                let Some(key) = property_key_name(&property.key) else {
+                    return Ok(None);
+                };
+                let Some(value) = literal_json_value(&property.value, locals, path)? else {
+                    return Ok(None);
+                };
+                fields.push(format!("{}:{}", json_string(&key), value));
+            }
+            Ok(Some(format!("{{{}}}", fields.join(","))))
+        }
+        Expression::Identifier(identifier) => {
+            if let Some(value) = locals.get(identifier.name.as_str()) {
+                if let Some(parsed) = parse_literal_from_expression_text(value) {
+                    return Ok(Some(parsed));
+                }
+            }
+            Ok(Some(json_string(identifier.name.as_str())))
+        }
+        _ => Ok(None),
+    }
+}
+
+fn parse_literal_from_expression_text(_text: &str) -> Option<String> {
+    None
+}
+
+fn json_string(value: &str) -> String {
+    let mut out = String::from("\"");
+    for character in value.chars() {
+        match character {
+            '\"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            other => out.push(other),
+        }
+    }
+    out.push('\"');
+    out
+}
+
+fn escape_single_quote(value: &str) -> String {
+    value.replace('\'', "\\'")
 }
 
 fn lower_attribute_expression(

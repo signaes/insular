@@ -156,22 +156,39 @@ fn build_writes_compiled_tsx_component_artifacts() {
     write_file(
         &dir,
         "components/counter-card.tsx",
-        r#"type Props = { label: string };
-const render = ({ props }: { props: Props }) => <p>{props.label}</p>;
-export const CounterCard = defineComponent({ name: "counter-card", transitions: {}, render });
-"#,
+        r##"type Props = { label: string };
+const render = ({ props }: { props: Props }) => (
+  <div class={["card"]}>
+    <p>{props.label}</p>
+    <button salt={{ click: "tick" }} bridge={{ target: "#panel", swap: "innerHTML", history: "push" }}>Tick</button>
+  </div>
+);
+export const CounterCard = defineComponent({ name: "counter-card", transitions: { tick: () => 1 }, render });
+"##,
     );
 
     let site = Site::load(&dir).unwrap();
     assert!(site.check().is_empty(), "{:?}", site.check());
     let report = site.build(&BuildOptions::default()).unwrap();
     let js = std::fs::read_to_string(report.out.join("tsx/counter-card.js")).unwrap();
-    assert!(js.contains("h(\"p\""), "{js}");
+    assert!(
+        js.contains("import { h } from \"../islands/runtime.js\";"),
+        "{js}"
+    );
+    assert!(js.contains("h(\"div\""), "{js}");
     let template = std::fs::read_to_string(report.out.join("tsx/counter-card.html")).unwrap();
-    assert_eq!(template, "<p>{{ label }}</p>");
+    assert!(template.contains("<p>{{ label }}</p>"), "{template}");
+    assert!(template.contains("data-insular-salt-click"), "{template}");
     let manifest = std::fs::read_to_string(report.out.join("tsx/components.json")).unwrap();
     assert!(manifest.contains("\"schemaVersion\":1"), "{manifest}");
     assert!(manifest.contains("\"name\":\"counter-card\""), "{manifest}");
+    assert!(manifest.contains("\"salt\":[\"tick\"]"), "{manifest}");
+    assert!(manifest.contains("\"bridge\":true"), "{manifest}");
+    let adapter = std::fs::read_to_string(report.out.join("tsx/counter-card.island.js")).unwrap();
+    assert!(adapter.contains("autoMountTsxIslands"), "{adapter}");
+    assert!(adapter.contains("CounterCard"), "{adapter}");
+    assert!(report.out.join("islands/runtime.js").is_file());
+    assert!(report.out.join("islands/component.js").is_file());
 
     let _ = std::fs::remove_dir_all(&dir);
 }

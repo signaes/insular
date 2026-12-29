@@ -362,6 +362,7 @@ fn components_json_escapes_quotes_and_rejects_duplicates_and_io_errors() {
         source: PathBuf::from("a\"b\\c\n.tsx"),
         js: String::new(),
         template: "<p>\"x\"</p>".to_string(),
+        usage: Default::default(),
         manifest: TsxComponentManifest {
             name: "demo".to_string(),
             export: "Demo".to_string(),
@@ -563,4 +564,54 @@ fn template_lowering_reports_unsupported_constructs() {
     let parse = lower_template("export const A = <div>", Path::new("components/a.tsx"))
         .expect_err("parse error should fail");
     assert!(matches!(parse, TsxError::Parse(_)));
+}
+
+#[test]
+fn lowers_salt_bridge_attributes_and_class_arrays() {
+    let source = r##"
+const render = ({ props }: { props: { label: string } }) => (
+  <div class={["card", "card--wide"]}>
+    <button
+      salt={{ click: "toggle", change: { click: "update", arg: { id: 2 } } }}
+      bridge={{ target: "#panel", swap: "innerHTML", history: "push", url: "/p" }}
+    >{props.label}</button>
+  </div>
+);
+export const A = defineComponent({
+  name: "a",
+  transitions: { toggle: () => 1, update: () => 1 },
+  render,
+});
+"##;
+    let template = lower_template(source, Path::new("components/a.tsx")).expect("lower");
+    assert!(template.contains("class=\"card card--wide\""), "{template}");
+    assert!(
+        template.contains("data-insular-salt-click='{\"a\":[\"toggle\"]}'"),
+        "{template}"
+    );
+    assert!(
+        template.contains("data-insular-salt-change='{\"a\":[\"update\" ,{\"id\":2}]}'"),
+        "{template}"
+    );
+    assert!(
+        template.contains(
+            "data-insular-bridge-link='{\"target\":\"#panel\",\"swap\":\"innerHTML\",\"history\":\"push\",\"url\":\"/p\"}'"
+        ),
+        "{template}"
+    );
+    let analyzed =
+        insular_core::template::analyze::analyze(&template, Path::new("components/a.html"))
+            .expect("analyze");
+    let mut props = BTreeMap::new();
+    props.insert("label".to_string(), insular_core::Value::Str("Go".into()));
+    let rendered = insular_core::template::render::render(
+        &analyzed,
+        &props,
+        &insular_core::template::ast::AnalyzedSlots::default(),
+    );
+    assert!(rendered.contains("data-insular-salt-click"), "{rendered}");
+    let usage = crate::site::salt_assets::collect_usage(&rendered);
+    assert!(usage.actions.contains("toggle"), "{usage:?}");
+    assert!(usage.actions.contains("update"), "{usage:?}");
+    assert!(usage.bridge_links, "{usage:?}");
 }

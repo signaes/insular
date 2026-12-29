@@ -10,6 +10,10 @@ pub(super) fn insert_output_path(paths: &mut BTreeSet<PathBuf>, path: &Path) -> 
     paths.insert(normalized)
 }
 
+pub(super) fn has_output_path(paths: &BTreeSet<PathBuf>, path: &Path) -> bool {
+    paths.contains(&normalize_path(path))
+}
+
 pub(super) fn validate_out(root: &Path, out: &Path) -> Result<(), SiteError> {
     let absolute_root = normalize_path(
         &root

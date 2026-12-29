@@ -282,3 +282,51 @@ export const CounterCard = defineComponent({ name: "counter-card", transitions: 
     assert!(verified.failures.is_empty(), "{verified:?}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn run_snapshots_tsx_state_variants() {
+    let dir = temp_dir();
+    write_file(
+        &dir.join("status-card.tsx"),
+        r#"type Props = { label: string };
+type State = { kind: "closed" | "open" };
+const statusState = state<State>()({
+  initial: { kind: "closed" },
+  variants: [{ kind: "closed" }, { kind: "open" }],
+});
+const render = ({ props, state }: { props: Props; state: State }) => (
+  <div>
+    {state.kind === "open" ? <p>{props.label}</p> : <p>Closed</p>}
+  </div>
+);
+export const StatusCard = defineComponent({
+  name: "status-card",
+  state: statusState,
+  transitions: {},
+  render,
+});
+"#,
+    );
+    write_file(
+        &dir.join("tests/status-card/default.test.json"),
+        r#"{"props":{"label":"Aberto"},"js":false}"#,
+    );
+    let created = run(&dir, true).unwrap();
+    assert!(created.failures.is_empty(), "{created:?}");
+    assert_eq!(created.created.len(), 2);
+    let closed = fs::read_to_string(dir.join("tests/status-card/default.snapshot.html")).unwrap();
+    assert_eq!(closed, "<div><p>Closed</p></div>");
+    let open =
+        fs::read_to_string(dir.join("tests/status-card/default.state-1.snapshot.html")).unwrap();
+    assert_eq!(open, "<div><p>Aberto</p></div>");
+    let verified = run_with_options(
+        &dir,
+        &RunOptions {
+            update: false,
+            verify: true,
+        },
+    )
+    .unwrap();
+    assert!(verified.failures.is_empty(), "{verified:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
