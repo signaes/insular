@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "spike-interop"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+insular = { path = "../../crates/insular" }
+insular-core = { path = "../../crates/insular-core" }

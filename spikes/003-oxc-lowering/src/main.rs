@@ -44,9 +44,8 @@ fn compile(source: &str, path: &Path) -> Result<String, String> {
         indent_width: 2,
         ..CodegenOptions::default()
     };
-    let mut code = Codegen::new().with_options(options).build(&program).code;
-    code = code.replace("from \"./runtime\"", "from \"./runtime.js\"");
-    Ok(code)
+    let code = Codegen::new().with_options(options).build(&program).code;
+    Ok(rewrite_relative_imports(&code))
 }
 
 const NODE_BUILTINS: &[&str] = &[
@@ -101,6 +100,43 @@ fn check_imports(source: &str, path: &Path) -> Result<Vec<String>, String> {
     } else {
         Err(errors.join("\n"))
     }
+}
+
+
+fn rewrite_relative_imports(code: &str) -> String {
+    let mut out = String::with_capacity(code.len() + 32);
+    let mut rest = code;
+    while let Some(index) = rest.find("from \"") {
+        let (before, after_marker) = rest.split_at(index);
+        out.push_str(before);
+        out.push_str("from \"");
+        let after = &after_marker[6..];
+        if let Some(end) = after.find('"') {
+            let specifier = &after[..end];
+            let rewritten = if specifier.starts_with("./") || specifier.starts_with("../") {
+                if specifier.ends_with(".html") {
+                    format!("{specifier}.js")
+                } else {
+                    let last = specifier.rsplit('/').next().unwrap_or(specifier);
+                    if last.contains('.') {
+                        specifier.to_string()
+                    } else {
+                        format!("{specifier}.js")
+                    }
+                }
+            } else {
+                specifier.to_string()
+            };
+            out.push_str(&rewritten);
+            out.push('"');
+            rest = &after[end + 1..];
+        } else {
+            out.push_str(after);
+            rest = "";
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn main() -> ExitCode {
