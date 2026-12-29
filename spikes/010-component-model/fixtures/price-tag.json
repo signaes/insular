@@ -1,0 +1,4 @@
+{
+  "default": { "label": "Suporte Básico", "amountCents": 6900, "formattedWhen": "2026-12-29" },
+  "empty": { "label": "", "amountCents": 0 }
+}
