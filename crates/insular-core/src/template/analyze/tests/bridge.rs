@@ -141,3 +141,39 @@ fn bridge_stream_on_component_invocation_is_an_error() {
     assert!(err.to_string().contains(":bridge-stream"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn bridge_directive_accepts_history_modes() {
+    for mode in ["push", "replace", "none"] {
+        let template = analyze(
+            &format!(r##"<a href="/about" :bridge='{{"history":"{mode}"}}'>About</a>"##),
+            Path::new("page.html"),
+        )
+        .unwrap();
+        let Node::Element(el) = &template.roots[0] else {
+            panic!("expected element");
+        };
+        assert!(el.has_directive("bridge"));
+    }
+}
+
+#[test]
+fn bridge_directive_rejects_invalid_history_value() {
+    let err = analyze(
+        r##"<a href="/about" :bridge='{"history":"back"}'>About</a>"##,
+        Path::new("page.html"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("history"));
+    assert!(err.to_string().contains("push"));
+}
+
+#[test]
+fn invalid_history_error_reports_message_and_no_source() {
+    let error = super::super::bridge::BridgeValueError::InvalidHistory;
+    assert_eq!(
+        error.to_string(),
+        "`:bridge` history must be \"push\", \"replace\", or \"none\""
+    );
+    assert!(std::error::Error::source(&error).is_none());
+}

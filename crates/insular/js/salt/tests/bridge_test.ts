@@ -1386,3 +1386,30 @@ test.each(requestEncodeCases)(
     assertEquals(button.innerHTML, testCase.expectedTargetHtml);
   },
 );
+
+test("bridgeRequest reports success and failure", async () => {
+  const doc = setup();
+  mockFetch({ ok: true, text: "<p>ok</p>" });
+
+  const panel = doc.createElement("div");
+  panel.setAttribute("class", "panel");
+  doc.body.appendChild(panel);
+
+  const button = doc.createElement("button");
+  const ok = await bridgeRequest({
+    method: "GET",
+    url: "/panel",
+    target: ".panel",
+    event: clickEvent(button),
+  });
+  assertEquals(ok, true);
+
+  mockFetch({ ok: false, status: 500, text: "" });
+  const failed = await bridgeRequest({
+    method: "GET",
+    url: "/panel",
+    target: ".panel",
+    event: clickEvent(button),
+  });
+  assertEquals(failed, false);
+});

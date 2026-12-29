@@ -2,7 +2,7 @@
 import { resolveTargets } from "./targets.js";
 import { withViewTransition } from "./view-transitions.js";
 const REQUESTING_ATTR = "data-insular-bridge-requesting";
-/** Fetch and swap response HTML into targets. */
+/** Fetch and swap response HTML into targets. Returns whether the request succeeded. */
 export async function bridgeRequest(options) {
   const { method, url, target, swap = "innerHTML", body, headers, event } = options;
   const targets = resolveTargets(target, event);
@@ -19,6 +19,7 @@ export async function bridgeRequest(options) {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const html = await response.text();
     swapTargets(targets, html, swap);
+    return true;
   } catch (error) {
     for (const el of targets) {
       el.dispatchEvent(new CustomEvent("insular:bridge-error", {
@@ -29,6 +30,7 @@ export async function bridgeRequest(options) {
         bubbles: true
       }));
     }
+    return false;
   } finally {
     for (const el of targets) el.removeAttribute(REQUESTING_ATTR);
   }

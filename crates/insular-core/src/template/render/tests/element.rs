@@ -145,6 +145,10 @@ fn bridge_directive_renders_link_and_form_attributes() {
         render_string(r##"<a href="/about" :bridge='{"target":"#main"}'>About</a>"##),
         r##"<a href="/about" data-insular-bridge-link="{&quot;target&quot;:&quot;#main&quot;}">About</a>"##
     );
+    assert_eq!(
+        render_string(r##"<a href="/about" :bridge='{"history":"replace"}'>About</a>"##),
+        r##"<a href="/about" data-insular-bridge-link="{&quot;history&quot;:&quot;replace&quot;}">About</a>"##
+    );
 }
 
 #[test]

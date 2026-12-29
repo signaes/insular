@@ -125,6 +125,79 @@ function captureConsoleError<T>(run: () => T): {
   }
 }
 
+type HistoryCall = { kind: "push" | "replace"; state: unknown; url: string };
+
+function installHistory(options: { url?: string; state?: unknown } = {}): {
+  calls: HistoryCall[];
+  state: unknown;
+  restore: () => void;
+} {
+  const calls: HistoryCall[] = [];
+  const globals = globalThis as unknown as Record<string, unknown>;
+  const location = { href: options.url ?? "http://localhost/" };
+  const fake: {
+    state: unknown;
+    pushState(nextState: unknown, title: string, url: string): void;
+    replaceState(nextState: unknown, title: string, url: string): void;
+  } = {
+    state: options.state ?? null,
+    pushState(nextState: unknown, _title: string, url: string) {
+      calls.push({ kind: "push", state: nextState, url });
+      fake.state = nextState;
+      location.href = new URL(url, location.href).href;
+    },
+    replaceState(nextState: unknown, _title: string, url: string) {
+      calls.push({ kind: "replace", state: nextState, url });
+      fake.state = nextState;
+      location.href = new URL(url, location.href).href;
+    },
+  };
+  const hadHistory = Object.prototype.hasOwnProperty.call(globals, "history");
+  const previousHistory = globals.history;
+  const previousLocation = globals.location;
+  globals.history = fake;
+  globals.location = location;
+
+  return {
+    calls,
+    get state() {
+      return fake.state;
+    },
+    restore() {
+      if (hadHistory) globals.history = previousHistory;
+      else Reflect.deleteProperty(globals, "history");
+      globals.location = previousLocation;
+    },
+  };
+}
+
+function installWindow(): {
+  dispatchPopState: () => void;
+  restore: () => void;
+} {
+  const listeners: Array<(event: Event) => void> = [];
+  const fakeWindow = {
+    addEventListener(type: string, listener: (event: Event) => void) {
+      if (type === "popstate") listeners.push(listener);
+    },
+  };
+  const globals = globalThis as unknown as Record<string, unknown>;
+  const hadWindow = Object.prototype.hasOwnProperty.call(globals, "window");
+  const previousWindow = globals.window;
+  globals.window = fakeWindow;
+
+  return {
+    dispatchPopState() {
+      const event = new MockEvent("popstate");
+      for (const listener of listeners) listener(event);
+    },
+    restore() {
+      if (hadWindow) globals.window = previousWindow;
+      else Reflect.deleteProperty(globals, "window");
+    },
+  };
+}
+
 type BridgeConfigCase = {
   name: string;
   raw: string | null;
@@ -252,6 +325,64 @@ const bridgeConfigCases: BridgeConfigCase[] = [
     raw: JSON.stringify({ target: 1, swap: [] }),
     ok: false,
     errorEquals: "invalid target; invalid swap",
+  },
+  {
+    name: "history push",
+    raw: JSON.stringify({ history: "push" }),
+    ok: true,
+    value: { history: "push" },
+  },
+  {
+    name: "history replace",
+    raw: JSON.stringify({ history: "replace" }),
+    ok: true,
+    value: { history: "replace" },
+  },
+  {
+    name: "history none",
+    raw: JSON.stringify({ history: "none" }),
+    ok: true,
+    value: { history: "none" },
+  },
+  {
+    name: "target swap and history",
+    raw: JSON.stringify({
+      target: "#panel",
+      swap: "append",
+      history: "replace",
+    }),
+    ok: true,
+    value: { target: "#panel", swap: "append", history: "replace" },
+  },
+  {
+    name: "history unknown string",
+    raw: JSON.stringify({ history: "back" }),
+    ok: false,
+    errorEquals: "invalid history",
+  },
+  {
+    name: "history number",
+    raw: JSON.stringify({ history: 1 }),
+    ok: false,
+    errorEquals: "invalid history",
+  },
+  {
+    name: "history null",
+    raw: JSON.stringify({ history: null }),
+    ok: false,
+    errorEquals: "invalid history",
+  },
+  {
+    name: "history array",
+    raw: JSON.stringify({ history: [] }),
+    ok: false,
+    errorEquals: "invalid history",
+  },
+  {
+    name: "all three fields wrong",
+    raw: JSON.stringify({ target: 1, swap: [], history: "back" }),
+    ok: false,
+    errorEquals: "invalid target; invalid swap; invalid history",
   },
 ];
 
@@ -531,6 +662,11 @@ test.each([
     name: "wrong swap type",
     raw: JSON.stringify({ swap: [] }),
     errorIncludes: "invalid swap",
+  },
+  {
+    name: "wrong history value",
+    raw: JSON.stringify({ history: "back" }),
+    errorIncludes: "invalid history",
   },
 ])(
   "mountBridgeLinks reports link config error: $name",
@@ -860,6 +996,11 @@ test.each([
     raw: JSON.stringify({ swap: [] }),
     errorIncludes: "invalid swap",
   },
+  {
+    name: "wrong history value",
+    raw: JSON.stringify({ history: "back" }),
+    errorIncludes: "invalid history",
+  },
 ])(
   "mountBridgeLinks reports form config error: $name",
   async ({ raw, errorIncludes }) => {
@@ -908,4 +1049,324 @@ test("mountBridgeLinks ignores already prevented form submits", async () => {
 
   assertEquals(calls.length, 0);
   assertEquals(event.defaultPrevented, true);
+});
+
+test("mountBridgeLinks pushes the link URL after a successful swap", async () => {
+  const doc = setup();
+  const calls = mockFetch({ ok: true, text: "<p>next</p>" });
+  const history = installHistory();
+
+  try {
+    const link = doc.createElement("a");
+    link.setAttribute("href", "/next");
+    link.setAttribute("data-insular-bridge-link", "");
+    doc.body.appendChild(link);
+
+    mountBridgeLinks(doc as unknown as ParentNode);
+    link.dispatchEvent(clickEvent(link));
+    await flush();
+
+    assertEquals(calls.length, 1);
+    assertEquals(history.calls.length, 1);
+    assertEquals(history.calls[0].kind, "push");
+    assertEquals(history.calls[0].url, "http://localhost/next");
+    const state = history.calls[0].state as {
+      insularBridge?: { target?: unknown; swap?: unknown };
+    };
+    assertEquals(state.insularBridge, {
+      target: "document",
+      swap: "innerHTML",
+    });
+    assertEquals(
+      (globalThis as unknown as { location: { href: string } }).location.href,
+      "http://localhost/next",
+    );
+  } finally {
+    history.restore();
+  }
+});
+
+test.each([
+  {
+    name: "link replace",
+    kind: "link" as const,
+    config: {
+      target: "#panel",
+      swap: "append",
+      history: "replace",
+    },
+    expectedKind: "replace" as const,
+    expectedUrl: "http://localhost/next",
+    expectedTarget: "#panel",
+    expectedSwap: "append",
+    expectedPanel: "<span>old</span><p>next</p>",
+  },
+  {
+    name: "link none",
+    kind: "link" as const,
+    config: { history: "none" },
+    expectedKind: null,
+    expectedUrl: "http://localhost/",
+    expectedTarget: undefined,
+    expectedSwap: undefined,
+    expectedPanel: "<span>old</span>",
+  },
+  {
+    name: "form default none",
+    kind: "form" as const,
+    config: {},
+    expectedKind: null,
+    expectedUrl: "http://localhost/",
+    expectedTarget: undefined,
+    expectedSwap: undefined,
+    expectedPanel: "<span>old</span>",
+  },
+  {
+    name: "form push",
+    kind: "form" as const,
+    config: { target: "#panel", swap: "innerHTML", history: "push" },
+    expectedKind: "push" as const,
+    expectedUrl: "http://localhost/api",
+    expectedTarget: "#panel",
+    expectedSwap: "innerHTML",
+    expectedPanel: "<p>next</p>",
+  },
+  {
+    name: "form replace",
+    kind: "form" as const,
+    config: { history: "replace" },
+    expectedKind: "replace" as const,
+    expectedUrl: "http://localhost/api",
+    expectedTarget: "document",
+    expectedSwap: "innerHTML",
+    expectedPanel: "<span>old</span>",
+  },
+])("mountBridgeLinks updates history: $name", async (testCase) => {
+  const doc = setup();
+  const calls = mockFetch({ ok: true, text: "<p>next</p>" });
+  const history = installHistory();
+
+  try {
+    const panel = doc.createElement("div");
+    panel.setAttribute("id", "panel");
+    panel.innerHTML = "<span>old</span>";
+    doc.body.appendChild(panel);
+
+    let event: Event;
+
+    if (testCase.kind === "link") {
+      const link = doc.createElement("a");
+      link.setAttribute("href", "/next");
+      link.setAttribute(
+        "data-insular-bridge-link",
+        JSON.stringify(testCase.config),
+      );
+      doc.body.appendChild(link);
+      mountBridgeLinks(doc as unknown as ParentNode);
+      event = clickEvent(link);
+      link.dispatchEvent(event);
+    } else {
+      const form = new MockHTMLFormElement();
+      form.setAttribute("action", "/api");
+      form.setAttribute("method", "post");
+      form.setAttribute(
+        "data-insular-bridge-form",
+        JSON.stringify(testCase.config),
+      );
+      doc.body.appendChild(form);
+      mountBridgeLinks(doc as unknown as ParentNode);
+      event = submitEvent(form);
+      form.dispatchEvent(event);
+    }
+
+    await flush();
+
+    assertEquals(calls.length, 1);
+    assertEquals(event.defaultPrevented, true);
+
+    if (testCase.expectedKind === null) {
+      assertEquals(history.calls, []);
+      assertEquals(
+        (globalThis as unknown as { location: { href: string } }).location.href,
+        testCase.expectedUrl,
+      );
+    } else {
+      assertEquals(history.calls.length, 1);
+      assertEquals(history.calls[0].kind, testCase.expectedKind);
+      assertEquals(history.calls[0].url, testCase.expectedUrl);
+      const state = history.calls[0].state as {
+        insularBridge?: { target?: unknown; swap?: unknown };
+      };
+      assertEquals(state.insularBridge, {
+        target: testCase.expectedTarget,
+        swap: testCase.expectedSwap,
+      });
+    }
+
+    if (testCase.expectedPanel !== "<span>old</span>") {
+      assertEquals(panel.innerHTML, testCase.expectedPanel);
+    }
+  } finally {
+    history.restore();
+  }
+});
+
+test.each(["push", "replace"] as const)(
+  "mountBridgeLinks leaves the URL untouched when a %s request fails",
+  async (mode) => {
+    const doc = setup();
+    mockFetch({ ok: false, status: 500, text: "" });
+    const history = installHistory();
+
+    try {
+      const link = doc.createElement("a");
+      link.setAttribute("href", "/next");
+      link.setAttribute(
+        "data-insular-bridge-link",
+        JSON.stringify({ history: mode }),
+      );
+      doc.body.appendChild(link);
+
+      mountBridgeLinks(doc as unknown as ParentNode);
+      link.dispatchEvent(clickEvent(link));
+      await flush();
+
+      assertEquals(history.calls, []);
+      assertEquals(
+        (globalThis as unknown as { location: { href: string } }).location.href,
+        "http://localhost/",
+      );
+    } finally {
+      history.restore();
+    }
+  },
+);
+
+test("mountBridgeLinks re-requests the current URL on popstate", async () => {
+  const doc = setup();
+  const calls = mockFetch({ ok: true, text: "<p>back</p>" });
+  const window = installWindow();
+
+  try {
+    const panel = doc.createElement("div");
+    panel.setAttribute("id", "panel");
+    panel.innerHTML = "<span>old</span>";
+    doc.body.appendChild(panel);
+
+    mountBridgeLinks(doc as unknown as ParentNode);
+    const history = installHistory({
+      url: "http://localhost/back",
+      state: {
+        insularBridge: { target: "#panel", swap: "append" },
+      },
+    });
+
+    try {
+      window.dispatchPopState();
+      await flush();
+
+      assertEquals(calls.length, 1);
+      assertEquals(calls[0].url, "http://localhost/back");
+      assertEquals(calls[0].init.method, "GET");
+      assertEquals(calls[0].headers["X-Insular-Bridge"], "1");
+      assertEquals(panel.innerHTML, "<span>old</span><p>back</p>");
+      assertEquals(history.calls, []);
+    } finally {
+      history.restore();
+    }
+  } finally {
+    window.restore();
+  }
+});
+
+test("mountBridgeLinks popstate falls back to defaults without a record", async () => {
+  const doc = setup();
+  const calls = mockFetch({ ok: true, text: "<p>back</p>" });
+  const history = installHistory({ url: "http://localhost/start" });
+  const window = installWindow();
+
+  try {
+    mountBridgeLinks(doc as unknown as ParentNode);
+    window.dispatchPopState();
+    await flush();
+
+    assertEquals(calls.length, 1);
+    assertEquals(calls[0].url, "http://localhost/start");
+    assertEquals(doc.body.innerHTML, "<p>back</p>");
+    assertEquals(history.calls, []);
+  } finally {
+    history.restore();
+    window.restore();
+  }
+});
+
+test("mountBridgeLinks popstate reads a top-level record with partial fields", async () => {
+  const doc = setup();
+  const calls = mockFetch({ ok: true, text: "<p>back</p>" });
+  const history = installHistory({
+    url: "http://localhost/back",
+    state: { target: "#panel" },
+  });
+  const window = installWindow();
+
+  try {
+    const panel = doc.createElement("div");
+    panel.setAttribute("id", "panel");
+    panel.innerHTML = "<span>old</span>";
+    doc.body.appendChild(panel);
+
+    mountBridgeLinks(doc as unknown as ParentNode);
+    window.dispatchPopState();
+    await flush();
+
+    assertEquals(calls.length, 1);
+    assertEquals(panel.innerHTML, "<p>back</p>");
+  } finally {
+    history.restore();
+    window.restore();
+  }
+});
+
+test("mountBridgeLinks popstate tolerates a disappeared target", async () => {
+  const doc = setup();
+  const calls = mockFetch({ ok: true, text: "<p>back</p>" });
+  const history = installHistory({
+    url: "http://localhost/back",
+    state: {
+      insularBridge: { target: "#gone", swap: "outerHTML" },
+    },
+  });
+  const window = installWindow();
+
+  try {
+    mountBridgeLinks(doc as unknown as ParentNode);
+    window.dispatchPopState();
+    await flush();
+
+    assertEquals(calls.length, 1);
+    assertEquals(doc.body.innerHTML, "");
+    assertEquals(history.calls, []);
+  } finally {
+    history.restore();
+    window.restore();
+  }
+});
+
+test("mountBridgeLinks installs one popstate listener per window", async () => {
+  const doc = setup();
+  const calls = mockFetch({ ok: true, text: "<p>back</p>" });
+  const history = installHistory({ url: "http://localhost/back" });
+  const window = installWindow();
+
+  try {
+    mountBridgeLinks(doc as unknown as ParentNode);
+    mountBridgeLinks(doc as unknown as ParentNode);
+    window.dispatchPopState();
+    await flush();
+
+    assertEquals(calls.length, 1);
+  } finally {
+    history.restore();
+    window.restore();
+  }
 });

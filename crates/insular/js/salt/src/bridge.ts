@@ -24,8 +24,8 @@ export interface BridgeOptions {
   event: Event;
 }
 
-/** Fetch and swap response HTML into targets. */
-export async function bridgeRequest(options: BridgeOptions): Promise<void> {
+/** Fetch and swap response HTML into targets. Returns whether the request succeeded. */
+export async function bridgeRequest(options: BridgeOptions): Promise<boolean> {
   const {
     method,
     url,
@@ -52,6 +52,7 @@ export async function bridgeRequest(options: BridgeOptions): Promise<void> {
     const html = await response.text();
 
     swapTargets(targets, html, swap);
+    return true;
   } catch (error) {
     for (const el of targets) {
       el.dispatchEvent(
@@ -61,6 +62,7 @@ export async function bridgeRequest(options: BridgeOptions): Promise<void> {
         }),
       );
     }
+    return false;
   } finally {
     for (const el of targets) el.removeAttribute(REQUESTING_ATTR);
   }

@@ -167,6 +167,8 @@ fn generate_bundle_includes_bridge_when_used() {
     assert!(bundle.contains("function withViewTransition("));
     assert!(bundle.contains("function get("));
     assert!(!bundle.contains("function post("));
+    assert!(!bundle.contains("function mountBridgeLinks("));
+    assert!(!bundle.contains("popstate"));
 }
 
 #[test]
@@ -208,6 +210,7 @@ fn generate_bundle_includes_bridge_links_when_flag_is_set() {
     assert!(bundle.contains("function mountBridgeLinks("));
     assert!(bundle.contains("function bridgeRequest("));
     assert!(bundle.contains("mountBridgeLinks(document)"));
+    assert!(bundle.contains("popstate"));
 }
 
 #[test]

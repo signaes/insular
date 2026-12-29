@@ -163,6 +163,38 @@ backend can return a fragment instead of a full page.
 
 `swap` can be `innerHTML`, `outerHTML`, `append`, `prepend`, or `none`.
 
+### Bridge links and forms
+
+`:bridge` turns an `<a href>` or a `<form action>` into an intercepted bridge
+request. Its value is a JSON config object:
+
+```html
+<a href="?product=desk" :bridge='{"target":"#panel","swap":"innerHTML","history":"push"}'>
+  Desk
+</a>
+<form action="/search" method="get" :bridge='{"target":"#results","history":"replace"}'>
+  <input name="q" />
+</form>
+```
+
+| Field | Values | Default |
+|---|---|---|
+| `target` | Selector, selector list, `self`, or `document` | `document` |
+| `swap` | `innerHTML`, `outerHTML`, `append`, `prepend`, `none` | `innerHTML` |
+| `history` | `push`, `replace`, `none` | `push` for links, `none` for forms |
+
+A bridge link or form updates the browser URL to the requested URL only after a
+successful swap: `push` calls `history.pushState`, `replace` calls
+`history.replaceState`, and `none` leaves the URL untouched. A failed request
+leaves the URL as it was. Invalid config values log an error and fall back to the
+defaults.
+
+On `popstate` (back/forward), the bridge re-requests the URL now in the address
+bar with the `X-Insular-Bridge: 1` header and swaps using the `target`/`swap`
+recorded in `history.state` for that entry (or the defaults when none was
+recorded), without pushing a new entry. A target that no longer exists is a
+no-op instead of an error.
+
 ## Server-Sent Events
 
 Use `:bridge-stream` or the `stream` action to consume SSE endpoints:

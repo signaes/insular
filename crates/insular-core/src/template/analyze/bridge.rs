@@ -23,12 +23,19 @@ fn is_bridge_element(name: &str) -> bool {
 pub(super) enum BridgeValueError {
     /// The value was not valid JSON.
     InvalidJson(crate::JsonError),
+
+    /// The `history` field was not one of `push`, `replace`, or `none`.
+    InvalidHistory,
 }
 
 impl std::fmt::Display for BridgeValueError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidJson(err) => write!(f, "`:bridge` value is not valid JSON: {err}"),
+            Self::InvalidHistory => write!(
+                f,
+                "`:bridge` history must be \"push\", \"replace\", or \"none\""
+            ),
         }
     }
 }
@@ -37,6 +44,7 @@ impl std::error::Error for BridgeValueError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::InvalidJson(err) => Some(err),
+            Self::InvalidHistory => None,
         }
     }
 }
@@ -48,7 +56,16 @@ pub(super) fn validate_bridge_value(value: &str) -> Result<(), BridgeValueError>
         return Ok(());
     }
 
-    crate::json::decode(trimmed)
-        .map(|_| ())
-        .map_err(BridgeValueError::InvalidJson)
+    let value = crate::json::decode(trimmed).map_err(BridgeValueError::InvalidJson)?;
+    let history = value.get("history");
+
+    if let Some(history) = history {
+        let valid = matches!(history.as_str(), Some("push" | "replace" | "none"));
+
+        if !valid {
+            return Err(BridgeValueError::InvalidHistory);
+        }
+    }
+
+    Ok(())
 }

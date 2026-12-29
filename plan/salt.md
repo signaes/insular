@@ -168,6 +168,10 @@ On network or HTTP error, bridge dispatches `CustomEvent('insular:bridge-error',
 
 After inserting HTML, bridge dispatches `CustomEvent('insular:render', { bubbles: true })` on the target so salt and islands can re-bind newly introduced markup.
 
+**Bridge links and forms:**
+
+`:bridge` on `<a>` or `<form>` accepts a JSON config `{ target?, swap?, history? }`. `history` is `push`, `replace`, or `none`; links default to `push` and forms to `none`. A successful swap updates the URL with `history.pushState`/`replaceState` (storing `target`/`swap` in the entry state); a failed request leaves the URL unchanged. On `popstate`, the bridge re-requests the current address bar URL with `X-Insular-Bridge: 1` and swaps the recorded target/swap without pushing again; missing targets are no-ops.
+
 ### 19.7 Modifiers
 
 Modifiers run after filters match and before the action.
@@ -266,6 +270,6 @@ The build scans each rendered page, collects the used actions, modifiers, and sc
 - The generated `salt-<hash>.js` bundles are validated by the Rust build pipeline:
   - `salt_assets::generate_bundle` produces valid JavaScript (parsed with `oxc_parser`).
   - The bundle runs to completion under Deno with a minimal DOM mock.
-  - A size budget is enforced by `js/salt/scripts/check-size.sh` (28 KiB raw, 13 KiB gzipped for the worst-case full bundle including bridge and all scope kinds).
+  - A size budget is enforced by `js/salt/scripts/check-size.sh` (34 KiB raw, 16 KiB gzipped for the worst-case full bundle including bridge and all scope kinds).
 - `insular test` generates `.snapshot.salt.js` for any fixture whose rendered HTML contains salt bindings, catching regressions in the bundle generator.
 - `insular gallery` renders salt-enabled component previews by injecting the tree-shaken salt bundle inline before `</body>`.
