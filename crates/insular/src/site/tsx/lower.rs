@@ -207,7 +207,7 @@ fn inline_json_imports(source: &str, path: &Path) -> Result<String, TsxError> {
         return Ok(source.to_string());
     }
     let mut output = source.to_string();
-    replacements.sort_by(|a, b| b.0.cmp(&a.0));
+    replacements.sort_by_key(|item| std::cmp::Reverse(item.0));
     for (start, end, replacement) in replacements {
         output.replace_range(start..end, &replacement);
     }
