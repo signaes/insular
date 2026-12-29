@@ -1,11 +1,40 @@
-export function h(tag, props = {}, children = []) {
+export function h(tag, props = {}, children = [], ...rest) {
+  const normalizedProps = normalizeProps(props);
+  const merged = rest.length > 0 ? [children, ...rest] : children;
   return {
     kind: "element",
     tag,
-    props,
-    children: normalizeChildren(children),
+    props: normalizedProps,
+    children: normalizeChildren(merged),
     key: props.key
   };
+}
+function normalizeProps(props) {
+  const hasClassArray = Array.isArray(props.class);
+  const hasSalt = Boolean(props.salt && typeof props.salt === "object");
+  const hasBridge = Boolean(props.bridge && typeof props.bridge === "object");
+  if (!hasClassArray && !hasSalt && !hasBridge) {
+    return props;
+  }
+  const next = { ...props };
+  if (Array.isArray(next.class)) {
+    next.class = next.class.filter(Boolean).join(" ");
+  }
+  if (next.salt && typeof next.salt === "object") {
+    const salt = next.salt;
+    for (const [event, action] of Object.entries(salt)) {
+      const spec = typeof action === "string" ? { a: [action] } : action && typeof action === "object" ? { a: [action.click, action.arg ?? {}] } : null;
+      if (spec) {
+        next[`data-insular-salt-${event}`] = JSON.stringify(spec);
+      }
+    }
+    delete next.salt;
+  }
+  if (next.bridge && typeof next.bridge === "object") {
+    next["data-insular-bridge-link"] = JSON.stringify(next.bridge);
+    delete next.bridge;
+  }
+  return next;
 }
 /**
 * Create a text virtual node.

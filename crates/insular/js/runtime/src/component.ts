@@ -1,0 +1,286 @@
+/**
+ * Runtime for TSX-authored island components: mount, dispatch salt actions to
+ * transitions, emit bridge commands, preserve focus through patches and report
+ * hydration mismatches.
+ *
+ * @module
+ */
+
+import { create, patch } from "./diffpatch.ts";
+import { delegateSalt } from "./events.ts";
+import type { BridgeCommand, SaltBinding } from "./events.ts";
+import { installFocusTrap } from "./focus.ts";
+import type { VNode } from "./vdom.ts";
+
+/** Context passed to TSX component transitions. */
+export interface TransitionContext<Props, State> {
+  readonly state: State;
+  readonly props: Props;
+  readonly event: Event;
+  readonly arg?: unknown;
+}
+
+/** A transition result: the next state or a bridge command. */
+export type TransitionResult<State> =
+  | State
+  | { readonly bridge: BridgeCommand };
+
+/** TSX component descriptor (as produced by defineComponent). */
+export interface TsxComponent<Props, State> {
+  readonly name: string;
+  readonly state: {
+    readonly initial: State;
+    readonly variants: readonly State[];
+  };
+  readonly transitions: Record<
+    string,
+    (ctx: TransitionContext<Props, State>) => TransitionResult<State>
+  >;
+  readonly render: (ctx: {
+    readonly props: Props;
+    readonly state: State;
+  }) => VNode;
+}
+
+/** Result of auto-mounting every island root in a document. */
+export interface AutoMountResult<State> {
+  readonly mounted: MountedComponent<State>[];
+  readonly destroy: () => void;
+}
+
+/** Hydration mismatch details emitted on `insular:hydration-mismatch`. */
+export interface HydrationMismatch {
+  readonly expected: string;
+  readonly actual: string;
+}
+
+/** Options for mounting a TSX component as an island. */
+export interface MountOptions {
+  readonly doc?: Document;
+  readonly hydrate?: boolean;
+  readonly focusTrapSelector?: string;
+  readonly onEscape?: () => void;
+  readonly onBridge?: (command: BridgeCommand, event: Event) => void;
+}
+
+/** Handle returned by {@link mountTsxComponent}. */
+export interface MountedComponent<State> {
+  readonly getState: () => State;
+  readonly render: () => void;
+  readonly destroy: () => void;
+}
+
+function normalizeMarkup(html: string): string {
+  return html.replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
+}
+
+function nodeHtml(vnode: VNode, doc: Document): string {
+  const node = create(vnode, doc);
+
+  if (!node) {
+    return "";
+  }
+
+  const element = node as Partial<Element>;
+
+  return typeof element.outerHTML === "string"
+    ? element.outerHTML
+    : (node.textContent ?? "");
+}
+
+/** Compare client markup against server-rendered HTML markup. */
+export function hydrationMismatch(
+  serverHtml: string,
+  expectedHtml: string,
+): HydrationMismatch | null {
+  if (normalizeMarkup(serverHtml) === normalizeMarkup(expectedHtml)) {
+    return null;
+  }
+
+  return { expected: expectedHtml, actual: serverHtml };
+}
+
+/**
+ * Mount a TSX component descriptor onto a DOM root.
+ */
+export function mountTsxComponent<Props, State>(
+  component: TsxComponent<Props, State>,
+  root: Element,
+  props: Props,
+  options: MountOptions = {},
+): MountedComponent<State> {
+  const doc = options.doc ?? document;
+  let state = component.state.initial;
+  let prevView: VNode = null;
+  let trapCleanup: (() => void) | null = null;
+
+  const render = () => {
+    const view = component.render({ props, state });
+
+    if (options.hydrate && prevView === null) {
+      const mismatch = hydrationMismatch(
+        (root as Partial<Element>).innerHTML ?? "",
+        nodeHtml(view, doc),
+      );
+
+      if (mismatch) {
+        root.dispatchEvent(
+          new CustomEvent("insular:hydration-mismatch", {
+            bubbles: true,
+            detail: mismatch,
+          }),
+        );
+      }
+    }
+
+    const node = root.firstChild;
+
+    if (node) {
+      patch(node, view, prevView, doc);
+    } else {
+      const created = create(view, doc);
+
+      if (created) {
+        root.appendChild(created);
+      }
+    }
+
+    prevView = view;
+    syncFocusTrap();
+    root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
+  };
+
+  const syncFocusTrap = () => {
+    if (!options.focusTrapSelector) {
+      return;
+    }
+
+    const target = root.querySelector(options.focusTrapSelector);
+
+    if (target && !trapCleanup) {
+      trapCleanup = installFocusTrap(target, {
+        doc,
+        ...(options.onEscape ? { onEscape: options.onEscape } : {}),
+      });
+    } else if (!target && trapCleanup) {
+      trapCleanup();
+      trapCleanup = null;
+    }
+  };
+
+  const handleSalt = (binding: SaltBinding, event: Event, element: Element) => {
+    const transition = component.transitions[binding.action];
+
+    if (!transition) {
+      return;
+    }
+
+    const synthetic = {
+      currentTarget: element,
+      target: event.target ?? element,
+      dataset: (element as HTMLElement).dataset ?? {},
+      preventDefault: () => event.preventDefault(),
+    } as unknown as Event;
+    const result = transition({
+      state,
+      props,
+      event: synthetic,
+      ...(binding.arg !== undefined ? { arg: binding.arg } : {}),
+    });
+
+    if (result && typeof result === "object" && "bridge" in result) {
+      const command = (result as { bridge: BridgeCommand }).bridge;
+
+      if (options.onBridge) {
+        options.onBridge(command, event);
+      } else {
+        root.dispatchEvent(
+          new CustomEvent("insular:bridge", { bubbles: true, detail: command }),
+        );
+      }
+
+      return;
+    }
+
+    state = result as State;
+    render();
+  };
+
+  const cleanupSalt = delegateSalt(
+    root,
+    ["click", "input", "change", "submit"],
+    handleSalt,
+  );
+
+  render();
+
+  return {
+    getState: () => state,
+    render,
+    destroy: () => {
+      cleanupSalt();
+
+      if (trapCleanup) {
+        trapCleanup();
+        trapCleanup = null;
+      }
+
+      while (root.firstChild) {
+        root.removeChild(root.firstChild);
+      }
+
+      prevView = null;
+    },
+  };
+}
+
+/**
+ * Auto-mount compiled TSX components on elements carrying
+ * `data-insular-component="<name>"` and optional JSON `data-props`.
+ */
+export function autoMountTsxIslands<Props, State>(
+  components: Readonly<Record<string, TsxComponent<Props, State>>>,
+  options: MountOptions = {},
+): AutoMountResult<State> {
+  const doc = options.doc ?? document;
+  const mounted: MountedComponent<State>[] = [];
+
+  for (const node of Array.from(
+    doc.querySelectorAll("[data-insular-component]"),
+  )) {
+    const root = node as unknown as Element;
+    const name = root.getAttribute("data-insular-component");
+
+    if (!name) {
+      continue;
+    }
+
+    const component = components[name];
+
+    if (!component) {
+      continue;
+    }
+
+    const rawProps = root.getAttribute("data-props");
+    let props = {} as Props;
+
+    if (rawProps) {
+      try {
+        props = JSON.parse(rawProps) as Props;
+      } catch {
+        props = {} as Props;
+      }
+    }
+
+    mounted.push(mountTsxComponent(component, root, props, options));
+  }
+
+  return {
+    mounted,
+    destroy: () => {
+      for (const mount of mounted) {
+        mount.destroy();
+      }
+    },
+  };
+}

@@ -13,3 +13,5 @@ export * from "./island.js";
 export * from "./events.js";
 export * from "./focus.js";
 export * from "./drag.js";
+export * from "./component.js";
+export * from "./bridge.js";

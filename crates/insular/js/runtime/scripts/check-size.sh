@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Budgets for the runtime modules that ship to the browser.
-RAW_BUDGET=32768      # 32 KiB (keyed diff, focus/events helpers)
-GZIP_BUDGET=10240     # 10 KiB
+RAW_BUDGET=40960      # 40 KiB (island runtime modules)
+GZIP_BUDGET=16384     # 16 KiB
 
 MODULES=(
   dist/runtime.js
@@ -16,6 +16,8 @@ MODULES=(
   dist/events.js
   dist/focus.js
   dist/drag.js
+  dist/component.js
+  dist/bridge.js
 )
 
 raw_total=0

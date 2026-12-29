@@ -49,14 +49,67 @@ export function h(
   tag: string,
   props: Record<string, unknown> = {},
   children: Child | Child[] = [],
+  ...rest: Child[]
 ): ElementNode {
+  const normalizedProps = normalizeProps(props);
+  const merged = rest.length > 0 ? [children, ...rest] : children;
+
   return {
     kind: "element",
     tag,
-    props,
-    children: normalizeChildren(children),
+    props: normalizedProps,
+    children: normalizeChildren(merged),
     key: props.key as string | number | undefined,
   };
+}
+
+function normalizeProps(
+  props: Record<string, unknown>,
+): Record<string, unknown> {
+  const hasClassArray = Array.isArray(props.class);
+  const hasSalt = Boolean(props.salt && typeof props.salt === "object");
+  const hasBridge = Boolean(props.bridge && typeof props.bridge === "object");
+
+  if (!hasClassArray && !hasSalt && !hasBridge) {
+    return props;
+  }
+
+  const next: Record<string, unknown> = { ...props };
+
+  if (Array.isArray(next.class)) {
+    next.class = next.class.filter(Boolean).join(" ");
+  }
+
+  if (next.salt && typeof next.salt === "object") {
+    const salt = next.salt as Record<string, unknown>;
+
+    for (const [event, action] of Object.entries(salt)) {
+      const spec =
+        typeof action === "string"
+          ? { a: [action] }
+          : action && typeof action === "object"
+            ? {
+                a: [
+                  (action as { click?: string }).click,
+                  (action as { arg?: unknown }).arg ?? {},
+                ],
+              }
+            : null;
+
+      if (spec) {
+        next[`data-insular-salt-${event}`] = JSON.stringify(spec);
+      }
+    }
+
+    delete next.salt;
+  }
+
+  if (next.bridge && typeof next.bridge === "object") {
+    next["data-insular-bridge-link"] = JSON.stringify(next.bridge);
+    delete next.bridge;
+  }
+
+  return next;
 }
 
 /**

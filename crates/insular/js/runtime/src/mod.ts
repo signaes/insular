@@ -14,3 +14,5 @@ export * from "./island.ts";
 export * from "./events.ts";
 export * from "./focus.ts";
 export * from "./drag.ts";
+export * from "./component.ts";
+export * from "./bridge.ts";

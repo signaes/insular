@@ -5,7 +5,11 @@
  */
 
 import { assert, assertEquals } from "./assert.ts";
-import { dragReorderIndexes, moveItem } from "../src/drag.ts";
+import {
+  dragReorderIndexes,
+  installDragReorder,
+  moveItem,
+} from "../src/drag.ts";
 import {
   delegateSalt,
   parseBridgeAttribute,
@@ -301,4 +305,35 @@ test("drag helpers move items and compute valid reorders", () => {
   assertEquals(dragReorderIndexes(1, 1), null);
   assertEquals(dragReorderIndexes(-1, 0), null);
   assert(true);
+});
+
+test("installDragReorder delegates dragstart/drop and cleans up", () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("ul");
+  const first = doc.createElement("li");
+  first.setAttribute("data-item", "a");
+  const handle = doc.createElement("span");
+  handle.setAttribute("data-handle", "true");
+  const second = doc.createElement("li");
+  second.setAttribute("data-item", "b");
+  second.appendChild(handle);
+  container.appendChild(first);
+  container.appendChild(second);
+  doc.body.appendChild(container);
+  const reorders: string[] = [];
+  const cleanup = installDragReorder(asElement(container), {
+    itemSelector: "[data-item]",
+    handleSelector: "[data-handle]",
+    onReorder: (from, to) => reorders.push(`${from}->${to}`),
+  });
+  second.addEventListener("dragstart", (event) => event.preventDefault?.());
+  container.dispatchEvent(new MockEvent("dragover", { cancelable: true }));
+  handle.dispatchEvent(new MockEvent("dragstart", { bubbles: true }));
+  first.dispatchEvent(new MockEvent("drop", { bubbles: true }));
+  assertEquals(reorders, ["1->0"]);
+  cleanup();
+  handle.dispatchEvent(new MockEvent("dragstart", { bubbles: true }));
+  first.dispatchEvent(new MockEvent("drop", { bubbles: true }));
+  assertEquals(reorders, ["1->0"]);
+  container.dispatchEvent(new MockEvent("dragend", { bubbles: true }));
 });
