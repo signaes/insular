@@ -2,9 +2,11 @@ use super::*;
 
 /// Discover all components under `root`.
 ///
-/// Flat files win over directory components with the same name. A directory
-/// component is recognized when it contains `<name>/<name>.html`. Component
-/// directories are not recursively searched for nested components.
+/// Flat `.html` and `.svg` files win over directory components with the same
+/// name. A directory component is recognized when it contains
+/// `<name>/<name>.html`. Component directories are not recursively searched
+/// for nested components. When both `<name>.html` and `<name>.svg` exist, the
+/// `.html` component wins and a warning is printed to stderr.
 pub fn discover(root: &Path) -> Vec<ComponentEntry> {
     let mut out = Vec::new();
     discover_recursive(root, &mut out);
@@ -24,7 +26,7 @@ fn discover_recursive(current: &Path, out: &mut Vec<ComponentEntry>) {
 
         if path.is_dir() {
             dirs.push(path);
-        } else if path.extension().and_then(|s| s.to_str()) == Some("html") {
+        } else if is_component_file(&path) {
             files.push(path);
         }
     }
@@ -38,6 +40,15 @@ fn discover_recursive(current: &Path, out: &mut Vec<ComponentEntry>) {
         .iter()
         .filter_map(|path| component_name(path).map(|name| (path, name)))
     {
+        if is_svg_file(path) {
+            let html_sibling = path.with_extension("html");
+
+            if html_sibling.is_file() {
+                warn_svg_shadowed(&html_sibling, path);
+                continue;
+            }
+        }
+
         taken.insert(name.clone());
         out.push(entry_for(name, path));
     }
@@ -62,6 +73,25 @@ fn discover_recursive(current: &Path, out: &mut Vec<ComponentEntry>) {
         // Do not recurse into component directories; their contents are
         // private assets of that component.
     }
+}
+
+fn is_component_file(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|s| s.to_str()),
+        Some("html" | "svg")
+    )
+}
+
+fn is_svg_file(path: &Path) -> bool {
+    path.extension().and_then(|s| s.to_str()) == Some("svg")
+}
+
+fn warn_svg_shadowed(html_path: &Path, svg_path: &Path) {
+    eprintln!(
+        "warning: both `{}` and `{}` exist; using HTML",
+        html_path.display(),
+        svg_path.display()
+    );
 }
 
 fn entry_for(name: String, html_path: &Path) -> ComponentEntry {

@@ -14,6 +14,7 @@ mod manifest;
 mod page;
 mod salt;
 mod salt_actions;
+mod svg_import;
 mod validation;
 mod versioned;
 

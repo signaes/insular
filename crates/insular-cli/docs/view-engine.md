@@ -92,7 +92,15 @@ body), matching `inject_salt_script` for HTML strings.
 ## Component registry and sibling assets
 
 `ViewEngine::components()` exposes the discovered component registry keyed by
-tag. Each entry records its optional CSS sibling and a `script` field of type
+tag. Discovery recognises flat `.html` files and `.svg` files as components
+(`components/arrow.svg` → `<arrow>`), including `.svg` files inside plain
+subdirectories that are not directory components. When both `<name>.html` and
+`<name>.svg` exist, the `.html` component wins and a warning is printed to
+stderr. `.svg` component files are analyzed with the same SVG rules as the
+static build (single `<svg>` root, SVG name casing, template syntax inside the
+body).
+
+Each entry records its optional CSS sibling and a `script` field of type
 `SiblingJs`:
 
 - `SiblingJs::TypeScript(path)` — a `.ts` sibling was found.

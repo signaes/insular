@@ -1,9 +1,10 @@
 //! Component discovery for site builds and the component gallery.
 //!
-//! Components may be flat files (`components/button.html`) or directories
-//! (`components/button/button.html`). Flat files take precedence when both
-//! shapes exist for the same name. Each component may have optional CSS and
-//! script (`.js`/`.ts`) siblings and preview-prop JSON files.
+//! Components may be flat files (`components/button.html` or
+//! `components/icon.svg`) or directories (`components/button/button.html`).
+//! Flat files take precedence when both shapes exist for the same name, and
+//! `.html` wins over `.svg` with a warning. Each component may have optional
+//! CSS and script (`.js`/`.ts`) siblings and preview-prop JSON files.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -26,7 +27,7 @@ pub struct ComponentEntry {
     /// Component name, used as tag stem and island name.
     pub name: String,
 
-    /// Absolute path to the `.html` template.
+    /// Absolute path to the `.html` or `.svg` template.
     pub html_path: PathBuf,
 
     /// Absolute path to the optional `<name>.css` file.

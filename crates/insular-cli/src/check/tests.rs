@@ -71,3 +71,29 @@ fn check_succeeds_for_valid_directory_component() {
 
     fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn check_accepts_svg_component_and_reports_svg_root_error() {
+    let dir = temp_dir();
+    write_file(
+        &dir.join("icon.svg"),
+        r#"<svg viewBox="0 0 1 1"><path d="M0 0"/></svg>"#,
+    );
+
+    let entries = insular::site::components::discover(&dir);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].html_path, dir.join("icon.svg"));
+    assert!(collect_component_diagnostics(&dir, &entries).is_empty());
+
+    write_file(&dir.join("bad.svg"), "<div></div>");
+    let entries = insular::site::components::discover(&dir);
+    let diagnostics = collect_component_diagnostics(&dir, &entries);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.path == *"bad.svg" && d.message.contains("bad")),
+        "{diagnostics:?}"
+    );
+
+    fs::remove_dir_all(&dir).ok();
+}

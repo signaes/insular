@@ -13,6 +13,7 @@ pub fn asset_stem(def: &ComponentDef, components_root: &Path) -> String {
         .unwrap_or_default();
     relative
         .strip_suffix(".html")
+        .or_else(|| relative.strip_suffix(".svg"))
         .map(|s| s.to_string())
         .unwrap_or(relative)
 }

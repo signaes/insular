@@ -37,6 +37,10 @@ fn asset_stem_preserves_nested_directory_structure() {
         asset_stem(&def_with_path("components/card/card.html"), root),
         "card/card"
     );
+    assert_eq!(
+        asset_stem(&def_with_path("components/icons/arrow.svg"), root),
+        "icons/arrow"
+    );
 }
 
 #[test]

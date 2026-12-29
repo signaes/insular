@@ -6,7 +6,7 @@ use std::rc::Rc;
 use crate::error::TemplateError;
 use crate::template::ast::ComponentDef;
 
-use super::analyze_with_stack;
+use super::analyze_component_source;
 use super::analyzer::Analyzer;
 use super::component::compute_scope_class;
 
@@ -39,7 +39,13 @@ pub(super) fn register_directory_import(
     };
 
     analyzer.stack.push(html_path);
-    let template = analyze_with_stack(&source, html_path, &mut *analyzer.stack, &analyzer.aliases)?;
+    let template = analyze_component_source(
+        &source,
+        html_path,
+        &mut *analyzer.stack,
+        &analyzer.aliases,
+        Some(tag),
+    )?;
     analyzer.stack.pop();
 
     let origin = analyzer.import_origin(el);
@@ -94,15 +100,25 @@ pub(super) fn register_file_import(
     let source = match std::fs::read_to_string(resolved) {
         Ok(source) => source,
         Err(err) => {
-            analyzer
-                .diagnostics
-                .push(analyzer.diagnostic(&el.span, &format!("cannot read import `{tag}`: {err}")));
+            analyzer.diagnostics.push(analyzer.diagnostic(
+                &el.span,
+                &format!(
+                    "cannot read import `{tag}` at `{}`: {err}",
+                    resolved.display()
+                ),
+            ));
             return Ok(());
         }
     };
 
     analyzer.stack.push(resolved);
-    let template = analyze_with_stack(&source, resolved, &mut *analyzer.stack, &analyzer.aliases)?;
+    let template = analyze_component_source(
+        &source,
+        resolved,
+        &mut *analyzer.stack,
+        &analyzer.aliases,
+        Some(&tag),
+    )?;
     analyzer.stack.pop();
 
     let origin = analyzer.import_origin(el);

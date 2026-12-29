@@ -79,3 +79,35 @@ fn render_uses_global_aliases_from_config() {
 
     assert_eq!(html, "<button data-insular-component=\"btn\">Go</button>");
 }
+
+#[test]
+fn discovers_and_renders_svg_component() {
+    let root = temp_root();
+    write(
+        root.join("components/icons/arrow.svg"),
+        r#"<svg viewBox="0 0 24 24"><path d="M0 0"/></svg>"#,
+    );
+    write(
+        root.join("views/panel.html"),
+        r#"<link rel="insular-import" href="../components/icons/arrow.svg"><arrow class="extra"></arrow>"#,
+    );
+
+    let engine = ViewEngine::load(&root).unwrap();
+    assert!(engine.components().contains_key("arrow"));
+    assert_eq!(
+        engine.components()["arrow"].html_path,
+        root.join("components/icons/arrow.svg")
+    );
+
+    let html = engine.render("arrow", &BTreeMap::new()).unwrap();
+    assert!(html.contains(r#"viewBox="0 0 24 24""#), "{html}");
+    assert!(html.contains(r#"<path d="M0 0"></path>"#), "{html}");
+
+    let page = engine
+        .render_file(&root.join("views/panel.html"), &BTreeMap::new())
+        .unwrap();
+    assert!(page.contains(r#"class="extra""#), "{page}");
+    assert!(page.contains(r#"data-insular-component="arrow""#), "{page}");
+
+    let _ = fs::remove_dir_all(&root);
+}

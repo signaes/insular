@@ -202,23 +202,37 @@ pub(super) fn register_import(
         return register_versioned_import(analyzer, el, &target, as_name, &href, is_alias);
     }
 
-    if !target.is_dir() {
+    if target.is_dir() {
+        let dir_name = target
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        let tag = directory_tag(as_name, is_alias, &href, &dir_name);
+        let html_path = target.join(format!("{dir_name}.html"));
+
+        if html_path.is_file() {
+            return register_directory_import(analyzer, el, &target, &html_path, &tag);
+        }
+
         return register_file_import(analyzer, el, &target, as_name, &href, is_alias);
     }
 
-    let dir_name = target
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-    let tag = directory_tag(as_name, is_alias, &href, &dir_name);
-    let html_path = target.join(format!("{dir_name}.html"));
-
-    if html_path.is_file() {
-        return register_directory_import(analyzer, el, &target, &html_path, &tag);
+    if has_unsupported_extension(&target) {
+        analyzer
+            .diagnostics
+            .push(analyzer.diagnostic(&el.span, &format!("unknown component `{href}`")));
+        return Ok(());
     }
 
     register_file_import(analyzer, el, &target, as_name, &href, is_alias)
+}
+
+fn has_unsupported_extension(path: &Path) -> bool {
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some(ext) => !ext.eq_ignore_ascii_case("html") && !ext.eq_ignore_ascii_case("svg"),
+        None => false,
+    }
 }
 
 fn is_versioned_component_dir(target: &Path) -> bool {

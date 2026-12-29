@@ -266,3 +266,42 @@ fn discover_skips_non_utf8_component_names_and_groups_flat() {
     assert_eq!(found[0].name, "ok");
     assert_eq!(component_group("ok.html"), "");
 }
+
+#[test]
+fn discovers_flat_svg_component() {
+    let dir = temp_dir();
+    write_file(&dir.join("arrow.svg"), "<svg viewBox=\"0 0 1 1\"></svg>");
+
+    let found = discover(&dir);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].name, "arrow");
+    assert_eq!(found[0].html_path, dir.join("arrow.svg"));
+}
+
+#[test]
+fn discovers_svg_component_in_plain_subdirectory() {
+    let dir = temp_dir();
+    write_file(
+        &dir.join("icons/arrow.svg"),
+        "<svg viewBox=\"0 0 1 1\"></svg>",
+    );
+
+    let found = discover(&dir);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].name, "arrow");
+    assert_eq!(found[0].html_path, dir.join("icons/arrow.svg"));
+    let rel = relative_path(&dir, &found[0].html_path).unwrap();
+    assert_eq!(component_group(&rel), "icons");
+}
+
+#[test]
+fn html_component_wins_over_svg_with_warning() {
+    let dir = temp_dir();
+    write_file(&dir.join("icon.html"), "<span>html</span>");
+    write_file(&dir.join("icon.svg"), "<svg viewBox=\"0 0 1 1\"></svg>");
+
+    let found = discover(&dir);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].name, "icon");
+    assert_eq!(found[0].html_path, dir.join("icon.html"));
+}

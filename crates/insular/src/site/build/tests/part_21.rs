@@ -157,3 +157,81 @@ fn check_reports_an_unknown_helper_component_at_the_markdown_line() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn site_build_expands_svg_component_and_reports_missing_svg() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/icons/arrow.svg",
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><title>{{ label }}</title><path d="M0 0"/></svg>"#,
+    );
+    write_file(&dir, "components/icons/arrow.css", "svg { color: red; }");
+    write_file(
+        &dir,
+        "layouts/base.html",
+        "<!DOCTYPE html><html><head><title>{{ title }}</title></head><body><main><slot></slot></main></body></html>",
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<link rel=\"insular-import\" href=\"{{ components('icons/arrow.svg') }}\">\n\
+         <arrow label=\"Go\" class=\"extra\"></arrow>\n",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(html.contains(r#"data-insular-component="arrow""#), "{html}");
+    assert!(html.contains(r#"viewBox="0 0 24 24""#), "{html}");
+    assert!(html.contains("<title>Go</title>"), "{html}");
+    assert!(html.contains(r#"class="extra""#), "{html}");
+    assert!(html.contains(r#"<path d="M0 0"></path>"#), "{html}");
+    let css = hashed_asset_url(&report.out, "/components/icons/arrow.css").unwrap();
+    assert!(report.out.join(css.trim_start_matches('/')).exists());
+
+    write_file(
+        &dir,
+        "pages/missing.html",
+        "<link rel=\"insular-import\" href=\"{{ components('icons/missing.svg') }}\">",
+    );
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("unknown component `icons/missing.svg`")),
+        "{diagnostics:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn site_check_reports_duplicate_svg_import() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/icons/arrow.svg",
+        r#"<svg viewBox="0 0 24 24"></svg>"#,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<link rel=\"insular-import\" href=\"../components/icons/arrow.svg\">\n\
+         <link rel=\"insular-import\" href=\"../components/icons/arrow.svg\">\n\
+         <arrow></arrow>",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("duplicate import for tag `arrow`")),
+        "{diagnostics:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

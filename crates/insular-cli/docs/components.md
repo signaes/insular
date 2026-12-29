@@ -9,6 +9,7 @@ and its assets in a directory.
 ```
 components/
 ├── card.html              # flat component
+├── icon.svg               # flat SVG component
 └── card/                  # directory component
     ├── card.html
     ├── card.css
@@ -21,6 +22,34 @@ components/
 
 Flat files take precedence if both exist. Directory components are the default
 shape produced by `insular component generate`.
+
+## SVG components
+
+An `.svg` file under `components/` is a component just like an `.html` file:
+import it with `<link rel="insular-import" href="{{ components('icons/arrow.svg') }}">`
+(relative paths and aliases work too) and invoke it as `<arrow>`. The file stem
+becomes the tag name unless `as=` renames it.
+
+An SVG component body is an ordinary component template analyzed with the same
+analyzer as `.html` components. Props, `{{ … }}` interpolation in text and
+attributes, `:if` / `:else`, `:each`, forwarded attributes, and the
+`data-insular-component` stamp all work inside the `<svg>` body.
+
+- **Single root:** the file must parse with exactly one root element, and that
+  root must be `<svg>`. A parse error, multiple roots, or a different root
+  element is a diagnostic naming the file and tag.
+- **SVG names:** element and attribute casing is preserved (`viewBox`,
+  `linearGradient`, `clipPath`, `stroke-width`, camelCase element names), and
+  empty elements render as SVG paired tags, not HTML void tags.
+- **Design-tool exports:** a leading `<?xml …?>` prolog, DOCTYPE/comment header,
+  BOM, and `xmlns` attributes are accepted, so the root renders unmodified when
+  the file contains no template syntax.
+- **Forwarded attributes:** forwarded attributes merge onto the root `<svg>`
+  the same way as for HTML components — `class` and `style` append, and `id`,
+  `data-*`, `aria-*` and other forwarded attributes replace.
+- **Precedence:** when both `<name>.html` and `<name>.svg` exist, the `.html`
+  component wins and a warning is printed to stderr (same pattern as `.ts` over
+  `.js`).
 
 ## Co-located assets
 

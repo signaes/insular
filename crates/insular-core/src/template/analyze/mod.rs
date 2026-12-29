@@ -17,6 +17,7 @@ mod names;
 mod page;
 mod salt;
 mod slot;
+mod svg;
 mod text;
 mod versioned;
 
@@ -120,6 +121,26 @@ fn analyze_with_stack(
     stack: &mut import::ImportStack,
     aliases: &Aliases,
 ) -> Result<Template, TemplateError> {
+    analyze_component_source(source, origin, stack, aliases, None)
+}
+
+fn analyze_component_source(
+    source: &str,
+    origin: &Path,
+    stack: &mut import::ImportStack,
+    aliases: &Aliases,
+    tag: Option<&str>,
+) -> Result<Template, TemplateError> {
+    if svg::is_svg_path(origin) {
+        let fallback = origin
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let tag = tag.unwrap_or(&fallback);
+        return svg::analyze_svg_with_stack(source, origin, stack, aliases, tag);
+    }
+
     let source_map = mrk_parse_html::SourceMap::new(source);
     let document = mrk_parse_html::parse_document(source).map_err(|err| {
         let span = err.span();
