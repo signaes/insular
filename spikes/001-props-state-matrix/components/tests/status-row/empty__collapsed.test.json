@@ -1,0 +1,10 @@
+{
+  "props": {
+    "label": "Caracter\u00edsticas",
+    "lines": [],
+    "state": {
+      "open": false
+    }
+  },
+  "js": false
+}

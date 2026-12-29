@@ -1,0 +1,11 @@
+<li class="tree-item {{ state.open && 'tree-item--open' || 'tree-item--closed' }}">
+  <button type="button" class="tree-toggle" aria-expanded="{{ state.open && 'true' || 'false' }}">
+    <span class="tree-disc" aria-hidden="true">›</span>
+    <span class="tree-label">{{ label }}</span>
+  </button>
+  <div class="tree-collapse">
+    <ul class="tree-children">
+      <li :each="line in lines" class="tree-leaf">{{ line }}</li>
+    </ul>
+  </div>
+</li>

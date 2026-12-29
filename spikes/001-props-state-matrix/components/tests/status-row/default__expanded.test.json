@@ -1,0 +1,14 @@
+{
+  "props": {
+    "label": "Caracter\u00edsticas",
+    "lines": [
+      "Aprox. 90cm",
+      "Cord\u00e3o de algod\u00e3o tran\u00e7ado",
+      "Vasos: 15cm \u2013 25cm"
+    ],
+    "state": {
+      "open": true
+    }
+  },
+  "js": false
+}

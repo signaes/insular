@@ -1,0 +1,17 @@
+{
+  "component": "status-row",
+  "states": {
+    "collapsed": { "open": false },
+    "expanded": { "open": true }
+  },
+  "fixtures": {
+    "default": {
+      "label": "Características",
+      "lines": ["Aprox. 90cm", "Cordão de algodão trançado", "Vasos: 15cm – 25cm"]
+    },
+    "empty": {
+      "label": "Características",
+      "lines": []
+    }
+  }
+}
