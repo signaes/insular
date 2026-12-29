@@ -1,0 +1,93 @@
+//! Batch compilation of discovered TSX components into build artifacts.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use super::TsxError;
+use super::lower::lower_tsx;
+use super::manifest::{discover_tsx_components, manifest_json};
+
+/// One TSX component compiled to lowered JavaScript and a static manifest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompiledComponent {
+    /// Source `.tsx` path.
+    pub source: PathBuf,
+    /// Lowered ESM JavaScript.
+    pub js: String,
+    /// Component manifest extracted from the source.
+    pub manifest: super::TsxComponentManifest,
+}
+
+/// Compile every `.tsx` component in `dir` into lowered JS and manifests.
+pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError> {
+    let discovered = discover_tsx_components(dir)?;
+    let mut names = BTreeSet::new();
+    let mut compiled = Vec::with_capacity(discovered.len());
+    for component in discovered {
+        if !names.insert(component.manifest.name.clone()) {
+            return Err(TsxError::Manifest(format!(
+                "duplicate component name `{}` in {}",
+                component.manifest.name,
+                component.source.display()
+            )));
+        }
+        let source = std::fs::read_to_string(&component.source)
+            .map_err(|error| TsxError::Io(format!("{}: {error}", component.source.display())))?;
+        let js = lower_tsx(&source, &component.source)?;
+        compiled.push(CompiledComponent {
+            source: component.source,
+            js,
+            manifest: component.manifest,
+        });
+    }
+    Ok(compiled)
+}
+
+/// Render the deterministic `components.json` manifest for compiled components.
+pub fn components_json(components: &[CompiledComponent]) -> String {
+    let mut output = String::from("{\"schemaVersion\":1,\"components\":[");
+    for (index, component) in components.iter().enumerate() {
+        if index > 0 {
+            output.push(',');
+        }
+        output.push_str("{\"source\":");
+        let source = component.source.to_string_lossy();
+        write_json_string(&mut output, &source);
+        output.push_str(",\"manifest\":");
+        output.push_str(&manifest_json(&component.manifest));
+        output.push('}');
+    }
+    output.push_str("]}\n");
+    output
+}
+
+/// Compile `dir` and write `<name>.js` plus `components.json` into `out_dir`.
+pub fn compile_to_dir(dir: &Path, out_dir: &Path) -> Result<Vec<CompiledComponent>, TsxError> {
+    let components = compile_components(dir)?;
+    std::fs::create_dir_all(out_dir)
+        .map_err(|error| TsxError::Io(format!("{}: {error}", out_dir.display())))?;
+    for component in &components {
+        let path = out_dir.join(format!("{}.js", component.manifest.name));
+        std::fs::write(&path, &component.js)
+            .map_err(|error| TsxError::Io(format!("{}: {error}", path.display())))?;
+    }
+    let manifest_path = out_dir.join("components.json");
+    std::fs::write(&manifest_path, components_json(&components))
+        .map_err(|error| TsxError::Io(format!("{}: {error}", manifest_path.display())))?;
+    Ok(components)
+}
+
+fn write_json_string(output: &mut String, value: &str) {
+    output.push('"');
+    for character in value.chars() {
+        match character {
+            '"' => output.push_str("\\\""),
+            '\\' => output.push_str("\\\\"),
+            '\n' => output.push_str("\\n"),
+            '\r' => output.push_str("\\r"),
+            '\t' => output.push_str("\\t"),
+            other => output.push(other),
+        }
+    }
+    output.push('"');
+}

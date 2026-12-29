@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::{
-    PropSpec, StateSpec, TsxComponentManifest, TsxError, TsxValue, discover_tsx_components,
-    extract_manifest, lower_tsx, manifest_json,
+    CompiledComponent, PropSpec, StateSpec, TsxComponentManifest, TsxError, TsxValue,
+    compile_components, compile_to_dir, components_json, discover_tsx_components, extract_manifest,
+    lower_tsx, manifest_json,
 };
 
 const SAMPLE: &str = r#"
@@ -309,4 +310,80 @@ fn manifest_error_variants_cover_private_helpers() {
         let result = extract_manifest(case, Path::new("components/a.tsx"));
         assert!(result.is_err(), "expected error for {case}");
     }
+}
+
+#[test]
+fn compiles_directory_and_writes_artifacts() {
+    let dir = std::env::temp_dir().join(format!("insular-tsx-pipeline-{}", std::process::id()));
+    let out = dir.join("out");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir should be created");
+    std::fs::write(dir.join("b.tsx"), SAMPLE).expect("fixture should write");
+    std::fs::write(
+        dir.join("a.tsx"),
+        "export const A = defineComponent({ name: \"alpha\", transitions: {} });",
+    )
+    .expect("fixture should write");
+
+    let compiled = compile_components(&dir).expect("compilation should succeed");
+    assert_eq!(compiled.len(), 2);
+    assert_eq!(compiled[0].manifest.name, "alpha");
+    assert!(compiled[0].js.contains("defineComponent"));
+    assert_eq!(compiled[1].manifest.name, "counter-card");
+    assert!(compiled[1].js.contains("h(\"span\""), "{}", compiled[1].js);
+
+    let json = components_json(&compiled);
+    assert!(json.contains("\"schemaVersion\":1"), "{json}");
+    assert!(json.contains("\"name\":\"counter-card\""), "{json}");
+    assert!(json.contains("\"manifest\":"), "{json}");
+
+    let written = compile_to_dir(&dir, &out).expect("artifact write should succeed");
+    assert_eq!(written.len(), 2);
+    assert!(out.join("alpha.js").is_file());
+    assert!(out.join("counter-card.js").is_file());
+    let manifest = std::fs::read_to_string(out.join("components.json")).expect("manifest exists");
+    assert_eq!(manifest, json);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn components_json_escapes_quotes_and_rejects_duplicates_and_io_errors() {
+    let component = CompiledComponent {
+        source: PathBuf::from("a\"b\\c\n.tsx"),
+        js: String::new(),
+        manifest: TsxComponentManifest {
+            name: "demo".to_string(),
+            export: "Demo".to_string(),
+            props: Vec::new(),
+            state: None,
+            transitions: Vec::new(),
+        },
+    };
+    let json = components_json(&[component]);
+    assert!(json.contains("a\\\"b\\\\c\\n.tsx"), "{json}");
+
+    let dir = std::env::temp_dir().join(format!("insular-tsx-dupes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir should be created");
+    std::fs::write(
+        dir.join("a.tsx"),
+        "export const A = defineComponent({ name: \"same\", transitions: {} });",
+    )
+    .expect("fixture should write");
+    std::fs::write(
+        dir.join("b.tsx"),
+        "export const B = defineComponent({ name: \"same\", transitions: {} });",
+    )
+    .expect("fixture should write");
+    let duplicate = compile_components(&dir).expect_err("duplicate names should fail");
+    assert!(
+        matches!(duplicate, TsxError::Manifest(message) if message.contains("duplicate component name"))
+    );
+
+    std::fs::remove_file(dir.join("b.tsx")).expect("dupe should be removed");
+    let blocked = dir.join("blocked");
+    std::fs::write(&blocked, "not a directory").expect("blocker should write");
+    let io_error = compile_to_dir(&dir, &blocked).expect_err("file output path should fail");
+    assert!(matches!(io_error, TsxError::Io(_)));
+    let _ = std::fs::remove_dir_all(&dir);
 }
