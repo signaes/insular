@@ -50,4 +50,18 @@ if npx oxlint --deny-warnings out/lint-negative/bad.ts >/dev/null 2>&1; then
 fi
 echo "PASS oxlint rejects a lint violation"
 
+# builder type checks reject invalid components
+for fixture in BadTransition BadName BadInitial; do
+  if npx tsc --ignoreConfig --strict --target es2020 --module commonjs --skipLibCheck --noEmit "type-negatives/$fixture.tsx" >/dev/null 2>&1; then
+    echo "FAIL tsc accepted type-negatives/$fixture.tsx"
+    exit 1
+  fi
+  if npx tsrs --ignoreConfig --strict --target es2020 --module commonjs --skipLibCheck --noEmit "type-negatives/$fixture.tsx" >/dev/null 2>&1; then
+    echo "FAIL tsrs accepted type-negatives/$fixture.tsx"
+    exit 1
+  fi
+  echo "PASS tsc and tsrs reject type-negatives/$fixture.tsx"
+done
+
+
 echo "PASS TSX lowering spike complete"

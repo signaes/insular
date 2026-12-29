@@ -29,3 +29,7 @@ Run: `./run.sh`.
 - `tsrs 7.1.0` (TypeScript 7.1.2 port) accepts `StatusRow.tsx` and rejects the missing-kind variant with `TS2322`, matching `tsc --noEmit`.
 - `oxlint` 1.100 (oxc parser) with `--type-aware --type-check --deny-warnings` parses and type-aware-lints the TSX cleanly, and rejects a deliberate lint violation fixture.
 - Setup: `npm install` in this directory installs `tsrs` and `oxlint` (dev-only; node_modules ignored).
+
+## Builder API implemented in the spike
+
+`runtime.ts` now provides `state<State>()({ initial, variants })` (compile-time variant-kind coverage, initial membership in variants, runtime initial check) and `defineComponent({ name, state, transitions, render })` returning a descriptor exposing `.name`, `.state.variants`, `.transitions`, `.render`. `StatusRow.tsx` uses the builder object form with `transitions` checked via `satisfies Transitions<Props, State>`; `render.cjs` asserts the descriptor metadata. `run.sh` additionally proves tsc and tsrs reject `type-negatives/BadTransition.tsx` (invalid transition return), `BadName.tsx` (missing name) and `BadInitial.tsx` (initial not in variants).

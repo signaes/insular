@@ -49,7 +49,8 @@ module.exports = { h, renderNode, normalizeCore };
 
 globalThis.h = h;
 globalThis.ChevronRight = (props) => h("svg", { class: props.class, "aria-hidden": "true" });
-const { StatusRow, treeItemVariants } = require("../out/StatusRow.js");
+const { SidebarTreeItem: StatusRow } = require("../out/StatusRow.js");
+const treeItemVariants = StatusRow.state.variants;
 const fixtures = {
   default: { label: "Características", lines: ["Aprox. 90cm", "Cordão de algodão trançado", "Vasos: 15cm – 25cm"] },
   empty: { label: "Características", lines: [] },
@@ -133,4 +134,13 @@ const expandedRef = fs.readFileSync(path.join(referenceDir, "default__expanded.s
 const interactionOk = normalizeCore(toggledHtml) === normalizeCore(expandedRef);
 console.log(`${interactionOk ? "PASS" : "FAIL"} toggle from initial renders the expanded cell`);
 if (!interactionOk) ok = false;
+// descriptor metadata exposed by defineComponent
+for (const [label, passed] of [
+  ["descriptor name", StatusRow.name === "sidebar-tree-item"],
+  ["descriptor state variants", treeItemVariants.length === 4],
+  ["descriptor transitions", Object.keys(StatusRow.transitions).join(",") === "toggle,focusLeaf,openDetails"],
+]) {
+  console.log(`${passed ? "PASS" : "FAIL"} ${label}`);
+  if (!passed) ok = false;
+}
 process.exit(ok ? 0 : 1);
