@@ -482,20 +482,24 @@ fn json_string(value: &str) -> String {
     let mut out = String::from("\"");
     for character in value.chars() {
         match character {
-            '\"' => out.push_str("\\\""),
+            '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
+            '&' => out.push_str("&amp;"),
+            '\'' => out.push_str("&#39;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
             other => out.push(other),
         }
     }
-    out.push('\"');
+    out.push('"');
     out
 }
 
 fn escape_single_quote(value: &str) -> String {
-    value.replace('\'', "\\'")
+    value.replace('&', "&amp;").replace('\'', "&#39;")
 }
 
 fn lower_attribute_expression(

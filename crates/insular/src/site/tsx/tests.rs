@@ -582,6 +582,7 @@ const render = ({ props }: { props: { label: string } }) => (
       salt={{ click: "toggle", change: { click: "update", arg: { id: 2 } } }}
       bridge={{ target: "#panel", swap: "innerHTML", history: "push", url: "/p" }}
     >{props.label}</button>
+    <span salt={{ click: { click: "toggle", arg: { note: "don't & <x>" } } }} />
   </div>
 );
 export const A = defineComponent({
@@ -606,6 +607,7 @@ export const A = defineComponent({
         ),
         "{template}"
     );
+    assert!(template.contains("don&#39;t &amp; &lt;x&gt;"), "{template}");
     let analyzed =
         insular_core::template::analyze::analyze(&template, Path::new("components/a.html"))
             .expect("analyze");

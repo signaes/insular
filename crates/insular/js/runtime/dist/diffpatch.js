@@ -51,10 +51,17 @@ export function restoreFocus(doc = document, snapshot = null) {
   }
   let target = null;
   if (snapshot.focusKey != null) {
-    target = doc.querySelector(`[data-focus-key="${snapshot.focusKey}"]`);
+    const candidates = Array.from(doc.querySelectorAll("[data-focus-key]"));
+    target = candidates.find((element) => element.getAttribute("data-focus-key") === snapshot.focusKey) ?? null;
   }
   if (!target && snapshot.id != null) {
-    target = doc.querySelector(`#${snapshot.id}`);
+    const byId = typeof doc.getElementById === "function" ? doc.getElementById(snapshot.id) : null;
+    if (byId) {
+      target = byId;
+    } else {
+      const candidates = Array.from(doc.querySelectorAll("[id]"));
+      target = candidates.find((element) => element.getAttribute("id") === snapshot.id) ?? null;
+    }
   }
   if (!target) {
     return;

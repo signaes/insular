@@ -807,6 +807,25 @@ test("restores focus and selection after replacing the focused input", () => {
   assertEquals(active === input, false);
 });
 
+test("restores focus when focus keys and ids need no selector escaping", () => {
+  const doc = new MockDocument();
+  const oldView = h("input", { id: "field:1", "data-focus-key": 'key"quoted' });
+  const node = required(create(oldView, asDoc(doc)), "expected input");
+  doc.body.appendChild(asMockNode(node));
+  const input = asMockElement(node);
+  input.focus();
+  const newView = h("input", {
+    key: "replacement",
+    id: "field:1",
+    "data-focus-key": 'key"quoted',
+  });
+
+  patch(asNode(input), newView, oldView, asDoc(doc));
+  const active = required(doc.activeElement, "expected restored focus");
+
+  assertEquals(active.getAttribute("data-focus-key"), 'key"quoted');
+});
+
 test("updates value and checked DOM properties and clears them", () => {
   const doc = new MockDocument();
   const oldView = h("input", { value: "old", checked: false });
