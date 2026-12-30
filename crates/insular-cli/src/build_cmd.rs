@@ -27,6 +27,7 @@ pub fn run(
     dry_run: bool,
     out: Output,
 ) -> ExitCode {
+    let _ = insular::site::tsx::write_authoring_types(dir);
     let site = match Site::load(dir) {
         Ok(site) => site,
         Err(err) => {

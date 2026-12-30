@@ -11,6 +11,11 @@ alpha versions until 1.0.
   runtime-only state that the static page fixture does not render still gets its
   module under `dist/islands/`, and the build report counts emitted islands.
   Pages without the rendered island marker keep their scripts unchanged.
+- **TSX authoring types:** `insular check` and `insular build` generate
+  `.insular/runtime.d.ts` and `.insular/components.d.ts` and, when the site has
+  no `tsconfig.json`, write one mapping `@insular/runtime` to those
+  declarations. TSX components can import `defineComponent` and `state` from
+  `@insular/runtime` with editor-visible types.
 
 ## 0.6.0-alpha.8 (2026-12-30)
 

@@ -161,6 +161,21 @@ The scope class is stable for the same component path on the same machine, so
 rebuilds are byte-identical. Because both the HTML and CSS are generated
 together, the exact hash does not need to be portable across machines.
 
+## TSX authoring types
+
+TSX components import their runtime helpers explicitly from the `@insular/runtime`
+module:
+
+```tsx
+import { defineComponent, state } from "@insular/runtime";
+```
+
+`insular check` and `insular build` write `.insular/runtime.d.ts` and
+`.insular/components.d.ts` next to the site config and create a `tsconfig.json`
+with the `@insular/runtime` path mapping when the site has none. Text editors
+use that config to resolve the helpers and `.html` component imports; the
+browser resolves the same specifier through the page import map.
+
 ## When to scope
 
 - Use **global** scope when components are purely token-driven (recommended for

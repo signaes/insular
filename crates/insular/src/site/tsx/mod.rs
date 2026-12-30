@@ -1,10 +1,12 @@
 //! TSX component compilation for the site pipeline.
 
+mod authoring;
 mod lower;
 mod manifest;
 mod pipeline;
 mod template;
 
+pub use self::authoring::write_authoring_types;
 pub use self::lower::{TsxError, json_import_types, lower_tsx};
 pub use self::manifest::{
     DiscoveredComponent, PropSpec, StateSpec, TsxComponentManifest, TsxValue,

@@ -46,6 +46,7 @@ fn is_site(dir: &Path) -> bool {
 }
 
 fn check_site(dir: &Path, out: Output) -> ExitCode {
+    let _ = insular::site::tsx::write_authoring_types(dir);
     let site = match Site::load(dir) {
         Ok(site) => site,
         Err(err) => {

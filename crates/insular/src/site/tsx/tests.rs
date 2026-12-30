@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use super::{
     CompiledComponent, PropSpec, StateSpec, TsxComponentManifest, TsxError, TsxValue,
     compile_components, compile_to_dir, components_json, discover_tsx_components, extract_manifest,
-    island_module, lower_template, lower_tsx, manifest_json,
+    island_module, lower_template, lower_tsx, manifest_json, write_authoring_types,
 };
 
 const SAMPLE: &str = r#"
@@ -1755,4 +1755,48 @@ export const Card = defineComponent({ name: "card", state: spec, transitions: {}
     let output = std::fs::read_to_string(report.out.join("index.html")).expect("html");
     assert!(output.contains("<p>Hi</p><span>idle</span>"), "{output}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn writes_authoring_types_and_preserves_existing_tsconfig() {
+    let dir = json_fixture_dir("authoring");
+    write_authoring_types(&dir).expect("authoring types");
+    let runtime = std::fs::read_to_string(dir.join(".insular/runtime.d.ts")).expect("runtime dts");
+    assert!(
+        runtime.contains("export function state<State>()"),
+        "{runtime}"
+    );
+    assert!(
+        runtime.contains("export function defineComponent<Props, State>"),
+        "{runtime}"
+    );
+    let components =
+        std::fs::read_to_string(dir.join(".insular/components.d.ts")).expect("components dts");
+    assert!(
+        components.contains("declare module \"*.html\""),
+        "{components}"
+    );
+    let tsconfig = std::fs::read_to_string(dir.join("tsconfig.json")).expect("tsconfig");
+    assert!(tsconfig.contains("\"@insular/runtime\""), "{tsconfig}");
+    assert!(tsconfig.contains("components/**/*.tsx"), "{tsconfig}");
+
+    std::fs::write(dir.join("tsconfig.json"), "{}\n").expect("custom tsconfig");
+    write_authoring_types(&dir).expect("refresh should work");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("tsconfig.json")).expect("custom tsconfig"),
+        "{}\n"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let blocked = json_fixture_dir("authoring-blocked");
+    std::fs::write(blocked.join(".insular"), "not a directory").expect("blocked marker");
+    let error = write_authoring_types(&blocked).expect_err("blocked path should fail");
+    assert!(error.to_string().contains(".insular"), "{error}");
+    let _ = std::fs::remove_dir_all(&blocked);
+
+    let bad_runtime = json_fixture_dir("authoring-bad-runtime");
+    std::fs::create_dir_all(bad_runtime.join(".insular/runtime.d.ts")).expect("runtime dir");
+    let error = write_authoring_types(&bad_runtime).expect_err("runtime path should fail");
+    assert!(error.to_string().contains("runtime.d.ts"), "{error}");
+    let _ = std::fs::remove_dir_all(&bad_runtime);
 }
