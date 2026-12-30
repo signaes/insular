@@ -16,4 +16,6 @@ pub use self::pipeline::{
 pub use self::template::lower_template;
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+// Tests fail fast by panicking; production paths deny both lints.
 mod tests;
