@@ -532,7 +532,7 @@ fn template_lowering_reports_unsupported_constructs() {
             "must return a JSX element",
         ),
         (
-            "const render = () => (<><span>x</span></>);\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
+            "const render = () => 42;\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
             "must return a JSX element",
         ),
         (
@@ -967,10 +967,6 @@ export const A = defineComponent({ name: "a", transitions: {}, render });
     lower_template_err(
         &component("const render = () => <svg xml:lang=\"en\" />;"),
         "namespaced attributes are not supported",
-    );
-    lower_template_err(
-        &component("const render = () => <p><>x</></p>;"),
-        "JSX fragments are not supported",
     );
     lower_template_err(
         &component("const render = ({ props }) => <p>{...props.items}</p>;"),
@@ -1559,6 +1555,113 @@ fn components_json_uses_relative_source_labels() {
     let json = components_json(&components);
     assert!(json.contains("\"source\":\"nested/a.tsx\""), "{json}");
     assert!(!json.contains(&dir.to_string_lossy().to_string()), "{json}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn template_lowering_supports_fragments_component_imports_and_template_literals() {
+    let dir = json_fixture_dir("lower-imports");
+    std::fs::write(dir.join("rule.html"), "<hr />").expect("rule");
+    std::fs::write(
+        dir.join("child.tsx"),
+        "const render = () => <p>x</p>;\nexport const Child = defineComponent({ name: \"child-card\", transitions: {}, render });",
+    )
+    .expect("child");
+    let source = r#"
+import Rule from "./rule.html";
+import Child from "./child";
+import Named, { other } from "./child.tsx";
+import "./child.tsx";
+const render = ({ props }: any) => (
+  <>
+    <section class={`card${props.suffix}`} data-plain={`plain`}>
+      <Rule tone="dark" />
+      <Child label="Hi" />
+      <Named />
+      <><b>x</b></>
+      <p>{`Hi ${props.name ?? ""}`}</p>
+    </section>
+    <aside></aside>
+  </>
+);
+export const A = defineComponent({ name: "a", render, transitions: {} });
+"#;
+    let template = lower_template(source, &dir.join("a.tsx")).expect("lower");
+    assert!(
+        template.starts_with(
+            "<link rel=\"insular-import\" href=\"./child.tsx\" />\n<link rel=\"insular-import\" href=\"./rule.html\" />\n"
+        ),
+        "{template}"
+    );
+    assert_eq!(template.matches("./child.tsx").count(), 1, "{template}");
+    assert!(
+        template.contains(r#"class="card{{ suffix }}""#),
+        "{template}"
+    );
+    assert!(template.contains(r#"data-plain="plain""#), "{template}");
+    assert!(
+        template.contains(r#"<rule tone="dark"></rule>"#),
+        "{template}"
+    );
+    assert!(
+        template.contains(r#"<child-card label="Hi"></child-card>"#),
+        "{template}"
+    );
+    assert!(template.contains("<b>x</b>"), "{template}");
+    assert!(
+        template.contains("<p>Hi {{ (name ?? '') }}</p>"),
+        "{template}"
+    );
+    assert!(template.contains("</section><aside></aside>"), "{template}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn template_lowering_handles_missing_unreadable_and_invalid_component_imports() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = json_fixture_dir("lower-import-errors");
+    std::fs::write(dir.join("data.json"), "{}").expect("json");
+    let source = r#"
+import M1 from "./missing.html";
+import M2 from "./missing";
+import M3 from "./missing.tsx";
+import M4 from "package";
+import data from "./data.json";
+const render = () => <p>x</p>;
+export const Z = defineComponent({ name: "z", render, transitions: {} });
+"#;
+    let template = lower_template(source, &dir.join("a.tsx")).expect("missing skipped");
+    assert!(!template.contains("insular-import"), "{template}");
+
+    std::fs::write(
+        dir.join("blocked.tsx"),
+        "const render = () => <p>x</p>;\nexport const B = defineComponent({ name: \"b\", transitions: {}, render });",
+    )
+    .expect("blocked");
+    let blocked = dir.join("blocked.tsx");
+    let mut permissions = std::fs::metadata(&blocked).expect("metadata").permissions();
+    permissions.set_mode(0o000);
+    std::fs::set_permissions(&blocked, permissions).expect("chmod 000");
+    for specifier in ["./blocked", "./blocked.tsx"] {
+        let source = format!(
+            "import B from \"{specifier}\";\nconst render = () => <p>x</p>;\nexport const A = defineComponent({{ name: \"a\", render, transitions: {{}} }});"
+        );
+        let error = lower_template(&source, &dir.join("a.tsx")).expect_err("unreadable import");
+        assert!(matches!(error, TsxError::Io(_)), "{error}");
+    }
+    let mut permissions = std::fs::metadata(&blocked).expect("metadata").permissions();
+    permissions.set_mode(0o644);
+    std::fs::set_permissions(&blocked, permissions).expect("chmod 644");
+
+    std::fs::write(dir.join("invalid.tsx"), "export const x = 1;").expect("invalid");
+    for specifier in ["./invalid", "./invalid.tsx"] {
+        let source = format!(
+            "import I from \"{specifier}\";\nconst render = () => <p>x</p>;\nexport const A = defineComponent({{ name: \"a\", render, transitions: {{}} }});"
+        );
+        let error = lower_template(&source, &dir.join("a.tsx")).expect_err("invalid manifest");
+        assert!(matches!(error, TsxError::Manifest(_)), "{error}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

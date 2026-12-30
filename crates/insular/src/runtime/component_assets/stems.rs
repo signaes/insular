@@ -14,6 +14,7 @@ pub fn asset_stem(def: &ComponentDef, components_root: &Path) -> String {
     relative
         .strip_suffix(".html")
         .or_else(|| relative.strip_suffix(".svg"))
+        .or_else(|| relative.strip_suffix(".tsx"))
         .map(|s| s.to_string())
         .unwrap_or(relative)
 }

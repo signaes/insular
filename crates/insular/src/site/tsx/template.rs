@@ -1,6 +1,6 @@
 //! Lower a TSX component `render` function into an Insular HTML template.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -18,6 +18,14 @@ use oxc_syntax::operator::{BinaryOperator, LogicalOperator, UnaryOperator};
 use super::TsxError;
 
 type Locals = BTreeMap<String, String>;
+
+const COMPONENT_PREFIX: &str = "\u{1e}component:";
+
+#[derive(Debug, Clone)]
+struct ComponentImport {
+    tag: String,
+    href: String,
+}
 
 /// Lower the `render` function of a TSX component into an Insular HTML template.
 pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
@@ -61,14 +69,131 @@ pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
         }
     };
     let mut locals = collect_json_locals(source, &parsed.program, path)?;
+    let imports = collect_component_imports(&parsed.program, path)?;
+    for (local, component) in &imports {
+        locals.insert(format!("{COMPONENT_PREFIX}{local}"), component.tag.clone());
+    }
     let return_expression = function_return(body, &mut locals, path)?;
-    let Expression::JSXElement(element) = unwrap_expression(return_expression) else {
-        return Err(TsxError::Template(format!(
-            "{}: render must return a JSX element",
-            path.display()
-        )));
+    let rendered = match unwrap_expression(return_expression) {
+        Expression::JSXElement(element) => lower_element_with(element, None, &locals, path)?,
+        Expression::JSXFragment(fragment) => lower_fragment(fragment, &locals, path)?,
+        _ => {
+            return Err(TsxError::Template(format!(
+                "{}: render must return a JSX element",
+                path.display()
+            )));
+        }
     };
-    lower_element_with(element, None, &locals, path)
+    let mut links = String::new();
+    let hrefs = imports
+        .values()
+        .map(|component| component.href.clone())
+        .collect::<BTreeSet<_>>();
+    for href in hrefs {
+        let _ = writeln!(
+            links,
+            "<link rel=\"insular-import\" href=\"{}\" />",
+            escape_attribute(&href)
+        );
+    }
+    Ok(format!("{links}{rendered}"))
+}
+
+fn collect_component_imports(
+    program: &oxc_ast::ast::Program<'_>,
+    path: &Path,
+) -> Result<BTreeMap<String, ComponentImport>, TsxError> {
+    let mut imports = BTreeMap::new();
+    for statement in &program.body {
+        let Statement::ImportDeclaration(import) = statement else {
+            continue;
+        };
+        let specifier = import.source.value.as_str();
+        if !(specifier.starts_with("./") || specifier.starts_with("../"))
+            || specifier.ends_with(".json")
+        {
+            continue;
+        }
+        let Some(component) = resolve_component_import(path, specifier)? else {
+            continue;
+        };
+        let Some(specifiers) = &import.specifiers else {
+            continue;
+        };
+        for item in specifiers {
+            if let ImportDeclarationSpecifier::ImportDefaultSpecifier(default) = item {
+                imports.insert(default.local.name.to_string(), component.clone());
+            }
+        }
+    }
+    Ok(imports)
+}
+
+fn resolve_component_import(
+    path: &Path,
+    specifier: &str,
+) -> Result<Option<ComponentImport>, TsxError> {
+    let parent = path.parent().unwrap_or(Path::new(""));
+    if specifier.ends_with(".html") {
+        let resolved = parent.join(specifier);
+        if !resolved.is_file() {
+            return Ok(None);
+        }
+        let tag = resolved
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        return Ok(Some(ComponentImport {
+            tag,
+            href: specifier.to_string(),
+        }));
+    }
+    let is_explicit = specifier.ends_with(".tsx");
+    if !is_explicit {
+        let candidate = parent.join(format!("{specifier}.tsx"));
+        if !candidate.is_file() {
+            return Ok(None);
+        }
+        let source = std::fs::read_to_string(&candidate).map_err(|error| {
+            TsxError::Io(format!(
+                "cannot read component import `{}`: {error}",
+                candidate.display()
+            ))
+        })?;
+        let manifest = super::extract_manifest(&source, &candidate)?;
+        return Ok(Some(ComponentImport {
+            tag: manifest.name,
+            href: format!("{specifier}.tsx"),
+        }));
+    }
+    let resolved = parent.join(specifier);
+    if !resolved.is_file() {
+        return Ok(None);
+    }
+    let source = std::fs::read_to_string(&resolved).map_err(|error| {
+        TsxError::Io(format!(
+            "cannot read component import `{}`: {error}",
+            resolved.display()
+        ))
+    })?;
+    let manifest = super::extract_manifest(&source, &resolved)?;
+    Ok(Some(ComponentImport {
+        tag: manifest.name,
+        href: specifier.to_string(),
+    }))
+}
+
+fn lower_fragment(
+    fragment: &oxc_ast::ast::JSXFragment<'_>,
+    locals: &Locals,
+    path: &Path,
+) -> Result<String, TsxError> {
+    let mut output = String::new();
+    for child in &fragment.children {
+        output.push_str(&lower_child(child, locals, path)?);
+    }
+    Ok(output)
 }
 
 fn find_component_options<'a>(
@@ -278,7 +403,7 @@ fn lower_element_with(
     locals: &Locals,
     path: &Path,
 ) -> Result<String, TsxError> {
-    let tag = element_name(&element.opening_element.name, path)?;
+    let tag = element_name(&element.opening_element.name, locals, path)?;
     let mut attributes = String::new();
     if let Some((name, value)) = directive {
         if value.is_empty() {
@@ -522,6 +647,10 @@ fn lower_attribute_expression(
             }
         }
         JSXExpression::NullLiteral(_) => Ok(String::new()),
+        JSXExpression::TemplateLiteral(template) => Ok(format!(
+            " {name}=\"{}\"",
+            lower_template_literal(template, locals, path, escape_attribute)?
+        )),
         _ => {
             let lowered = lower_jsx_expression(expression, locals, path)?;
             Ok(format!(" {name}=\"{{{{ {lowered} }}}}\""))
@@ -533,10 +662,7 @@ fn lower_child(child: &JSXChild<'_>, locals: &Locals, path: &Path) -> Result<Str
     match child {
         JSXChild::Text(text) => Ok(escape_text(&normalize_jsx_text(text.value.as_str()))),
         JSXChild::Element(element) => lower_element_with(element, None, locals, path),
-        JSXChild::Fragment(_) => Err(TsxError::Template(format!(
-            "{}: JSX fragments are not supported",
-            path.display()
-        ))),
+        JSXChild::Fragment(fragment) => lower_fragment(fragment, locals, path),
         JSXChild::Spread(_) => Err(TsxError::Template(format!(
             "{}: JSX spread children are not supported",
             path.display()
@@ -580,6 +706,9 @@ fn lower_child_expression(
             lower_element_with(element, Some((":if", condition)), locals, path)
         }
         JSXExpression::CallExpression(call) => lower_map_call(call, locals, path),
+        JSXExpression::TemplateLiteral(template) => {
+            lower_template_literal(template, locals, path, escape_text)
+        }
         other => {
             let lowered = lower_jsx_expression(other, locals, path)?;
             Ok(format!("{{{{ {lowered} }}}}"))
@@ -828,14 +957,23 @@ fn unary_operator(
     }
 }
 
-fn element_name(name: &JSXElementName<'_>, path: &Path) -> Result<String, TsxError> {
+fn element_name(
+    name: &JSXElementName<'_>,
+    locals: &Locals,
+    path: &Path,
+) -> Result<String, TsxError> {
     match name {
         JSXElementName::Identifier(identifier) => Ok(identifier.name.to_string()),
-        JSXElementName::IdentifierReference(identifier) => Err(TsxError::Template(format!(
-            "{}: component tag `<{}>` is not supported in template lowering",
-            path.display(),
-            identifier.name
-        ))),
+        JSXElementName::IdentifierReference(identifier) => locals
+            .get(&format!("{COMPONENT_PREFIX}{}", identifier.name))
+            .cloned()
+            .ok_or_else(|| {
+                TsxError::Template(format!(
+                    "{}: component tag `<{}>` is not imported",
+                    path.display(),
+                    identifier.name
+                ))
+            }),
         _ => Err(TsxError::Template(format!(
             "{}: unsupported JSX element name",
             path.display()
@@ -904,6 +1042,28 @@ fn normalize_jsx_text(text: &str) -> String {
         .filter(|line| !line.is_empty())
         .collect();
     lines.join(" ")
+}
+
+fn lower_template_literal(
+    template: &oxc_ast::ast::TemplateLiteral<'_>,
+    locals: &Locals,
+    path: &Path,
+    escape: fn(&str) -> String,
+) -> Result<String, TsxError> {
+    let mut output = String::new();
+    for (index, quasi) in template.quasis.iter().enumerate() {
+        let cooked = quasi
+            .value
+            .cooked
+            .as_deref()
+            .unwrap_or(quasi.value.raw.as_str());
+        output.push_str(&escape(cooked));
+        if let Some(expression) = template.expressions.get(index) {
+            let lowered = lower_expression(expression, locals, path)?;
+            output.push_str(&format!("{{{{ {lowered} }}}}"));
+        }
+    }
+    Ok(output)
 }
 
 fn escape_text(text: &str) -> String {

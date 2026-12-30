@@ -146,6 +146,10 @@ fn asset_stem_handles_curdir_and_empty_paths() {
         asset_stem(&def_with_path("components/./button.html"), root),
         "button"
     );
+    assert_eq!(
+        asset_stem(&def_with_path("components/card.tsx"), root),
+        "card"
+    );
     let empty = ComponentDef {
         path: PathBuf::new(),
         tag: "x".to_string(),
