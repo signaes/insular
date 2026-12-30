@@ -85,15 +85,16 @@ pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
         }
     };
     let mut links = String::new();
-    let hrefs = imports
+    let link_entries = imports
         .values()
-        .map(|component| component.href.clone())
+        .map(|component| (component.href.clone(), component.tag.clone()))
         .collect::<BTreeSet<_>>();
-    for href in hrefs {
+    for (href, tag) in link_entries {
         let _ = writeln!(
             links,
-            "<link rel=\"insular-import\" href=\"{}\" />",
-            escape_attribute(&href)
+            "<link rel=\"insular-import\" href=\"{}\" as=\"{}\" />",
+            escape_attribute(&href),
+            escape_attribute(&tag)
         );
     }
     Ok(format!("{links}{rendered}"))
@@ -114,10 +115,10 @@ fn collect_component_imports(
         {
             continue;
         }
-        let Some(component) = resolve_component_import(path, specifier)? else {
+        let Some(specifiers) = &import.specifiers else {
             continue;
         };
-        let Some(specifiers) = &import.specifiers else {
+        let Some(component) = resolve_component_import(path, specifier)? else {
             continue;
         };
         for item in specifiers {
@@ -142,7 +143,7 @@ fn resolve_component_import(
         let tag = resolved
             .file_stem()
             .and_then(|stem| stem.to_str())
-            .map(str::to_ascii_lowercase)
+            .map(str::to_lowercase)
             .unwrap_or_default();
         return Ok(Some(ComponentImport {
             tag,

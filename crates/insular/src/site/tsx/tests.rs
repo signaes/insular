@@ -1589,11 +1589,20 @@ export const A = defineComponent({ name: "a", render, transitions: {} });
     let template = lower_template(source, &dir.join("a.tsx")).expect("lower");
     assert!(
         template.starts_with(
-            "<link rel=\"insular-import\" href=\"./child.tsx\" />\n<link rel=\"insular-import\" href=\"./rule.html\" />\n"
+            "<link rel=\"insular-import\" href=\"./child.tsx\" as=\"child-card\" />\n<link rel=\"insular-import\" href=\"./rule.html\" as=\"rule\" />\n"
         ),
         "{template}"
     );
     assert_eq!(template.matches("./child.tsx").count(), 1, "{template}");
+    let aliases = insular_core::template::Aliases::new()
+        .with_precompiled(dir.join("child.tsx"), "<p>child</p>");
+    let analyzed = insular_core::template::analyze::analyze_with_aliases(
+        &template,
+        &dir.join("a.html"),
+        &aliases,
+    )
+    .expect("analyze lowered template");
+    assert!(analyzed.imports.contains_key("child-card"), "{template}");
     assert!(
         template.contains(r#"class="card{{ suffix }}""#),
         "{template}"
