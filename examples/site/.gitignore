@@ -1,1 +1,4 @@
 dist/
+
+.insular/
+tsconfig.json
