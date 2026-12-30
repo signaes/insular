@@ -35,11 +35,24 @@ export function captureFocus(doc = document) {
     return null;
   }
   const field = active;
+  let selectionStart = null;
+  let selectionEnd = null;
+  try {
+    if (typeof field.selectionStart === "number") {
+      selectionStart = field.selectionStart;
+    }
+    if (typeof field.selectionEnd === "number") {
+      selectionEnd = field.selectionEnd;
+    }
+  } catch {
+    selectionStart = null;
+    selectionEnd = null;
+  }
   return {
     focusKey: active.getAttribute("data-focus-key"),
     id: active.getAttribute("id"),
-    selectionStart: typeof field.selectionStart === "number" ? field.selectionStart : null,
-    selectionEnd: typeof field.selectionEnd === "number" ? field.selectionEnd : null
+    selectionStart,
+    selectionEnd
   };
 }
 /**
@@ -72,12 +85,14 @@ export function restoreFocus(doc = document, snapshot = null) {
   }
   if (snapshot.selectionStart != null && snapshot.selectionEnd != null) {
     const field = target;
-    if (typeof field.setSelectionRange === "function") {
-      field.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd);
-    } else {
-      field.selectionStart = snapshot.selectionStart;
-      field.selectionEnd = snapshot.selectionEnd;
-    }
+    try {
+      if (typeof field.setSelectionRange === "function") {
+        field.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd);
+      } else {
+        field.selectionStart = snapshot.selectionStart;
+        field.selectionEnd = snapshot.selectionEnd;
+      }
+    } catch {}
   }
 }
 /**
@@ -189,13 +204,19 @@ function setProp(el, key, value, oldValue) {
       return;
     }
   }
-  if (key.startsWith("on") && typeof value === "function") {
+  if (key.startsWith("on")) {
     const event = key.slice(2).toLowerCase();
     if (typeof oldValue === "function") {
       el.removeEventListener(event, oldValue);
     }
-    el.addEventListener(event, value);
-    return;
+    if (typeof value === "function") {
+      el.addEventListener(event, value);
+      return;
+    }
+    if (value == null || value === false) {
+      el.removeAttribute(key);
+      return;
+    }
   }
   if (value === true) {
     el.setAttribute(key, "");

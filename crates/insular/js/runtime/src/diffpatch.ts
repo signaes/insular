@@ -62,14 +62,26 @@ export function captureFocus(doc: Document = document): FocusSnapshot | null {
   }
 
   const field = active as HTMLInputElement;
+  let selectionStart: number | null = null;
+  let selectionEnd: number | null = null;
+
+  try {
+    if (typeof field.selectionStart === "number") {
+      selectionStart = field.selectionStart;
+    }
+    if (typeof field.selectionEnd === "number") {
+      selectionEnd = field.selectionEnd;
+    }
+  } catch {
+    selectionStart = null;
+    selectionEnd = null;
+  }
 
   return {
     focusKey: active.getAttribute("data-focus-key"),
     id: active.getAttribute("id"),
-    selectionStart:
-      typeof field.selectionStart === "number" ? field.selectionStart : null,
-    selectionEnd:
-      typeof field.selectionEnd === "number" ? field.selectionEnd : null,
+    selectionStart,
+    selectionEnd,
   };
 }
 
@@ -131,11 +143,15 @@ export function restoreFocus(
       setSelectionRange?: (start: number, end: number) => void;
     };
 
-    if (typeof field.setSelectionRange === "function") {
-      field.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd);
-    } else {
-      field.selectionStart = snapshot.selectionStart;
-      field.selectionEnd = snapshot.selectionEnd;
+    try {
+      if (typeof field.setSelectionRange === "function") {
+        field.setSelectionRange(snapshot.selectionStart, snapshot.selectionEnd);
+      } else {
+        field.selectionStart = snapshot.selectionStart;
+        field.selectionEnd = snapshot.selectionEnd;
+      }
+    } catch {
+      // Inputs that do not support text selection reject these properties.
     }
   }
 }
@@ -310,16 +326,24 @@ function setProp(
     }
   }
 
-  if (key.startsWith("on") && typeof value === "function") {
+  if (key.startsWith("on")) {
     const event = key.slice(2).toLowerCase();
 
     if (typeof oldValue === "function") {
       el.removeEventListener(event, oldValue as EventListener);
     }
 
-    el.addEventListener(event, value as EventListener);
+    if (typeof value === "function") {
+      el.addEventListener(event, value as EventListener);
 
-    return;
+      return;
+    }
+
+    if (value == null || value === false) {
+      el.removeAttribute(key);
+
+      return;
+    }
   }
 
   if (value === true) {

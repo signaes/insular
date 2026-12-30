@@ -518,7 +518,7 @@ test.each<AttrPatchCase>([
 interface ListenerCase {
   readonly name: string;
   readonly oldChoice: "none" | "old";
-  readonly newChoice: "none" | "old" | "new";
+  readonly newChoice: "none" | "null" | "old" | "new";
   readonly key: "onclick" | "onClick" | "onKeyDown";
   readonly event: "click" | "keydown";
   readonly before: { readonly old: number; readonly new: number };
@@ -539,6 +539,15 @@ test.each<ListenerCase>([
     name: "removes a listener when the prop disappears",
     oldChoice: "old",
     newChoice: "none",
+    key: "onclick",
+    event: "click",
+    before: { old: 1, new: 0 },
+    after: { old: 1, new: 0 },
+  },
+  {
+    name: "removes a listener when set to null",
+    oldChoice: "old",
+    newChoice: "null",
     key: "onclick",
     event: "click",
     before: { old: 1, new: 0 },
@@ -604,9 +613,11 @@ test.each<ListenerCase>([
   const newProps: Record<string, unknown> =
     testCase.newChoice === "none"
       ? {}
-      : testCase.newChoice === "old"
-        ? { [testCase.key]: oldHandler }
-        : { [testCase.key]: newHandler };
+      : testCase.newChoice === "null"
+        ? { [testCase.key]: null }
+        : testCase.newChoice === "old"
+          ? { [testCase.key]: oldHandler }
+          : { [testCase.key]: newHandler };
   const oldView = h("button", oldProps, "click");
   const node = asMockElement(
     required(create(oldView, asDoc(doc)), "expected button"),
@@ -824,6 +835,43 @@ test("restores focus when focus keys and ids need no selector escaping", () => {
   const active = required(doc.activeElement, "expected restored focus");
 
   assertEquals(active.getAttribute("data-focus-key"), 'key"quoted');
+});
+
+test("ignores selection APIs that throw for non-text inputs", () => {
+  const doc = new MockDocument();
+  const oldView = h("input", { id: "number-field", "data-focus-key": "count" });
+  const node = required(create(oldView, asDoc(doc)), "expected input");
+  doc.body.appendChild(asMockNode(node));
+  const input = asMockElement(node);
+  input.focus();
+  Object.defineProperty(input, "selectionStart", {
+    get() {
+      throw new Error("InvalidStateError");
+    },
+    configurable: true,
+  });
+  Object.defineProperty(input, "setSelectionRange", {
+    value() {
+      throw new Error("InvalidStateError");
+    },
+    configurable: true,
+  });
+
+  const snapshot = required(captureFocus(asDoc(doc)), "expected snapshot");
+
+  assertEquals(snapshot.selectionStart, null);
+  assertEquals(snapshot.selectionEnd, null);
+  restoreFocus(asDoc(doc), {
+    ...snapshot,
+    selectionStart: 1,
+    selectionEnd: 2,
+  });
+  assertEquals(
+    required(doc.activeElement, "expected active input").getAttribute(
+      "data-focus-key",
+    ),
+    "count",
+  );
 });
 
 test("updates value and checked DOM properties and clears them", () => {

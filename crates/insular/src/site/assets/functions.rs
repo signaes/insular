@@ -117,11 +117,15 @@ impl AssetFunctions {
             self.missing.borrow_mut().push(format!("json:{path}"));
             return Some(Value::Null);
         };
+        let Some(resolved) = resolve_json_path(root, &path) else {
+            self.missing.borrow_mut().push(format!("json:{path}"));
+            return Some(Value::Null);
+        };
         let cached = self.json_cache.borrow().get(&path).cloned();
         let value = match cached {
             Some(value) => value,
             None => {
-                let loaded = std::fs::read_to_string(root.join(&path))
+                let loaded = std::fs::read_to_string(&resolved)
                     .ok()
                     .and_then(|raw| insular_core::json::decode(&raw).ok());
                 let Some(value) = loaded else {
@@ -148,6 +152,22 @@ impl AssetFunctions {
             }
         }
     }
+}
+
+fn resolve_json_path(root: &std::path::Path, path: &str) -> Option<std::path::PathBuf> {
+    let candidate = std::path::Path::new(path);
+    if candidate.is_absolute() {
+        return None;
+    }
+    let mut resolved = root.to_path_buf();
+    for component in candidate.components() {
+        match component {
+            std::path::Component::Normal(part) => resolved.push(part),
+            std::path::Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    Some(resolved)
 }
 
 fn lookup_json_path<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {

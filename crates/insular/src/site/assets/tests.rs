@@ -367,6 +367,37 @@ fn json_call_requires_root_and_reports_missing_or_invalid_data() {
 }
 
 #[test]
+fn json_call_rejects_paths_outside_site_root() {
+    let base =
+        std::env::temp_dir().join(format!("insular-json-asset-roots-{}", std::process::id()));
+    let root = base.join("site");
+    std::fs::create_dir_all(&root).unwrap();
+    let outside = base.join("outside.json");
+    std::fs::write(&outside, r#"{"title":"secret"}"#).unwrap();
+    let functions = empty_functions().with_json_root(&root);
+
+    assert_eq!(
+        functions.call(
+            "json",
+            &[Value::from("../outside.json"), Value::from("title")]
+        ),
+        Some(Value::Null)
+    );
+    assert_eq!(functions.take_missing(), vec!["json:../outside.json"]);
+
+    let absolute = outside.to_string_lossy().to_string();
+    assert_eq!(
+        functions.call(
+            "json",
+            &[Value::Str(absolute.clone().into()), Value::from("title")]
+        ),
+        Some(Value::Null)
+    );
+    assert_eq!(functions.take_missing(), vec![format!("json:{absolute}")]);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
 fn json_call_reads_nested_values_lists_and_caches() {
     let dir = std::env::temp_dir().join(format!("insular-json-asset-ok-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -376,6 +407,10 @@ fn json_call_reads_nested_values_lists_and_caches() {
     )
     .unwrap();
     let functions = empty_functions().with_json_root(&dir);
+    assert_eq!(
+        functions.call("json", &[Value::from("./site.json"), Value::from("title")]),
+        Some(Value::Str("Oi".into()))
+    );
     assert_eq!(
         functions.call("json", &[Value::from("site.json"), Value::from("title")]),
         Some(Value::Str("Oi".into()))
