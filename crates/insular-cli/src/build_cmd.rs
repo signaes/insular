@@ -27,7 +27,6 @@ pub fn run(
     dry_run: bool,
     out: Output,
 ) -> ExitCode {
-    let _ = insular::site::tsx::write_authoring_types(dir);
     let site = match Site::load(dir) {
         Ok(site) => site,
         Err(err) => {
@@ -35,6 +34,9 @@ pub fn run(
             return ExitCode::FAILURE;
         }
     };
+    if !dry_run {
+        let _ = insular::site::tsx::write_authoring_types(dir);
+    }
 
     let options = BuildOptions {
         out: out_dir,
