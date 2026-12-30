@@ -13,6 +13,8 @@ use super::template::lower_template;
 pub struct CompiledComponent {
     /// Source `.tsx` path.
     pub source: PathBuf,
+    /// Deterministic source label relative to the components root.
+    pub relative_source: String,
     /// Lowered ESM JavaScript.
     pub js: String,
     /// Lowered Insular HTML template for server rendering.
@@ -43,8 +45,18 @@ pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError
         let usage = crate::runtime::salt_assets::collect_usage(&template);
         let json_imports =
             super::lower::json_import_types(&component.source_text, &component.source)?;
+        let relative = component
+            .source
+            .strip_prefix(dir)
+            .unwrap_or(&component.source);
+        let relative_source = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
         compiled.push(CompiledComponent {
             source: component.source,
+            relative_source,
             js,
             template,
             usage,
@@ -63,8 +75,7 @@ pub fn components_json(components: &[CompiledComponent]) -> String {
             output.push(',');
         }
         output.push_str("{\"source\":");
-        let source = component.source.to_string_lossy();
-        write_json_string(&mut output, &source);
+        write_json_string(&mut output, &component.relative_source);
         output.push_str(",\"template\":");
         write_json_string(&mut output, &component.template);
         output.push_str(",\"usage\":{\"salt\":[");

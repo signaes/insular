@@ -342,6 +342,7 @@ export const DataCard = defineComponent({ name: "data-card", transitions: {}, re
 fn compiled_card() -> crate::site::tsx::CompiledComponent {
     crate::site::tsx::CompiledComponent {
         source: PathBuf::from("components/card.tsx"),
+        relative_source: "card.tsx".to_string(),
         js: "export const Card = 1;".to_string(),
         template: "<p>x</p>".to_string(),
         usage: Default::default(),

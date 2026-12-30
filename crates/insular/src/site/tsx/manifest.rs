@@ -98,6 +98,7 @@ pub fn extract_manifest(source: &str, path: &Path) -> Result<TsxComponentManifes
             path.display()
         ))
     })?;
+    validate_component_name(&name, path)?;
     let state = state_property(options, &parsed.program)?.map(|spec| StateSpec {
         initial: spec.initial,
         variants: spec.variants,
@@ -110,6 +111,23 @@ pub fn extract_manifest(source: &str, path: &Path) -> Result<TsxComponentManifes
         state,
         transitions,
     })
+}
+
+fn validate_component_name(name: &str, path: &Path) -> Result<(), TsxError> {
+    let valid = !name.is_empty()
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name.chars().all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(TsxError::Manifest(format!(
+            "{}: component name `{name}` must use lowercase letters, digits and hyphens",
+            path.display()
+        )))
+    }
 }
 
 /// Discover `.tsx` components in a directory recursively, sorted by path.

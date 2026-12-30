@@ -330,6 +330,8 @@ fn compiles_directory_and_writes_artifacts() {
     let compiled = compile_components(&dir).expect("compilation should succeed");
     assert_eq!(compiled.len(), 2);
     assert_eq!(compiled[0].manifest.name, "alpha");
+    assert_eq!(compiled[0].relative_source, "a.tsx");
+    assert_eq!(compiled[1].relative_source, "b.tsx");
     assert!(compiled[0].js.contains("defineComponent"));
     assert_eq!(compiled[1].manifest.name, "counter-card");
     assert!(compiled[1].js.contains("h(\"span\""), "{}", compiled[1].js);
@@ -360,6 +362,7 @@ fn compiles_directory_and_writes_artifacts() {
 fn components_json_escapes_quotes_and_rejects_duplicates_and_io_errors() {
     let component = CompiledComponent {
         source: PathBuf::from("a\"b\\c\n.tsx"),
+        relative_source: "a\"b\\c\n.tsx".to_string(),
         js: String::new(),
         template: "<p>\"x\"</p>".to_string(),
         usage: Default::default(),
@@ -1325,6 +1328,7 @@ fn components_json_lists_multiple_usage_entries_and_escapes_paths() {
     usage.bridge_links = true;
     let component = CompiledComponent {
         source: PathBuf::from("a\r\t\n.tsx"),
+        relative_source: "a\r\t\n.tsx".to_string(),
         js: String::new(),
         template: String::new(),
         usage,
@@ -1362,7 +1366,7 @@ fn components_json_lists_multiple_usage_entries_and_escapes_paths() {
     assert!(json.contains("\"optional\":true"), "{json}");
 
     let manifest = extract_manifest(
-        "export type Props = { a: string; b: number }; type S = number; const spec = x.y()(); const render = () => <p>x</p>; export const A = defineComponent({ name: \"x\\r\\t\", state: spec, transitions: { b: () => 1, a: () => 1 }, render });",
+        "export type Props = { a: string; b: number }; type S = number; const spec = x.y()(); const render = () => <p>x</p>; export const A = defineComponent({ name: \"a\", state: spec, transitions: { b: () => 1, a: () => 1 }, render });",
         Path::new("components/m.tsx"),
     )
     .expect_err("bad state callee");
@@ -1375,7 +1379,7 @@ fn components_json_lists_multiple_usage_entries_and_escapes_paths() {
     let text = manifest_json(&manifest);
     assert!(text.contains("\"a\",\"b\""), "{text}");
     let manifest = extract_manifest(
-        "type S = number; const spec = state<S>()({ initial: { a: null }, variants: [] }); const render = () => <p>x</p>; export const A = defineComponent({ name: \"a\\r\\t\", state: spec, transitions: { ok: () => 1 }, render });",
+        "type S = number; const spec = state<S>()({ initial: { a: null, b: \"x\\r\\t\" }, variants: [] }); const render = () => <p>x</p>; export const A = defineComponent({ name: \"a\", state: spec, transitions: { ok: () => 1 }, render });",
         Path::new("components/m.tsx"),
     )
     .expect("null state");
@@ -1504,5 +1508,54 @@ fn discovery_reports_unreadable_tsx_source() {
     let mut permissions = std::fs::metadata(&path).expect("metadata").permissions();
     permissions.set_mode(0o644);
     std::fs::set_permissions(&path, permissions).expect("chmod restore");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn template_rejects_map_callback_without_item_parameter() {
+    let error = lower_template(
+        "const render = ({ props }: any) => <ul>{props.items.map(() => <li>x</li>)}</ul>; export const A = defineComponent({ name: \"a\", transitions: {}, render });",
+        Path::new("components/a.tsx"),
+    )
+    .expect_err("zero-arg map callback");
+    assert!(
+        error.to_string().contains("must accept the item parameter"),
+        "{error}"
+    );
+}
+
+#[test]
+fn manifest_rejects_unsafe_component_names() {
+    for name in ["../escape", "a/b", "BadName", "-bad", "bad-", ""] {
+        let source = format!(
+            "const render = () => <p>x</p>; export const A = defineComponent({{ name: \"{name}\", transitions: {{}}, render }});"
+        );
+        let error = extract_manifest(&source, Path::new("components/a.tsx"))
+            .expect_err("unsafe name should be rejected");
+        assert!(
+            error.to_string().contains("component name"),
+            "{name}: {error}"
+        );
+    }
+    let nested = r#"
+const render = () => <p>x</p>;
+export const A = defineComponent({ name: "a", transitions: {}, render });
+"#;
+    assert!(extract_manifest(nested, Path::new("components/a.tsx")).is_ok());
+}
+
+#[test]
+fn components_json_uses_relative_source_labels() {
+    let dir = json_fixture_dir("relative-source-test");
+    std::fs::create_dir_all(dir.join("nested")).expect("nested dir");
+    std::fs::write(
+        dir.join("nested/a.tsx"),
+        "const render = () => <p>x</p>;\nexport const A = defineComponent({ name: \"alpha\", transitions: {}, render });",
+    )
+    .expect("tsx");
+    let components = compile_components(&dir).expect("compile");
+    let json = components_json(&components);
+    assert!(json.contains("\"source\":\"nested/a.tsx\""), "{json}");
+    assert!(!json.contains(&dir.to_string_lossy().to_string()), "{json}");
     let _ = std::fs::remove_dir_all(&dir);
 }

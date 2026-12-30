@@ -632,6 +632,12 @@ fn lower_map_call(
         };
         bindings.push(identifier.name.to_string());
     }
+    if bindings.is_empty() {
+        return Err(TsxError::Template(format!(
+            "{}: .map() callback must accept the item parameter",
+            path.display()
+        )));
+    }
     let mut scoped = locals.clone();
     for binding in &bindings {
         scoped.insert(binding.clone(), binding.clone());
