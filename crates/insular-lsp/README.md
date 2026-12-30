@@ -10,7 +10,7 @@ autocomplete, and hover over stdio.
 ## Installation
 
 ```sh
-cargo install insular-lsp --version 0.6.0-alpha.8
+cargo install insular-lsp --version 0.6.0-alpha.9
 ```
 
 The installed binary is named `insular-lsp`.

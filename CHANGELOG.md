@@ -3,6 +3,15 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.9 (2026-12-30)
+
+- **All declared islands emitted:** island assets are now planned from the
+  union of islands rendered on static pages and island definitions discovered in
+  the analyzed template graph. An island invocation behind a conditional or
+  runtime-only state that the static page fixture does not render still gets its
+  module under `dist/islands/`, and the build report counts emitted islands.
+  Pages without the rendered island marker keep their scripts unchanged.
+
 ## 0.6.0-alpha.8 (2026-12-30)
 
 TSX components can declare island invocations and drive their client
