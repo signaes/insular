@@ -96,7 +96,8 @@ export function mountTsxComponent(component, root, props, options = {}) {
       currentTarget: element,
       target: event.target ?? element,
       dataset: element.dataset ?? {},
-      preventDefault: () => event.preventDefault()
+      preventDefault: () => event.preventDefault(),
+      key: event.key
     };
     const result = transition({
       state,
@@ -123,6 +124,7 @@ export function mountTsxComponent(component, root, props, options = {}) {
     "click",
     "input",
     "change",
+    "keydown",
     "submit"
   ], handleSalt);
   render();

@@ -10,15 +10,60 @@ const BRIDGE_ACTIONS: &[&str] = &[
     "put-component",
 ];
 
+/// Actions defined by the salt client bundle.
+const KNOWN_ACTIONS: &[&str] = &[
+    "toggle",
+    "toggle-exclusive",
+    "show",
+    "hide",
+    "add-class",
+    "remove-class",
+    "set-attr",
+    "set-url",
+    "send",
+    "get",
+    "post",
+    "request",
+    "get-component",
+    "post-component",
+    "put-component",
+];
+
+/// Modifiers defined by the salt client bundle.
+const KNOWN_MODIFIERS: &[&str] = &[
+    "prevent-default",
+    "stop-propagation",
+    "stop-immediate-propagation",
+];
+
+/// Scopes defined by the salt client bundle.
+const KNOWN_SCOPES: &[&str] = &["parent", "closest", "children", "siblings"];
+
 /// Generate a single ESM bundle containing only the used salt features.
 ///
 /// An empty usage produces an empty bundle: pages without salt load no script
-/// and the build emits no bundle file for them.
+/// and the build emits no bundle file for them. Action, modifier and scope
+/// names outside the salt registry are ignored: a TSX island uses the same
+/// `data-insular-salt-*` attribute namespace for its component transitions,
+/// and emitting registry entries for those names references undefined
+/// functions.
 pub fn generate_bundle(usage: &SaltUsage) -> String {
     if usage.is_empty() {
         return String::new();
     }
 
+    let mut usage = usage.clone();
+    usage
+        .actions
+        .retain(|name| KNOWN_ACTIONS.contains(&name.as_str()));
+    usage
+        .modifiers
+        .retain(|name| KNOWN_MODIFIERS.contains(&name.as_str()));
+    usage
+        .scopes
+        .retain(|name| KNOWN_SCOPES.contains(&name.as_str()));
+
+    let usage = &usage;
     let mut parts = Vec::new();
 
     // Core always needs the keyboard filter matcher.

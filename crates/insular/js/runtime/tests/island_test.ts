@@ -26,7 +26,7 @@ import {
   parseIslandProps,
   task,
 } from "../src/island.ts";
-import { MockDocument, MockElement } from "./dom-mock.ts";
+import { MockDocument, MockElement, MockEvent } from "./dom-mock.ts";
 
 function asDoc(doc: MockDocument): Document {
   return doc as unknown as Document;
@@ -1417,4 +1417,53 @@ test("mountNew mounts newly added roots without remounting existing ones", async
   assertEquals(rootA.textContent, '{"which":"a"}');
   assertEquals(createdB.getAttribute("data-init-count"), "1");
   assertEquals(createdB.textContent, '{"which":"b"}');
+});
+
+test("createIsland hydrates a stamped component root in place and patches updates", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  root.setAttribute("data-insular-component", "host");
+  root.setAttribute("data-insular-island", "host");
+  const serverChild = doc.createElement("p");
+  serverChild.textContent = "hi";
+  root.appendChild(serverChild);
+  doc.body.appendChild(root);
+
+  const module: IslandModule<
+    Record<string, never>,
+    { label: string },
+    { type: "ping" }
+  > = {
+    init: () => [{ label: "hi" }, none()],
+    update: (_msg, model) => [{ label: `${model.label}!` }, none()],
+    view: (model) => h("div", { class: "host" }, [h("p", {}, model.label)]),
+    listen: () => [on("click", () => ({ type: "ping" }))],
+  };
+
+  createIsland(module, asElement(root), {}, asDoc(doc));
+  assertEquals(root.childNodes.length, 1);
+  assertEquals(root.textContent, "hi");
+
+  root.dispatchEvent(new MockEvent("click", { bubbles: true }));
+  assertEquals(root.childNodes.length, 1);
+  assertEquals(root.textContent, "hi!");
+});
+
+test("createIsland fills an empty stamped component root from the view", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  root.setAttribute("data-insular-component", "host");
+
+  const module: IslandModule<
+    Record<string, never>,
+    Record<string, never>,
+    never
+  > = {
+    init: () => [{}, none()],
+    update: (_msg, model) => [model, none()],
+    view: () => h("div", { class: "host" }, [h("p", {}, "empty")]),
+  };
+
+  createIsland(module, asElement(root), {}, asDoc(doc));
+  assertEquals(root.textContent, "empty");
 });

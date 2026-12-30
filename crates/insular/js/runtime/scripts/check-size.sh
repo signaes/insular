@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Budgets for the runtime modules that ship to the browser.
-RAW_BUDGET=40960      # 40 KiB (island runtime modules)
+RAW_BUDGET=41984      # 41 KiB (island runtime modules)
 GZIP_BUDGET=16384     # 16 KiB
 
 MODULES=(

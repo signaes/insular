@@ -149,9 +149,29 @@ export function createIsland<Props, Model, Msg>(
     refreshListeners();
   };
 
+  const isComponentRoot = root.hasAttribute("data-insular-component");
+
   const render = () => {
     const view = module.view(state.model, send);
-    const node = root.firstChild;
+
+    if (isComponentRoot && state.prevView === null) {
+      if (!root.firstChild && view && view.kind === "element") {
+        for (const child of view.children) {
+          const created = create(child, doc);
+
+          if (created) {
+            root.appendChild(created);
+          }
+        }
+      }
+
+      state.prevView = view;
+      root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
+
+      return;
+    }
+
+    const node = isComponentRoot ? root : root.firstChild;
 
     if (node) {
       patch(node, view, state.prevView, doc);

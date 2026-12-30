@@ -434,10 +434,15 @@ fn lower_element_with(
                 let _ = write!(attributes, " {}", name.name);
             }
             Some(JSXAttributeValue::StringLiteral(literal)) => {
+                let attribute_name = if name.name == "island" {
+                    ":island".to_string()
+                } else {
+                    name.name.to_string()
+                };
                 let _ = write!(
                     attributes,
                     " {}=\"{}\"",
-                    name.name,
+                    attribute_name,
                     escape_attribute(literal.value.as_str())
                 );
             }

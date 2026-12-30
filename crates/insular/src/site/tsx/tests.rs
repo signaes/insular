@@ -1290,6 +1290,12 @@ fn covers_rewrite_imports_and_island_module_edge_cases() {
         module.starts_with("import { h, defineComponent, state }"),
         "{module}"
     );
+    let module = island_module(
+        "export const A = 1;\nexport default A;\nexport default {\n  a: 1,\n};\n",
+        "A",
+    );
+    assert_eq!(module.matches("export default").count(), 1, "{module}");
+    assert!(module.contains("__component = A"), "{module}");
     assert!(super::lower_tsx("const =", Path::new("components/a.tsx")).is_err());
     let dir = json_fixture_dir("json-type-keys");
     std::fs::write(
@@ -1576,7 +1582,7 @@ const render = ({ props }: any) => (
   <>
     <section class={`card${props.suffix}`} data-plain={`plain`}>
       <Rule tone="dark" />
-      <Child label="Hi" />
+      <Child label="Hi" island="child-island" />
       <Named />
       <><b>x</b></>
       <p>{`Hi ${props.name ?? ""}`}</p>
@@ -1613,9 +1619,19 @@ export const A = defineComponent({ name: "a", render, transitions: {} });
         "{template}"
     );
     assert!(
-        template.contains(r#"<child-card label="Hi"></child-card>"#),
+        template.contains(r#"<child-card label="Hi" :island="child-island"></child-card>"#),
         "{template}"
     );
+    let rendered = insular_core::template::render::render(
+        &analyzed,
+        &BTreeMap::new(),
+        &insular_core::template::ast::AnalyzedSlots::default(),
+    );
+    assert!(
+        rendered.contains(r#"data-insular-island="child-island""#),
+        "{rendered}"
+    );
+    assert!(rendered.contains("data-insular-props="), "{rendered}");
     assert!(template.contains("<b>x</b>"), "{template}");
     assert!(
         template.contains("<p>Hi {{ (name ?? '') }}</p>"),

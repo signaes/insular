@@ -265,3 +265,41 @@ test("autoMountTsxIslands mounts roots by component name with JSON props", () =>
   result.destroy();
   assertEquals(first.childNodes.length, 0);
 });
+
+test("mountTsxComponent forwards keydown salt transitions with the key", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const keys: string[] = [];
+  const component: TsxComponent<{ label: string }, { kind: string }> = {
+    name: "dialog",
+    state: {
+      initial: { kind: "idle" },
+      variants: [{ kind: "idle" }],
+    },
+    transitions: {
+      escape: ({ state, event }) => {
+        keys.push((event as KeyboardEvent).key);
+        return { kind: state.kind === "idle" ? "closed" : "idle" };
+      },
+    },
+    render: ({ state }) =>
+      h("div", { salt: { keydown: "escape" } }, state.kind),
+  };
+  const mounted = mountTsxComponent(
+    component,
+    asElement(root),
+    { label: "x" },
+    { doc: asDoc(doc) },
+  );
+  const view = root.firstChild as unknown as MockElement;
+  const event = new MockEvent("keydown", {
+    bubbles: true,
+    cancelable: true,
+  }) as unknown as { key: string };
+  event.key = "Escape";
+  view.dispatchEvent(event as unknown as Event);
+  assertEquals(keys, ["Escape"]);
+  assertEquals(root.textContent, "closed");
+  mounted.destroy();
+});

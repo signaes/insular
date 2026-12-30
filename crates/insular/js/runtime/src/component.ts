@@ -199,6 +199,7 @@ export function mountTsxComponent<Props, State>(
       target: event.target ?? element,
       dataset: (element as HTMLElement).dataset ?? {},
       preventDefault: () => event.preventDefault(),
+      key: (event as KeyboardEvent).key,
     } as unknown as Event;
     const result = transition({
       state,
@@ -227,7 +228,7 @@ export function mountTsxComponent<Props, State>(
 
   const cleanupSalt = delegateSalt(
     root,
-    ["click", "input", "change", "submit"],
+    ["click", "input", "change", "keydown", "submit"],
     handleSalt,
   );
 

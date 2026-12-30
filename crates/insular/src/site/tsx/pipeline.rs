@@ -156,9 +156,35 @@ fn write_json_string(output: &mut String, value: &str) {
     output.push('"');
 }
 
+/// Drop a component's default export so the island wrapper can export the
+/// runtime module contract as the module's single default export.
+fn strip_default_export(js: &str) -> String {
+    let mut output = String::with_capacity(js.len());
+    let mut skipping = false;
+    for line in js.lines() {
+        let trimmed = line.trim_start();
+        if skipping {
+            if trimmed.ends_with(';') {
+                skipping = false;
+            }
+            continue;
+        }
+        if trimmed.starts_with("export default ") {
+            if !trimmed.ends_with(';') {
+                skipping = true;
+            }
+            continue;
+        }
+        output.push_str(line);
+        output.push('\n');
+    }
+    output
+}
+
 /// Wrap lowered component JavaScript in an insular island module that exports
 /// the runtime `init`/`update`/`view`/`listen` contract.
 pub fn island_module(js: &str, export: &str) -> String {
+    let js = strip_default_export(js);
     let has_import = |name: &str| {
         js.lines()
             .any(|line| line.trim_start().starts_with("import") && line.contains(name))
@@ -202,7 +228,7 @@ export default {{
   }},
   view: (model) => __component.render({{ props: model.props, state: model.state }}),
   listen: () =>
-    ["click", "input", "change", "submit"].map((eventName) => ({{
+    ["click", "input", "change", "keydown", "submit"].map((eventName) => ({{
       tag: "on",
       event: eventName,
       selector: `[data-insular-salt-${{eventName}}], [data-insular-salt-${{eventName}}] *`,

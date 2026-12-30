@@ -245,6 +245,7 @@ fn generate_bundle_covers_bridge_actions_scopes_modifiers_and_unknowns() {
     assert!(bundle.contains("getComponent"));
     assert!(bundle.contains("postComponent"));
     assert!(bundle.contains("putComponent"));
-    assert!(bundle.contains("custom-mod"));
+    assert!(!bundle.contains("custom-mod"));
+    assert!(!bundle.contains("\"custom\":"));
     assert!(bundle.contains("resolveSiblings"));
 }
