@@ -3,6 +3,21 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.7 (2026-12-30)
+
+TSX template lowering can now express markup composed from existing HTML
+components, sibling root elements and template-literal attributes.
+
+- **Child component imports:** default-imported relative `.html` and `.tsx`
+  components in TSX sources lower to lowercase Insular tags with generated
+  `<link rel="insular-import">` entries; unimported uppercase component tags
+  report a template diagnostic.
+- **Fragments and template literals:** JSX fragment roots and nested fragments
+  lower to their concatenated roots, and template literals in attributes and
+  children lower to escaped static chunks plus `{{ expression }}` interpolations.
+- **TSX sibling component assets:** `.tsx` component stems strip the extension
+  when planning sibling CSS/JavaScript assets, matching emitted component URLs.
+
 ## 0.6.0-alpha.6 (2026-12-30)
 
 Stateful TSX components render their declared initial state in built sites and
