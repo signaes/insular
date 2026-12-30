@@ -37,6 +37,7 @@ fn def_at(path: &Path, tag: &str, source: &str) -> Rc<ComponentDef> {
         versioned: false,
         root: path.parent().unwrap().to_path_buf(),
         default_version: None,
+        default_state: None,
         scope_class: None,
     })
 }

@@ -98,6 +98,7 @@ pub(super) fn resolve_versioned_component(
         versioned: true,
         root: def.root.clone(),
         default_version: Some(version.to_string()),
+        default_state: None,
         scope_class,
     });
 

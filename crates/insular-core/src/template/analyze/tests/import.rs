@@ -302,3 +302,52 @@ fn precompiled_component_source_is_used() {
     assert!(template.imports.contains_key("card"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn precompiled_state_is_default_and_explicit_state_wins() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "default.html",
+        r#"<link rel="insular-import" href="./card.tsx"><card></card>"#,
+    );
+    write_file(
+        &dir,
+        "explicit.html",
+        r#"<link rel="insular-import" href="./card.tsx"><card state="explicit"></card>"#,
+    );
+    let aliases = Aliases::new()
+        .with_precompiled(dir.join("card.tsx"), "<p>{{ state }}</p>")
+        .with_precompiled_state(dir.join("card.tsx"), "fallback");
+    let default = analyze_with_aliases(
+        &std::fs::read_to_string(dir.join("default.html")).unwrap(),
+        &dir.join("default.html"),
+        &aliases,
+    )
+    .unwrap();
+    let default_html = crate::template::render::render(
+        &default,
+        &std::collections::BTreeMap::new(),
+        &crate::template::ast::AnalyzedSlots::default(),
+    );
+    assert_eq!(
+        default_html,
+        r#"<p data-insular-component="card">fallback</p>"#
+    );
+    let explicit = analyze_with_aliases(
+        &std::fs::read_to_string(dir.join("explicit.html")).unwrap(),
+        &dir.join("explicit.html"),
+        &aliases,
+    )
+    .unwrap();
+    let explicit_html = crate::template::render::render(
+        &explicit,
+        &std::collections::BTreeMap::new(),
+        &crate::template::ast::AnalyzedSlots::default(),
+    );
+    assert_eq!(
+        explicit_html,
+        r#"<p data-insular-component="card">explicit</p>"#
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

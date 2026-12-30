@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::{AttrChunk, Attribute, Directive, Node, SaltBinding, Template};
+use crate::Value;
 
 /// A component invocation.
 #[derive(Debug, Clone)]
@@ -57,6 +58,9 @@ pub struct ComponentDef {
 
     /// Default version from `manifest.json`. `None` for non-versioned components.
     pub default_version: Option<String>,
+
+    /// Default `state` props for precompiled stateful components (TSX).
+    pub default_state: Option<Value>,
 
     /// When the component requests local CSS scoping, this is the hashed
     /// scope class (e.g. `insular-component-scope-a1b2c3d4`) that is added

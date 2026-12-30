@@ -1561,3 +1561,70 @@ fn components_json_uses_relative_source_labels() {
     assert!(!json.contains(&dir.to_string_lossy().to_string()), "{json}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn tsx_values_convert_to_template_values() {
+    use insular_core::Value;
+    assert_eq!(TsxValue::Null.to_template_value(), Value::Null);
+    assert_eq!(
+        TsxValue::Boolean(true).to_template_value(),
+        Value::Bool(true)
+    );
+    assert_eq!(
+        TsxValue::Number("42".into()).to_template_value(),
+        Value::Int(42)
+    );
+    assert_eq!(
+        TsxValue::Number("1.5".into()).to_template_value(),
+        Value::Float(1.5)
+    );
+    assert_eq!(
+        TsxValue::Number("not-a-number".into()).to_template_value(),
+        Value::from("not-a-number")
+    );
+    assert_eq!(
+        TsxValue::String("x".into()).to_template_value(),
+        Value::from("x")
+    );
+    assert_eq!(
+        TsxValue::Array(vec![TsxValue::Null]).to_template_value(),
+        Value::List(vec![Value::Null])
+    );
+    let mut map = std::collections::BTreeMap::new();
+    map.insert("kind".to_string(), TsxValue::String("idle".into()));
+    assert_eq!(
+        TsxValue::Object(map).to_template_value(),
+        Value::Map(std::collections::BTreeMap::from([(
+            "kind".to_string(),
+            Value::from("idle")
+        )]))
+    );
+}
+
+#[test]
+fn precompiled_state_initial_value_renders_in_page() {
+    let dir = json_fixture_dir("state-initial-page");
+    std::fs::create_dir_all(dir.join("pages")).expect("pages dir");
+    std::fs::create_dir_all(dir.join("components")).expect("components dir");
+    std::fs::write(
+        dir.join("components/card.tsx"),
+        r#"type Props = { label: string };
+const spec = state<{ kind: string }>()({ initial: { kind: "idle" }, variants: [] });
+const render = ({ props, state }: { props: Props; state: { kind: string } }) => (
+  <div><p>{props.label}</p><span>{state.kind}</span></div>
+);
+export const Card = defineComponent({ name: "card", state: spec, transitions: {}, render });
+"#,
+    )
+    .expect("tsx");
+    std::fs::write(
+        dir.join("pages/index.html"),
+        r#"<link rel="insular-import" href="../components/card.tsx"><card label="Hi"></card>"#,
+    )
+    .expect("page");
+    let site = crate::Site::load(&dir).expect("site");
+    let report = site.build(&crate::BuildOptions::default()).expect("build");
+    let output = std::fs::read_to_string(report.out.join("index.html")).expect("html");
+    assert!(output.contains("<p>Hi</p><span>idle</span>"), "{output}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

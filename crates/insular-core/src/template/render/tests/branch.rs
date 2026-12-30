@@ -135,6 +135,7 @@ fn orphan_else_nodes_are_skipped() {
         versioned: false,
         root: PathBuf::from("."),
         default_version: None,
+        default_state: None,
         scope_class: None,
     });
     let component = Node::Component(ComponentCall {

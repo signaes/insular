@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::Diagnostic;
+use crate::Value;
 use crate::error::TemplateError;
 use crate::template::ast::Template;
 
@@ -40,11 +41,12 @@ pub use self::page::{PageAnalysis, analyze_page, analyze_page_with_aliases};
 /// Keys are the alias names used in `href` attributes; values are absolute
 /// component paths resolved by the site loader. `components_root` is the
 /// directory that `{{ components('...') }}` import paths resolve against.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Aliases {
     aliases: BTreeMap<String, PathBuf>,
     components_root: Option<PathBuf>,
     precompiled: BTreeMap<PathBuf, String>,
+    precompiled_states: BTreeMap<PathBuf, Value>,
 }
 
 impl Aliases {
@@ -97,9 +99,19 @@ impl Aliases {
         path: impl Into<PathBuf>,
         template: impl Into<String>,
     ) -> Self {
-        let path = path.into();
-        let key = std::fs::canonicalize(&path).unwrap_or(path);
-        self.precompiled.insert(key, template.into());
+        let path = precompiled_key(path.into());
+        self.precompiled.insert(path, template.into());
+        self
+    }
+
+    /// Register the default initial `state` props for a precompiled component.
+    pub fn with_precompiled_state(
+        mut self,
+        path: impl Into<PathBuf>,
+        state: impl Into<Value>,
+    ) -> Self {
+        let path = precompiled_key(path.into());
+        self.precompiled_states.insert(path, state.into());
         self
     }
 
@@ -115,6 +127,15 @@ impl Aliases {
             .map(String::as_str)
     }
 
+    /// Return the default initial state for a precompiled component, if any.
+    pub fn precompiled_state(&self, path: &Path) -> Option<&Value> {
+        self.precompiled_states.get(path).or_else(|| {
+            std::fs::canonicalize(path)
+                .ok()
+                .and_then(|key| self.precompiled_states.get(&key))
+        })
+    }
+
     /// Resolve the argument of `{{ components('...') }}`: an alias name wins,
     /// otherwise the path is taken relative to the components root.
     pub fn resolve_component(&self, path: &str) -> Option<PathBuf> {
@@ -125,6 +146,11 @@ impl Aliases {
         let root = self.components_root.as_ref()?;
         Some(root.join(path))
     }
+}
+
+/// Resolve an alias table's canonical path key.
+fn precompiled_key(path: PathBuf) -> PathBuf {
+    std::fs::canonicalize(&path).unwrap_or(path)
 }
 
 /// Analyze a template source string.

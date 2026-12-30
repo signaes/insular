@@ -31,6 +31,34 @@ pub enum TsxValue {
     Object(BTreeMap<String, TsxValue>),
 }
 
+impl TsxValue {
+    /// Convert this literal value into a template [`insular_core::Value`].
+    pub fn to_template_value(&self) -> insular_core::Value {
+        use insular_core::Value;
+
+        match self {
+            TsxValue::Null => Value::Null,
+            TsxValue::Boolean(value) => Value::Bool(*value),
+            TsxValue::Number(text) => match text.parse::<i64>() {
+                Ok(value) => Value::Int(value),
+                Err(_) => match text.parse::<f64>() {
+                    Ok(value) => Value::Float(value),
+                    Err(_) => Value::from(text.clone()),
+                },
+            },
+            TsxValue::String(value) => Value::from(value.clone()),
+            TsxValue::Array(items) => {
+                Value::List(items.iter().map(TsxValue::to_template_value).collect())
+            }
+            TsxValue::Object(map) => Value::Map(
+                map.iter()
+                    .map(|(key, value)| (key.clone(), value.to_template_value()))
+                    .collect(),
+            ),
+        }
+    }
+}
+
 /// One declared prop from the component `Props` type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PropSpec {

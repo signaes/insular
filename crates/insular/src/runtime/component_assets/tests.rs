@@ -18,6 +18,7 @@ fn def_with_path(path: &str) -> ComponentDef {
         versioned: false,
         root: PathBuf::from("."),
         default_version: None,
+        default_state: None,
         scope_class: None,
     }
 }
@@ -77,6 +78,7 @@ fn regular_asset_stems_returns_nested_stems() {
         versioned: false,
         root: dir.join("components/about"),
         default_version: None,
+        default_state: None,
         scope_class: None,
     });
 
@@ -156,6 +158,7 @@ fn asset_stem_handles_curdir_and_empty_paths() {
         versioned: false,
         root: PathBuf::from("."),
         default_version: None,
+        default_state: None,
         scope_class: None,
     };
     assert_eq!(asset_stem(&empty, root), ".");

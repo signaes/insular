@@ -28,6 +28,12 @@ pub(super) fn render_component(
         }
     }
 
+    if let Some(state) = &call.def.default_state {
+        component_props
+            .entry("state".to_string())
+            .or_insert_with(|| state.clone());
+    }
+
     let component_slots = AnalyzedSlots {
         default: render_slot_content(&call.default_slot, props, outer_slots, locals, ctx),
         named: call

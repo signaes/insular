@@ -35,7 +35,13 @@ impl Site {
             for component in compiled {
                 config.aliases = config
                     .aliases
-                    .with_precompiled(component.source, component.template);
+                    .with_precompiled(component.source.clone(), component.template);
+                if let Some(state) = &component.manifest.state {
+                    config.aliases = config.aliases.with_precompiled_state(
+                        component.source,
+                        state.initial.to_template_value(),
+                    );
+                }
             }
         }
         let index = crate::site::index::index(root)?;

@@ -94,6 +94,7 @@ pub(super) fn register_versioned_import(
         versioned: true,
         root: root.to_path_buf(),
         default_version: Some(version),
+        default_state: None,
         scope_class,
     });
 

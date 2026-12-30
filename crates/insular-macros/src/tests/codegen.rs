@@ -501,6 +501,7 @@ fn component_path_tokens_are_generated_for_nested_roots() {
         versioned: false,
         root: dir.to_path_buf(),
         default_version: None,
+        default_state: None,
         scope_class: None,
     };
     let rendered = crate::codegen::component_path(&dir.join("card.html"), &dir, &def).to_string();
