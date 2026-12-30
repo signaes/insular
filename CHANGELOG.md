@@ -3,6 +3,24 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.8 (2026-12-30)
+
+TSX components can declare island invocations and drive their client
+transitions in place.
+
+- **TSX island invocations:** an `island="name"` JSX attribute on an imported
+  component lowers to `:island="name"` so the build emits and mounts that
+  component's island module.
+- **Component-root islands:** island modules hydrate and patch a root already
+  stamped with `data-insular-component` in place instead of nesting a second
+  root, and TSX island modules drop a component's own default export before
+  exporting the runtime module contract.
+- **Keyboard transitions:** island and TSX component runtimes delegate
+  `keydown` salt bindings and forward the key on the transition event.
+- **Salt bundle filtering:** generated salt bundles ignore action, modifier and
+  scope names owned by TSX island transitions instead of emitting references
+  to undefined functions.
+
 ## 0.6.0-alpha.7 (2026-12-30)
 
 TSX template lowering can now express markup composed from existing HTML

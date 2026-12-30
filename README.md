@@ -25,7 +25,7 @@ distribution, see the [`docs/`](./crates/insular-cli/docs) directory.
 Install the CLI from crates.io:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.7
+cargo install insular-cli --version 0.6.0-alpha.8
 ```
 
 For a local checkout of this repository, use
@@ -75,10 +75,10 @@ page will reload automatically.
   comment. Use `--write` to apply changes; without it the command previews.
 - `insular email render <file> [--props <json>] [--out <file>]` — render an
   email template to email-client-safe HTML. Requires the `email` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.7 --features email`.
+  `cargo install insular-cli --version 0.6.0-alpha.8 --features email`.
 - `insular lsp` — start the Language Server Protocol server over stdio
   (requires the `lsp` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.7 --features lsp`, or
+  `cargo install insular-cli --version 0.6.0-alpha.8 --features lsp`, or
   install `insular-lsp` directly).
 - `insular version` — show the installed insular version.
 - `insular component <subcommand>` — component lifecycle commands:
@@ -127,9 +127,9 @@ insular completions fish > ~/.config/fish/completions/insular.fish
 Install the optional Language Server Protocol binary:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.7 --features lsp
+cargo install insular-cli --version 0.6.0-alpha.8 --features lsp
 # or install the standalone server:
-cargo install insular-lsp --version 0.6.0-alpha.7
+cargo install insular-lsp --version 0.6.0-alpha.8
 ```
 
 Then configure your editor to run `insular lsp` for `html` and `markdown` files
@@ -773,7 +773,7 @@ projects.
 
 ```toml
 [dependencies]
-insular = "0.6.0-alpha.7"
+insular = "0.6.0-alpha.8"
 ```
 
 For a local checkout of this repository, use
@@ -875,7 +875,7 @@ With the `macros` feature you can compile templates into typed builders:
 
 ```toml
 [dependencies]
-insular = { version = "0.6.0-alpha.7", features = ["macros"] }
+insular = { version = "0.6.0-alpha.8", features = ["macros"] }
 ```
 
 ```rust
