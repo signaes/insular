@@ -19,6 +19,8 @@ pub struct CompiledComponent {
     pub template: String,
     /// Salt and bridge client feature usage detected in the template.
     pub usage: crate::runtime::salt_assets::SaltUsage,
+    /// TypeScript literal types for imported JSON files.
+    pub json_imports: Vec<(String, String)>,
     /// Component manifest extracted from the source.
     pub manifest: super::TsxComponentManifest,
 }
@@ -41,11 +43,13 @@ pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError
         let js = lower_tsx(&source, &component.source)?;
         let template = lower_template(&source, &component.source)?;
         let usage = crate::runtime::salt_assets::collect_usage(&template);
+        let json_imports = super::lower::json_import_types(&source, &component.source)?;
         compiled.push(CompiledComponent {
             source: component.source,
             js,
             template,
             usage,
+            json_imports,
             manifest: component.manifest,
         });
     }
@@ -89,7 +93,18 @@ pub fn components_json(components: &[CompiledComponent]) -> String {
             "],\"bridge\":{}}}",
             component.usage.bridge_links || component.usage.bridge_stream
         ));
-        output.push_str(",\"manifest\":");
+        output.push_str(",\"jsonImports\":[");
+        for (index, (specifier, type_text)) in component.json_imports.iter().enumerate() {
+            if index > 0 {
+                output.push(',');
+            }
+            output.push_str("{\"specifier\":");
+            write_json_string(&mut output, specifier);
+            output.push_str(",\"type\":");
+            write_json_string(&mut output, type_text);
+            output.push('}');
+        }
+        output.push_str("],\"manifest\":");
         output.push_str(&manifest_json(&component.manifest));
         output.push('}');
     }

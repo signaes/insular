@@ -162,7 +162,8 @@ impl Site {
         };
 
         let asset_functions =
-            crate::site::assets::AssetFunctions::new(manifest.clone(), self.config.url_style);
+            crate::site::assets::AssetFunctions::new(manifest.clone(), self.config.url_style)
+                .with_json_root(&self.root);
         crate::site::markdown::rewrite_urls(&parsed.body_markdown, |url| {
             asset_functions.rewrite_markdown_url(url, &props)
         });

@@ -19,12 +19,12 @@ pub(super) fn collect_missing_assets(
         .take_missing()
         .into_iter()
         .map(|missing| {
-            Diagnostic::new(
-                logical_path,
-                1,
-                1,
-                format!("missing static asset `{missing}`"),
-            )
+            let message = if let Some(path) = missing.strip_prefix("json:") {
+                format!("missing JSON data `{path}`")
+            } else {
+                format!("missing static asset `{missing}`")
+            };
+            Diagnostic::new(logical_path, 1, 1, message)
         })
         .collect()
 }

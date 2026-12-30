@@ -330,3 +330,40 @@ export const StatusCard = defineComponent({
     assert!(verified.failures.is_empty(), "{verified:?}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn run_renders_tsx_component_fixture_with_json_import() {
+    let dir = temp_dir();
+    write_file(
+        &dir.join("data.json"),
+        r#"{"title":"Oi","nested":{"count":2}}"#,
+    );
+    write_file(
+        &dir.join("data-card.tsx"),
+        r#"import data from "./data.json";
+type Props = { label: string };
+const render = ({ props }: { props: Props }) => (
+  <article><p>{props.label}</p><b>{data.title}</b><i>{data.nested.count}</i></article>
+);
+export const DataCard = defineComponent({ name: "data-card", transitions: {}, render });
+"#,
+    );
+    write_file(
+        &dir.join("tests/data-card/default.test.json"),
+        r#"{"props":{"label":"Hi"},"js":false}"#,
+    );
+    let result = run(&dir, true).unwrap();
+    assert!(result.failures.is_empty(), "{result:?}");
+    let snapshot = fs::read_to_string(dir.join("tests/data-card/default.snapshot.html")).unwrap();
+    assert_eq!(snapshot, "<article><p>Hi</p><b>Oi</b><i>2</i></article>");
+    let verified = run_with_options(
+        &dir,
+        &RunOptions {
+            update: false,
+            verify: true,
+        },
+    )
+    .unwrap();
+    assert!(verified.failures.is_empty(), "{verified:?}");
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -258,3 +258,83 @@ export const Badge = defineComponent({ name: "badge", transitions: {}, render })
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn build_reads_json_data_from_html_templates() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "data/content.json",
+        r#"{"title":"Oi","nested":{"n":2},"items":["a","b"]}"#,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<p>{{ json('data/content.json', 'title') }}</p><p>{{ json('data/content.json', 'nested.n') }}</p><p>{{ json('data/content.json', 'items.1') }}</p>",
+    );
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert_eq!(output, "<p>Oi</p><p>2</p><p>b</p>");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn build_reports_missing_json_data() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<p>{{ json('data/missing.json', 'title') }}</p>",
+    );
+    let site = Site::load(&dir).unwrap();
+    let error = site.build(&BuildOptions::default()).unwrap_err();
+    assert!(error.to_string().contains("missing JSON data"), "{error}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn build_renders_tsx_component_with_json_import() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/data.json",
+        r#"{"title":"Oi","nested":{"count":2}}"#,
+    );
+    write_file(
+        &dir,
+        "components/data-card.tsx",
+        r#"import data from "./data.json";
+type Props = { label: string };
+const render = ({ props }: { props: Props }) => (
+  <div><p>{props.label}</p><b>{data.title}</b><i>{data.nested.count}</i></div>
+);
+export const DataCard = defineComponent({ name: "data-card", transitions: {}, render });
+"#,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/data-card.tsx"><data-card label="Hi"></data-card>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(output.contains("<p>Hi</p>"), "{output}");
+    assert!(output.contains("<b>Oi</b>"), "{output}");
+    assert!(output.contains("<i>2</i>"), "{output}");
+    let js = std::fs::read_to_string(report.out.join("tsx/data-card.js")).unwrap();
+    assert!(!js.contains(".json"), "{js}");
+    assert!(js.contains("\"Oi\""), "{js}");
+    let manifest = std::fs::read_to_string(report.out.join("tsx/components.json")).unwrap();
+    assert!(
+        manifest.contains("\"specifier\":\"./data.json\""),
+        "{manifest}"
+    );
+    assert!(
+        manifest.contains("readonly title: \\\"Oi\\\""),
+        "{manifest}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -5,7 +5,7 @@ mod manifest;
 mod pipeline;
 mod template;
 
-pub use self::lower::{TsxError, lower_tsx};
+pub use self::lower::{TsxError, json_import_types, lower_tsx};
 pub use self::manifest::{
     DiscoveredComponent, PropSpec, StateSpec, TsxComponentManifest, TsxValue,
     discover_tsx_components, extract_manifest, manifest_json,

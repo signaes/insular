@@ -363,6 +363,10 @@ fn components_json_escapes_quotes_and_rejects_duplicates_and_io_errors() {
         js: String::new(),
         template: "<p>\"x\"</p>".to_string(),
         usage: Default::default(),
+        json_imports: vec![(
+            "./data.json".to_string(),
+            "{ readonly title: \"Oi\" }".to_string(),
+        )],
         manifest: TsxComponentManifest {
             name: "demo".to_string(),
             export: "Demo".to_string(),
@@ -693,5 +697,92 @@ fn reports_json_import_errors() {
         bare.to_string().contains("must be a relative path"),
         "{bare}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn lowers_json_imports_into_template_render() {
+    let dir = json_fixture_dir("template");
+    std::fs::write(
+        dir.join("data.json"),
+        r#"{"title":"Oi","nested":{"count":2},"enabled":true}"#,
+    )
+    .expect("json fixture");
+    let source = r#"
+import data from "./data.json";
+import { title as heading } from "./data.json";
+type Props = { label: string };
+const render = ({ props }: { props: Props }) => (
+  <p>
+    <span>{props.label}</span>
+    <b>{data.title}</b>
+    <i>{heading}</i>
+    <em>{data.nested.count}</em>
+  </p>
+);
+export const DataCard = defineComponent({ name: "data-card", transitions: {}, render });
+"#;
+    let path = dir.join("card.tsx");
+    let template = lower_template(source, &path).expect("template should lower");
+    assert!(!template.contains("data."), "{template}");
+    assert!(template.contains("Oi"), "{template}");
+    let analyzed = insular_core::template::analyze::analyze(&template, &dir.join("card.html"))
+        .expect("analyze");
+    let mut props = BTreeMap::new();
+    props.insert("label".to_string(), insular_core::Value::Str("Hi".into()));
+    let rendered = insular_core::template::render::render(
+        &analyzed,
+        &props,
+        &insular_core::template::ast::AnalyzedSlots::default(),
+    );
+    assert!(rendered.contains("<span>Hi</span>"), "{rendered}");
+    assert!(rendered.contains("<b>Oi</b>"), "{rendered}");
+    assert!(rendered.contains("<i>Oi</i>"), "{rendered}");
+    assert!(rendered.contains("<em>2</em>"), "{rendered}");
+
+    let missing = r#"
+import { missing } from "./data.json";
+const render = () => <p>Hi</p>;
+export const Bad = defineComponent({ name: "bad", transitions: {}, render });
+"#;
+    let error = lower_template(missing, &path).expect_err("missing export should fail");
+    assert!(
+        error.to_string().contains("has no export `missing`"),
+        "{error}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn generates_json_import_type_literals() {
+    let dir = json_fixture_dir("types");
+    std::fs::write(
+        dir.join("data.json"),
+        r#"{"title":"Oi","flag":true,"count":2,"ratio":1.5,"nothing":null,"items":["a","b"],"nested":{"1bad":1,"ok":2}}"#,
+    )
+    .expect("json fixture");
+    let path = dir.join("card.tsx");
+    let source = "import data from \"./data.json\"; export const x = data;";
+    let types = super::json_import_types(source, &path).expect("types");
+    assert_eq!(types.len(), 1);
+    assert_eq!(types[0].0, "./data.json");
+    let literal = &types[0].1;
+    assert!(literal.contains("readonly title: \"Oi\""), "{literal}");
+    assert!(literal.contains("readonly flag: true"), "{literal}");
+    assert!(literal.contains("readonly count: 2"), "{literal}");
+    assert!(literal.contains("readonly ratio: 1.5"), "{literal}");
+    assert!(literal.contains("readonly nothing: null"), "{literal}");
+    assert!(
+        literal.contains("readonly items: readonly [\"a\", \"b\"]"),
+        "{literal}"
+    );
+    assert!(literal.contains("\"1bad\": 1"), "{literal}");
+    assert!(literal.contains("readonly ok: 2"), "{literal}");
+    let none = super::json_import_types("export const x = 1;", &path).expect("no imports");
+    assert!(none.is_empty());
+    assert!(super::json_import_types("import data from \"./missing.json\";", &path).is_err());
+    std::fs::write(dir.join("bad.json"), "{bad").expect("bad json");
+    assert!(super::json_import_types("import data from \"./bad.json\";", &path).is_err());
+    assert!(super::json_import_types("import data", &path).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }

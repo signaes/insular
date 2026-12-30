@@ -7,9 +7,9 @@ use std::path::Path;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrowFunctionExpression, BindingPatternKind, Declaration, Expression, FunctionBody,
-    JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXElement, JSXElementName,
-    JSXExpression, JSXExpressionContainer, ObjectExpression, ObjectPropertyKind, PropertyKey,
-    Statement,
+    ImportDeclarationSpecifier, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild,
+    JSXElement, JSXElementName, JSXExpression, JSXExpressionContainer, ModuleExportName,
+    ObjectExpression, ObjectPropertyKind, PropertyKey, Statement,
 };
 use oxc_parser::Parser;
 use oxc_span::SourceType;
@@ -63,7 +63,8 @@ pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
             )));
         }
     };
-    let (locals, return_expression) = function_return(body, path)?;
+    let mut locals = collect_json_locals(&parsed.program, path)?;
+    let return_expression = function_return(body, &mut locals, path)?;
     let Expression::JSXElement(element) = unwrap_expression(return_expression) else {
         return Err(TsxError::Template(format!(
             "{}: render must return a JSX element",
@@ -114,9 +115,9 @@ fn find_component_options<'a>(
 
 fn function_return<'a>(
     body: &'a FunctionBody<'a>,
+    locals: &mut Locals,
     path: &Path,
-) -> Result<(Locals, &'a Expression<'a>), TsxError> {
-    let mut locals = Locals::new();
+) -> Result<&'a Expression<'a>, TsxError> {
     let mut result: Option<&'a Expression<'a>> = None;
     for statement in &body.statements {
         match statement {
@@ -129,7 +130,7 @@ fn function_return<'a>(
                     let Some(init) = &declarator.init else {
                         continue;
                     };
-                    let lowered = lower_expression(init, &locals, path)?;
+                    let lowered = lower_expression(init, locals, path)?;
                     locals.insert(identifier.name.to_string(), lowered);
                 }
             }
@@ -153,9 +154,126 @@ fn function_return<'a>(
             }
         }
     }
-    result.map(|expr| (locals, expr)).ok_or_else(|| {
+    result.ok_or_else(|| {
         TsxError::Template(format!("{}: render does not return JSX", path.display()))
     })
+}
+
+const JSON_MARKER: &str = "\u{1e}json:";
+
+fn collect_json_locals(
+    program: &oxc_ast::ast::Program<'_>,
+    path: &Path,
+) -> Result<Locals, TsxError> {
+    let mut locals = Locals::new();
+    for statement in &program.body {
+        let Statement::ImportDeclaration(import) = statement else {
+            continue;
+        };
+        let specifier = import.source.value.as_str();
+        if !specifier.ends_with(".json") {
+            continue;
+        }
+        let json_path = path.parent().unwrap_or(Path::new("")).join(specifier);
+        let raw = std::fs::read_to_string(&json_path).map_err(|error| {
+            TsxError::Io(format!(
+                "cannot read JSON import `{}`: {error}",
+                json_path.display()
+            ))
+        })?;
+        let value = insular_core::json::decode(&raw).map_err(|error| {
+            TsxError::Template(format!(
+                "{}: invalid JSON import `{specifier}`: {error}",
+                path.display()
+            ))
+        })?;
+        if let Some(specifiers) = &import.specifiers {
+            for item in specifiers {
+                match item {
+                    ImportDeclarationSpecifier::ImportDefaultSpecifier(default) => {
+                        locals.insert(default.local.name.to_string(), encode_json_local(&value));
+                    }
+                    ImportDeclarationSpecifier::ImportNamespaceSpecifier(namespace) => {
+                        locals.insert(namespace.local.name.to_string(), encode_json_local(&value));
+                    }
+                    ImportDeclarationSpecifier::ImportSpecifier(named) => {
+                        let imported = match &named.imported {
+                            ModuleExportName::IdentifierName(identifier) => {
+                                identifier.name.to_string()
+                            }
+                            ModuleExportName::IdentifierReference(identifier) => {
+                                identifier.name.to_string()
+                            }
+                            ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+                        };
+                        let insular_core::Value::Map(map) = &value else {
+                            return Err(TsxError::Template(format!(
+                                "{}: JSON import `{specifier}` has no export `{imported}`",
+                                path.display()
+                            )));
+                        };
+                        let Some(field) = map.get(&imported) else {
+                            return Err(TsxError::Template(format!(
+                                "{}: JSON import `{specifier}` has no export `{imported}`",
+                                path.display()
+                            )));
+                        };
+                        locals.insert(named.local.name.to_string(), encode_json_local(field));
+                    }
+                }
+            }
+        }
+    }
+    Ok(locals)
+}
+
+fn encode_json_local(value: &insular_core::Value) -> String {
+    format!("{JSON_MARKER}{}", insular_core::json::encode(value))
+}
+
+fn decode_json_local(value: &str) -> Option<insular_core::Value> {
+    let raw = value.strip_prefix(JSON_MARKER)?;
+    insular_core::json::decode(raw).ok()
+}
+
+fn resolve_json_value(expression: &Expression<'_>, locals: &Locals) -> Option<insular_core::Value> {
+    match unwrap_expression(expression) {
+        Expression::Identifier(identifier) => locals
+            .get(identifier.name.as_str())
+            .and_then(|value| decode_json_local(value)),
+        Expression::StaticMemberExpression(member) => {
+            let value = resolve_json_value(&member.object, locals)?;
+            let insular_core::Value::Map(map) = value else {
+                return None;
+            };
+            map.get(member.property.name.as_str()).cloned()
+        }
+        _ => None,
+    }
+}
+
+fn json_value_expression(value: &insular_core::Value) -> Result<String, TsxError> {
+    match value {
+        insular_core::Value::Null => Ok("null".to_string()),
+        insular_core::Value::Bool(flag) => Ok(flag.to_string()),
+        insular_core::Value::Int(number) => Ok(number.to_string()),
+        insular_core::Value::Float(number) => Ok(number.to_string()),
+        insular_core::Value::Str(text) => Ok(single_quoted(text.as_ref())),
+        insular_core::Value::List(_) | insular_core::Value::Map(_) => Err(TsxError::Template(
+            "JSON arrays/objects are not supported directly in template expressions".to_string(),
+        )),
+    }
+}
+
+fn local_expression(name: &str, locals: &Locals, path: &Path) -> Result<String, TsxError> {
+    if let Some(value) = locals.get(name) {
+        if let Some(json) = decode_json_local(value) {
+            return json_value_expression(&json);
+        }
+        return Ok(value.clone());
+    }
+    let _ = path;
+    Ok(name.to_string())
 }
 
 fn lower_element_with(
@@ -564,11 +682,20 @@ fn lower_jsx_expression(
         JSXExpression::NumericLiteral(literal) => Ok(literal.value.to_string()),
         JSXExpression::BooleanLiteral(literal) => Ok(literal.value.to_string()),
         JSXExpression::NullLiteral(_) => Ok("null".to_string()),
-        JSXExpression::Identifier(identifier) => Ok(locals
-            .get(identifier.name.as_str())
-            .cloned()
-            .unwrap_or_else(|| identifier.name.to_string())),
+        JSXExpression::Identifier(identifier) => {
+            local_expression(identifier.name.as_str(), locals, path)
+        }
         JSXExpression::StaticMemberExpression(member) => {
+            if let Some(value) =
+                resolve_json_value(&member.object, locals).and_then(|value| match &value {
+                    insular_core::Value::Map(map) => {
+                        map.get(member.property.name.as_str()).cloned()
+                    }
+                    _ => None,
+                })
+            {
+                return json_value_expression(&value);
+            }
             let object = lower_expression(&member.object, locals, path)?;
             if object == "props" {
                 Ok(member.property.name.to_string())
@@ -609,11 +736,20 @@ fn lower_expression(
         Expression::NumericLiteral(literal) => Ok(literal.value.to_string()),
         Expression::BooleanLiteral(literal) => Ok(literal.value.to_string()),
         Expression::NullLiteral(_) => Ok("null".to_string()),
-        Expression::Identifier(identifier) => Ok(locals
-            .get(identifier.name.as_str())
-            .cloned()
-            .unwrap_or_else(|| identifier.name.to_string())),
+        Expression::Identifier(identifier) => {
+            local_expression(identifier.name.as_str(), locals, path)
+        }
         Expression::StaticMemberExpression(member) => {
+            if let Some(value) =
+                resolve_json_value(&member.object, locals).and_then(|value| match &value {
+                    insular_core::Value::Map(map) => {
+                        map.get(member.property.name.as_str()).cloned()
+                    }
+                    _ => None,
+                })
+            {
+                return json_value_expression(&value);
+            }
             let object = lower_expression(&member.object, locals, path)?;
             if object == "props" {
                 Ok(member.property.name.to_string())

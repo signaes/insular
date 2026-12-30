@@ -329,3 +329,82 @@ fn manifest_write_assets_json_reports_io_error() {
         .unwrap_err();
     assert!(err.to_string().contains("cannot write assets.json"));
 }
+
+fn empty_functions() -> AssetFunctions {
+    AssetFunctions::new(
+        AssetManifest {
+            urls: BTreeMap::new(),
+            compiled: BTreeMap::new(),
+        },
+        UrlStyle::Pretty,
+    )
+}
+
+#[test]
+fn json_call_requires_root_and_reports_missing_or_invalid_data() {
+    let functions = empty_functions();
+    assert_eq!(
+        functions.call("json", &[Value::from("data.json"), Value::from("a")]),
+        Some(Value::Null)
+    );
+    assert_eq!(functions.take_missing(), vec!["json:data.json"]);
+
+    let dir = std::env::temp_dir().join(format!("insular-json-asset-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("bad.json"), "{bad").unwrap();
+    let functions = empty_functions().with_json_root(&dir);
+    assert_eq!(
+        functions.call("json", &[Value::from("bad.json")]),
+        Some(Value::Null)
+    );
+    assert_eq!(functions.take_missing(), vec!["json:bad.json"]);
+    assert_eq!(
+        functions.call("json", &[Value::from("missing.json")]),
+        Some(Value::Null)
+    );
+    assert_eq!(functions.take_missing(), vec!["json:missing.json"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn json_call_reads_nested_values_lists_and_caches() {
+    let dir = std::env::temp_dir().join(format!("insular-json-asset-ok-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("site.json"),
+        r#"{"title":"Oi","nested":{"n":2},"items":["a","b"]}"#,
+    )
+    .unwrap();
+    let functions = empty_functions().with_json_root(&dir);
+    assert_eq!(
+        functions.call("json", &[Value::from("site.json"), Value::from("title")]),
+        Some(Value::Str("Oi".into()))
+    );
+    assert_eq!(
+        functions.call("json", &[Value::from("site.json"), Value::from("nested.n")]),
+        Some(Value::Int(2))
+    );
+    assert_eq!(
+        functions.call("json", &[Value::from("site.json"), Value::from("items.1")]),
+        Some(Value::Str("b".into()))
+    );
+    assert!(matches!(
+        functions.call("json", &[Value::from("site.json")]),
+        Some(Value::Map(_))
+    ));
+    assert_eq!(
+        functions.call("json", &[Value::from("site.json"), Value::Int(1)]),
+        None
+    );
+    assert_eq!(
+        functions.call("json", &[Value::from("site.json"), Value::from("items.9")]),
+        Some(Value::Null)
+    );
+    assert_eq!(functions.take_missing(), vec!["json:site.json.items.9"]);
+    assert_eq!(
+        functions.call("json", &[Value::from("site.json"), Value::from("title.x")]),
+        Some(Value::Null)
+    );
+    assert_eq!(functions.take_missing(), vec!["json:site.json.title.x"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

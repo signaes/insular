@@ -50,7 +50,9 @@ pub(super) fn prepare_build(site: &Site, options: &BuildOptions) -> Result<Build
         AssetManifest::build(&site.root, &components_root, &site.index.static_files)?;
     let image_variants = process_images(&site.root, &site.config.images)?;
     manifest.add_image_variants(&image_variants);
-    let asset_functions = Rc::new(AssetFunctions::new(manifest.clone(), site.config.url_style));
+    let asset_functions = Rc::new(
+        AssetFunctions::new(manifest.clone(), site.config.url_style).with_json_root(&site.root),
+    );
 
     let mut static_queue: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut image_queue: Vec<(PathBuf, Vec<u8>)> = Vec::new();

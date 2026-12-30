@@ -237,3 +237,67 @@ fn json_property_key(name: &str) -> String {
         format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
     }
 }
+
+/// Return TypeScript literal type declarations for relative JSON imports.
+pub fn json_import_types(source: &str, path: &Path) -> Result<Vec<(String, String)>, TsxError> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
+    if !parsed.errors.is_empty() {
+        return Err(TsxError::Parse(format_errors(&parsed.errors)));
+    }
+    let mut out = Vec::new();
+    for statement in &parsed.program.body {
+        let Statement::ImportDeclaration(import) = statement else {
+            continue;
+        };
+        let specifier = import.source.value.as_str();
+        if !specifier.ends_with(".json") {
+            continue;
+        }
+        let json_path = path.parent().unwrap_or(Path::new("")).join(specifier);
+        let raw = std::fs::read_to_string(&json_path).map_err(|error| {
+            TsxError::Io(format!(
+                "cannot read JSON import `{}`: {error}",
+                json_path.display()
+            ))
+        })?;
+        let value = insular_core::json::decode(&raw).map_err(|error| {
+            TsxError::Transform(format!(
+                "{}: invalid JSON import `{specifier}`: {error}",
+                path.display()
+            ))
+        })?;
+        out.push((specifier.to_string(), json_type_literal(&value)));
+    }
+    Ok(out)
+}
+
+fn json_type_literal(value: &insular_core::Value) -> String {
+    match value {
+        insular_core::Value::Null => "null".to_string(),
+        insular_core::Value::Bool(flag) => flag.to_string(),
+        insular_core::Value::Int(number) => number.to_string(),
+        insular_core::Value::Float(number) => number.to_string(),
+        insular_core::Value::Str(_) => insular_core::json::encode(value),
+        insular_core::Value::List(items) => {
+            let parts: Vec<String> = items.iter().map(json_type_literal).collect();
+            format!("readonly [{}]", parts.join(", "))
+        }
+        insular_core::Value::Map(map) => {
+            let parts: Vec<String> = map
+                .iter()
+                .map(|(key, value)| {
+                    let key = if key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                        && !key.chars().next().is_some_and(|c| c.is_ascii_digit())
+                    {
+                        key.clone()
+                    } else {
+                        insular_core::json::encode(&insular_core::Value::Str(key.clone().into()))
+                    };
+                    format!("readonly {}: {}", key, json_type_literal(value))
+                })
+                .collect();
+            format!("{{ {} }}", parts.join("; "))
+        }
+    }
+}

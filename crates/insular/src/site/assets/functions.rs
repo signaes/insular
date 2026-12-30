@@ -6,6 +6,8 @@ pub struct AssetFunctions {
     manifest: AssetManifest,
     url_style: UrlStyle,
     missing: RefCell<Vec<String>>,
+    json_root: Option<std::path::PathBuf>,
+    json_cache: RefCell<BTreeMap<String, Value>>,
 }
 
 impl AssetFunctions {
@@ -15,7 +17,15 @@ impl AssetFunctions {
             manifest,
             url_style,
             missing: RefCell::new(Vec::new()),
+            json_root: None,
+            json_cache: RefCell::new(BTreeMap::new()),
         }
+    }
+
+    /// Configure the site root used to resolve `json('path', 'key')` calls.
+    pub fn with_json_root(mut self, root: impl Into<std::path::PathBuf>) -> Self {
+        self.json_root = Some(root.into());
+        self
     }
 
     /// Clear the list of missing asset references.
@@ -100,6 +110,58 @@ impl AssetFunctions {
     }
 }
 
+impl AssetFunctions {
+    fn json_call(&self, args: &[Value]) -> Option<Value> {
+        let path = single_string_arg(args)?.to_string();
+        let Some(root) = &self.json_root else {
+            self.missing.borrow_mut().push(format!("json:{path}"));
+            return Some(Value::Null);
+        };
+        let cached = self.json_cache.borrow().get(&path).cloned();
+        let value = match cached {
+            Some(value) => value,
+            None => {
+                let loaded = std::fs::read_to_string(root.join(&path))
+                    .ok()
+                    .and_then(|raw| insular_core::json::decode(&raw).ok());
+                let Some(value) = loaded else {
+                    self.missing.borrow_mut().push(format!("json:{path}"));
+                    return Some(Value::Null);
+                };
+                self.json_cache
+                    .borrow_mut()
+                    .insert(path.clone(), value.clone());
+                value
+            }
+        };
+        let Some(key) = args.get(1) else {
+            return Some(value);
+        };
+        let Value::Str(key) = key else {
+            return None;
+        };
+        match lookup_json_path(&value, key.as_ref()) {
+            Some(found) => Some(found.clone()),
+            None => {
+                self.missing.borrow_mut().push(format!("json:{path}.{key}"));
+                Some(Value::Null)
+            }
+        }
+    }
+}
+
+fn lookup_json_path<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
+    let mut current = value;
+    for segment in path.split('.') {
+        current = match current {
+            Value::Map(map) => map.get(segment)?,
+            Value::List(items) => items.get(segment.parse::<usize>().ok()?)?,
+            _ => return None,
+        };
+    }
+    Some(current)
+}
+
 impl ExprFunctions for AssetFunctions {
     fn call(&self, name: &str, args: &[Value]) -> Option<Value> {
         match name {
@@ -146,6 +208,7 @@ impl ExprFunctions for AssetFunctions {
                         Some(Value::Null)
                     })
             }
+            "json" => self.json_call(args),
             _ => None,
         }
     }
