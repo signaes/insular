@@ -21,10 +21,12 @@ impl Site {
     pub fn build(&self, options: &BuildOptions) -> Result<BuildReport, SiteError> {
         let mut plan = prepare_build(self, options)?;
         let usage = collect_page_usage(&plan.rendered_pages);
+        let mut island_names = usage.all_islands.clone();
+        island_names.extend(plan.island_defs.keys().cloned());
         let island_plan = plan_islands(
             self,
             &plan.out,
-            &usage.all_islands,
+            &island_names,
             &plan.island_defs,
             &mut plan.output_paths,
             &mut plan.diagnostics,
@@ -73,7 +75,7 @@ impl Site {
             return Ok(BuildReport {
                 pages: plan.tasks.len(),
                 assets: self.index.static_files.len() + plan.image_variants.len(),
-                islands: usage.all_islands.len(),
+                islands: island_names.len(),
                 out: plan.out,
             });
         }
@@ -111,7 +113,7 @@ impl Site {
         Ok(BuildReport {
             pages: plan.tasks.len(),
             assets: self.index.static_files.len(),
-            islands: usage.all_islands.len(),
+            islands: island_names.len(),
             out: plan.out,
         })
     }

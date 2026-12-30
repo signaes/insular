@@ -325,6 +325,30 @@ fn markdown_build_reports_component_errors_with_markdown_line() {
 }
 
 #[test]
+fn emits_islands_declared_behind_false_template_conditions() {
+    let dir = make_temp();
+    write_component_site(&dir);
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<link rel=\"insular-import\" href=\"../components/counter/counter.html\">\n\
+         <div :if=\"false\"><counter :island=\"counter\" count=\"1\"></counter></div>",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+    assert_eq!(report.islands, 1);
+    assert!(report.out.join("islands/counter.view.js").exists());
+    assert!(report.out.join("islands/counter.js").exists());
+    let html = std::fs::read_to_string(report.out.join("islands/counter.js")).unwrap();
+    assert!(!html.is_empty());
+    let page = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(!page.contains("data-insular-island"), "{page}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn markdown_and_html_pages_sharing_component_assets_emit_them_once() {
     let dir = make_temp();
     write_component_site(&dir);
