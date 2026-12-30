@@ -98,7 +98,7 @@ fn scope_to_identifier(name: &str) -> String {
     )
 }
 
-fn modifier_to_identifier(name: &str) -> String {
+pub(super) fn modifier_to_identifier(name: &str) -> String {
     match name {
         "prevent-default" => "preventDefault".to_string(),
         "stop-propagation" => "stopPropagation".to_string(),

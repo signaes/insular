@@ -248,4 +248,12 @@ fn generate_bundle_covers_bridge_actions_scopes_modifiers_and_unknowns() {
     assert!(!bundle.contains("custom-mod"));
     assert!(!bundle.contains("\"custom\":"));
     assert!(bundle.contains("resolveSiblings"));
+    assert_eq!(
+        super::super::bundle::include_salt_module("actions/custom.js"),
+        ""
+    );
+    assert_eq!(
+        super::super::mount::modifier_to_identifier("custom-mod"),
+        "custom-mod"
+    );
 }

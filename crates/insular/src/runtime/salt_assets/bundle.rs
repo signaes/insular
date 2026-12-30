@@ -129,7 +129,7 @@ pub fn bundle_name(usage: &SaltUsage) -> String {
     format!("salt-{}.js", usage.hash())
 }
 
-fn include_salt_module(relative_path: &str) -> String {
+pub(super) fn include_salt_module(relative_path: &str) -> String {
     let content = match relative_path {
         "core.js" => include_str!("../../../js/salt/dist/core.js"),
         "filters/keyboard.js" => include_str!("../../../js/salt/dist/filters/keyboard.js"),
