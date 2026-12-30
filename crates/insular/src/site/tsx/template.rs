@@ -12,7 +12,7 @@ use oxc_ast::ast::{
     ObjectExpression, ObjectPropertyKind, PropertyKey, Statement,
 };
 use oxc_parser::Parser;
-use oxc_span::SourceType;
+use oxc_span::{GetSpan, SourceType};
 use oxc_syntax::operator::{BinaryOperator, LogicalOperator, UnaryOperator};
 
 use super::TsxError;
@@ -53,9 +53,6 @@ pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
     };
     let body: &FunctionBody = match unwrap_expression(render_init) {
         Expression::ArrowFunctionExpression(arrow) => &arrow.body,
-        Expression::FunctionExpression(function) => function.body.as_deref().ok_or_else(|| {
-            TsxError::Template(format!("{}: render must have a body", path.display()))
-        })?,
         _ => {
             return Err(TsxError::Template(format!(
                 "{}: render must be a function",
@@ -63,7 +60,7 @@ pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
             )));
         }
     };
-    let mut locals = collect_json_locals(&parsed.program, path)?;
+    let mut locals = collect_json_locals(source, &parsed.program, path)?;
     let return_expression = function_return(body, &mut locals, path)?;
     let Expression::JSXElement(element) = unwrap_expression(return_expression) else {
         return Err(TsxError::Template(format!(
@@ -162,6 +159,7 @@ fn function_return<'a>(
 const JSON_MARKER: &str = "\u{1e}json:";
 
 fn collect_json_locals(
+    source: &str,
     program: &oxc_ast::ast::Program<'_>,
     path: &Path,
 ) -> Result<Locals, TsxError> {
@@ -198,13 +196,11 @@ fn collect_json_locals(
                     }
                     ImportDeclarationSpecifier::ImportSpecifier(named) => {
                         let imported = match &named.imported {
-                            ModuleExportName::IdentifierName(identifier) => {
-                                identifier.name.to_string()
-                            }
-                            ModuleExportName::IdentifierReference(identifier) => {
-                                identifier.name.to_string()
-                            }
                             ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+                            _ => source[named.imported.span().start as usize
+                                ..named.imported.span().end as usize]
+                                .trim()
+                                .to_string(),
                         };
                         let insular_core::Value::Map(map) = &value else {
                             return Err(TsxError::Template(format!(
@@ -555,7 +551,6 @@ fn lower_child_expression(
         JSXExpression::NullLiteral(_) => Ok(String::new()),
         JSXExpression::BooleanLiteral(literal) if !literal.value => Ok(String::new()),
         JSXExpression::StringLiteral(literal) => Ok(escape_text(literal.value.as_str())),
-        JSXExpression::NumericLiteral(literal) => Ok(literal.value.to_string()),
         JSXExpression::ConditionalExpression(conditional) => {
             let condition = lower_expression(&conditional.test, locals, path)?;
             let consequent = branch_element(&conditional.consequent, path)?;
@@ -659,17 +654,24 @@ fn lower_map_call(
 fn arrow_expression<'a>(
     arrow: &'a ArrowFunctionExpression<'a>,
 ) -> Result<&'a Expression<'a>, TsxError> {
+    let mut found = None;
     for statement in &arrow.body.statements {
-        if let Statement::ReturnStatement(return_statement) = statement
-            && let Some(argument) = &return_statement.argument
-        {
-            return Ok(argument);
-        }
-        if let Statement::ExpressionStatement(expression_statement) = statement {
-            return Ok(&expression_statement.expression);
+        match statement {
+            Statement::ReturnStatement(return_statement) => {
+                let Some(argument) = &return_statement.argument else {
+                    continue;
+                };
+                found = Some(argument);
+                break;
+            }
+            Statement::ExpressionStatement(expression_statement) => {
+                found = Some(&expression_statement.expression);
+                break;
+            }
+            _ => {}
         }
     }
-    Err(TsxError::Template("arrow body does not return".to_string()))
+    found.ok_or_else(|| TsxError::Template("arrow body does not return".to_string()))
 }
 
 fn lower_jsx_expression(
@@ -678,10 +680,8 @@ fn lower_jsx_expression(
     path: &Path,
 ) -> Result<String, TsxError> {
     match expression {
-        JSXExpression::StringLiteral(literal) => Ok(single_quoted(literal.value.as_str())),
         JSXExpression::NumericLiteral(literal) => Ok(literal.value.to_string()),
         JSXExpression::BooleanLiteral(literal) => Ok(literal.value.to_string()),
-        JSXExpression::NullLiteral(_) => Ok("null".to_string()),
         JSXExpression::Identifier(identifier) => {
             local_expression(identifier.name.as_str(), locals, path)
         }
@@ -820,16 +820,7 @@ fn unary_operator(
 
 fn element_name(name: &JSXElementName<'_>, path: &Path) -> Result<String, TsxError> {
     match name {
-        JSXElementName::Identifier(identifier) => {
-            let name = identifier.name.as_str();
-            if name.chars().next().is_some_and(char::is_uppercase) {
-                return Err(TsxError::Template(format!(
-                    "{}: component tag `<{name}>` is not supported in template lowering",
-                    path.display()
-                )));
-            }
-            Ok(name.to_string())
-        }
+        JSXElementName::Identifier(identifier) => Ok(identifier.name.to_string()),
         JSXElementName::IdentifierReference(identifier) => Err(TsxError::Template(format!(
             "{}: component tag `<{}>` is not supported in template lowering",
             path.display(),

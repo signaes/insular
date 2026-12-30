@@ -271,3 +271,34 @@ fn import_as_rejects_reserved_name() {
     assert!(err.to_string().contains("reserved"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn missing_import_file_reports_diagnostic() {
+    let dir = make_temp();
+    let err = analyze(
+        "<link rel=\"insular-import\" href=\"./missing.html\">",
+        &dir.join("page.html"),
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("cannot read import"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn precompiled_component_source_is_used() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "page.html",
+        r#"<link rel="insular-import" href="./card.tsx"><card></card>"#,
+    );
+    let aliases = Aliases::new().with_precompiled(dir.join("card.tsx"), "<article>Card</article>");
+    let template = analyze_with_aliases(
+        &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+        &dir.join("page.html"),
+        &aliases,
+    )
+    .unwrap();
+    assert!(template.imports.contains_key("card"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

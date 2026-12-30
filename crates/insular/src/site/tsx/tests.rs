@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use super::{
     CompiledComponent, PropSpec, StateSpec, TsxComponentManifest, TsxError, TsxValue,
     compile_components, compile_to_dir, components_json, discover_tsx_components, extract_manifest,
-    lower_template, lower_tsx, manifest_json,
+    island_module, lower_template, lower_tsx, manifest_json,
 };
 
 const SAMPLE: &str = r#"
@@ -590,7 +590,7 @@ export const A = defineComponent({
     let template = lower_template(source, Path::new("components/a.tsx")).expect("lower");
     assert!(template.contains("class=\"card card--wide\""), "{template}");
     assert!(
-        template.contains("data-insular-salt-click='{\"a\":[\"toggle\"]}'"),
+        template.contains(r#"data-insular-salt-click='{"a":["toggle"]}'"#),
         "{template}"
     );
     assert!(
@@ -705,21 +705,26 @@ fn lowers_json_imports_into_template_render() {
     let dir = json_fixture_dir("template");
     std::fs::write(
         dir.join("data.json"),
-        r#"{"title":"Oi","nested":{"count":2},"enabled":true}"#,
+        r#"{"title":"Oi","nested":{"count":2},"enabled":true,"nullV":null,"boolV":true,"floatV":1.5,"listV":[1],"objV":{},"esc":"a'b\\c\nd\re\tf"}"#,
     )
     .expect("json fixture");
     let source = r#"
 import data from "./data.json";
-import { title as heading } from "./data.json";
+import { title as heading, "title" as quotedTitle } from "./data.json";
+import * as everything from "./data.json";
 type Props = { label: string };
-const render = ({ props }: { props: Props }) => (
+const render = ({ props }: { props: Props }) => {
+  const alias = data.title;
+  return (
   <p>
-    <span>{props.label}</span>
+    <span>{props.label}{quotedTitle}{everything.title}{alias}</span>
     <b>{data.title}</b>
     <i>{heading}</i>
     <em>{data.nested.count}</em>
+    <u>{data.esc}{data.nullV}{data.boolV}{data.floatV}</u>
   </p>
-);
+  );
+};
 export const DataCard = defineComponent({ name: "data-card", transitions: {}, render });
 "#;
     let path = dir.join("card.tsx");
@@ -735,10 +740,11 @@ export const DataCard = defineComponent({ name: "data-card", transitions: {}, re
         &props,
         &insular_core::template::ast::AnalyzedSlots::default(),
     );
-    assert!(rendered.contains("<span>Hi</span>"), "{rendered}");
+    assert!(rendered.contains("HiOiOiOi"), "{rendered}");
     assert!(rendered.contains("<b>Oi</b>"), "{rendered}");
     assert!(rendered.contains("<i>Oi</i>"), "{rendered}");
     assert!(rendered.contains("<em>2</em>"), "{rendered}");
+    assert!(rendered.contains("a"), "{rendered}");
 
     let missing = r#"
 import { missing } from "./data.json";
@@ -784,5 +790,719 @@ fn generates_json_import_type_literals() {
     std::fs::write(dir.join("bad.json"), "{bad").expect("bad json");
     assert!(super::json_import_types("import data from \"./bad.json\";", &path).is_err());
     assert!(super::json_import_types("import data", &path).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn lower_template_err(source: &str, expected: &str) {
+    let error = lower_template(source, Path::new("components/a.tsx"))
+        .expect_err("expected template lowering to fail");
+    assert!(
+        error.to_string().contains(expected),
+        "expected `{expected}` in `{error}`"
+    );
+}
+
+fn component(render: &str) -> String {
+    format!(
+        "{render}\nexport const A = defineComponent({{ name: \"a\", transitions: {{}}, render }});"
+    )
+}
+
+#[test]
+fn template_lowering_covers_structure_statements_and_options() {
+    lower_template_err(
+        "export const A = defineComponent({ name: \"a\", transitions: {}, render });",
+        "render `render` not found",
+    );
+    lower_template_err(
+        "export const A = defineComponent(1);",
+        "options must be an object literal",
+    );
+    lower_template_err(
+        "const render = function () { return <p>x</p>; };\nexport const A = defineComponent({ name: \"a\", transitions: {}, render });",
+        "render must be a function",
+    );
+    lower_template_err(
+        &component("const render = () => {};"),
+        "render does not return JSX",
+    );
+    lower_template_err(
+        &component("const render = () => { return; };"),
+        "render return is empty",
+    );
+    lower_template_err(
+        &component("const render = () => { if (true) {} return <p>x</p>; };"),
+        "unsupported render statement",
+    );
+
+    let local = component(
+        "const render = () => { const { a } = props; let x; const n = 1; return <p>{n}</p>; };",
+    );
+    let template = lower_template(&local, Path::new("components/a.tsx")).expect("local template");
+    assert!(template.contains("{{ 1 }}"), "{template}");
+
+    let prelude = r#"
+const ignored = 1;
+const { destructured } = something;
+export function helper() {}
+export let uninitialized;
+const named = helper();
+export const v = named();
+export const w = ({})();
+const render = () => <p>x</p>;
+export const A = defineComponent({ 1: 2, ...extra, name: "a", transitions: {}, render });
+"#;
+    let template =
+        lower_template(prelude, Path::new("components/a.tsx")).expect("prelude template");
+    assert!(template.contains("<p>x</p>"), "{template}");
+    let inline_render = lower_template(
+        "export const A = defineComponent({ name: \"a\", transitions: {}, render: () => <p>inline</p> });",
+        Path::new("components/a.tsx"),
+    )
+    .expect("inline render");
+    assert!(inline_render.contains("inline"), "{inline_render}");
+    let no_return = lower_template(
+        "const render = ({ props }: any) => <ul>{props.items.map(item => { return; })}</ul>; export const A = defineComponent({ name: \"a\", transitions: {}, render });",
+        Path::new("components/a.tsx"),
+    );
+    assert!(no_return.is_err());
+
+    let satisfied = r#"
+const render = (({ props }: any) => <p>{props.label}</p>) satisfies (ctx: any) => unknown;
+export const A = defineComponent({ name: "a", transitions: {}, render });
+"#;
+    assert!(
+        lower_template(satisfied, Path::new("components/a.tsx"))
+            .expect("satisfies render")
+            .contains("label")
+    );
+    let casted = r#"
+const render = (({ props }: any) => <p>{props.label}</p>) as any;
+export const A = defineComponent({ name: "a", transitions: {}, render });
+"#;
+    assert!(
+        lower_template(casted, Path::new("components/a.tsx"))
+            .expect("as render")
+            .contains("label")
+    );
+}
+
+#[test]
+fn template_lowering_covers_attributes_children_and_expressions() {
+    let source = r#"
+type Props = { kind: string; a: number; b: string; c: boolean; items: string[] };
+const render = ({ props, state }: { props: Props; state: { nested: { value: string } } }) => {
+  const num = 1;
+  const bool = true;
+  const nil = null;
+  const neg = -props.a;
+  const not = !props.c;
+  const eq = props.a == 1;
+  const neq = props.a != 1;
+  const seq = props.a === 1;
+  const sneq = props.a !== 1;
+  const lt = props.a < 2;
+  const le = props.a <= 2;
+  const gt = props.a > 0;
+  const ge = props.a >= 0;
+  const logic = props.c && props.b || props.kind;
+  const coal = props.b ?? props.kind;
+  const cmp = props.a == 1 || props.a != 1 || props.a < 2 || props.a <= 2 || props.a > 0 || props.a >= 0;
+  const escaped = "a'b\\c\\nd\\re\\tf";
+  return (
+    <div class={props.kind} disabled data-x={"s"} data-n={1} data-t={true} data-f={false} data-null={null}>
+      <p a={"s"} b={1} c={true} d={false} e={null} />
+      <span key="k">{/* comment */}{null}{false}{"x"}{1}{true}{props.a == 1}{props.a != 1}</span>
+      <span>{props.a || props.b}{props.a ?? props.b}{!props.c}</span>
+      <span>{props.a ? <b>x</b> : null}{props.a ? null : <b>x</b>}{props.a ? null : null}</span>
+      <span>{props.c && null}{props.c && <b>z</b>}{props.c ? false : <i>y</i>}</span>
+      <span>{state.nested.value}{unknown}{escaped}</span>
+      <ul>{props.items.map(item => <li>{item}</li>)}</ul>
+      <ul>{props.items.map((item) => { return <li>{item}</li>; })}</ul>
+      <ul>{props.items.map((item) => { if (props.c) { } return <li>{item}</li>; })}</ul>
+      <br />
+    </div>
+  );
+};
+export const A = defineComponent({ name: "a", transitions: {}, render });
+"#;
+    let template =
+        lower_template(source, Path::new("components/a.tsx")).expect("expression template");
+    assert!(template.contains("<br>"), "{template}");
+    assert!(template.contains(":each=\"item in items\""), "{template}");
+    assert!(template.contains("<b :if="), "{template}");
+    let analyzed =
+        insular_core::template::analyze::analyze(&template, Path::new("components/a.html"))
+            .expect("analyze");
+    let mut props = BTreeMap::new();
+    props.insert("kind".to_string(), insular_core::Value::Str("card".into()));
+    props.insert("a".to_string(), insular_core::Value::Int(1));
+    props.insert("b".to_string(), insular_core::Value::Str("bee".into()));
+    props.insert("c".to_string(), insular_core::Value::Bool(true));
+    props.insert(
+        "items".to_string(),
+        insular_core::Value::List(vec![insular_core::Value::Str("one".into())]),
+    );
+    let mut nested = BTreeMap::new();
+    nested.insert("value".to_string(), insular_core::Value::Str("val".into()));
+    let mut state = BTreeMap::new();
+    state.insert("nested".to_string(), insular_core::Value::Map(nested));
+    props.insert("state".to_string(), insular_core::Value::Map(state));
+    let rendered = insular_core::template::render::render(
+        &analyzed,
+        &props,
+        &insular_core::template::ast::AnalyzedSlots::default(),
+    );
+    assert!(rendered.contains("val"), "{rendered}");
+
+    lower_template_err(
+        &component("const render = ({ props }) => <p {...props} />;"),
+        "spread attributes are not supported",
+    );
+    lower_template_err(
+        &component("const render = () => <svg xml:lang=\"en\" />;"),
+        "namespaced attributes are not supported",
+    );
+    lower_template_err(
+        &component("const render = () => <p><>x</></p>;"),
+        "JSX fragments are not supported",
+    );
+    lower_template_err(
+        &component("const render = ({ props }) => <p>{...props.items}</p>;"),
+        "JSX spread children are not supported",
+    );
+    lower_template_err(
+        &component("const render = ({ props }) => <ul>{props.items.map(handler)}</ul>;"),
+        ".map() callback must be an arrow function",
+    );
+    lower_template_err(
+        &component(
+            "const render = ({ props }) => <ul>{props.items.map(({ a }) => <li>{a}</li>)}</ul>;",
+        ),
+        ".map() parameters must be identifiers",
+    );
+    lower_template_err(
+        &component("const render = ({ props }) => <ul>{props.items.reduce(fn)}</ul>;"),
+        "only .map() calls are supported",
+    );
+    lower_template_err(
+        &component("const render = ({ props }) => <ul>{helper(props.items)}</ul>;"),
+        "only .map() calls are supported",
+    );
+    lower_template_err(
+        &component("const render = ({ props }) => <ul>{props.items.map(x => {})}</ul>;"),
+        "arrow body does not return",
+    );
+    lower_template_err(
+        &component("const render = () => { const bad = props.a + props.b; return <p>{bad}</p>; };"),
+        "unsupported binary operator",
+    );
+    lower_template_err(
+        &component("const render = () => { const bad = typeof props.a; return <p>x</p>; };"),
+        "unsupported unary operator",
+    );
+    lower_template_err(
+        &component("const render = () => { const bad = props.items.slice(0); return <p>x</p>; };"),
+        "unsupported template expression",
+    );
+    lower_template_err(
+        &component("const render = () => <p attr=<b/> />;"),
+        "unsupported attribute value",
+    );
+    lower_template_err(
+        &component("const render = () => <Card />;"),
+        "component tag",
+    );
+    lower_template_err(
+        &component("const render = () => <ns:card />;"),
+        "unsupported JSX element name",
+    );
+}
+
+#[test]
+fn template_lowering_covers_special_attributes_and_escapes() {
+    let source = r#"
+const render = ({ props, key, base, targetId }: any) => (
+  <div title={"a'b\c\nd\re\tf"}>
+    <span salt={props.salt} bridge={props.bridge} />
+    <span salt={{ click: { ...base, click: "toggle" } }} />
+    <span salt={{ "click": "toggle" }} />
+    <span bridge={{ target: "a\"b\\c\nd\re\tf", swap: "innerHTML", history: "push", extra: true, nothing: null }} />
+    <span bridge={{ target: targetId, swap: "innerHTML", history: "push" }} />
+    <span>{"a'b\\c\nd\re\tf"}</span>
+  </div>
+);
+export const A = defineComponent({ name: "a", transitions: {}, render });
+"#;
+    let template = lower_template(source, Path::new("components/a.tsx")).expect("special template");
+    assert!(template.contains("data-insular-salt-click"), "{template}");
+    assert!(
+        template.contains("data-insular-salt-click='{\"a\":[\"toggle\"]}'"),
+        "{template}"
+    );
+    assert!(template.contains("\"extra\":true"), "{template}");
+    assert!(template.contains("\"nothing\":null"), "{template}");
+    assert!(template.contains("\"targetId\""), "{template}");
+
+    let extra_source = r#"
+const render = ({ props, base, key }: any) => (
+  <div>
+    <span salt={{ click: { [key]: 1, click: "toggle" } }} />
+    <span salt={{ click: { click: "go", arg: { ...base } } }} />
+    <span salt={{ click: { click: "go", arg: { [key]: 1 } } }} />
+    <span salt={{ click: { click: "go", extra: 1 } }} />
+    <span salt={{ click: { click: "go", arg: { value: helper() } } }} />
+  </div>
+);
+export const A = defineComponent({ name: "a", transitions: {}, render });
+"#;
+    let extra = lower_template(extra_source, Path::new("components/a.tsx")).expect("extra salts");
+    assert!(extra.contains("data-insular-salt-click"), "{extra}");
+
+    let fallbacks = [
+        "<p class={[props.kind]} />",
+        "<p bridge={{ ...props.bridge }} />",
+        "<p bridge={{ [key]: \"#a\" }} />",
+        "<p bridge={{ target: props.target, swap: \"innerHTML\", history: \"push\" }} />",
+        "<p salt={{ ...props.salt }} />",
+        "<p salt={{ [key]: \"toggle\" }} />",
+        "<p salt={{ click: { click: 1 } }} />",
+        "<p salt={{ click: { arg: { a: 1 } } }} />",
+        "<p salt={{ click: 1 }} />",
+    ];
+    for render in fallbacks {
+        let source = component(&format!(
+            "const render = ({{ props, key, base }}) => {render};"
+        ));
+        let result = lower_template(&source, Path::new("components/a.tsx"));
+        assert!(result.is_err(), "expected failure for {render}: {result:?}");
+    }
+}
+
+#[test]
+fn manifest_covers_props_state_transitions_and_descriptor_edges() {
+    let path = Path::new("components/m.tsx");
+    let props = r#"
+import type { X } from "./x";
+const ignored = 1;
+export type Other = string;
+export type Props = { "quoted": string; optional?: number; noType };
+const render = () => <p>x</p>;
+export const A = defineComponent({ name: "a", transitions: {}, render });
+"#;
+    let manifest = extract_manifest(props, path).expect("quoted props");
+    assert_eq!(manifest.props[0].name, "quoted");
+    assert_eq!(manifest.props[2].type_text, "unknown");
+
+    let computed_prop = r#"
+export type Props = { 1: string };
+export const A = defineComponent({ name: "a", transitions: {} });
+"#;
+    let error = extract_manifest(computed_prop, path).expect_err("computed prop key");
+    assert!(
+        error.to_string().contains("unsupported prop key"),
+        "{error}"
+    );
+    let index_prop = "export type Props = { [key: string]: string }; export const A = defineComponent({ name: \"a\", transitions: {} });";
+    assert!(extract_manifest(index_prop, path).is_err());
+    let bad_props = "export type Props = string; export const A = defineComponent({ name: \"a\", transitions: {} });";
+    assert!(extract_manifest(bad_props, path).is_err());
+    let bad_options = "export const A = defineComponent(1);";
+    assert!(extract_manifest(bad_options, path).is_err());
+
+    let descriptor_skips = r#"
+const ignored = 1;
+export function helper() {}
+export const { destructured } = something;
+export let uninitialized;
+export const nonCall = helper;
+export const callNonIdent = ({})();
+export const otherCall = helper();
+const render = () => <p>x</p>;
+export const A = defineComponent({ name: "a", transitions: {}, render });
+"#;
+    assert_eq!(
+        extract_manifest(descriptor_skips, path)
+            .expect("skips")
+            .name,
+        "a"
+    );
+    let missing = extract_manifest("const x = 1;", path).expect_err("missing descriptor");
+    assert!(
+        missing.to_string().contains("no exported defineComponent"),
+        "{missing}"
+    );
+
+    let state_err = |body: &str| {
+        let source = format!(
+            "type S = number;\n{body}\nconst render = () => <p>x</p>;\nexport const A = defineComponent({{ name: \"a\", state: spec, transitions: {{}}, render }});"
+        );
+        extract_manifest(&source, path).expect_err("state error")
+    };
+    let direct_state = "type S = number;\nconst render = () => <p>x</p>;\nexport const A = defineComponent({ name: \"a\", state: 1, transitions: {}, render });";
+    assert!(
+        extract_manifest(direct_state, path)
+            .expect_err("direct state")
+            .to_string()
+            .contains("state must reference")
+    );
+    assert!(
+        state_err("const spec = 1;")
+            .to_string()
+            .contains("must call state<State>()")
+    );
+    assert!(
+        state_err("const spec = foo();")
+            .to_string()
+            .contains("must call state<State>()")
+    );
+    assert!(
+        state_err("const spec = foo()();")
+            .to_string()
+            .contains("must call state<State>()")
+    );
+    assert!(
+        state_err("const spec = state<S>()(1);")
+            .to_string()
+            .contains("requires an object literal")
+    );
+    assert!(
+        state_err("const spec = state<S>()({ variants: [1] });")
+            .to_string()
+            .contains("requires an initial value")
+    );
+    assert!(
+        state_err("const spec = state<S>()({ initial: 1 });")
+            .to_string()
+            .contains("requires variants")
+    );
+    assert!(
+        state_err("const spec = state<S>()({ initial: 1, variants: 1 });")
+            .to_string()
+            .contains("variants must be an array literal")
+    );
+    let bad_variant = state_err("const spec = state<S>()({ initial: 1, variants: [[1]] });");
+    assert!(
+        bad_variant
+            .to_string()
+            .contains("unsupported state value expression"),
+        "{bad_variant}"
+    );
+    let bad_unary = state_err("const spec = state<S>()({ initial: +1, variants: [] });");
+    assert!(
+        bad_unary
+            .to_string()
+            .contains("unsupported unary expression"),
+        "{bad_unary}"
+    );
+    let bad_object = state_err("const spec = state<S>()({ initial: { [key]: 1 }, variants: [] });");
+    assert!(
+        bad_object.to_string().contains("unsupported object key"),
+        "{bad_object}"
+    );
+    let valid_state = r#"
+type S = { ok: boolean };
+function helper() {}
+const { destructured } = something;
+const spec = state<S>()({
+  initial: { ...base, ok: true, when: (1 as const), arr: [1, 2] },
+  variants: ["x", 1, true, null, { "k": 1 }, -3],
+});
+const render = () => <p>x</p>;
+export const A = defineComponent({ name: "a", state: spec, transitions: { tick: () => 1 }, render });
+"#;
+    let manifest = extract_manifest(valid_state, path).expect("valid state");
+    assert!(manifest.state.is_some());
+    let text = manifest_json(&manifest);
+    assert!(text.contains("\"ok\":true"), "{text}");
+
+    let transitions_err = |body: &str| {
+        let source = format!(
+            "const render = () => <p>x</p>;\n{body}\nexport const A = defineComponent({{ name: \"a\", transitions: trans, render }});"
+        );
+        extract_manifest(&source, path).expect_err("transitions error")
+    };
+    let missing_transitions = "const render = () => <p>x</p>;\nexport const A = defineComponent({ name: \"a\", transitions: missing, render });";
+    assert!(
+        extract_manifest(missing_transitions, path)
+            .expect_err("missing transitions")
+            .to_string()
+            .contains("not found")
+    );
+    assert!(
+        transitions_err("const trans = missing;")
+            .to_string()
+            .contains("must be an object literal")
+    );
+    assert!(
+        transitions_err("const trans = 1;")
+            .to_string()
+            .contains("must be an object literal")
+    );
+    let literal_transitions = "const render = () => <p>x</p>;\nexport const A = defineComponent({ name: \"a\", transitions: 1, render });";
+    assert!(extract_manifest(literal_transitions, path).is_err());
+    let skipped = r#"
+const trans = { ...base, tick: () => 1 };
+const render = () => <p>x</p>;
+export const A = defineComponent({ name: "a", transitions: trans, render });
+"#;
+    assert_eq!(
+        extract_manifest(skipped, path)
+            .expect("skipped transitions")
+            .transitions,
+        vec!["tick"]
+    );
+    let quoted_misc = r#"
+const render = () => <p>x</p>;
+export const A = defineComponent({ "name": "a", transitions: {}, ...extra, render });
+"#;
+    assert_eq!(
+        extract_manifest(quoted_misc, path)
+            .expect("quoted name")
+            .name,
+        "a"
+    );
+}
+
+#[test]
+fn covers_rewrite_imports_and_island_module_edge_cases() {
+    let malformed = super::lower::rewrite_relative_imports("value from \"unterminated");
+    assert_eq!(malformed, "value from \"unterminated");
+    let rewritten = super::lower::rewrite_relative_imports(
+        "import a from \"./a\"; import b from \"./b.html\"; import c from \"pkg\";",
+    );
+    assert!(rewritten.contains("\"./a.js\""), "{rewritten}");
+    assert!(rewritten.contains("\"./b.html.js\""), "{rewritten}");
+    assert!(rewritten.contains("\"pkg\""), "{rewritten}");
+
+    let module = island_module(
+        "import { h, defineComponent, state } from \"./runtime.js\";\nexport const A = 1;",
+        "A",
+    );
+    assert_eq!(
+        module.matches("from \"./runtime.js\"").count(),
+        1,
+        "{module}"
+    );
+    let module = island_module("export const A = 1;", "A");
+    assert!(
+        module.starts_with("import { h, defineComponent, state }"),
+        "{module}"
+    );
+    assert!(super::lower_tsx("const =", Path::new("components/a.tsx")).is_err());
+    let dir = json_fixture_dir("json-type-keys");
+    std::fs::write(
+        dir.join("data.json"),
+        r#"{"bad-key":1,"1bad":2,"ok":3,"list":[{"inner":true}]}"#,
+    )
+    .expect("json");
+    let source = "import data from \"./data.json\"; const render = () => <p>{data.ok}</p>; export const A = defineComponent({ name: \"a\", transitions: {}, render });";
+    let types = super::lower::json_import_types(source, &dir.join("a.tsx")).expect("types");
+    assert!(types[0].1.contains("\"bad-key\""), "{types:?}");
+    assert!(types[0].1.contains("\"1bad\""), "{types:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(super::lower_tsx("const x = <div/>;", Path::new("components/a.ts")).is_err());
+    assert!(super::lower::check_transform_errors::<String>(&[]).is_ok());
+    let failed = super::lower::check_transform_errors(&["boom"]).expect_err("transform error");
+    assert!(matches!(failed, TsxError::Transform(_)), "{failed}");
+    let namespace = super::lower_tsx(
+        "namespace N { export const x = 1; }",
+        Path::new("components/a.tsx"),
+    )
+    .expect_err("namespaces are rejected");
+    assert!(matches!(namespace, TsxError::Transform(_)), "{namespace}");
+}
+
+#[test]
+fn components_json_lists_multiple_usage_entries_and_escapes_paths() {
+    let mut usage = crate::runtime::salt_assets::SaltUsage::default();
+    usage.actions.insert("a".to_string());
+    usage.actions.insert("b".to_string());
+    usage.modifiers.insert("m1".to_string());
+    usage.modifiers.insert("m2".to_string());
+    usage.scopes.insert("s1".to_string());
+    usage.scopes.insert("s2".to_string());
+    usage.bridge_links = true;
+    let component = CompiledComponent {
+        source: PathBuf::from("a\r\t\n.tsx"),
+        js: String::new(),
+        template: String::new(),
+        usage,
+        json_imports: vec![
+            ("./a.json".to_string(), "1".to_string()),
+            ("./b.json".to_string(), "2".to_string()),
+        ],
+        manifest: TsxComponentManifest {
+            name: "a".to_string(),
+            export: "A".to_string(),
+            props: vec![
+                PropSpec {
+                    name: "one".to_string(),
+                    optional: false,
+                    type_text: "string".to_string(),
+                },
+                PropSpec {
+                    name: "two".to_string(),
+                    optional: true,
+                    type_text: "number".to_string(),
+                },
+            ],
+            state: None,
+            transitions: vec!["go".to_string(), "stop".to_string()],
+        },
+    };
+    let json = components_json(&[component]);
+    assert!(json.contains("\"modifiers\":[\"m1\",\"m2\"]"), "{json}");
+    assert!(json.contains("\"scopes\":[\"s1\",\"s2\"]"), "{json}");
+    assert!(json.contains("\\r\\t\\n"), "{json}");
+    assert!(
+        json.contains("[\"./a.json\",\"./b.json\"]") || json.contains("\"specifier\":\"./a.json\""),
+        "{json}"
+    );
+    assert!(json.contains("\"optional\":true"), "{json}");
+
+    let manifest = extract_manifest(
+        "export type Props = { a: string; b: number }; type S = number; const spec = x.y()(); const render = () => <p>x</p>; export const A = defineComponent({ name: \"x\\r\\t\", state: spec, transitions: { b: () => 1, a: () => 1 }, render });",
+        Path::new("components/m.tsx"),
+    )
+    .expect_err("bad state callee");
+    assert!(manifest.to_string().contains("must call state<State>()"));
+    let manifest = extract_manifest(
+        "const render = () => <p>x</p>; export const A = defineComponent({ name: \"a\", transitions: { b: () => 1, a: () => 1 }, render });",
+        Path::new("components/m.tsx"),
+    )
+    .expect("two transitions");
+    let text = manifest_json(&manifest);
+    assert!(text.contains("\"a\",\"b\""), "{text}");
+    let manifest = extract_manifest(
+        "type S = number; const spec = state<S>()({ initial: { a: null }, variants: [] }); const render = () => <p>x</p>; export const A = defineComponent({ name: \"a\\r\\t\", state: spec, transitions: { ok: () => 1 }, render });",
+        Path::new("components/m.tsx"),
+    )
+    .expect("null state");
+    let text = manifest_json(&manifest);
+    assert!(text.contains("\\r\\t"), "{text}");
+    assert!(text.contains("null"), "{text}");
+    let err = extract_manifest(
+        "type S = number; const spec = state<S>()({ initial: foo(), variants: [] }); const render = () => <p>x</p>; export const A = defineComponent({ name: \"a\", state: spec, transitions: {}, render });",
+        Path::new("components/m.tsx"),
+    )
+    .expect_err("call state");
+    assert!(
+        err.to_string()
+            .contains("unsupported state value expression"),
+        "{err}"
+    );
+}
+
+#[test]
+fn template_lowering_covers_json_errors_members_and_property_keys() {
+    let dir = json_fixture_dir("tpl-json-edges");
+    std::fs::write(
+        dir.join("data.json"),
+        r#"{"title":"Oi","listV":[1],"nested":{"n":1}}"#,
+    )
+    .expect("data");
+    std::fs::write(dir.join("root-list.json"), "[1,2]").expect("root list");
+    let path = dir.join("card.tsx");
+    let ok = |body: &str| {
+        format!(
+            "import data from \"./data.json\";\nconst render = () => {body};\nexport const A = defineComponent({{ name: \"a\", transitions: {{}}, render }});"
+        )
+    };
+    let result = lower_template(&ok("<p>{data.title.x}</p>"), &path);
+    assert!(result.is_ok(), "{result:?}");
+    let deeper = lower_template(&ok("<p>{data.title.x.y}</p>"), &path);
+    assert!(deeper.is_ok(), "{deeper:?}");
+    let local_member = lower_template(
+        "import data from \"./data.json\"; const render = () => { const x = data.title.x; return <p>{x}</p>; }; export const A = defineComponent({ name: \"a\", transitions: {}, render });",
+        &path,
+    );
+    assert!(local_member.is_ok(), "{local_member:?}");
+    let list_err = lower_template(&ok("<p>{data.listV}</p>"), &path).expect_err("list");
+    assert!(
+        list_err.to_string().contains("not supported directly"),
+        "{list_err}"
+    );
+    let call_err = lower_template(&ok("<p>{helper().x}</p>"), &path);
+    assert!(call_err.is_err());
+    let missing = lower_template(
+        "import data from \"./missing.json\"; const render = () => <p>x</p>; export const A = defineComponent({ name: \"a\", transitions: {}, render });",
+        &path,
+    )
+    .expect_err("missing json");
+    assert!(matches!(missing, TsxError::Io(_)), "{missing}");
+    std::fs::write(dir.join("bad.json"), "{bad").expect("bad");
+    let bad = lower_template(
+        "import data from \"./bad.json\"; const render = () => <p>x</p>; export const A = defineComponent({ name: \"a\", transitions: {}, render });",
+        &path,
+    )
+    .expect_err("bad json");
+    assert!(bad.to_string().contains("invalid JSON import"), "{bad}");
+    let non_map_root = lower_template(
+        "import { missing } from \"./root-list.json\"; const render = () => <p>x</p>; export const A = defineComponent({ name: \"a\", transitions: {}, render });",
+        &path,
+    )
+    .expect_err("non map root");
+    assert!(
+        non_map_root.to_string().contains("has no export `missing`"),
+        "{non_map_root}"
+    );
+    let side_effect = lower_template(
+        "import \"./data.json\"; const render = () => <p>x</p>; export const A = defineComponent({ name: \"a\", transitions: {}, render });",
+        &path,
+    )
+    .expect("side effect");
+    assert!(side_effect.contains("<p>x</p>"), "{side_effect}");
+    let quoted_options = lower_template(
+        "const render = () => <p>x</p>; export const A = defineComponent({ \"name\": \"a\", 1: 2, transitions: {}, render });",
+        &path,
+    )
+    .expect("quoted options");
+    assert!(quoted_options.contains("<p>x</p>"), "{quoted_options}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn compile_to_dir_covers_each_output_write_error() {
+    let dir = json_fixture_dir("compile-errors");
+    std::fs::write(
+        dir.join("a.tsx"),
+        "const render = () => <p>x</p>;\nexport const A = defineComponent({ name: \"alpha\", transitions: {}, render });",
+    )
+    .expect("tsx");
+    for blocked in ["alpha.js", "alpha.html", "components.json"] {
+        let out = json_fixture_dir(&format!("out-{blocked}"));
+        std::fs::create_dir_all(out.join(blocked)).expect("block dir");
+        let error = compile_to_dir(&dir, &out).expect_err("blocked output");
+        assert!(matches!(error, TsxError::Io(_)), "{error}");
+        let _ = std::fs::remove_dir_all(&out);
+    }
+    let file_out = json_fixture_dir("out-file");
+    std::fs::write(file_out.join("target"), "x").expect("file");
+    let error = compile_to_dir(&dir, &file_out.join("target")).expect_err("file out");
+    assert!(matches!(error, TsxError::Io(_)), "{error}");
+    let _ = std::fs::remove_dir_all(&file_out);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn discovery_reports_unreadable_tsx_source() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = json_fixture_dir("unreadable");
+    let path = dir.join("locked.tsx");
+    std::fs::write(
+        &path,
+        "export const A = defineComponent({ name: \"locked\" });",
+    )
+    .expect("tsx");
+    let mut permissions = std::fs::metadata(&path).expect("metadata").permissions();
+    permissions.set_mode(0o000);
+    std::fs::set_permissions(&path, permissions).expect("chmod");
+    let error = discover_tsx_components(&dir).expect_err("unreadable file");
+    assert!(matches!(error, TsxError::Io(_)), "{error}");
+    let mut permissions = std::fs::metadata(&path).expect("metadata").permissions();
+    permissions.set_mode(0o644);
+    std::fs::set_permissions(&path, permissions).expect("chmod restore");
     let _ = std::fs::remove_dir_all(&dir);
 }

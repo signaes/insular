@@ -71,6 +71,8 @@ pub struct TsxComponentManifest {
 pub struct DiscoveredComponent {
     /// Path to the `.tsx` file.
     pub source: PathBuf,
+    /// Source text read during discovery.
+    pub source_text: String,
     /// Extracted component manifest.
     pub manifest: TsxComponentManifest,
 }
@@ -117,11 +119,16 @@ pub fn discover_tsx_components(dir: &Path) -> Result<Vec<DiscoveredComponent>, T
     paths.sort();
     let mut components = Vec::new();
     for path in paths {
-        let source = std::fs::read_to_string(&path)
-            .map_err(|error| TsxError::Io(format!("{}: {error}", path.display())))?;
-        let manifest = extract_manifest(&source, &path)?;
+        let source_text = match std::fs::read_to_string(&path) {
+            Ok(source) => source,
+            Err(error) => {
+                return Err(TsxError::Io(format!("{}: {error}", path.display())));
+            }
+        };
+        let manifest = extract_manifest(&source_text, &path)?;
         components.push(DiscoveredComponent {
             source: path,
+            source_text,
             manifest,
         });
     }
@@ -129,10 +136,13 @@ pub fn discover_tsx_components(dir: &Path) -> Result<Vec<DiscoveredComponent>, T
 }
 
 fn collect_tsx_paths(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<(), TsxError> {
-    let entries = std::fs::read_dir(dir)
-        .map_err(|error| TsxError::Io(format!("{}: {error}", dir.display())))?;
-    for entry in entries {
-        let entry = entry.map_err(|error| TsxError::Io(format!("{}: {error}", dir.display())))?;
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) => {
+            return Err(TsxError::Io(format!("{}: {error}", dir.display())));
+        }
+    };
+    for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
             collect_tsx_paths(&path, paths)?;

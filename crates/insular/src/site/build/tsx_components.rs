@@ -50,13 +50,8 @@ pub(super) fn plan_tsx_components(
     if !components.is_empty() {
         for (file, _) in crate::runtime::island_assets::RUNTIME_MODULES {
             let path = out.join("islands").join(file);
-            if !has_output_path(output_paths, &path) && !insert_output_path(output_paths, &path) {
-                diagnostics.push(Diagnostic::new(
-                    Path::new("tsx"),
-                    1,
-                    1,
-                    format!("output collision at `{}`", path.display()),
-                ));
+            if !has_output_path(output_paths, &path) {
+                insert_output_path(output_paths, &path);
             }
         }
     }

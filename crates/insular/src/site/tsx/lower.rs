@@ -9,7 +9,7 @@ use oxc_codegen::{Codegen, CodegenOptions, IndentChar};
 use oxc_parser::Parser;
 use oxc_semantic::SemanticBuilder;
 use oxc_span::{GetSpan, SourceType};
-use oxc_transformer::{JsxOptions, JsxRuntime, TransformOptions, Transformer};
+use oxc_transformer::{JsxOptions, JsxRuntime, TransformOptions, Transformer, TypeScriptOptions};
 
 /// Errors produced while lowering TSX source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,13 +70,15 @@ pub fn lower_tsx(source: &str, path: &Path) -> Result<String, TsxError> {
             pragma_frag: Some("h".to_string()),
             ..JsxOptions::default()
         },
+        typescript: TypeScriptOptions {
+            allow_namespaces: false,
+            ..TypeScriptOptions::default()
+        },
         ..TransformOptions::default()
     };
     let transformed =
         Transformer::new(&allocator, path, &options).build_with_scoping(scoping, &mut program);
-    if !transformed.errors.is_empty() {
-        return Err(TsxError::Transform(format_errors(&transformed.errors)));
-    }
+    check_transform_errors(&transformed.errors)?;
 
     let codegen = CodegenOptions {
         indent_char: IndentChar::Space,
@@ -87,6 +89,14 @@ pub fn lower_tsx(source: &str, path: &Path) -> Result<String, TsxError> {
     Ok(rewrite_relative_imports(&code))
 }
 
+pub(super) fn check_transform_errors<T: fmt::Display>(errors: &[T]) -> Result<(), TsxError> {
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(TsxError::Transform(format_errors(errors)))
+    }
+}
+
 fn format_errors<T: fmt::Display>(errors: &[T]) -> String {
     errors
         .iter()
@@ -95,7 +105,7 @@ fn format_errors<T: fmt::Display>(errors: &[T]) -> String {
         .join("; ")
 }
 
-fn rewrite_relative_imports(code: &str) -> String {
+pub(super) fn rewrite_relative_imports(code: &str) -> String {
     let mut output = String::with_capacity(code.len() + 32);
     let mut rest = code;
     while let Some(index) = rest.find("from \"") {
@@ -181,7 +191,7 @@ fn inline_json_imports(source: &str, path: &Path) -> Result<String, TsxError> {
                             .push_str(&format!("const {} = {literal};\n", namespace.local.name));
                     }
                     ImportDeclarationSpecifier::ImportSpecifier(named_specifier) => {
-                        let imported = export_name(&named_specifier.imported);
+                        let imported = export_name(&named_specifier.imported, source);
                         let local = named_specifier.local.name.to_string();
                         let property = if imported == local {
                             imported
@@ -214,11 +224,12 @@ fn inline_json_imports(source: &str, path: &Path) -> Result<String, TsxError> {
     Ok(output)
 }
 
-fn export_name(name: &ModuleExportName<'_>) -> String {
+fn export_name(name: &ModuleExportName<'_>, source: &str) -> String {
     match name {
-        ModuleExportName::IdentifierName(identifier) => identifier.name.to_string(),
-        ModuleExportName::IdentifierReference(identifier) => identifier.name.to_string(),
         ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+        _ => source[name.span().start as usize..name.span().end as usize]
+            .trim()
+            .to_string(),
     }
 }
 

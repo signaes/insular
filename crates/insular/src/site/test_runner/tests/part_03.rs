@@ -367,3 +367,65 @@ export const DataCard = defineComponent({ name: "data-card", transitions: {}, re
     assert!(verified.failures.is_empty(), "{verified:?}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn run_reports_tsx_compile_and_template_parse_errors() {
+    let dir = temp_dir();
+    write_file(
+        &dir.join("broken.tsx"),
+        "export const Broken = defineComponent({ name: \"broken\" });",
+    );
+    let error = run(&dir, false).expect_err("invalid tsx should fail");
+    assert!(matches!(error, TestRunnerError::TemplateParse { .. }));
+    assert!(error.to_string().contains("TSX"), "{error}");
+    let _ = fs::remove_dir_all(&dir);
+
+    let dir = temp_dir();
+    write_file(
+        &dir.join("ordering.tsx"),
+        r#"type Props = { a: number };
+const render = ({ props }: { props: Props }) => <p>{props.a < 2}</p>;
+export const Ordering = defineComponent({ name: "ordering", transitions: {}, render });
+"#,
+    );
+    let error = run(&dir, false).expect_err("invalid generated template should fail");
+    assert!(matches!(error, TestRunnerError::TemplateParse { .. }));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn run_converts_all_primitive_and_array_tsx_state_values() {
+    let dir = temp_dir();
+    write_file(
+        &dir.join("state-card.tsx"),
+        r#"type State = unknown;
+const stateSpec = state<State>()({
+  initial: ["a", "b"],
+  variants: [true, false, null, 1, 1.5],
+});
+const render = ({ state }: any) => <p>{state}</p>;
+export const StateCard = defineComponent({
+  name: "state-card",
+  state: stateSpec,
+  transitions: {},
+  render,
+});
+"#,
+    );
+    write_file(
+        &dir.join("tests/state-card/default.test.json"),
+        r#"{"js":false}"#,
+    );
+    let result = run(&dir, true).unwrap();
+    assert!(result.failures.is_empty(), "{result:?}");
+    assert_eq!(result.created.len(), 6);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn run_handles_non_directory_root() {
+    let root = temp_dir().join("missing");
+    let result = run(&root, false).unwrap();
+    assert!(result.failures.is_empty());
+    assert!(result.created.is_empty());
+}

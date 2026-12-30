@@ -38,12 +38,11 @@ pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError
                 component.source.display()
             )));
         }
-        let source = std::fs::read_to_string(&component.source)
-            .map_err(|error| TsxError::Io(format!("{}: {error}", component.source.display())))?;
-        let js = lower_tsx(&source, &component.source)?;
-        let template = lower_template(&source, &component.source)?;
+        let js = lower_tsx(&component.source_text, &component.source)?;
+        let template = lower_template(&component.source_text, &component.source)?;
         let usage = crate::runtime::salt_assets::collect_usage(&template);
-        let json_imports = super::lower::json_import_types(&source, &component.source)?;
+        let json_imports =
+            super::lower::json_import_types(&component.source_text, &component.source)?;
         compiled.push(CompiledComponent {
             source: component.source,
             js,

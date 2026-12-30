@@ -338,3 +338,240 @@ export const DataCard = defineComponent({ name: "data-card", transitions: {}, re
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn compiled_card() -> crate::site::tsx::CompiledComponent {
+    crate::site::tsx::CompiledComponent {
+        source: PathBuf::from("components/card.tsx"),
+        js: "export const Card = 1;".to_string(),
+        template: "<p>x</p>".to_string(),
+        usage: Default::default(),
+        json_imports: vec![],
+        manifest: crate::site::tsx::TsxComponentManifest {
+            name: "card".to_string(),
+            export: "Card".to_string(),
+            props: vec![],
+            state: None,
+            transitions: vec![],
+        },
+    }
+}
+
+#[test]
+fn tsx_component_plan_and_writer_cover_collisions_and_io_errors() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/card.tsx",
+        "const render = () => <p>x</p>;\nexport const Card = defineComponent({ name: \"card\", transitions: {}, render });",
+    );
+    let out = dir.join("out");
+    let mut paths = BTreeSet::new();
+    for relative in [
+        "tsx/card.js",
+        "tsx/card.html",
+        "tsx/card.island.js",
+        "tsx/components.json",
+    ] {
+        assert!(super::output::insert_output_path(
+            &mut paths,
+            &out.join(relative)
+        ));
+    }
+    assert!(super::output::insert_output_path(
+        &mut paths,
+        &out.join("islands/runtime.js")
+    ));
+    let mut diagnostics = Vec::new();
+    let components =
+        super::tsx_components::plan_tsx_components(&dir, &out, &mut paths, &mut diagnostics);
+    assert_eq!(components.len(), 1);
+    assert!(
+        diagnostics
+            .iter()
+            .filter(|d| d.message.contains("output collision"))
+            .count()
+            >= 4,
+        "{diagnostics:?}"
+    );
+
+    let component = compiled_card();
+    let blocked_out = make_temp();
+    std::fs::write(blocked_out.join("file"), "x").unwrap();
+    let error = super::tsx_components::write_tsx_components(
+        &blocked_out.join("file"),
+        std::slice::from_ref(&component),
+    )
+    .expect_err("out file should fail");
+    assert!(error.to_string().contains("cannot create"), "{error}");
+    let _ = std::fs::remove_dir_all(&blocked_out);
+
+    let blocked_islands = make_temp();
+    std::fs::create_dir_all(blocked_islands.join("out")).unwrap();
+    std::fs::write(blocked_islands.join("out/islands"), "x").unwrap();
+    let error = super::tsx_components::write_tsx_components(
+        &blocked_islands.join("out"),
+        std::slice::from_ref(&component),
+    )
+    .expect_err("islands file should fail");
+    assert!(error.to_string().contains("cannot create"), "{error}");
+    let _ = std::fs::remove_dir_all(&blocked_islands);
+
+    for blocked in [
+        "out/tsx/card.js",
+        "out/tsx/card.html",
+        "out/tsx/card.island.js",
+        "out/tsx/components.json",
+        "out/islands/runtime.js",
+    ] {
+        let error_dir = make_temp();
+        let target_out = error_dir.join("out");
+        let blocked_path = error_dir.join(blocked);
+        std::fs::create_dir_all(&blocked_path).unwrap();
+        let error = super::tsx_components::write_tsx_components(
+            &target_out,
+            std::slice::from_ref(&component),
+        )
+        .expect_err("blocked write should fail");
+        assert!(error.to_string().contains("cannot write"), "{error}");
+        let _ = std::fs::remove_dir_all(&error_dir);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn tsx_island_planning_reports_collisions_compile_and_read_errors() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/badge.tsx",
+        "type Props = { label: string };\nconst render = ({ props }: { props: Props }) => <span>{props.label}</span>;\nexport const Badge = defineComponent({ name: \"badge\", transitions: {}, render });",
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/badge.tsx"><badge :island="badge" label="Oi"></badge>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    let page_path = dir.join("pages/index.html");
+    let source = std::fs::read_to_string(&page_path).unwrap();
+    let analysis = insular_core::Template::parse_page_with_aliases(
+        &source,
+        &page_path,
+        &site.config().aliases,
+    )
+    .unwrap();
+    let defs = crate::site::island_assets::collect_island_defs(analysis.template.analyzed());
+    let names = BTreeSet::from(["badge".to_string()]);
+    let out = dir.join("out");
+
+    let mut paths = BTreeSet::new();
+    super::output::insert_output_path(&mut paths, &out.join("islands/badge.js"));
+    let mut diagnostics = Vec::new();
+    let _plan =
+        super::islands::plan_islands(&site, &out, &names, &defs, &mut paths, &mut diagnostics);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("output collision")),
+        "{diagnostics:?}"
+    );
+
+    write_file(&dir, "components/badge.tsx", "const =");
+    let mut paths = BTreeSet::new();
+    let mut diagnostics = Vec::new();
+    let _plan =
+        super::islands::plan_islands(&site, &out, &names, &defs, &mut paths, &mut diagnostics);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("cannot compile TSX island")),
+        "{diagnostics:?}"
+    );
+
+    std::fs::remove_file(dir.join("components/badge.tsx")).unwrap();
+    let mut paths = BTreeSet::new();
+    let mut diagnostics = Vec::new();
+    let _plan =
+        super::islands::plan_islands(&site, &out, &names, &defs, &mut paths, &mut diagnostics);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("cannot read TSX island")),
+        "{diagnostics:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn site_analyze_reports_directory_import_read_error() {
+    let dir = make_temp();
+    std::fs::create_dir_all(dir.join("broken")).unwrap();
+    std::fs::write(dir.join("broken/broken.html"), [0xff, 0xfe]).unwrap();
+    let page_path = dir.join("page.html");
+    let error = insular_core::template::analyze::analyze_page(
+        r#"<link rel="insular-import" href="./broken"><broken></broken>"#,
+        &page_path,
+    )
+    .expect_err("broken directory import");
+    assert!(
+        error.to_string().contains("cannot read import `broken`"),
+        "{error}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn site_analyze_reports_cyclic_and_duplicate_directory_imports() {
+    let dir = make_temp();
+    std::fs::create_dir_all(dir.join("card")).unwrap();
+    std::fs::write(dir.join("card/card.html"), "<article>Card</article>").unwrap();
+    let page_path = dir.join("page.html");
+    let duplicate = insular_core::template::analyze::analyze_page(
+        r#"<link rel="insular-import" href="./card"><link rel="insular-import" href="./card"><card></card>"#,
+        &page_path,
+    )
+    .expect_err("duplicate directory import");
+    assert!(
+        duplicate.to_string().contains("duplicate import"),
+        "{duplicate}"
+    );
+
+    std::fs::write(
+        dir.join("cycle/cycle.html"),
+        r#"<link rel="insular-import" href="."><cycle></cycle>"#,
+    )
+    .unwrap_or_else(|_| {
+        std::fs::create_dir_all(dir.join("cycle")).unwrap();
+        std::fs::write(
+            dir.join("cycle/cycle.html"),
+            r#"<link rel="insular-import" href="."><cycle></cycle>"#,
+        )
+        .unwrap();
+    });
+    let cyclic = insular_core::template::analyze::analyze_page(
+        r#"<link rel="insular-import" href="./cycle"><cycle></cycle>"#,
+        &dir.join("cycle_page.html"),
+    )
+    .expect_err("cyclic directory import");
+    assert!(
+        cyclic.to_string().contains("cyclic import `cycle`"),
+        "{cyclic}"
+    );
+
+    let file_cycle_path = dir.join("self.html");
+    std::fs::write(
+        &file_cycle_path,
+        r#"<link rel="insular-import" href="./self.html"><self></self>"#,
+    )
+    .unwrap();
+    let file_cyclic = insular_core::template::analyze::analyze_page(
+        &std::fs::read_to_string(&file_cycle_path).unwrap(),
+        &file_cycle_path,
+    )
+    .expect_err("cyclic file import");
+    assert!(
+        file_cyclic.to_string().contains("cyclic import `self`"),
+        "{file_cyclic}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
