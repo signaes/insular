@@ -47,6 +47,39 @@ fn commit_component(repo_dir: &Path, version: &str, html_content: &str, root_ver
     .unwrap();
 }
 
+fn commit_tsx_component(repo_dir: &Path, version: &str, tsx_content: &str) {
+    let files_hash = hash_of(tsx_content);
+    let component_hash = compute_component_hash(&BTreeMap::from([(
+        "button.tsx".to_string(),
+        files_hash.clone(),
+    )]));
+
+    write_file(
+        repo_dir,
+        "manifest.json",
+        &format!(r#"{{"name":"button","version":"{version}"}}"#),
+    );
+    write_file(
+        repo_dir,
+        &format!("dist/v{version}/manifest.json"),
+        &format!(
+            r#"{{"name":"button","version":"{version}","hash":"{component_hash}","files":{{"button.tsx":"{files_hash}"}}}}"#
+        ),
+    );
+    write_file(
+        repo_dir,
+        &format!("dist/v{version}/button.tsx"),
+        tsx_content,
+    );
+
+    crate::git::run_git(&["add", "."], Some(repo_dir)).unwrap();
+    crate::git::run_git(
+        &["commit", "-m", &format!("add tsx v{version}")],
+        Some(repo_dir),
+    )
+    .unwrap();
+}
+
 fn commit_root_files(repo_dir: &Path) {
     write_file(repo_dir, "button.html", "<button>Click me</button>");
     write_file(repo_dir, "button.css", "button { color: red; }");
@@ -153,6 +186,43 @@ fn adds_component_from_git_repo_with_rev() {
     let content =
         std::fs::read_to_string(components_dir.join("button/dist/v1.0.0/button.html")).unwrap();
     assert_eq!(content, "<button>v1</button>");
+}
+
+#[test]
+fn adds_tsx_component_from_git_repo() {
+    let (repo_dir, url) = git_repo("add_tsx");
+    let components_dir = temp_dir();
+    let tsx = "import { defineComponent, state } from \"@insular/runtime\";\nexport default defineComponent({ name: \"button\", transitions: {}, render: () => <button>Hi</button> });\n";
+
+    commit_tsx_component(&repo_dir, "1.0.0", tsx);
+    add_component(&url, &components_dir, None, false, Output::Text).unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(components_dir.join("button/dist/v1.0.0/button.tsx")).unwrap(),
+        tsx
+    );
+    assert!(components_dir.join("button/manifest.json").is_file());
+}
+
+#[test]
+fn clones_tsx_component_from_git_repo() {
+    let (repo_dir, url) = git_repo("clone_tsx");
+    let components_dir = temp_dir();
+    let tsx = "import { defineComponent, state } from \"@insular/runtime\";\nexport default defineComponent({ name: \"button\", transitions: {}, render: () => <button>Hi</button> });\n";
+
+    commit_tsx_component(&repo_dir, "1.0.0", tsx);
+    write_file(&repo_dir, "button.tsx", tsx);
+    write_file(&repo_dir, "button.css", "button { color: red; }");
+    crate::git::run_git(&["add", "."], Some(&repo_dir)).unwrap();
+    crate::git::run_git(&["commit", "-m", "root tsx"], Some(&repo_dir)).unwrap();
+
+    let code = crate::clone::run(&url, &components_dir, Some("forked"), false, Output::Text);
+    assert_eq!(code, std::process::ExitCode::SUCCESS);
+    assert_eq!(
+        std::fs::read_to_string(components_dir.join("forked/forked.tsx")).unwrap(),
+        tsx
+    );
+    assert!(components_dir.join("forked/forked.css").is_file());
 }
 
 #[test]

@@ -1,8 +1,8 @@
 # insular
 
-An HTML component library for Rust: a static-site generator over `.html` pages,
-layouts, and components, plus typed Rust builders that render the same
-components from a Rust backend.
+An HTML and TSX component library for Rust: a static-site generator over `.html`
+and `.tsx` pages, layouts, and components, plus typed Rust builders that render
+the same components from a Rust backend.
 
 > **Status: alpha / active development.** The API, template syntax, CLI
 > surface, and generated output may change before 1.0.
@@ -17,7 +17,7 @@ components from a Rust backend.
 
 ```toml
 [dependencies]
-insular = { version = "0.6.0-alpha.9", features = ["macros"] }
+insular = { version = "0.6.0-alpha.10", features = ["macros"] }
 ```
 
 ```rust
@@ -28,9 +28,9 @@ let html = ui::Greeting::new().name("Insular").render();
 
 ## Features
 
-- `site` (default): the static-site pipeline — `Site`, `BuildOptions`, markdown
-  content pages, TypeScript transpilation, and image processing. Turn it off
-  with `default-features = false` to use `ViewEngine`, `Template`, the render
+- `site` (default): the static-site pipeline — `Site`, `BuildOptions`, TSX
+  component lowering and authoring types, markdown content pages, TypeScript
+  transpilation, and image processing. Turn it off with `default-features = false` to use `ViewEngine`, `Template`, the render
   metadata helpers (`view_engine::metadata_from_nodes` /
   `metadata_from_html`), the `salt_assets` bundle helpers, and the `mrk`
   re-exports.

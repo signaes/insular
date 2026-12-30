@@ -67,6 +67,66 @@ fn clones_component_from_local_path() {
 }
 
 #[test]
+fn clones_tsx_component_from_local_path() {
+    let source_dir = temp_dir();
+    let components_dir = temp_dir();
+    let tsx = "import { defineComponent, state } from \"@insular/runtime\";\nexport default defineComponent({ name: \"button\", transitions: {}, render: () => <button>Hi</button> });\n";
+
+    source_with_version_manifest(&source_dir);
+    write_file_helper(&source_dir, "button.tsx", tsx);
+    write_file_helper(&source_dir, "button.css", "button { color: red; }");
+
+    clone_component(
+        &format!("{}/v1.0.0", source_dir.display()),
+        &components_dir,
+        None,
+        false,
+        Output::Text,
+    )
+    .unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(components_dir.join("button/button.tsx")).unwrap(),
+        tsx
+    );
+    assert!(components_dir.join("button/button.css").is_file());
+    assert!(!components_dir.join("button/button.html").exists());
+    assert!(!components_dir.join("button/manifest.json").exists());
+}
+
+#[test]
+fn clones_tsx_component_from_url() {
+    use crate::add::tests::coverage::{http_response, serve};
+
+    let tsx = "import { defineComponent, state } from \"@insular/runtime\";\nexport default defineComponent({ name: \"button\", transitions: {}, render: () => <button>Hi</button> });\n";
+    let manifest = r#"{"name":"button","version":"1.0.0","hash":"h","files":{"button.tsx":"h"}}"#;
+    let (base, _handle) = serve(vec![
+        http_response("200 OK", manifest),
+        http_response("404 Not Found", ""),
+        http_response("404 Not Found", ""),
+        http_response("200 OK", tsx),
+        http_response("404 Not Found", ""),
+        http_response("404 Not Found", ""),
+    ]);
+    let components_dir = temp_dir();
+
+    clone_component(
+        &format!("{base}/components/button/v1.0.0"),
+        &components_dir,
+        None,
+        false,
+        Output::Text,
+    )
+    .unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(components_dir.join("button/button.tsx")).unwrap(),
+        tsx
+    );
+    assert!(!components_dir.join("button/button.html").exists());
+}
+
+#[test]
 fn prefers_ts_over_js_and_warns() {
     let source_dir = temp_dir();
     let components_dir = temp_dir();

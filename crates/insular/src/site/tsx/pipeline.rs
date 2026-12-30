@@ -8,6 +8,26 @@ use super::lower::lower_tsx;
 use super::manifest::{discover_tsx_components, manifest_json};
 use super::template::lower_template;
 
+/// Whether a `.tsx` source lives under a versioned component's `dist/v*` tree.
+pub(crate) fn is_versioned_tsx_source(components_root: &Path, source: &Path) -> bool {
+    let relative = source.strip_prefix(components_root).unwrap_or(source);
+    let parts: Vec<_> = relative
+        .components()
+        .filter_map(|component| component.as_os_str().to_str())
+        .collect();
+    parts
+        .windows(2)
+        .any(|pair| pair[0].eq_ignore_ascii_case("dist") && is_version_dir(pair[1]))
+}
+
+fn is_version_dir(name: &str) -> bool {
+    name.len() > 1
+        && name.starts_with('v')
+        && name[1..]
+            .chars()
+            .all(|character| character.is_ascii_digit() || character == '.')
+}
+
 /// One TSX component compiled to lowered JavaScript and a static manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledComponent {
@@ -33,7 +53,8 @@ pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError
     let mut names = BTreeSet::new();
     let mut compiled = Vec::with_capacity(discovered.len());
     for component in discovered {
-        if !names.insert(component.manifest.name.clone()) {
+        let versioned = is_versioned_tsx_source(dir, &component.source);
+        if !versioned && !names.insert(component.manifest.name.clone()) {
             return Err(TsxError::Manifest(format!(
                 "duplicate component name `{}` in {}",
                 component.manifest.name,

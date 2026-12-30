@@ -1,8 +1,8 @@
 # Components
 
-Components in insular are plain `.html` files. Their file stem becomes the tag
-name: `components/card.html` is used as `<card>`. You can also group a component
-and its assets in a directory.
+Components in insular are plain `.html` files or `.tsx` components. Their file
+stem becomes the tag name: `components/card.html` or `components/card.tsx` is
+used as `<card>`. You can also group a component and its assets in a directory.
 
 ## Flat and directory components
 
@@ -161,20 +161,88 @@ The scope class is stable for the same component path on the same machine, so
 rebuilds are byte-identical. Because both the HTML and CSS are generated
 together, the exact hash does not need to be portable across machines.
 
-## TSX authoring types
+## TSX components
 
-TSX components import their runtime helpers explicitly from the `@insular/runtime`
-module:
+A `.tsx` file under `components/` is a component written as a declarative TSX
+module. Components import their runtime helpers explicitly from the
+`@insular/runtime` module:
 
 ```tsx
 import { defineComponent, state } from "@insular/runtime";
+
+type Props = { label: string };
+type CounterState = { kind: "idle" } | { kind: "active"; count: number };
+
+const counterState = state<CounterState>()({
+  initial: { kind: "idle" },
+  variants: [{ kind: "idle" }, { kind: "active", count: 0 }],
+});
+
+const transitions = {
+  increment: ({ state }: { state: CounterState; event: Event }): CounterState =>
+    state.kind === "active"
+      ? { kind: "active", count: state.count + 1 }
+      : { kind: "active", count: 1 },
+};
+
+const render = ({ props, state }: { props: Props; state: CounterState }) => (
+  <div class="counter">
+    <p>{props.label}</p>
+    <button salt={{ click: "increment" }}>{state.kind === "active" ? state.count : 0}</button>
+  </div>
+);
+
+export const Counter = defineComponent<Props, CounterState>({
+  name: "counter",
+  state: counterState,
+  transitions,
+  render,
+});
+
+export default Counter;
 ```
 
-`insular check` and `insular build` write `.insular/runtime.d.ts` and
+`state<State>()` declares the initial value and the variants rendered by
+`insular test` snapshots. `defineComponent` receives the component name, state,
+transition table, and render function. Transition handlers receive
+`{ state, props, event, arg }` and return the next state, or `{ bridge: … }` to
+emit a bridge navigation request.
+
+The `render` function is lowered to an Insular template at build time. Props and
+state interpolation, conditionals, `.map()` lists, imported child components,
+`<slot>`, and `salt` / `bridge` attributes are supported; arbitrary JavaScript in
+render position is rejected with a diagnostic. Import a `.tsx` child with a
+normal default import and use it as a PascalCase JSX component.
+
+Add `island="name"` to a component invocation when a TSX component needs its
+transitions in the browser:
+
+```tsx
+<Counter label="Clicks" island="counter" />
+```
+
+The build emits an island module for the component, hydrates the component root
+in place, and delegates `click`, `input`, `change`, `keydown`, and `submit` salt
+bindings to its transitions.
+
+### Authoring types
+
+`insular check` and non-dry-run `insular build` write `.insular/runtime.d.ts` and
 `.insular/components.d.ts` next to the site config and create a `tsconfig.json`
-with the `@insular/runtime` path mapping when the site has none. Text editors
-use that config to resolve the helpers and `.html` component imports; the
-browser resolves the same specifier through the page import map.
+with the `@insular/runtime` path mapping when the site has none (an existing
+`tsconfig.json` is left untouched). Text editors use that config to resolve the
+helpers, JSX elements, and `.html` component imports; the browser resolves the
+same specifier through the page import map.
+
+### Distributing TSX components
+
+`insular component package` copies `<name>.tsx` into `dist/v<version>/` with
+hashes (alongside `.html`/`.css` when present), `insular component add`
+installs it from a URL, local path, or git repository, and `insular component
+clone` writes the editable `<name>.tsx` fork (renaming it with `--as`). Versioned
+TSX components are rendered through their precompiled templates and support the
+default manifest version and `:version`. See
+[Component distribution](./distribution.md) for the full workflow.
 
 ## When to scope
 

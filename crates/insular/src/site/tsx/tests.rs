@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use super::{
     CompiledComponent, PropSpec, StateSpec, TsxComponentManifest, TsxError, TsxValue,
     compile_components, compile_to_dir, components_json, discover_tsx_components, extract_manifest,
-    island_module, lower_template, lower_tsx, manifest_json, write_authoring_types,
+    is_versioned_tsx_source, island_module, lower_template, lower_tsx, manifest_json,
+    write_authoring_types,
 };
 
 const SAMPLE: &str = r#"
@@ -1799,4 +1800,35 @@ fn writes_authoring_types_and_preserves_existing_tsconfig() {
     let error = write_authoring_types(&bad_runtime).expect_err("runtime path should fail");
     assert!(error.to_string().contains("runtime.d.ts"), "{error}");
     let _ = std::fs::remove_dir_all(&bad_runtime);
+}
+
+#[test]
+fn compile_components_allows_versioned_dist_copies_and_detects_their_paths() {
+    let dir = json_fixture_dir("versioned-dist");
+    let source = r#"const render = () => <div>card</div>;
+export const Card = defineComponent({ name: "card", transitions: {}, render });
+export default Card;
+"#;
+    std::fs::write(dir.join("card.tsx"), source).expect("root tsx");
+    std::fs::create_dir_all(dir.join("card/dist/v1.0.0")).expect("v1 dir");
+    std::fs::write(dir.join("card/dist/v1.0.0/card.tsx"), source).expect("v1 tsx");
+    std::fs::create_dir_all(dir.join("card/dist/v2.0.0")).expect("v2 dir");
+    std::fs::write(dir.join("card/dist/v2.0.0/card.tsx"), source).expect("v2 tsx");
+
+    let compiled = compile_components(&dir).expect("versioned copies compile");
+    assert_eq!(compiled.len(), 3);
+    assert!(is_versioned_tsx_source(
+        &dir,
+        &dir.join("card/dist/v1.0.0/card.tsx")
+    ));
+    assert!(!is_versioned_tsx_source(&dir, &dir.join("card.tsx")));
+    assert!(!is_versioned_tsx_source(
+        &dir,
+        &dir.join("card/dist/other/card.tsx")
+    ));
+    assert!(!is_versioned_tsx_source(
+        &dir,
+        &dir.join("card/dist/v/card.tsx")
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
 }

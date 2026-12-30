@@ -70,6 +70,118 @@ fn versioned_component_import_uses_default_version_when_no_root_file() {
 }
 
 #[test]
+fn versioned_component_import_uses_root_tsx_precompiled_template() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "button/manifest.json",
+        r#"{"name":"button","version":"1.0.0"}"#,
+    );
+    write_file(&dir, "button/button.tsx", "export default null;");
+    write_file(
+        &dir,
+        "page.html",
+        r#"<link rel="insular-import" href="./button"><button></button>"#,
+    );
+    let mut aliases = Aliases::new();
+    aliases = aliases.with_precompiled(dir.join("button/button.tsx"), "<button>dev</button>");
+
+    let template = analyze_with_aliases(
+        &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+        &dir.join("page.html"),
+        &aliases,
+    )
+    .unwrap();
+
+    let Node::Component(call) = &template.roots[0] else {
+        panic!("expected component call");
+    };
+    assert!(call.def.versioned);
+    assert_eq!(call.def.path, dir.join("button/button.tsx"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn versioned_component_import_uses_default_version_tsx() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "button/manifest.json",
+        r#"{"name":"button","version":"1.0.0"}"#,
+    );
+    write_file(
+        &dir,
+        "button/dist/v1.0.0/button.tsx",
+        "export default null;",
+    );
+    write_file(
+        &dir,
+        "page.html",
+        r#"<link rel="insular-import" href="./button"><button></button>"#,
+    );
+    let mut aliases = Aliases::new();
+    aliases = aliases.with_precompiled(
+        dir.join("button/dist/v1.0.0/button.tsx"),
+        "<button>v1</button>",
+    );
+
+    let template = analyze_with_aliases(
+        &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+        &dir.join("page.html"),
+        &aliases,
+    )
+    .unwrap();
+
+    let Node::Component(call) = &template.roots[0] else {
+        panic!("expected component call");
+    };
+    assert!(call.def.versioned);
+    assert_eq!(call.def.path, dir.join("button/dist/v1.0.0/button.tsx"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn version_directive_selects_tsx_version() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "button/manifest.json",
+        r#"{"name":"button","version":"1.0.0"}"#,
+    );
+    write_file(&dir, "button/button.html", "<button>dev</button>");
+    write_file(
+        &dir,
+        "button/dist/v2.0.0/button.tsx",
+        "export default null;",
+    );
+    write_file(
+        &dir,
+        "page.html",
+        r#"<link rel="insular-import" href="./button"><button :version="2.0.0"></button>"#,
+    );
+    let mut aliases = Aliases::new();
+    aliases = aliases.with_precompiled(
+        dir.join("button/dist/v2.0.0/button.tsx"),
+        "<button>v2</button>",
+    );
+    aliases = aliases.with_precompiled_state(dir.join("button/dist/v2.0.0/button.tsx"), "idle");
+
+    let template = analyze_with_aliases(
+        &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+        &dir.join("page.html"),
+        &aliases,
+    )
+    .unwrap();
+
+    let Node::Component(call) = &template.roots[0] else {
+        panic!("expected component call");
+    };
+    assert_eq!(call.def.path, dir.join("button/dist/v2.0.0/button.tsx"));
+    assert!(call.def.default_state.is_some());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn version_directive_selects_specific_version() {
     let dir = make_temp();
     write_file(

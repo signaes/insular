@@ -74,12 +74,14 @@ fn package_component(
 
     let html_name = format!("{name}.html");
     let css_name = format!("{name}.css");
+    let tsx_name = format!("{name}.tsx");
     let js_name = format!("{name}.js");
     let ts_name = format!("{name}.ts");
 
     for (source_name, target_name) in [
         (html_name.clone(), html_name.clone()),
         (css_name.clone(), css_name.clone()),
+        (tsx_name.clone(), tsx_name.clone()),
     ] {
         let source = component_dir.join(&source_name);
 
@@ -132,7 +134,7 @@ fn package_component(
 
     if copied == 0 {
         return Err(CliError::message(format!(
-            "component `{name}` has no files to package (expected one of {html_name}, {css_name}, {js_name}, {ts_name})"
+            "component `{name}` has no files to package (expected one of {html_name}, {css_name}, {tsx_name}, {js_name}, {ts_name})"
         )));
     }
 

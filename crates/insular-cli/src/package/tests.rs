@@ -60,6 +60,32 @@ fn packages_component_files_into_dist() {
 }
 
 #[test]
+fn packages_tsx_component_source_with_css() {
+    let dir = temp_dir();
+    let tsx = "import { defineComponent, state } from \"@insular/runtime\";\nexport default defineComponent({ name: \"card\", transitions: {}, render: () => <div /> });\n";
+    write_file(
+        &dir,
+        "manifest.json",
+        r#"{"name":"card","version":"1.0.0"}"#,
+    );
+    write_file(&dir, "card.tsx", tsx);
+    write_file(&dir, "card.css", ".card { color: red; }");
+
+    package_component(&dir, None, false, Output::Text).unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(dir.join("dist/v1.0.0/card.tsx")).unwrap(),
+        tsx
+    );
+    assert!(dir.join("dist/v1.0.0/card.css").is_file());
+    assert!(!dir.join("dist/v1.0.0/card.js").exists());
+    let manifest = std::fs::read_to_string(dir.join("dist/v1.0.0/manifest.json")).unwrap();
+    assert!(manifest.contains("\"card.tsx\""), "{manifest}");
+    assert!(manifest.contains("\"card.css\""), "{manifest}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn package_requires_at_least_one_file() {
     let dir = temp_dir();
     write_file(
@@ -70,6 +96,7 @@ fn package_requires_at_least_one_file() {
 
     let err = package_component(&dir, None, false, Output::Text).unwrap_err();
     assert!(err.to_string().contains("no files to package"));
+    assert!(err.to_string().contains("button.tsx"));
 }
 
 #[test]

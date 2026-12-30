@@ -1,10 +1,10 @@
 # insular — Plan
 
 **Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; M21 done; M22 done; **M23 done** (`insular-email` crate, built-in email components, `insular email render` feature-gated CLI); **M24 done** (modularize files over 200 lines into smaller modules for readability).
-**Date:** 2026-12-30 (revision 53 — release 0.6.0-alpha.9).
+**Date:** 2026-12-30 (revision 54 — release 0.6.0-alpha.10).
 **Current milestone:** M24 done — modularize large source files.
 **Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`, `crates/insular-email`; all external sibling dependencies resolve from crates.io.
-**Release status:** alpha / active development — current public release `0.6.0-alpha.9`; APIs and formats may change before 1.0.
+**Release status:** alpha / active development — current public release `0.6.0-alpha.10`; APIs and formats may change before 1.0.
 
 This file is the contract and index for what `insular` is, what was decided, and how to resume the work. Detailed specifications live in the `plan/` directory. Any agent picking this up should read this file end to end, then follow the links into `plan/` before writing code.
 
@@ -489,13 +489,13 @@ mrk = "0.11.1"
 mrk-parse-html = "0.1.0"
 mrk-components = "0.1.0"
 mrk-css = "0.2.1"
-insular-core = { path = "crates/insular-core", version = "0.6.0-alpha.9" }
-insular = { path = "crates/insular", version = "0.6.0-alpha.9" }
-insular-macros = { path = "crates/insular-macros", version = "0.6.0-alpha.9" }
-insular-lsp = { path = "crates/insular-lsp", version = "0.6.0-alpha.9" }
+insular-core = { path = "crates/insular-core", version = "0.6.0-alpha.10" }
+insular = { path = "crates/insular", version = "0.6.0-alpha.10" }
+insular-macros = { path = "crates/insular-macros", version = "0.6.0-alpha.10" }
+insular-lsp = { path = "crates/insular-lsp", version = "0.6.0-alpha.10" }
 ```
 
-All workspace crates (`insular-core`, `insular`, `insular-macros`, `insular-cli`, `insular-email`, `insular-lsp`) are published as `0.6.0-alpha.9`; `mrk-parse-html`, `mrk-components`, `mrk-css`, and `mrk-ir` are co-owned first-party crates.
+All workspace crates (`insular-core`, `insular`, `insular-macros`, `insular-cli`, `insular-email`, `insular-lsp`) are published as `0.6.0-alpha.10`; `mrk-parse-html`, `mrk-components`, `mrk-css`, and `mrk-ir` are co-owned first-party crates.
 
 ---
 

@@ -57,7 +57,7 @@ fn split_version_path_treats_dist_as_root() {
 }
 
 mod as_name;
-mod coverage;
+pub(crate) mod coverage;
 mod dependencies;
 mod git;
 mod local;

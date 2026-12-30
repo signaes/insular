@@ -57,6 +57,31 @@ fn clones_component_with_as_name() {
 }
 
 #[test]
+fn clones_tsx_component_with_as_name() {
+    let source_dir = temp_dir();
+    let components_dir = temp_dir();
+    let tsx = "import { defineComponent, state } from \"@insular/runtime\";\nexport default defineComponent({ name: \"button\", transitions: {}, render: () => <button>Hi</button> });\n";
+
+    source_with_version_manifest(&source_dir);
+    write_file_helper(&source_dir, "button.tsx", tsx);
+
+    clone_component(
+        &format!("{}/v1.0.0", source_dir.display()),
+        &components_dir,
+        Some("shadcn-button"),
+        false,
+        Output::Text,
+    )
+    .unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(components_dir.join("shadcn-button/shadcn-button.tsx")).unwrap(),
+        tsx
+    );
+    assert!(!components_dir.join("button").exists());
+}
+
+#[test]
 fn clone_as_rejects_invalid_name() {
     let source_dir = temp_dir();
     let components_dir = temp_dir();

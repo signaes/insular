@@ -31,13 +31,15 @@ pub(super) fn resolve_versioned_component(
         return Rc::clone(cached);
     }
 
-    let html_path = def
-        .root
-        .join("dist")
-        .join(format!("v{version}"))
-        .join(format!("{}.html", def.tag));
+    let version_dir = def.root.join("dist").join(format!("v{version}"));
+    let html_path = version_dir.join(format!("{}.html", def.tag));
+    let tsx_path = version_dir.join(format!("{}.tsx", def.tag));
 
-    if !html_path.is_file() {
+    let template_path = if html_path.is_file() {
+        html_path
+    } else if tsx_path.is_file() {
+        tsx_path
+    } else {
         analyzer.diagnostics.push(analyzer.diagnostic(
             &mrk_parse_html::Span::new(0, 0),
             &format!(
@@ -47,9 +49,9 @@ pub(super) fn resolve_versioned_component(
             ),
         ));
         return Rc::clone(def);
-    }
+    };
 
-    if analyzer.stack.contains(&html_path) {
+    if analyzer.stack.contains(&template_path) {
         analyzer.diagnostics.push(analyzer.diagnostic(
             &mrk_parse_html::Span::new(0, 0),
             &format!(
@@ -60,24 +62,32 @@ pub(super) fn resolve_versioned_component(
         return Rc::clone(def);
     }
 
-    let source = match std::fs::read_to_string(&html_path) {
-        Ok(source) => source,
-        Err(err) => {
-            analyzer.diagnostics.push(analyzer.diagnostic(
-                &mrk_parse_html::Span::new(0, 0),
-                &format!(
-                    "cannot read version `{version}` of component `<{}>`: {err}",
-                    def.tag
-                ),
-            ));
-            return Rc::clone(def);
+    let source = if let Some(precompiled) = analyzer.aliases.precompiled(&template_path) {
+        precompiled.to_string()
+    } else {
+        match std::fs::read_to_string(&template_path) {
+            Ok(source) => source,
+            Err(err) => {
+                analyzer.diagnostics.push(analyzer.diagnostic(
+                    &mrk_parse_html::Span::new(0, 0),
+                    &format!(
+                        "cannot read version `{version}` of component `<{}>`: {err}",
+                        def.tag
+                    ),
+                ));
+                return Rc::clone(def);
+            }
         }
     };
 
     let result = (|| -> Result<Template, TemplateError> {
-        analyzer.stack.push(&html_path);
-        let template =
-            analyze_with_stack(&source, &html_path, &mut *analyzer.stack, &analyzer.aliases)?;
+        analyzer.stack.push(&template_path);
+        let template = analyze_with_stack(
+            &source,
+            &template_path,
+            &mut *analyzer.stack,
+            &analyzer.aliases,
+        )?;
         analyzer.stack.pop();
         Ok(template)
     })();
@@ -90,15 +100,16 @@ pub(super) fn resolve_versioned_component(
         }
     };
 
-    let scope_class = compute_scope_class(&html_path);
+    let scope_class = compute_scope_class(&template_path);
+    let default_state = analyzer.aliases.precompiled_state(&template_path).cloned();
     let versioned = Rc::new(ComponentDef {
-        path: html_path.clone(),
+        path: template_path,
         tag: def.tag.clone(),
         template,
         versioned: true,
         root: def.root.clone(),
         default_version: Some(version.to_string()),
-        default_state: None,
+        default_state,
         scope_class,
     });
 

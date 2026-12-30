@@ -3,6 +3,23 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.10 (2026-12-30)
+
+TSX components can be packaged, added, cloned, and rendered as versioned
+components.
+
+- **TSX packaging and cloning:** `insular component package` copies
+  `<name>.tsx` into `dist/v<version>/` with hashes, and `insular component
+  clone` fetches the root `<name>.tsx` source (renaming it with `--as`), so TSX
+  components install from URLs and git repositories through `component add`.
+- **Versioned TSX components:** manifest-backed component imports and the
+  `:version` directive resolve root or `dist/v<version>/` `.tsx` sources
+  through their precompiled templates, including initial state props; site
+  builds keep versioned TSX copies out of standalone `tsx/` artifacts.
+- **Documentation:** the README and component/distribution guides document TSX
+  components, `@insular/runtime` authoring imports, editor-visible types, and
+  TSX packaging, adding, cloning, and versioned imports.
+
 ## 0.6.0-alpha.9 (2026-12-30)
 
 - **All declared islands emitted:** island assets are now planned from the

@@ -44,57 +44,75 @@ pub(super) fn register_versioned_import(
     }
 
     let root_html = root.join(format!("{name}.html"));
+    let root_tsx = root.join(format!("{name}.tsx"));
     let versioned_html = root
         .join("dist")
         .join(format!("v{version}"))
         .join(format!("{name}.html"));
+    let versioned_tsx = root
+        .join("dist")
+        .join(format!("v{version}"))
+        .join(format!("{name}.tsx"));
 
-    let html_path = if root_html.is_file() {
+    let template_path = if root_html.is_file() {
         root_html
+    } else if root_tsx.is_file() {
+        root_tsx
     } else if versioned_html.is_file() {
         versioned_html
+    } else if versioned_tsx.is_file() {
+        versioned_tsx
     } else {
         analyzer.diagnostics.push(analyzer.diagnostic(
             &el.span,
             &format!(
-                "versioned component `{name}` has no template (expected `{name}.html` or `dist/v{version}/{name}.html`)"
+                "versioned component `{name}` has no template (expected `{name}.html`, `{name}.tsx`, `dist/v{version}/{name}.html`, or `dist/v{version}/{name}.tsx`)"
             ),
         ));
         return Ok(());
     };
 
-    if analyzer.stack.contains(&html_path) {
+    if analyzer.stack.contains(&template_path) {
         analyzer
             .diagnostics
             .push(analyzer.diagnostic(&el.span, &format!("cyclic import `{tag}`")));
         return Ok(());
     }
 
-    let source = match std::fs::read_to_string(&html_path) {
-        Ok(source) => source,
-        Err(err) => {
-            analyzer
-                .diagnostics
-                .push(analyzer.diagnostic(&el.span, &format!("cannot read import `{tag}`: {err}")));
-            return Ok(());
+    let source = if let Some(precompiled) = analyzer.aliases.precompiled(&template_path) {
+        precompiled.to_string()
+    } else {
+        match std::fs::read_to_string(&template_path) {
+            Ok(source) => source,
+            Err(err) => {
+                analyzer.diagnostics.push(
+                    analyzer.diagnostic(&el.span, &format!("cannot read import `{tag}`: {err}")),
+                );
+                return Ok(());
+            }
         }
     };
 
-    analyzer.stack.push(&html_path);
-    let template =
-        analyze_with_stack(&source, &html_path, &mut *analyzer.stack, &analyzer.aliases)?;
+    analyzer.stack.push(&template_path);
+    let template = analyze_with_stack(
+        &source,
+        &template_path,
+        &mut *analyzer.stack,
+        &analyzer.aliases,
+    )?;
     analyzer.stack.pop();
 
     let origin = analyzer.import_origin(el);
-    let scope_class = compute_scope_class(&html_path);
+    let scope_class = compute_scope_class(&template_path);
+    let default_state = analyzer.aliases.precompiled_state(&template_path).cloned();
     let def = Rc::new(ComponentDef {
-        path: html_path,
+        path: template_path,
         tag: tag.clone(),
         template,
         versioned: true,
         root: root.to_path_buf(),
         default_version: Some(version),
-        default_state: None,
+        default_state,
         scope_class,
     });
 

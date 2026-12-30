@@ -7,13 +7,13 @@ Versioned components can be packaged, shared, and installed across projects.
 ```
 components/button/
 ├── manifest.json          # { "name": "button", "version": "1.0.0" }
-├── button.html            # current development source
+├── button.html            # current development source (or button.tsx)
 ├── button.css
 ├── button.js              # or button.ts; package compiles TS to JS
 └── dist/
     └── v1.0.0/
         ├── manifest.json  # includes SHA-256 hashes
-        ├── button.html
+        ├── button.html    # or button.tsx
         ├── button.css
         └── button.js
 ```
@@ -31,6 +31,24 @@ This writes `dist/v<version>/` and updates both manifests with hashes. Use
 ```sh
 insular component package --bump 1.1.0
 ```
+
+### Packaging a TSX component
+
+A TSX component follows the same manifest layout with `<name>.tsx` as its
+template source. Package copies the `.tsx` source into `dist/v<version>/`
+unchanged and records its hash in the version manifest, alongside any `.css`
+file. The consumer site compiles the TSX when it builds or serves its views.
+
+```sh
+# components/counter/manifest.json: {"name":"counter","version":"1.0.0"}
+insular component package              # writes dist/v1.0.0/counter.tsx
+insular component add ../counter       # installs dist/v1.0.0/counter.tsx
+insular component clone ../counter     # writes components/counter/counter.tsx
+```
+
+Versioned TSX components are imported through the same component directory as
+HTML versioned components and render through their precompiled templates. Both
+the manifest's default version and the `:version` directive work.
 
 ## Adding a component
 
@@ -76,6 +94,26 @@ insular component add git@github.com:acme/ui.git --rev a1b2c3d
 insular component add git@github.com:acme/ui.git --path packages/button
 ```
 
+### Adding TSX components from a URL or git
+
+`insular component add` verifies hashes for every file listed in the version
+manifest, so a `.tsx` component is installed from a registry URL, local path, or
+git repository the same way as an HTML component:
+
+```sh
+insular component add https://example.com/components/counter
+insular component add git@github.com:acme/ui.git --path components/counter --tag v1.0.0
+```
+
+`insular component clone` fetches the component's root development files,
+including `<name>.tsx`; `--as` renames the fork and its `.tsx` file. URLs and git
+repositories both use the same `Source` resolution path:
+
+```sh
+insular component clone https://example.com/components/counter --as my-counter
+insular component clone git@github.com:acme/ui.git --path components/counter --as my-counter
+```
+
 Only one of `--tag`, `--branch`, or `--rev` may be given. When a ref is pinned,
 `update` will check the same ref for a new commit SHA.
 
@@ -94,6 +132,11 @@ Git repositories can also be cloned:
 ```sh
 insular component clone git@github.com:acme/ui.git --as my-ui
 ```
+
+Root development files copied by clone include `<name>.html`, `<name>.css`,
+`<name>.tsx`, and the TypeScript/JavaScript behavior sibling (`<name>.ts` or
+`<name>.js`). The fork is written under the local name; files and the `.tsx`
+source are renamed when `--as` is given.
 
 ## Updating
 

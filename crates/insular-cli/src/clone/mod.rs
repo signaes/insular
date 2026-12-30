@@ -78,16 +78,19 @@ fn clone_component(
 
     let src_html_name = format!("{original_name}.html");
     let src_css_name = format!("{original_name}.css");
+    let src_tsx_name = format!("{original_name}.tsx");
     let src_ts_name = format!("{original_name}.ts");
     let src_js_name = format!("{original_name}.js");
     let out_html_name = format!("{name}.html");
     let out_css_name = format!("{name}.css");
+    let out_tsx_name = format!("{name}.tsx");
     let out_ts_name = format!("{name}.ts");
     let out_js_name = format!("{name}.js");
 
     if dry_run {
         let _ = resolved_source.fetch_root_file(&src_html_name)?;
         let _ = resolved_source.fetch_root_file(&src_css_name)?;
+        let _ = resolved_source.fetch_root_file(&src_tsx_name)?;
         let _ = resolved_source.fetch_root_file(&src_ts_name)?;
         let _ = resolved_source.fetch_root_file(&src_js_name)?;
     } else {
@@ -98,6 +101,7 @@ fn clone_component(
             &out_html_name,
         )?;
         write_if_present(&resolved_source, &target_dir, &src_css_name, &out_css_name)?;
+        write_if_present(&resolved_source, &target_dir, &src_tsx_name, &out_tsx_name)?;
 
         let ts_bytes = resolved_source.fetch_root_file(&src_ts_name)?;
         let js_bytes = resolved_source.fetch_root_file(&src_js_name)?;

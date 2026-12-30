@@ -20,8 +20,13 @@ pub(super) fn plan_tsx_components(
     if !components_root.is_dir() {
         return Vec::new();
     }
-    let components = match compile_components(&components_root) {
-        Ok(components) => components,
+    let components: Vec<CompiledComponent> = match compile_components(&components_root) {
+        Ok(components) => components
+            .into_iter()
+            .filter(|component| {
+                !crate::site::tsx::is_versioned_tsx_source(&components_root, &component.source)
+            })
+            .collect(),
         Err(error) => {
             diagnostics.push(tsx_diagnostic(root, &error));
             return Vec::new();

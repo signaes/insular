@@ -1,6 +1,6 @@
 # insular
 
-An HTML component library for Rust.
+An HTML and TSX component library for Rust.
 
 > **Status: alpha / active development.** insular is still under active
 > development and the first public releases are pre-release alpha versions.
@@ -25,7 +25,7 @@ distribution, see the [`docs/`](./crates/insular-cli/docs) directory.
 Install the CLI from crates.io:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.9
+cargo install insular-cli --version 0.6.0-alpha.10
 ```
 
 For a local checkout of this repository, use
@@ -75,10 +75,10 @@ page will reload automatically.
   comment. Use `--write` to apply changes; without it the command previews.
 - `insular email render <file> [--props <json>] [--out <file>]` — render an
   email template to email-client-safe HTML. Requires the `email` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.9 --features email`.
+  `cargo install insular-cli --version 0.6.0-alpha.10 --features email`.
 - `insular lsp` — start the Language Server Protocol server over stdio
   (requires the `lsp` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.9 --features lsp`, or
+  `cargo install insular-cli --version 0.6.0-alpha.10 --features lsp`, or
   install `insular-lsp` directly).
 - `insular version` — show the installed insular version.
 - `insular component <subcommand>` — component lifecycle commands:
@@ -86,17 +86,18 @@ page will reload automatically.
     [--no-css] [--island] [--ts] [--dry-run]` — scaffold a new component. Use
     `--ts` to emit a TypeScript sibling instead of JavaScript.
   - `insular component package [component-dir] [--bump [<version>]] [--dry-run]`
-    — package a versioned component for distribution.
+    — package a versioned component for distribution. Supports `.html`, `.tsx`,
+    `.css`, and `.ts` (compiled to `.js`) component files.
   - `insular component add <url-or-path-or-git-url> [--dir <components-dir>]
     [--as <name>] [--tag <tag>] [--branch <branch>] [--rev <sha>]
     [--path <path>] [--dry-run]` — add a versioned component from a URL, local
-    path, or git repository. Use `--as` to install it under a different local
+    path, or git repository, including TSX components. Use `--as` to install it under a different local
     directory name. For git sources, use `--tag`, `--branch`, or `--rev` to pin
     a ref and `--path` to select a subdirectory inside the repository.
   - `insular component clone <url-or-path-or-git-url> [--dir <components-dir>]
     [--as <name>] [--tag <tag>] [--branch <branch>] [--rev <sha>]
     [--path <path>] [--dry-run]` — clone a versioned component into an editable
-    local fork. Use `--as` to rename the fork, including its files and manifest.
+    local fork, including its `.tsx` source when present. Use `--as` to rename the fork, including its files and manifest.
   - `insular component update <path> [--version <version>] [--tag <tag>]
     [--branch <branch>] [--rev <sha>] [--path <path>] [--all] [--force]
     [--yes] [--dry-run]` — update an added component to the remote default
@@ -127,9 +128,9 @@ insular completions fish > ~/.config/fish/completions/insular.fish
 Install the optional Language Server Protocol binary:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.9 --features lsp
+cargo install insular-cli --version 0.6.0-alpha.10 --features lsp
 # or install the standalone server:
-cargo install insular-lsp --version 0.6.0-alpha.9
+cargo install insular-lsp --version 0.6.0-alpha.10
 ```
 
 Then configure your editor to run `insular lsp` for `html` and `markdown` files
@@ -227,9 +228,9 @@ rewritten automatically.
 
 ## Authoring components
 
-Components are plain `.html` files. Their file stem becomes the tag name.
-`components/user-card.html` is used as `<user-card>`. You can also group a
-component and its assets in a directory:
+Components are plain `.html` files or `.tsx` components. Their file stem becomes
+the tag name. `components/user-card.html` or `components/user-card.tsx` is used as
+`<user-card>`. You can also group a component and its assets in a directory:
 
 ```
 components/
@@ -260,6 +261,80 @@ components/card/
 `oxc_transformer` before the browser sees it. If both `.ts` and `.js` siblings
 exist, `.ts` wins and a warning is printed. Use `insular component generate card --ts`
 to scaffold a TypeScript sibling.
+
+### TSX components
+
+A `.tsx` file under `components/` is a component written as a declarative TSX
+module. Import the runtime helpers explicitly from `@insular/runtime`:
+
+```tsx
+import { defineComponent, state } from "@insular/runtime";
+
+type Props = { label: string };
+type CounterState = { kind: "idle" } | { kind: "active"; count: number };
+
+const counterState = state<CounterState>()({
+  initial: { kind: "idle" },
+  variants: [{ kind: "idle" }, { kind: "active", count: 0 }],
+});
+
+const transitions = {
+  increment: ({ state }: { state: CounterState; event: Event }): CounterState =>
+    state.kind === "active"
+      ? { kind: "active", count: state.count + 1 }
+      : { kind: "active", count: 1 },
+};
+
+const render = ({ props, state }: { props: Props; state: CounterState }) => (
+  <div class="counter">
+    <p>{props.label}</p>
+    <button salt={{ click: "increment" }}>{state.kind === "active" ? state.count : 0}</button>
+  </div>
+);
+
+export const Counter = defineComponent<Props, CounterState>({
+  name: "counter",
+  state: counterState,
+  transitions,
+  render,
+});
+
+export default Counter;
+```
+
+`state<State>()` declares the initial value and the state variants used by
+`insular test` snapshots. `defineComponent` receives the component name, state,
+transition table, and render function. Transition handlers receive
+`{ state, props, event, arg }` and return the next state, or `{ bridge: … }` to
+emit a bridge navigation request.
+
+The `render` function is lowered to an Insular template at build time: props and
+state interpolation, conditionals, `.map()` lists, imported child components,
+`<slot>`, and `salt` / `bridge` attributes are supported. Arbitrary JavaScript in
+render position is rejected with a diagnostic; keep data shaping in the
+component module and markup in JSX. Other project files import a `.tsx` child
+with a normal default import and use it as a PascalCase JSX component.
+
+Add `island="name"` to a component invocation when a TSX component needs its
+transitions in the browser:
+
+```tsx
+<Counter label="Clicks" island="counter" />
+```
+
+The build emits an island module for the component, hydrates the component root
+in place, and delegates `click`, `input`, `change`, `keydown`, and `submit` salt
+bindings to its transitions.
+
+#### Authoring types
+
+`insular check` and non-dry-run `insular build` generate `.insular/runtime.d.ts`
+and `.insular/components.d.ts` in the site root and create a `tsconfig.json` with
+the `@insular/runtime` path mapping when the site has none (an existing
+`tsconfig.json` is left untouched). Editors use that config to type-check
+`state`, `defineComponent`, JSX elements, and `.html` component imports. The
+browser resolves the same `@insular/runtime` specifier through the page import
+map.
 
 ### Component config and CSS scoping
 
@@ -719,13 +794,13 @@ A component can be versioned so multiple releases coexist:
 ```
 components/button/
 ├── manifest.json          # { "name": "button", "version": "1.0.0" }
-├── button.html            # current development source
+├── button.html            # current development source (or button.tsx)
 ├── button.css
 ├── button.js              # or button.ts; package compiles TS to JS
 └── dist/
     └── v1.0.0/
         ├── manifest.json  # includes SHA-256 hashes
-        ├── button.html
+        ├── button.html    # or button.tsx
         ├── button.css
         └── button.js
 ```
@@ -763,6 +838,14 @@ name. The imported tag can then be renamed with the `as` attribute if desired:
 <link rel="insular-import" href="../components/shadcn-button" as="ui-button">
 ```
 
+TSX components are distributed the same way. `insular component package` copies
+`<name>.tsx` (alongside `.html`/`.css` when present) into `dist/v<version>/` with
+hashes, `insular component add` installs it from a URL, local path, or git
+repository, and `insular component clone` writes the editable `<name>.tsx` fork
+(renaming it with `--as`). Versioned TSX components render through their
+precompiled template and support both the default manifest version and
+`:version`.
+
 ## Using as a Rust library
 
 `insular-core` has no third-party dependencies. `insular` uses `oxc_*` crates
@@ -773,7 +856,7 @@ projects.
 
 ```toml
 [dependencies]
-insular = "0.6.0-alpha.9"
+insular = "0.6.0-alpha.10"
 ```
 
 For a local checkout of this repository, use
@@ -875,7 +958,7 @@ With the `macros` feature you can compile templates into typed builders:
 
 ```toml
 [dependencies]
-insular = { version = "0.6.0-alpha.9", features = ["macros"] }
+insular = { version = "0.6.0-alpha.10", features = ["macros"] }
 ```
 
 ```rust

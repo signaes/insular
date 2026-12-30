@@ -12,8 +12,8 @@ plans live in the [`plan/`](../../../plan/) directory.
   the client runtime fit together.
 - [Build pipeline](./build-pipeline.md) — what happens from `.html` files to a
   static site.
-- [Components](./components.md) — component structure, co-located assets,
-  config, and CSS scoping.
+- [Components](./components.md) — component structure, TSX components,
+  co-located assets, config, and CSS scoping.
 - [Design-system tokens](./design-system.md) — `DESIGN.md`, generated token CSS,
   typography defaults, and OKLCH conversion.
 - [Development server](./dev.md) — `insular dev`, live reload, the

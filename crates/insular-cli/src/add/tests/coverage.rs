@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::thread::JoinHandle;
 
-fn http_response(status: &str, body: &str) -> Vec<u8> {
+pub(crate) fn http_response(status: &str, body: &str) -> Vec<u8> {
     format!(
         "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
@@ -17,7 +17,7 @@ fn broken_response() -> Vec<u8> {
     b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nab".to_vec()
 }
 
-fn serve(responses: Vec<Vec<u8>>) -> (String, JoinHandle<()>) {
+pub(crate) fn serve(responses: Vec<Vec<u8>>) -> (String, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let handle = std::thread::spawn(move || {
@@ -428,6 +428,42 @@ fn write_source_component(
     );
     write_file(&dir.join(format!("dist/v{version}")), "button.html", html);
     component_hash
+}
+
+#[test]
+fn adds_tsx_component_from_url() {
+    let tsx = "import { defineComponent, state } from \"@insular/runtime\";\nexport default defineComponent({ name: \"button\", transitions: {}, render: () => <button>Hi</button> });\n";
+    let files_hash = hash_of(tsx);
+    let component_hash = compute_component_hash(&BTreeMap::from([(
+        "button.tsx".to_string(),
+        files_hash.clone(),
+    )]));
+    let root_manifest = r#"{"name":"button","version":"1.0.0"}"#;
+    let version_manifest = format!(
+        r#"{{"name":"button","version":"1.0.0","hash":"{component_hash}","files":{{"button.tsx":"{files_hash}"}}}}"#
+    );
+    let (base, _handle) = serve(vec![
+        http_response("200 OK", root_manifest),
+        http_response("200 OK", &version_manifest),
+        http_response("200 OK", tsx),
+    ]);
+    let components_dir = temp_dir();
+
+    crate::add::run(
+        &format!("{base}/components/button"),
+        &components_dir,
+        None,
+        false,
+        Output::Text,
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(components_dir.join("button/dist/v1.0.0/button.tsx")).unwrap(),
+        tsx
+    );
+    let lock = LockFile::load(&LockFile::path_in(&components_dir)).unwrap();
+    assert!(lock.components.contains_key("button@1.0.0"));
+    let _ = std::fs::remove_dir_all(&components_dir);
 }
 
 #[test]
