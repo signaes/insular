@@ -3,6 +3,43 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.5 (2026-12-30)
+
+Declarative TSX components compile into Insular templates and islands, JSON
+data can be imported into TSX and HTML components, and the island runtime gains
+keyed diffing, focus management and delegated salt/bridge handling.
+
+- **Declarative TSX components:** author components in TSX with
+  `defineComponent({ name, state, transitions, render })` and
+  `state<State>()({ initial, variants })`. The `site::tsx` pipeline extracts
+  static manifests, lowers components to ESM JavaScript and Insular HTML
+  templates (props, state paths, conditionals, `.map()` loops, class arrays,
+  static salt/bridge attributes), and compiles discovered
+  `components/**/*.tsx` files into `tsx/<name>.{js,html,island.js}` and
+  `tsx/components.json` during check, build and dev.
+- **TSX imports and islands:** `<link rel="insular-import" href="…tsx">` resolves
+  through build-time precompiled templates, TSX components can be used from
+  pages and other templates, `:island` pages emit compiled island modules, and
+  `insular test` renders fixture snapshots for the initial state and each
+  declared state variant.
+- **JSON data imports:** TSX components can import relative `.json` files
+  (default, named, namespace and side-effect forms); values are validated,
+  inlined during lowering, exposed in generated literal types in
+  `components.json` and resolved in server templates. HTML templates gain
+  `json(path, key)` for site-root-relative JSON lookups with caching and
+  missing/invalid diagnostics; absolute and parent-traversing paths are
+  rejected.
+- **Island runtime maturity:** keyed DOM diffing preserves focus and text
+  selection, focus trap and scroll/drag helpers, delegated salt and bridge
+  payloads, CSRF-safe bridge form submissions, hydrate-mismatch diagnostics and
+  TSX auto-mounting. New runtime modules ship in the embedded bundle with
+  updated raw/gzip budgets.
+- **Release hardening:** component names are validated before output paths are
+  built, `components.json` records components-relative source labels for
+  reproducible builds, TSX lowering rejects invalid map callbacks and
+  namespace syntax, and salt/bridge JSON attributes escape HTML-significant
+  characters.
+
 ## 0.6.0-alpha.4 (2026-12-29)
 
 Runtime-host APIs without the `site` feature, a library dev watcher, new salt
