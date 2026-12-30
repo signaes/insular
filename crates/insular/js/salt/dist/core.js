@@ -68,6 +68,14 @@ function getAttributeNames(el) {
   if (typeof el.getAttributeNames === "function") return el.getAttributeNames();
   return Array.from(el.attributes, (attribute) => attribute.name);
 }
+function insideIsland(el) {
+  return typeof el.closest === "function" && el.closest("[data-insular-island]") !== null;
+}
+function isCompactIslandBinding(value) {
+  const parsed = parseObject(value);
+  if (!parsed.ok) return false;
+  return !("m" in parsed.value) && !("f" in parsed.value) && Array.isArray(parsed.value.a);
+}
 function makeHandler(binding, registry) {
   return (event) => {
     if (binding.filters.length > 0 && !registry.matches(event, binding.filters)) {
@@ -93,14 +101,17 @@ export function mount(scope = document, registry) {
       for (const [event, handler] of old) {
         el.removeEventListener(event, handler);
       }
+      HANDLERS.delete(el);
     }
     const handlers = new Map();
     const prefix = "data-insular-salt-";
     for (const name of getAttributeNames(el)) {
       if (!name.startsWith(prefix)) continue;
       const event = name.slice(prefix.length);
-      const parsed = parseBinding(el.getAttribute(name) ?? "{}");
+      const raw = el.getAttribute(name) ?? "{}";
+      const parsed = parseBinding(raw);
       if (!parsed.ok) {
+        if (insideIsland(el) && isCompactIslandBinding(raw)) continue;
         console.error(`insular: salt binding "${name}": ${parsed.error}`);
         continue;
       }

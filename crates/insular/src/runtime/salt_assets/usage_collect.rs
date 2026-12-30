@@ -1,50 +1,17 @@
 //! Extraction of salt feature usage from rendered HTML and `mrk` nodes.
 
-use super::inject::decode_html_entities;
 use super::*;
 
 /// Scan rendered HTML for `data-insular-salt-*` attributes and `:bridge`
 /// bindings, collecting the client features that must be included in the salt
 /// bundle.
 pub fn collect_usage(html: &str) -> SaltUsage {
-    let mut usage = SaltUsage::default();
-    let prefix = "data-insular-salt-";
-    let mut start = 0;
+    let Ok(parsed) = mrk_parse_html::parse_document(html) else {
+        return SaltUsage::default();
+    };
+    let nodes: Vec<mrk::Node> = parsed.nodes.iter().map(mrk_parse_html::to_mrk).collect();
 
-    while let Some(pos) = html[start..].find(prefix) {
-        let attr_start = start + pos;
-        let value_start = attr_start + html[attr_start..].find('=').unwrap_or(0);
-        let after_eq = value_start + 1;
-        let quote = html[after_eq..].chars().next();
-
-        let Some(quote) = quote else {
-            start = after_eq;
-            continue;
-        };
-
-        let value_inner_start = after_eq + 1;
-        let Some(end) = html[value_inner_start..].find(quote) else {
-            start = after_eq;
-            continue;
-        };
-
-        let value = decode_html_entities(&html[value_inner_start..value_inner_start + end]);
-
-        if let Ok(Value::Map(obj)) = insular_core::json::decode(&value) {
-            collect_usage_from_object(&obj, &mut usage);
-        }
-        start = value_inner_start + end + 1;
-    }
-
-    if contains_bridge_binding(html) {
-        usage.bridge_links = true;
-    }
-
-    if html.contains("data-insular-bridge-stream") {
-        usage.bridge_stream = true;
-    }
-
-    usage
+    collect_usage_from_nodes(&nodes)
 }
 
 /// Collect salt usage from a rendered `mrk::Node` tree.
@@ -52,18 +19,26 @@ pub fn collect_usage_from_nodes(nodes: &[mrk::Node]) -> SaltUsage {
     let mut usage = SaltUsage::default();
 
     for node in nodes {
-        collect_usage_from_node(node, &mut usage);
+        collect_usage_from_node(node, &mut usage, false);
     }
     usage
 }
 
-fn collect_usage_from_node(node: &mrk::Node, usage: &mut SaltUsage) {
+fn collect_usage_from_node(node: &mrk::Node, usage: &mut SaltUsage, inside_island: bool) {
     let mrk::Node::Element(el) = node else {
         return;
     };
 
+    let is_island = inside_island
+        || el
+            .attributes
+            .iter()
+            .any(|attr| attr.key.as_str() == "data-insular-island");
+
     for attr in &el.attributes {
-        if let Some(obj) = salt_usage_object(attr) {
+        if let Some(obj) = salt_usage_object(attr)
+            && (!is_island || !is_island_compact_binding(&obj))
+        {
             collect_usage_from_object(&obj, usage);
         }
 
@@ -77,12 +52,12 @@ fn collect_usage_from_node(node: &mrk::Node, usage: &mut SaltUsage) {
     }
 
     for child in &el.children {
-        collect_usage_from_node(child, usage);
+        collect_usage_from_node(child, usage, is_island);
     }
 }
 
-fn contains_bridge_binding(html: &str) -> bool {
-    html.contains("data-insular-bridge-link") || html.contains("data-insular-bridge-form")
+fn is_island_compact_binding(obj: &BTreeMap<String, Value>) -> bool {
+    !obj.contains_key("m") && !obj.contains_key("f") && obj.contains_key("a")
 }
 
 fn is_bridge_binding_key(key: &str) -> bool {

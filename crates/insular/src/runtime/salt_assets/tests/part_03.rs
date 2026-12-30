@@ -182,6 +182,7 @@ fn usage_hash_includes_scopes_and_bridge_stream() {
 fn collect_usage_handles_malformed_attributes_and_scope_args() {
     assert!(collect_usage("data-insular-salt-click=").is_empty());
     assert!(collect_usage("data-insular-salt-click=\"unclosed").is_empty());
+    assert!(collect_usage("<div").is_empty());
 
     let html = r#"<button data-insular-salt-click='{"m":[1,"prevent-default"],"a":["send",{"x":1},{"_salt_scope":{"kind":"parent"}}]}'>x</button>"#;
     let usage = collect_usage(html);
@@ -195,6 +196,22 @@ fn collect_usage_handles_malformed_attributes_and_scope_args() {
     let html = r#"<button data-insular-salt-click='{"a":["toggle"]}'>x</button>"#;
     let usage = collect_usage(html);
     assert!(usage.actions.contains("toggle"));
+}
+
+#[test]
+fn collect_usage_ignores_salt_bindings_inside_islands() {
+    let html = r##"<div data-insular-island="x" data-insular-salt-click='{"a":["island-root"]}'><button data-insular-salt-click='{"a":["toggle"]}'></button><button data-insular-salt-click='{"m":[],"f":[],"a":["inside-html"]}'></button><a data-insular-bridge-link='{"target":"#a","swap":"innerHTML","history":"push"}'>link</a><div data-insular-bridge-stream="/s"></div></div><button data-insular-salt-click='{"a":["outside"]}'></button>"##;
+    let usage = collect_usage(html);
+
+    assert!(usage.actions.contains("outside"));
+    assert!(usage.actions.contains("inside-html"));
+    assert!(!usage.actions.contains("island-root"));
+    assert!(!usage.actions.contains("toggle"));
+    assert!(usage.bridge_links);
+    assert!(usage.bridge_stream);
+
+    let full = r#"<!DOCTYPE html><html><body><button data-insular-salt-click='{"a":["toggle"]}'>x</button></body></html>"#;
+    assert!(collect_usage(full).actions.contains("toggle"));
 }
 
 #[test]
@@ -216,14 +233,10 @@ fn collect_usage_from_nodes_handles_bridge_stream_and_invalid_salt_attrs() {
 }
 
 #[test]
-fn inject_salt_script_appends_without_body_and_decodes_entities() {
+fn inject_salt_script_appends_without_body() {
     assert_eq!(
         inject_salt_script("<p>x</p>", "/salt.js"),
         "<p>x</p><script type=\"module\" src=\"/salt.js\"></script>"
-    );
-    assert_eq!(
-        super::super::inject::decode_html_entities("&quot;&amp;&lt;&gt;&#39;&apos;&unknown;"),
-        "\"&<>''&unknown;"
     );
 }
 

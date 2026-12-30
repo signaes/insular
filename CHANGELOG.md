@@ -3,6 +3,22 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.11 (2026-12-30)
+
+Salt no longer parses bindings that belong to TSX island components.
+
+- **Island-owned salt bindings:** Salt usage collection ignores compact TSX
+  bindings (an action list without `m`/`f`) inside `data-insular-island`
+  subtrees, and the Salt runtime silently skips those bindings on mount while
+  still running canonical `m`/`f` bindings in HTML-component islands. TSX
+  island transitions keep using their compact salt bindings without Salt
+  logging invalid binding errors, and pages whose only salt attributes belong
+  to islands no longer ship a Salt bundle. Bridge link, bridge form, and bridge
+  stream attributes inside islands remain collected for the bridge runtime.
+- **HTML usage scanner:** rendered HTML usage is parsed through
+  `mrk_parse_html` before collecting actions, modifiers, scopes, and bridge
+  features; malformed fragments report no usage.
+
 ## 0.6.0-alpha.10 (2026-12-30)
 
 TSX components can be packaged, added, cloned, and rendered as versioned

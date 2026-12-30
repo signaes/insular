@@ -259,3 +259,13 @@ available without the `site` feature. `bundle_name` returns the deterministic
 build writes, and `inject_salt_script` / `inject_salt_script_nodes` add the
 script tag to rendered HTML or a `mrk::Node` tree. An empty usage yields an
 empty bundle and no tag.
+
+Bindings inside an island root (`data-insular-island`) belong to the island
+runtime when they use the compact TSX shape: an action list without `m` or `f`
+fields. The scanners do not collect those compact bindings from island
+subtrees, so a page whose only salt attributes are TSX island transitions ships
+no Salt bundle, and the Salt runtime silently skips them on mount when a page
+also uses HTML-component salt bindings. Canonical `m`/`f` bindings inside
+HTML-component islands are still collected and run by the Salt runtime. Bridge
+link, bridge form, and bridge stream attributes inside islands are still
+collected because the bridge runtime handles them.

@@ -130,7 +130,7 @@ async fn component_handler_covers_forbidden_parse_errors_salt_and_assets() {
 
     write_file(
         &dir.join("salt.html"),
-        "<button data-insular-salt-click='{\"a\":[\"toggle\"]}'>Hi</button>",
+        "<button data-insular-salt-click='{\"m\":[],\"f\":[],\"a\":[\"toggle\"]}'>Hi</button>",
     );
     let response = component_handler(
         State(state.clone()),

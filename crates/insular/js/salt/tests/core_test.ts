@@ -825,6 +825,44 @@ test("mount replaces handlers on remount and removes them when binding is gone",
   assertEquals(actions.length, 2);
 });
 
+test("mount skips bindings inside islands without errors", () => {
+  const doc = setup();
+  const { registry: custom, actions } = recordingRegistry();
+  const island = doc.createElement("div");
+  island.setAttribute("data-insular-island", "demo");
+  const islandButton = doc.createElement("button");
+  islandButton.setAttribute(...saltAttr("click", { a: ["record", "island"] }));
+  const nestedButton = doc.createElement("button");
+  nestedButton.setAttribute(...saltAttr("click", { a: ["record", "nested"] }));
+  const htmlButton = doc.createElement("button");
+  htmlButton.setAttribute(
+    ...saltAttr("click", { m: [], f: [], a: ["record", "inside-html"] }),
+  );
+  islandButton.appendChild(nestedButton);
+  islandButton.appendChild(htmlButton);
+  island.appendChild(islandButton);
+  doc.body.appendChild(island);
+  const outsideButton = doc.createElement("button");
+  outsideButton.setAttribute(
+    ...saltAttr("click", { m: [], f: [], a: ["record", "outside"] }),
+  );
+  doc.body.appendChild(outsideButton);
+
+  const captured = captureConsoleError(() => {
+    mount(doc.body as unknown as Scope, custom);
+  });
+  islandButton.dispatchEvent(new Event("click", { bubbles: true }));
+  nestedButton.dispatchEvent(new Event("click", { bubbles: true }));
+  htmlButton.dispatchEvent(new Event("click", { bubbles: true }));
+  outsideButton.dispatchEvent(new Event("click", { bubbles: true }));
+
+  assertEquals(captured.errors, []);
+  assertEquals(actions, [
+    { name: "record", args: ["inside-html"] },
+    { name: "record", args: ["outside"] },
+  ]);
+});
+
 test("mount falls back to attributes when getAttributeNames is missing", () => {
   const doc = setup();
   const { registry: custom, actions } = recordingRegistry();
