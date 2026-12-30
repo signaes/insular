@@ -3,6 +3,20 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.6 (2026-12-30)
+
+Stateful TSX components render their declared initial state in built sites and
+runtime views, not only in component test fixtures.
+
+- **TSX initial state propagation:** precompiled TSX component definitions carry
+  `manifest.state.initial` as default `state` props during page and fragment
+  rendering; an explicitly passed invocation `state` wins. `Site::load`
+  registers the initial state on its precompiled aliases, and runtime hosts can
+  do the same through `Aliases::with_precompiled_state`.
+- **Template literal conversion:** `TsxValue::to_template_value` converts all
+  JSON literal kinds (null, boolean, integer/float number, string, array and
+  object) into template `Value`s for initial-state rendering.
+
 ## 0.6.0-alpha.5 (2026-12-30)
 
 Declarative TSX components compile into Insular templates and islands, JSON
