@@ -27,6 +27,22 @@ pub(super) struct IslandPlan {
     pub(super) with_js: BTreeSet<String>,
 }
 
+/// Union rendered island markers with every island declared in the analyzed
+/// page, layout, and component template graph.
+///
+/// An island behind a false conditional or a runtime-only state still needs
+/// its module emitted so it can hydrate once the browser renders it.
+pub(super) fn island_names_for_plan(
+    rendered: &BTreeSet<String>,
+    declared: &BTreeMap<String, Rc<ComponentDef>>,
+) -> BTreeSet<String> {
+    rendered
+        .iter()
+        .cloned()
+        .chain(declared.keys().cloned())
+        .collect()
+}
+
 pub(super) fn plan_islands(
     site: &Site,
     out: &Path,
