@@ -1,7 +1,9 @@
 +++
 id = "insular-0170"
 title = "Expose lifecycle and custom event hooks to TSX island components"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-30T16:20:57Z"
 +++
 
@@ -18,3 +20,7 @@ Scope:
 - Provide a supported cross-island event/command mechanism (or document emit/listen semantics) so islands can coordinate without document-level globals.
 - Keep SSR deterministic, hydration-safe, tree-shaken per declared hook/event, typed through the generated @insular/runtime declarations, and covered by JS runtime + site/TSX lowerer tests and docs.
 - Acceptance: a TSX island can perform reorder drag handling, focus/scroll restoration on swap and inter-island selection notification with no top-level DOM side effects and no separate component script; generated output unchanged for components that declare no lifecycle hooks.
+
+## Done evidence
+
+JS runtime lifecycle hooks, delegated events and channels: crates/insular/js/runtime/src/{component,island,effects,channel}.ts + dist; Rust manifest/pipeline/authoring types in crates/insular/src/site/tsx/{manifest,pipeline,authoring}.rs; runtime tests lifecycle_events_test.ts/channel_test.ts, Rust tsx/build tests; docs components/islands/README/PLAN §11 row 191; ./scripts/check.sh exit 0 with 100% lines/functions, 62585 B raw/19180 B gzip
