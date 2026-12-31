@@ -190,38 +190,11 @@ pub(crate) fn rewrite_client_imports(
     importer_output: &str,
     imports: &ClientImports,
 ) -> String {
-    let mut output = String::with_capacity(code.len() + 32);
-    let mut rest = code;
-    while let Some((index, prefix)) = next_import_marker(rest) {
-        let (before, after_marker) = rest.split_at(index);
-        output.push_str(before);
-        output.push_str(prefix);
-        let after = &after_marker[prefix.len()..];
-        let Some(end) = after.find('"') else {
-            output.push_str(after);
-            rest = "";
-            continue;
-        };
-        let specifier = &after[..end];
-        match imports.resolve_output(source, specifier) {
-            Some(target) => output.push_str(&relative_url(importer_output, &target)),
-            None => output.push_str(specifier),
-        }
-        output.push('"');
-        rest = &after[end + 1..];
-    }
-    output.push_str(rest);
-    output
-}
+    super::import_scanner::rewrite_module_specifiers(code, |specifier| {
+        let target = imports.resolve_output(source, specifier)?;
 
-fn next_import_marker(text: &str) -> Option<(usize, &'static str)> {
-    let from = text.find("from \"").map(|index| (index, "from \""));
-    let side_effect = text.find("import \"").map(|index| (index, "import \""));
-    match (from, side_effect) {
-        (Some(left), Some(right)) => Some(if left.0 <= right.0 { left } else { right }),
-        (Some(found), None) | (None, Some(found)) => Some(found),
-        (None, None) => None,
-    }
+        Some(relative_url(importer_output, &target))
+    })
 }
 
 /// Compile an HTML/SVG component into a client component descriptor module.

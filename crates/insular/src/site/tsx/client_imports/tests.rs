@@ -101,9 +101,11 @@ export const Parent = defineComponent({ name: "parent", transitions: {}, render 
     assert!(rule.contains("name: \"rule\""), "{rule}");
     assert!(rule.contains("from \"../../islands/runtime.js\""), "{rule}");
     assert!(rule.contains("render: ({ props }) => view"), "{rule}");
+    assert!(!rule.contains("state:"), "{rule}");
     assert_eq!(rule.matches("export default").count(), 1, "{rule}");
     let icon = compile_html_client_module(&modules[0]).expect("icon module");
     assert!(icon.contains("name: \"icon\""), "{icon}");
+    assert!(!icon.contains("state:"), "{icon}");
     assert!(icon.contains("from \"../islands/runtime.js\""), "{icon}");
 
     let _ = std::fs::remove_dir_all(&root);
@@ -189,5 +191,83 @@ fn html_client_module_reports_parse_and_codegen_errors() {
         name: "missing".to_string(),
     };
     assert!(compile_html_client_module(&missing).is_err());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn rewrite_client_imports_skips_literals_comments_and_keeps_outputs_identical() {
+    let root = temp_dir("adversarial");
+    let components = root.join("components");
+    let parent = write(
+        &components,
+        "parent.tsx",
+        "import Child from \"./child.tsx\";\nconst render = () => <Child />;\nexport const Parent = defineComponent({ name: \"parent\", transitions: {}, render });\n",
+    );
+    write(
+        &components,
+        "child.tsx",
+        "const render = () => <p>x</p>;\nexport const Child = defineComponent({ name: \"child\", transitions: {}, render });\n",
+    );
+    let imports = ClientImports::discover(&components);
+    let code = r#"import Child from "./child.tsx";
+import "./child.tsx";
+import { Child as C } from "./child.tsx";
+export { C } from "./child.tsx";
+const a = "import X from \"./child.tsx\"";
+const b = 'from "./child.tsx"';
+const c = `import "./child.tsx"; from "./child.tsx"`;
+const d = `from "./child.tsx" ${ { x: 1 } }`;
+const re = /from ".\/child.tsx"/;
+// import Child from "./child.tsx";
+/* export { C } from "./child.tsx"; */
+import Other from "./missing.tsx";
+"#;
+    let expected = r#"import Child from "./child.tsx";
+import "./child.tsx";
+import { Child as C } from "./child.tsx";
+export { C } from "./child.tsx";
+const a = "import X from \"./child.tsx\"";
+const b = 'from "./child.tsx"';
+const c = `import "./child.tsx"; from "./child.tsx"`;
+const d = `from "./child.tsx" ${ { x: 1 } }`;
+const re = /from ".\/child.tsx"/;
+// import Child from "./child.tsx";
+/* export { C } from "./child.tsx"; */
+import Other from "./missing.tsx";
+"#;
+
+    let island = rewrite_client_imports(code, &parent, "islands/parent.js", &imports);
+    let expected_island = expected.replacen(
+        "import Child from \"./child.tsx\";\nimport \"./child.tsx\";\nimport { Child as C } from \"./child.tsx\";\nexport { C } from \"./child.tsx\";",
+        "import Child from \"../tsx/child.js\";\nimport \"../tsx/child.js\";\nimport { Child as C } from \"../tsx/child.js\";\nexport { C } from \"../tsx/child.js\";",
+        1,
+    );
+    assert_eq!(island, expected_island);
+
+    let compiled = rewrite_client_imports(code, &parent, "tsx/parent.js", &imports);
+    let expected_compiled = expected.replacen(
+        "import Child from \"./child.tsx\";\nimport \"./child.tsx\";\nimport { Child as C } from \"./child.tsx\";\nexport { C } from \"./child.tsx\";",
+        "import Child from \"./child.js\";\nimport \"./child.js\";\nimport { Child as C } from \"./child.js\";\nexport { C } from \"./child.js\";",
+        1,
+    );
+    assert_eq!(compiled, expected_compiled);
+
+    // The lowered TSX path uses the same scanner and leaves literals alone.
+    let lowered = lower_tsx(
+        r#"import Child from "./child.tsx";
+const text = `from "./child.tsx"`;
+const quoted = "from \"./child.tsx\"";
+// from "./child.tsx"
+const render = () => <div><Child /></div>;
+export const Parent = defineComponent({ name: "parent", transitions: {}, render });
+"#,
+        &parent,
+    )
+    .expect("lower");
+    let rewritten = rewrite_client_imports(&lowered, &parent, "tsx/parent.js", &imports);
+    assert!(rewritten.contains("from \"./child.js\""), "{rewritten}");
+    assert_eq!(rewritten.matches("./child.tsx").count(), 3, "{rewritten}");
+    assert!(rewritten.contains("`from \"./child.tsx\"`"), "{rewritten}");
+    assert!(rewritten.contains("// from \"./child.tsx\""), "{rewritten}");
     let _ = std::fs::remove_dir_all(&root);
 }

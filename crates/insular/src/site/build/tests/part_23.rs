@@ -521,3 +521,54 @@ fn check_reports_deferred_motion_props_in_tsx_and_html() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn tsx_island_view_codegen_failure_is_skipped_while_html_reports_it() {
+    let dir = make_temp();
+    write_file(&dir, "components/rule.html", RULE_HTML);
+    write_file(
+        &dir,
+        "components/parent.tsx",
+        r#"import Rule from "./rule.html";
+const render = () => <Rule tone="hot" />;
+export const Parent = defineComponent({ name: "parent", transitions: {}, render });
+export default Parent;
+"#,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/parent.tsx"><parent :island="parent"></parent>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+    assert!(!report.out.join("islands/parent.view.js").exists());
+    let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(
+        output.contains(r#"data-tone="hot" data-insular-component="parent""#),
+        "{output}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let html_dir = make_temp();
+    write_file(&html_dir, "components/rule.html", RULE_HTML);
+    write_file(
+        &html_dir,
+        "components/html-parent.html",
+        r#"<link rel="insular-import" href="./rule.html"><rule tone="hot"></rule>"#,
+    );
+    write_file(
+        &html_dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/html-parent.html"><html-parent :island="html-parent"></html-parent>"#,
+    );
+    let site = Site::load(&html_dir).unwrap();
+    let error = site.build(&BuildOptions::default()).unwrap_err();
+    let text = error.to_string();
+    assert!(
+        text.contains("cannot generate JS view for island `html-parent`"),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(&html_dir);
+}

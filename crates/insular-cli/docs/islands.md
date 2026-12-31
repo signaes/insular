@@ -78,12 +78,12 @@ island views, TSX modules and island scripts import runtime symbols from direct
 module files (`islands/vdom.js`, `islands/expr.js`, `islands/component.js`, …)
 instead of the full barrel, and the page bootstrap imports `mountAll` from
 `/islands/island.js`. A page fetches only the dependency closure of the modules
-its islands use: a plain HTML island loads 7 runtime modules (26,584 B raw /
-10,519 B gzip), and a TSX island with lifecycle, events and effects loads 10
-(35,619 B raw / 14,118 B gzip). The complete `islands/runtime.js` barrel is
+its islands use: a plain HTML island loads 7 runtime modules (26,786 B raw /
+10,579 B gzip), and a TSX island with lifecycle, events and effects loads 10
+(35,821 B raw / 14,178 B gzip). The complete `islands/runtime.js` barrel is
 still emitted and mapped to `@insular/runtime` in the import map so hand-written
 modules, host-rendered pages, gallery previews, and namespace/default imports
-fall back to every runtime module (36,890 B raw / 14,711 B gzip). All module
+fall back to every runtime module (37,092 B raw / 14,771 B gzip). All module
 files remain served from `/islands/`; only the import specifiers inside
 generated modules change, and `scripts/usage-report.mjs` reports and budgets the
 per-usage footprints.
@@ -114,6 +114,17 @@ Salt bindings can live inside island templates. They are emitted as data
 attributes and handled by the salt runtime after hydration. The island's
 `update` function receives salt events as messages if the runtime is configured
 to forward them.
+
+## Nested islands and swaps
+
+An island owns its DOM subtree, so island roots nested inside another island
+are not mounted independently. `mountAll` and `mountNew` skip any
+`[data-insular-island]` root whose ancestor is already an island (including
+wrapper-free `<!--insular-island-->` marker ranges). This applies both on the
+initial scan and after salt or bridge swaps emit `insular:render`: new islands
+injected inside an existing island subtree stay owned by the outer island, which
+re-renders them through its own view, while roots inserted outside islands mount
+normally on the next `mountNew` pass.
 
 ## Effect execution and cleanup
 

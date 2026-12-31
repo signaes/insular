@@ -106,25 +106,9 @@ fn format_errors<T: fmt::Display>(errors: &[T]) -> String {
 }
 
 pub(super) fn rewrite_relative_imports(code: &str) -> String {
-    let mut output = String::with_capacity(code.len() + 32);
-    let mut rest = code;
-    while let Some(index) = rest.find("from \"") {
-        let (before, after_marker) = rest.split_at(index);
-        output.push_str(before);
-        output.push_str("from \"");
-        let after = &after_marker[6..];
-        if let Some(end) = after.find('"') {
-            let specifier = &after[..end];
-            output.push_str(&rewrite_specifier(specifier));
-            output.push('"');
-            rest = &after[end + 1..];
-        } else {
-            output.push_str(after);
-            rest = "";
-        }
-    }
-    output.push_str(rest);
-    output
+    super::import_scanner::rewrite_module_specifiers(code, |specifier| {
+        Some(rewrite_specifier(specifier))
+    })
 }
 
 fn rewrite_specifier(specifier: &str) -> String {

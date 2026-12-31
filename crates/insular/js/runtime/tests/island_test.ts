@@ -1501,6 +1501,67 @@ test("mountNew mounts newly added roots without remounting existing ones", async
   assertEquals(createdB.textContent, '{"which":"b"}');
 });
 
+test("mountNew skips islands nested inside a mounted island subtree after a swap", async () => {
+  const doc = new MockDocument();
+  const outer = createIslandRoot(doc, '{"which":"outer"}');
+
+  const errors = await captureAsyncErrors(async () => {
+    await mountAll(asParent(doc), asDoc(doc), fixtureBase);
+
+    const nested = doc.createElement("div");
+    nested.setAttribute("data-insular-island", "mount-island");
+    nested.setAttribute("data-insular-props", '{"which":"nested"}');
+    outer.appendChild(nested);
+
+    const sibling = doc.createElement("div");
+    sibling.setAttribute("data-insular-island", "mount-island");
+    sibling.setAttribute("data-insular-props", '{"which":"sibling"}');
+    doc.body.appendChild(sibling);
+
+    await mountNew(asParent(doc), asDoc(doc), fixtureBase);
+    await mountNew(asParent(doc), asDoc(doc), fixtureBase);
+
+    const nestedRoot = outer.children[0];
+
+    assertEquals(nestedRoot?.getAttribute("data-init-count"), null);
+    assertEquals(sibling.getAttribute("data-init-count"), "1");
+    assertEquals(outer.getAttribute("data-init-count"), "1");
+  });
+
+  assertEquals(errors, []);
+  assertEquals(outer.textContent, '{"which":"outer"}');
+});
+
+test("mountNew skips marker ranges nested inside a mounted island subtree", async () => {
+  const doc = new MockDocument();
+  const outer = createIslandRoot(doc, '{"which":"outer"}');
+
+  const errors = await captureAsyncErrors(async () => {
+    await mountAll(asParent(doc), asDoc(doc), fixtureBase);
+
+    const start = doc.createComment("insular-island");
+    const first = doc.createElement("p");
+    first.setAttribute("data-insular-island", "mount-island");
+    first.setAttribute("data-insular-props", '{"which":"ranged"}');
+    const second = doc.createElement("span");
+    second.setAttribute("data-insular-island", "mount-island");
+    second.setAttribute("data-insular-props", '{"which":"ranged"}');
+    const end = doc.createComment("/insular-island");
+
+    for (const node of [start, first, second, end]) {
+      outer.appendChild(node);
+    }
+
+    await mountNew(asParent(doc), asDoc(doc), fixtureBase);
+
+    assertEquals(first.getAttribute("data-init-count"), null);
+    assertEquals(second.getAttribute("data-init-count"), null);
+  });
+
+  assertEquals(errors, []);
+  assertEquals(outer.getAttribute("data-init-count"), "1");
+});
+
 test("createIsland hydrates a stamped component root in place and patches updates", () => {
   const doc = new MockDocument();
   const root = doc.createElement("div");

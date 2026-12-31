@@ -283,6 +283,64 @@ fn island_props_serialize_explicit_state_and_default_state() {
 }
 
 #[test]
+fn component_root_composition_forwards_attributes_and_stamps_outer_tag() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "card.html",
+        r#"<span class="base" style="color:blue">{{ label }}</span>"#,
+    );
+    write_file(
+        &dir,
+        "wrapper.html",
+        r#"<link rel="insular-import" href="./card.html"><card label="Hi" class="inner"></card>"#,
+    );
+    let template = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="./wrapper.html"><wrapper class="outer" id="x" style="color:red"></wrapper>"#,
+    );
+
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(output.contains(r#"class="base inner outer""#), "{output}");
+    assert!(
+        output.contains(r#"style="color:blue; color:red""#),
+        "{output}"
+    );
+    assert!(output.contains(r#"id="x""#), "{output}");
+    assert!(
+        output.contains(r#"data-insular-component="wrapper""#),
+        "{output}"
+    );
+    assert!(
+        !output.contains(r#"data-insular-component="card""#),
+        "{output}"
+    );
+    assert!(output.contains(">Hi</span>"), "{output}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn stateless_component_receives_state_as_an_ordinary_template_prop() {
+    let dir = make_temp();
+    write_file(&dir, "card.html", r#"<p>{{ label }}:{{ state.kind }}</p>"#);
+    let template = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="./card.html"><card label="A" state="{{ st }}"></card>"#,
+    );
+    let props = BTreeMap::from([(
+        "st".to_string(),
+        Value::Map(BTreeMap::from([(
+            "kind".to_string(),
+            Value::from("active"),
+        )])),
+    )]);
+
+    let output = render(&template, &props, &AnalyzedSlots::default());
+    assert_eq!(output, r#"<p data-insular-component="card">A:active</p>"#);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn component_with_unrelated_directive_still_renders() {
     let dir = make_temp();
     write_file(&dir, "card.html", "<article>{{ label }}</article>");

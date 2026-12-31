@@ -273,6 +273,8 @@ export interface ComponentNode {
   readonly props: Record<string, unknown>;
   readonly children: VNode[];
   readonly key?: string | number;
+  /** Root stamp inherited from an enclosing component that returns this one. */
+  readonly stamp?: string;
 }
 
 /** Virtual text node. */

@@ -1178,7 +1178,7 @@ async function mountRangeOne(
   doc: Document,
   base: string,
 ): Promise<void> {
-  if (mountedRanges.has(group.start)) {
+  if (mountedRanges.has(group.start) || hasIslandAncestor(group.roots[0])) {
     return;
   }
 

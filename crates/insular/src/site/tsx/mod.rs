@@ -2,6 +2,7 @@
 
 mod authoring;
 mod client_imports;
+mod import_scanner;
 mod lower;
 mod manifest;
 mod pipeline;

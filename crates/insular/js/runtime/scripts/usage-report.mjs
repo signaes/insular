@@ -42,7 +42,7 @@ const USAGES = [
   {
     name: "html-island",
     entries: ["island.js"],
-    rawBudget: 26624, // 26 KiB
+    rawBudget: 27648, // 27 KiB
     gzipBudget: 11264, // 11 KiB
   },
   {
