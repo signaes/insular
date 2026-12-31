@@ -1,7 +1,9 @@
 +++
 id = "insular-0176"
 title = "Client component VNodes so island components compose children"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-31T14:59:11Z"
 +++
 
@@ -15,3 +17,7 @@ Scope:
 - Update docs (`crates/insular-cli/docs/components.md` TSX section) and keep the runtime within its size budget (or record the decision in PLAN.md §11).
 
 Done when: a TSX island renders an imported child TSX or HTML component, updates its props on parent state change, and handles an event from it with no manual DOM writes; tests and `./scripts/check.sh` are green.
+
+## Done evidence
+
+Added component VNodes (mount/patch/destroy, keys, hydration, server whitespace handling) and TSX/HTML child client modules with rewritten island imports; Rust unit/build tests (part_23, client_imports), 506 runtime Vitest tests, browser probe of built TSX island importing TSX+HTML child updating state/props with no errors, and ./scripts/check.sh exit 0.
