@@ -3,6 +3,65 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.12 (2026-12-31)
+
+Declarative TSX bindings, effects and lifecycle, component VNodes, motion
+components, a Rust-only TSX toolchain, MDX interop, and a smaller per-usage
+runtime.
+
+- **Declarative TSX bindings and state:** ternary, array and object literals in
+  template expressions with sorted-key compact JSON attributes and Vue-style
+  class normalization; wrapper-free multi-root fragment islands using
+  `<!--insular-island-->` range markers; server-rendered island state seeding;
+  and component VNodes composing imported TSX/HTML/SVG children with
+  descriptor-identity patching, instance-owned `state` props, recursive
+  attribute forwarding, lexical child-import rewriting, and nested-island skip
+  on swaps.
+- **Transition effects, lifecycle, events and channels:** transitions may
+  return `{ state, effects }` or `{ bridge, effects }` with declarative focus,
+  scroll, timer, animation-end, bridge form, history, storage, emit and
+  broadcast effects shared by generated islands and host-mounted TSX components;
+  lifecycle hooks (`mount`, `updated`, `unmount`) with stacked cleanup; delegated
+  events with CustomEvent-only `detail` and salt-reserved event rejection;
+  module-scoped `subscribe`/`publish` channels; reduced-motion effect timing;
+  live form-field encoding; and zero-delay reduced-motion timers.
+- **Declarative motion:** built-in `<motion>`/`<Motion>` components with
+  deterministic SSR config and initial style, shared SSR/client forwarding
+  whitelist with located diagnostics, tween (WAAPI or JS frame fallback),
+  spring physics, hover/tap/focus gestures, exit presence hook, variants,
+  stagger, and reduced-motion/no-JS safety; tree-shaken per-page
+  `motion-<hash>.js` bundles.
+- **Rust-only TSX toolchain:** `insular check`, `build`, `test` and the LSP
+  lower, evaluate and type-check TSX entirely in Rust without Node.js, Deno,
+  npm, tsc or `node_modules`; explicit module-resolution boundaries, a
+  deterministic step-budgeted evaluator, semantic checks for Props/state/
+  transitions/render tags, and generated authoring declarations.
+- **MDX interop:** `.mdx` content pages lower through a Rust scanner/lowerer
+  with source-mapped diagnostics; `.md`/`.mdx` documents import as
+  server-rendered components from HTML, markdown and TSX with props, slots,
+  frontmatter defaults and tag mapping; test runner, LSP and authoring types
+  cover markdown/MDX components.
+- **Runtime size and loading:** `dist/*.js` is minified and identifier-mangled
+  at Rust build time with oxc; generated islands/TSX modules rewrite
+  `@insular/runtime` named imports to direct module files so pages load only
+  their dependency closure while the full barrel/import map stays as fallback.
+  Full runtime is 37,970 B raw / 15,149 B gzip (38 KiB / 15 KiB caps), HTML
+  island 27,429 B / 10,837 B, TSX island 36,699 B / 14,556 B, motion modules
+  11,686 B / 5,040 B.
+- **Island and diagnostics correctness:** all islands declared in analyzed
+  templates are emitted (including conditional/runtime-only invocations) with
+  `BuildReport.islands`; island components require an element root; per-parent
+  range-marker scanning and range-root attribute contract; TSX motion analysis
+  errors carry located diagnostics; JS bundle scanner regex/division and UTF-8
+  hardening; usage-report fixture closure; and component VNode/import hardening.
+- **Docs and repository:** `PLAN.md` slimmed to an architecture/spec charter,
+  decision ledger and deferred-ideas list, with trailchart owning tasks/evidence
+  and the dependency allowlist moved to `plan/architecture.md`; user docs
+  restored and updated for TSX, MDX, motion and runtime behavior;
+  `plan/milestones.md` kept as a historical archive; Git hooks run
+  `snagsniffer check` before commits and `snagsniffer history` on pushed commit
+  ranges before publishing.
+
 ## 0.6.0-alpha.11 (2026-12-30)
 
 Salt no longer parses bindings that belong to TSX island components.

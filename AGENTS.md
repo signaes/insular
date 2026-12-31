@@ -360,9 +360,10 @@ set with the `principles` tool and keep `principles check` exiting 0.
 `./scripts/check.sh` is the repository gate and CI runs the same script on
 release tags (`v*`) and manual dispatch. Run it before claiming anything is
 done. Local Git hooks are installed with
-`scripts/install-hooks.sh` (`core.hooksPath=.githooks`): `pre-commit` runs only
-the Rust unit tests (`cargo test --workspace --lib --bins`), and `pre-push` runs
-`check.sh` only when a `v*` release tag is pushed. The script runs, in order:
+`scripts/install-hooks.sh` (`core.hooksPath=.githooks`): `pre-commit` runs
+`snagsniffer check` and the Rust unit tests (`cargo test --workspace --lib --bins`),
+and `pre-push` runs `snagsniffer history` on the pushed commit ranges,
+`snagsniffer check`, and `check.sh` when a `v*` release tag is pushed. The script runs, in order:
 
 ```sh
 cargo fmt --all --check

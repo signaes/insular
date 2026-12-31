@@ -17,7 +17,7 @@ the same components from a Rust backend.
 
 ```toml
 [dependencies]
-insular = { version = "0.6.0-alpha.11", features = ["macros"] }
+insular = { version = "0.6.0-alpha.12", features = ["macros"] }
 ```
 
 ```rust
@@ -28,10 +28,11 @@ let html = ui::Greeting::new().name("Insular").render();
 
 ## Features
 
-- `site` (default): the static-site pipeline — `Site`, `BuildOptions`, TSX
-  component lowering and authoring types, markdown content pages, TypeScript
-  transpilation, and image processing. Turn it off with `default-features = false` to use `ViewEngine`, `Template`, the render
-  metadata helpers (`view_engine::metadata_from_nodes` /
+- `site` (default): the static-site pipeline — `Site`, `BuildOptions`, Rust-only
+  TSX lowering/evaluation/type-checking and authoring types, markdown and MDX
+  content pages, .md/.mdx component interop, TypeScript transpilation, and image
+  processing. Turn it off with `default-features = false` to use `ViewEngine`,
+  `Template`, the render metadata helpers (`view_engine::metadata_from_nodes` /
   `metadata_from_html`), the `salt_assets` bundle helpers, and the `mrk`
   re-exports.
 - `watch`: the dev build-and-watch loop (`insular::dev::watch`) for embedders;

@@ -4,8 +4,9 @@
 check: GitHub Actions runs it for release tags (`v*`) and manual dispatch via
 `.github/workflows/ci.yml` (Rust 1.99.1, Node.js 24, Cargo tools, npm
 dependencies, and Playwright browsers are installed first), and the local
-`pre-push` hook runs it when a release tag is pushed. Ordinary commits only run
-the Rust unit tests in `pre-commit`. All external dependencies resolve from
+`pre-push` hook runs it when a release tag is pushed. Ordinary commits run the
+leak check and Rust unit tests in `pre-commit`; pushes also run the leak check
+and pushed-history scan in `pre-push`. All external dependencies resolve from
 crates.io; run the full gate by hand before handing off work.
 
 ## What the gate runs
@@ -41,10 +42,13 @@ Insular components in a site.
 `scripts/install-hooks.sh` points Git at the tracked `.githooks/` directory
 (`git config core.hooksPath .githooks`):
 
-- `pre-commit` runs `cargo test --workspace --lib --bins` — the Rust unit
-  tests — so commits stay fast.
-- `pre-push` runs the full `scripts/check.sh` only when the push contains a
-  release tag (`refs/tags/v*`); ordinary branch pushes pass straight through.
+- `pre-commit` runs `snagsniffer check` on the working tree (excluding the
+  `.git` pointer file in linked worktrees) and `cargo test --workspace --lib
+  --bins` — the Rust unit tests — so commits stay fast.
+- `pre-push` runs `snagsniffer history` on the commit ranges being pushed,
+  then `snagsniffer check`, and runs the full `scripts/check.sh` when the push
+  contains a release tag (`refs/tags/v*`); ordinary branch pushes skip the
+  full gate.
 
 The full gate is therefore a pre-release check: run `./scripts/check.sh` by
 hand before handing off work, and CI runs it when a release tag is pushed (or

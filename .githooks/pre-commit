@@ -1,9 +1,18 @@
 #!/bin/sh
-# Fast pre-commit: Rust unit tests only. The full gate runs in pre-push for
-# release tags and in CI; run scripts/check.sh by hand for the whole gate.
+# Fast pre-commit: leak check + Rust unit tests only. The full gate runs in
+# pre-push for release tags and in CI; run scripts/check.sh by hand for the
+# whole gate.
 set -e
 
 # Git exports GIT_INDEX_FILE/GIT_DIR to hooks; unset them so child git
 # commands run by tests never touch this repository's index.
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE
+
+# In a linked worktree .git is a file pointing at the main repository path.
+if [ -f .git ]; then
+  snagsniffer check --exclude .git
+else
+  snagsniffer check
+fi
+
 cargo test --workspace --lib --bins

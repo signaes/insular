@@ -12,8 +12,8 @@ insular-lsp
 insular lsp
 ```
 
-Install from crates.io with `cargo install insular-lsp --version 0.6.0-alpha.11`
-(or `cargo install insular-cli --version 0.6.0-alpha.11 --features lsp`).
+Install from crates.io with `cargo install insular-lsp --version 0.6.0-alpha.12`
+(or `cargo install insular-cli --version 0.6.0-alpha.12 --features lsp`).
 
 ## Supported features
 
@@ -34,13 +34,14 @@ render template lowering. Findings are published as `file:line:column`
 diagnostics; `tsconfig.json` and `.insular/*.d.ts` remain available for editor
 TypeScript support without requiring `tsc`, `npm`, or Node.js at check time.
 
-## Markdown content files
+## Markdown and MDX content files
 
-`content/**/*.md` pages are analyzed the same way `insular check` analyzes
-them: the frontmatter first, then the rendered body through the markdown
-component pipeline (imports, directives, slots, and component calls).
-Diagnostics are reported at the markdown or MDX line, and go-to-definition and
-autocomplete work on component tags inside raw HTML blocks.
+`content/**/*.md` and `content/**/*.mdx` pages are analyzed the same way
+`insular check` analyzes them: frontmatter first, then the rendered body
+through the markdown pipeline or the MDX lowerer (imports, directives, slots,
+and component calls). Diagnostics are reported at the original markdown or MDX
+line through the source map, and go-to-definition and autocomplete work on
+component tags inside raw HTML blocks and imported MDX component tags.
 
 ## Project discovery
 
@@ -56,15 +57,15 @@ when resolving imports and analyzing pages and markdown content files.
 ```lua
 require('lspconfig').insular.setup{
   cmd = { 'insular-lsp' },
-  filetypes = { 'html' },
+  filetypes = { 'html', 'markdown', 'mdx' },
   root_dir = require('lspconfig.util').root_pattern('insular.json'),
 }
 ```
 
 ### VS Code
 
-A minimal `client/src/extension.ts` can spawn `insular-lsp` for `.html` and
-`.md` files and forward stdio over the language client.
+A minimal `client/src/extension.ts` can spawn `insular-lsp` for `.html`,
+`.md`, `.mdx`, and `.tsx` files and forward stdio over the language client.
 
 ## Scope and limitations
 
