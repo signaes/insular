@@ -14,12 +14,16 @@ pub fn find_definition(
     let tag = find_tag_at_position(source, position)?;
 
     let analyzed = template.analyzed();
-    let import = analyzed.imports.values().find(|def| def.tag == tag)?;
+    let import = analyzed
+        .imports
+        .values()
+        .find(|def| def.tag.eq_ignore_ascii_case(&tag))?;
     definition_response(&import.path)
 }
 
 fn definition_response(target: &Path) -> Option<GotoDefinitionResponse> {
-    let url = Url::from_file_path(target).ok()?;
+    let resolved = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
+    let url = Url::from_file_path(&resolved).ok()?;
 
     Some(GotoDefinitionResponse::Scalar(lsp_types::Location {
         uri: url,
@@ -143,6 +147,25 @@ mod tests {
         let line = source
             .lines()
             .position(|line| line.starts_with("<card"))
+            .unwrap() as u32;
+
+        let result = find_definition(source, &origin, Position::new(line, 2));
+        assert_eq!(result, definition_response(&component));
+    }
+
+    #[test]
+    fn finds_definition_for_an_mdx_component_tag() {
+        let dir = temp_dir();
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        std::fs::create_dir_all(dir.join("content")).unwrap();
+        std::fs::write(dir.join("insular.json"), "{}").unwrap();
+        let component = dir.join("components/card.html");
+        std::fs::write(&component, "<article><slot></slot></article>").unwrap();
+        let origin = dir.join("content/post.mdx");
+        let source = "---\ntitle: Hi\n---\n\nimport Card from \"../components/card.html\";\n\n<Card>Child</Card>\n";
+        let line = source
+            .lines()
+            .position(|line| line.starts_with("<Card"))
             .unwrap() as u32;
 
         let result = find_definition(source, &origin, Position::new(line, 2));

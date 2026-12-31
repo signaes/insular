@@ -308,6 +308,16 @@ declare module "*.html" {
   const Component: (props?: Record<string, unknown>) => any;
   export default Component;
 }
+
+declare module "*.md" {
+  const Component: (props?: Record<string, unknown>) => any;
+  export default Component;
+}
+
+declare module "*.mdx" {
+  const Component: (props?: Record<string, unknown>) => any;
+  export default Component;
+}
 "#;
 
 const TSCONFIG_JSON: &str = r#"{

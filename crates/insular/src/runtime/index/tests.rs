@@ -58,6 +58,30 @@ fn invalid_data_stem_is_an_error() {
 }
 
 #[test]
+fn indexes_mdx_content_sidecars_and_other_extensions() {
+    let dir = make_temp();
+    write_file(&dir, "content/note.mdx", "# Note\n");
+    write_file(&dir, "content/note.json", r#"{"title":"Note"}"#);
+    write_file(&dir, "content/plain.md", "# Plain\n");
+    write_file(&dir, "content/asset.png", "bytes");
+
+    let site = index(&dir).unwrap();
+    assert_eq!(site.content.len(), 2);
+    assert!(
+        site.content[Path::new("content/note.mdx")]
+            .sidecar
+            .is_some()
+    );
+    assert!(
+        site.content[Path::new("content/plain.md")]
+            .sidecar
+            .is_none()
+    );
+    assert!(!site.content.contains_key(Path::new("content/asset.png")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn indexes_layouts_and_static() {
     let dir = make_temp();
     write_file(&dir, "layouts/base.html", "<html></html>");

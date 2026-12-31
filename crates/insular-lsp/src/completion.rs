@@ -16,7 +16,10 @@ pub fn provide_completions(source: &str, origin: &Path, position: Position) -> V
     };
 
     let analyzed = template.analyzed();
-    let props: Vec<String> = if let Some(def) = analyzed.imports.values().find(|def| def.tag == tag)
+    let props: Vec<String> = if let Some(def) = analyzed
+        .imports
+        .values()
+        .find(|def| def.tag.eq_ignore_ascii_case(&tag))
     {
         def.template.props.clone()
     } else {
@@ -162,6 +165,32 @@ mod tests {
         let prop = items.iter().find(|item| item.label == "tone").unwrap();
         assert_eq!(prop.kind, Some(CompletionItemKind::PROPERTY));
         assert!(items.iter().any(|item| item.label == ":each"));
+    }
+
+    #[test]
+    fn completes_imported_component_props_in_mdx() {
+        let dir = temp_dir();
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        std::fs::create_dir_all(dir.join("content")).unwrap();
+        std::fs::write(dir.join("insular.json"), "{}").unwrap();
+        std::fs::write(
+            dir.join("components/card.tsx"),
+            r#"type Props = { tone: string };
+const render = ({ props }: { props: Props }) => <div>{props.tone}</div>;
+export const Card = defineComponent({ name: "card", transitions: {}, render });
+"#,
+        )
+        .unwrap();
+        let origin = dir.join("content/post.mdx");
+        let source = "---\ntitle: Hi\n---\n\nimport Card from \"../components/card.tsx\";\n\n<Card ></Card>\n";
+        let line = source
+            .lines()
+            .position(|line| line.starts_with("<Card"))
+            .unwrap() as u32;
+
+        let items = provide_completions(source, &origin, Position::new(line, 6));
+        let prop = items.iter().find(|item| item.label == "tone").unwrap();
+        assert_eq!(prop.kind, Some(CompletionItemKind::PROPERTY));
     }
 
     #[test]

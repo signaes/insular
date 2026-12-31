@@ -45,10 +45,10 @@ impl Site {
             }
         };
 
-        let body = match crate::site::markdown::parse_body(
+        let body = match crate::site::pipeline::render::analyze_content_body(
+            &md_source,
             &parsed.body_markdown,
-            parsed.body_line_offset,
-            parsed.body_column_offset,
+            &parsed,
             &md_path,
             &task.logical_path,
             &self.config.aliases,

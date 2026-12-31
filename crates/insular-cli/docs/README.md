@@ -23,8 +23,9 @@ plans live in the [`plan/`](../../../plan/) directory.
   `insular-email` and the built-in `email-*` components.
 - [Islands](./islands.md) — client-side hydration and the Elm-style island
   runtime.
-- [Components in markdown](./markdown.md) — using Insular components, imports,
-  slots, islands, and diagnostics inside `content/` markdown pages.
+- [Components in markdown and MDX](./markdown.md) — using Insular components,
+  imports, slots, islands, and diagnostics in `content/` markdown pages,
+  MDX pages, and MDX/MD components imported from HTML, TSX, and markdown.
 - [Patterns cookbook](./patterns.md) — practical recipes for layouts,
   components, data, salt, islands, backends, and email.
 - [Salt](./salt.md) — the lightweight sprinkle interactivity layer.

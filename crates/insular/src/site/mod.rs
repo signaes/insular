@@ -6,6 +6,7 @@ pub mod build;
 pub mod css;
 pub mod design;
 pub mod images;
+pub mod mdx;
 pub mod pipeline;
 mod runtime_imports;
 pub mod test_runner;

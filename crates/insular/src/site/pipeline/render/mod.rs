@@ -13,9 +13,11 @@ use crate::site::index::PageEntry;
 use crate::site::markdown::{self, ParsedMarkdown};
 use crate::site::props as prop_ops;
 
+mod content_body;
 mod helpers;
 mod html;
 mod markdown_page;
+pub(crate) use self::content_body::analyze_content_body;
 pub(crate) use self::markdown_page::select_markdown_layout;
 
 /// Source type for a render task.
@@ -24,7 +26,7 @@ pub enum RenderSource {
     /// A `.html` page or dynamic route template.
     Html,
 
-    /// A `.md` content page; the template path points to the markdown source.
+    /// A `.md` or `.mdx` content page; the template path points to the source.
     Markdown,
 }
 

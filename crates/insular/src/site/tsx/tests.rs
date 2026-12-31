@@ -1919,6 +1919,14 @@ fn writes_authoring_types_and_preserves_existing_tsconfig() {
         components.contains("declare module \"*.html\""),
         "{components}"
     );
+    assert!(
+        components.contains("declare module \"*.md\""),
+        "{components}"
+    );
+    assert!(
+        components.contains("declare module \"*.mdx\""),
+        "{components}"
+    );
     let tsconfig = std::fs::read_to_string(dir.join("tsconfig.json")).expect("tsconfig");
     assert!(tsconfig.contains("\"@insular/runtime\""), "{tsconfig}");
     assert!(

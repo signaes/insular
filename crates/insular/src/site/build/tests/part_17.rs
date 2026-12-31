@@ -479,6 +479,30 @@ fn page_urls_and_output_paths_cover_all_styles() {
         output_path_for_page(Path::new("pages/thing"), UrlStyle::Pretty),
         PathBuf::from("thing/index.html")
     );
+    assert_eq!(
+        url_for_page(Path::new("content/about.mdx"), UrlStyle::Pretty),
+        "/about/"
+    );
+    assert_eq!(
+        output_path_for_page(Path::new("content/about.mdx"), UrlStyle::Pretty),
+        PathBuf::from("about/index.html")
+    );
+    assert_eq!(
+        url_for_page(Path::new("content/about.mdx"), UrlStyle::File),
+        "/about.html"
+    );
+    assert_eq!(
+        output_path_for_page(Path::new("content/about.mdx"), UrlStyle::File),
+        PathBuf::from("about.html")
+    );
+    assert_eq!(
+        url_for_page(Path::new("pages/thing"), UrlStyle::File),
+        "/thing"
+    );
+    assert_eq!(
+        output_path_for_page(Path::new("pages/thing"), UrlStyle::File),
+        PathBuf::from("thing")
+    );
 
     let comment = Template::parse("<!-- c --><p>x</p>", Path::new("a.html")).unwrap();
     assert!(!is_full_document(&comment));

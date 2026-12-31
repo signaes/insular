@@ -32,27 +32,31 @@ pub fn find_project_root(start: &Path) -> PathBuf {
 /// the site's components root for `{{ components('...') }}` imports.
 pub fn load_aliases(root: &Path) -> Aliases {
     let mut aliases = Aliases::new().with_components_root(root.join("components"));
+    let components_root = root.join("components");
 
-    let Ok(contents) = std::fs::read_to_string(root.join("insular.json")) else {
-        return aliases;
-    };
-
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&contents) else {
-        return aliases;
-    };
-
-    let Some(map) = value
-        .as_object()
-        .and_then(|obj| obj.get("aliases"))
-        .and_then(|aliases| aliases.as_object())
-    else {
-        return aliases;
-    };
-
-    for (key, value) in map {
-        if let Some(target) = value.as_str() {
-            aliases.insert(key.clone(), root.join(target));
+    if let Ok(contents) = std::fs::read_to_string(root.join("insular.json"))
+        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&contents)
+        && let Some(map) = value
+            .as_object()
+            .and_then(|obj| obj.get("aliases"))
+            .and_then(|aliases| aliases.as_object())
+    {
+        for (key, value) in map {
+            if let Some(target) = value.as_str() {
+                aliases.insert(key.clone(), root.join(target));
+            }
         }
+    }
+
+    if components_root.is_dir() {
+        if let Ok(compiled) = insular::site::tsx::compile_components(&components_root) {
+            for component in compiled {
+                aliases = aliases.with_precompiled(component.source, component.template);
+            }
+        }
+        let (updated, _) =
+            insular::site::mdx::precompile_components(root, aliases, &root.join(".insular"));
+        aliases = updated;
     }
 
     aliases
@@ -87,7 +91,9 @@ fn analyze_source(
     origin: &Path,
     aliases: &Aliases,
 ) -> Result<Template, TemplateError> {
-    if is_markdown(origin) {
+    if is_mdx(origin) {
+        insular::site::mdx::analyze(source, origin, aliases)
+    } else if is_markdown(origin) {
         insular::site::markdown::analyze(source, origin, aliases)
     } else if is_page_or_layout(origin) {
         Template::parse_page_with_aliases(source, origin, aliases).map(|page| page.template)
@@ -100,6 +106,12 @@ fn analyze_source(
 fn is_markdown(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+}
+
+/// Determine whether a file is an MDX content document.
+fn is_mdx(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mdx"))
 }
 
 /// Determine whether a file should be analyzed as a page/layout.
@@ -279,6 +291,51 @@ mod tests {
         assert!(parse_document(clean, &path).is_some());
         assert!(parse_document("# Hi\n\n<div :foo></div>\n", &path).is_none());
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn analyze_document_ignores_broken_tsx_components_while_loading_aliases() {
+        let dir = temp_dir_with("mdx-broken-tsx");
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        std::fs::create_dir_all(dir.join("content")).unwrap();
+        std::fs::write(dir.join("insular.json"), "{}").unwrap();
+        std::fs::write(
+            dir.join("components/broken.tsx"),
+            "export const Broken = defineComponent({ transitions: {} });",
+        )
+        .unwrap();
+        let path = dir.join("content/post.mdx");
+        assert!(analyze_document("# Hi\n", &path).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn analyze_document_handles_mdx_content_files() {
+        let dir = temp_dir_with("mdx");
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        std::fs::create_dir_all(dir.join("content")).unwrap();
+        std::fs::write(dir.join("insular.json"), "{}").unwrap();
+        std::fs::write(
+            dir.join("components/card.html"),
+            "<article><h2>{{ title }}</h2><slot></slot></article>",
+        )
+        .unwrap();
+        let path = dir.join("content/post.mdx");
+        let clean = "---\ntitle: Hi\n---\n\nimport Card from \"../components/card.html\";\n\n# {title}\n\n<Card title=\"Hi\"></Card>\n";
+        assert!(analyze_document(clean, &path).is_empty());
+        assert!(parse_document(clean, &path).is_some());
+
+        let invalid = "---\ntitle: Hi\n---\n\n{count % 2}\n";
+        let diagnostics = analyze_document(invalid, &path);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.message.contains("unsupported binary operator")),
+            "{diagnostics:?}"
+        );
+        assert_eq!(diagnostics[0].line, 5);
+        assert!(parse_document(invalid, &path).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

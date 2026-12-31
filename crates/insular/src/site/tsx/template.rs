@@ -130,7 +130,11 @@ fn collect_component_imports(
         };
         for item in specifiers {
             if let ImportDeclarationSpecifier::ImportDefaultSpecifier(default) = item {
-                imports.insert(default.local.name.to_string(), component.clone());
+                let mut entry = component.clone();
+                if specifier.ends_with(".md") || specifier.ends_with(".mdx") {
+                    entry.tag = default.local.name.to_string().to_ascii_lowercase();
+                }
+                imports.insert(default.local.name.to_string(), entry);
             }
         }
     }
@@ -172,7 +176,7 @@ fn resolve_component_import(
     specifier: &str,
 ) -> Result<Option<ComponentImport>, TsxError> {
     let parent = path.parent().unwrap_or(Path::new(""));
-    if specifier.ends_with(".html") {
+    if is_markup_component_specifier(specifier) {
         let resolved = parent.join(specifier);
         if !resolved.is_file() {
             return Ok(None);
@@ -220,6 +224,10 @@ fn resolve_component_import(
         tag: manifest.name,
         href: specifier.to_string(),
     }))
+}
+
+fn is_markup_component_specifier(specifier: &str) -> bool {
+    specifier.ends_with(".html") || specifier.ends_with(".md") || specifier.ends_with(".mdx")
 }
 
 fn lower_fragment(
