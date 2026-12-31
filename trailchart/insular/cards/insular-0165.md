@@ -1,9 +1,7 @@
 +++
 id = "insular-0165"
 title = "Emit island assets for every island declared in the template graph"
-state = "in_progress"
-owner = "hermes"
-claimed_at = "2026-12-30T14:09:02Z"
+state = "idle"
 attempts = 1
 created = "2026-12-30T14:09:02Z"
 +++
