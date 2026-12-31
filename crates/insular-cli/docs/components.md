@@ -262,16 +262,30 @@ An islanded TSX component composes imported children on the client as well as
 on the server. The build emits compiled TSX child modules and client component
 modules for HTML/SVG children under `tsx/` (import paths are rewritten relative
 to each emitted module), so an island under `islands/<name>.js` can load its
-children. Child components render through client component VNodes: props flow
+children. Import rewriting uses a lexical scanner that skips comments, string
+literals, template literals and regex literals, so only real module specifiers
+change. Child components render through client component VNodes: props flow
 down, a parent state change patches the child view in place, and `key` orders
-keyed child lists. Forwarded `class`, `id`, `style`, `data-*`, and `aria-*`
-attributes merge onto the child roots the same way as server-side template
-lowering (`class` and `style` append after the child's own values), and every
-child root carries `data-insular-component="<tag>"`. Salt events inside children
-bubble to the owning island's transition table, and nested component roots are
-not mounted as separate islands. HTML/SVG children are compiled from their
-template with the client view codegen subset, so a child using components,
-slots, or multiple roots reports a build diagnostic.
+keyed child lists. VNodes match components by descriptor identity, not by
+`name`, so two distinct descriptors that share a name replace each other
+instead of patching into the old instance. Forwarded `class`, `id`, `style`,
+`data-*`, and `aria-*` attributes merge onto the child roots the same way as
+server-side template lowering (`class` and `style` append after the child's own
+values), and every child root carries `data-insular-component="<tag>"`.
+Forwarding and the outer stamp propagate recursively when a component renders
+another component (or a fragment containing one) as its root, matching server
+composition. Salt events inside children bubble to the owning island's
+transition table, and nested component roots are not mounted as separate
+islands. HTML/SVG children are compiled from their template with the client
+view codegen subset, so a child using components, slots, or multiple roots
+reports a build diagnostic.
+
+State passed to a child component VNode is owned by the child after mount: the
+`state` prop seeds the initial state and is stripped from user props, and later
+`state` prop changes are ignored while ordinary props still patch the view. A
+component without a declared `state` spec (including a compiled HTML/SVG child)
+receives `state` as an ordinary template prop on both the server and the
+client.
 
 ### Binding expressions
 
@@ -340,8 +354,11 @@ prop when present and otherwise with `state.initial`, and serializes the
 effective state under the reserved `state` entry in `data-insular-props`. The
 client seeds the island model from that entry and falls back to `state.initial`
 when it is absent, so hydration uses the same state that produced the server
-markup. `state` is reserved: stateful components receive the other prop entries
-as user props.
+markup. `state` is reserved for components that declare a TSX state spec:
+stateful components receive the other prop entries as user props, and later
+`state` prop changes do not replace the mounted instance state. Stateless
+components, including compiled HTML/SVG children, keep `state` as a normal
+template prop matching the server renderer.
 
 ### Transition effects
 
@@ -686,9 +703,9 @@ templates propagate from `insular check` and `insular build` with
   direct runtime module files (`./vdom.js`, `./expr.js`, `./component.js`, …),
   and the page bootstrap imports `mountAll` from `/islands/island.js`. A page
   therefore fetches only the dependency closure of the modules its islands
-  use: a plain HTML island loads 7 modules (27,227 B raw / 10,773 B gzip), a TSX
-  island with lifecycle/events/effects loads 10 modules (36,497 B raw /
-  14,492 B gzip), while the full barrel (12 modules, 37,768 B raw / 15,085 B
+  use: a plain HTML island loads 7 modules (27,429 B raw / 10,837 B gzip), a TSX
+  island with lifecycle/events/effects loads 10 modules (36,699 B raw /
+  14,556 B gzip), while the full barrel (12 modules, 37,970 B raw / 15,149 B
   gzip) remains emitted as `islands/runtime.js` and mapped to
   `@insular/runtime` as the fallback for user imports, host-rendered pages,
   gallery previews, and namespace/default imports that cannot be rewritten.
@@ -698,8 +715,8 @@ templates propagate from `insular check` and `insular build` with
   by a generated HTML island view, read from a fixture that the Rust test suite
   keeps equal to the actual generated view; an unknown imported runtime module
   fails the report instead of being silently ignored.
-- **Budgets.** The island runtime stays within its 37 KiB raw / 15 KiB gzip
-  budget (observed 37,768 B raw / 15,085 B gzip) and the per-usage budgets of
+- **Budgets.** The island runtime stays within its 38 KiB raw / 15 KiB gzip
+  budget (observed 37,970 B raw / 15,149 B gzip) and the per-usage budgets of
   27 KiB / 11 KiB for HTML islands and 36 KiB / 15 KiB for TSX islands. Motion
   feature modules have a worst-case budget of 12 KiB raw / 5 KiB gzip in
   `crates/insular/js/runtime/scripts/check-size.sh` (observed 11,686 B raw /

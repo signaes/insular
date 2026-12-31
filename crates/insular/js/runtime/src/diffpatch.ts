@@ -345,6 +345,31 @@ function mergeForwardedProps(
   return next;
 }
 
+function mergeForwardedToComponent(
+  props: Record<string, unknown>,
+  forwarded: Record<string, unknown>,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...props };
+
+  for (const [key, raw] of Object.entries(forwarded)) {
+    const merge =
+      key === "class"
+        ? mergeForwardedClass
+        : key === "style"
+          ? mergeForwardedStyle
+          : null;
+
+    if (merge && raw !== false && raw != null) {
+      merge(next, raw);
+      continue;
+    }
+
+    next[key] = raw;
+  }
+
+  return next;
+}
+
 function mergeForwardedClass(
   target: Record<string, unknown>,
   raw: unknown,
@@ -393,20 +418,31 @@ function applyComponentRoot(
   view: VNode,
   component: ComponentDescriptor,
   forwarded: Record<string, unknown>,
+  inherited?: string,
 ): VNode {
   if (view == null) {
     return view;
   }
 
+  const stamp = inherited ?? component.name;
+
   if (view.kind === "fragment") {
     const next: FragmentNode = {
       kind: "fragment",
       children: view.children.map((child) =>
-        applyComponentRoot(child, component, forwarded),
+        applyComponentRoot(child, component, forwarded, stamp),
       ),
     };
 
     return next;
+  }
+
+  if (view.kind === "component") {
+    return {
+      ...view,
+      props: mergeForwardedToComponent(view.props, forwarded),
+      stamp,
+    };
   }
 
   if (view.kind !== "element") {
@@ -415,7 +451,7 @@ function applyComponentRoot(
 
   return {
     ...view,
-    props: mergeForwardedProps(view.props, component.name, forwarded),
+    props: mergeForwardedProps(view.props, stamp, forwarded),
   };
 }
 
@@ -430,7 +466,7 @@ function createInstance(vnode: ComponentNode): ComponentInstance {
   return {
     component: vnode.component,
     state: seeded.state,
-    view: applyComponentRoot(rendered, vnode.component, forwarded),
+    view: applyComponentRoot(rendered, vnode.component, forwarded, vnode.stamp),
   };
 }
 
@@ -463,7 +499,12 @@ function patchComponent(
     props: seeded.props,
     state: instance.state,
   });
-  const newView = applyComponentRoot(rendered, newVNode.component, forwarded);
+  const newView = applyComponentRoot(
+    rendered,
+    newVNode.component,
+    forwarded,
+    newVNode.stamp,
+  );
   const result = patchNode(node, newView, oldView, doc);
 
   instance.component = newVNode.component;
@@ -593,11 +634,7 @@ function sameVNode(a: VNode, b: VNode): boolean {
   }
 
   if (a.kind === "component" && b.kind === "component") {
-    const sameComponent =
-      a.component === b.component ||
-      (a.component.name !== undefined && a.component.name === b.component.name);
-
-    return sameComponent && a.key === b.key;
+    return a.component === b.component && a.key === b.key;
   }
 
   if (a.kind === "text" && b.kind === "text") {

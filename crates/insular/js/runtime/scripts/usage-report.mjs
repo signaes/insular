@@ -72,7 +72,7 @@ const USAGES = [
   {
     name: "full-runtime",
     entries: RUNTIME_MODULES,
-    rawBudget: 37888, // 37 KiB
+    rawBudget: 38912, // 38 KiB
     gzipBudget: 15360, // 15 KiB
   },
 ];

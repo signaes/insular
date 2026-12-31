@@ -10,6 +10,7 @@ import type { TsxComponent } from "../src/component.ts";
 import { create, patch } from "../src/diffpatch.ts";
 import { createIsland, none, on } from "../src/island.ts";
 import type { IslandModule } from "../src/island.ts";
+import type { ComponentDescriptor } from "../src/vdom.ts";
 import { fragment, h, normalizeClass } from "../src/vdom.ts";
 import { MockDocument, MockElement, MockEvent } from "./dom-mock.ts";
 
@@ -170,11 +171,15 @@ test("component render can return a fragment or nested component root", () => {
   assertEquals(host.children.length, 2);
   assertEquals(host.children[0].tagName, "B");
   assertEquals(host.children[0].textContent, "Hi");
+  assertEquals(
+    host.children[0].getAttribute("data-insular-component"),
+    "wrapper",
+  );
   assertEquals(host.children[1].tagName, "SPAN");
   assertEquals(host.children[1].textContent, "Hi:2");
   assertEquals(
     host.children[1].getAttribute("data-insular-component"),
-    "badge",
+    "wrapper",
   );
   assertEquals(host.children[1].getAttribute("class"), "badge base");
 });
@@ -667,4 +672,271 @@ test("autoMountTsxIslands ignores unstamped elements inside marker ranges", () =
   assertEquals(first.textContent, "A");
   result.destroy();
   assertEquals(container.childNodes.length, 2);
+});
+
+test("distinct component descriptors sharing a name replace each other", () => {
+  const doc = new MockDocument();
+  const parent = doc.createElement("div");
+  doc.body.appendChild(parent);
+  let firstRenders = 0;
+  let secondRenders = 0;
+  const first: TsxComponent<LabelProps, CountState> = {
+    name: "twin",
+    state: { initial: { count: 1 }, variants: [{ count: 1 }] },
+    transitions: {},
+    render: ({ props, state }) => {
+      firstRenders += 1;
+
+      return h("span", { class: "first" }, `${props.label}:${state.count}`);
+    },
+  };
+  const second: TsxComponent<LabelProps, CountState> = {
+    name: "twin",
+    state: { initial: { count: 9 }, variants: [{ count: 9 }] },
+    transitions: {},
+    render: ({ props, state }) => {
+      secondRenders += 1;
+
+      return h("em", { class: "second" }, `${props.label}:${state.count}`);
+    },
+  };
+  const firstVNode = h("div", {}, [h(first, { label: "A" })]);
+  const node = required(
+    create(firstVNode, asDoc(doc)),
+  ) as unknown as MockElement;
+  parent.appendChild(node);
+  const oldChild = node.childNodes[0];
+  const secondVNode = h("div", {}, [h(second, { label: "A" })]);
+
+  patch(asNode(node), secondVNode, firstVNode, asDoc(doc));
+
+  assertEquals(oldChild.parentNode, null);
+  assertEquals(node.childNodes.length, 1);
+  assertEquals(node.childNodes[0].nodeName, "EM");
+  assertEquals(node.childNodes[0].textContent, "A:9");
+  assertEquals(firstRenders, 1);
+  assertEquals(secondRenders, 1);
+
+  const updatedSecond = h("div", {}, [h(second, { label: "B" })]);
+  patch(asNode(node), updatedSecond, secondVNode, asDoc(doc));
+
+  assertEquals(node.childNodes[0].textContent, "B:9");
+  assertEquals(secondRenders, 2);
+});
+
+type StateSeededProps = Readonly<Record<string, unknown>>;
+
+function stateProbeComponent(
+  name: string,
+  stateSpec:
+    | { readonly initial: unknown; readonly variants: readonly unknown[] }
+    | undefined,
+): ComponentDescriptor<StateSeededProps, unknown> {
+  return {
+    name,
+    ...(stateSpec ? { state: stateSpec } : {}),
+    transitions: {},
+    render: ({ props, state }) =>
+      h(
+        "span",
+        {},
+        `${String(props.label)}:${JSON.stringify(state)}:${JSON.stringify(props.state)}`,
+      ),
+  };
+}
+
+test.each<{
+  readonly name: string;
+  readonly stateSpec:
+    | { readonly initial: unknown; readonly variants: readonly unknown[] }
+    | undefined;
+  readonly props: StateSeededProps;
+  readonly expected: string;
+}>([
+  {
+    name: "stateful component falls back to state.initial",
+    stateSpec: { initial: { count: 2 }, variants: [{ count: 2 }] },
+    props: { label: "A" },
+    expected: 'A:{"count":2}:undefined',
+  },
+  {
+    name: "stateful component seeds explicit state and strips the prop",
+    stateSpec: { initial: { count: 2 }, variants: [{ count: 2 }] },
+    props: { label: "A", state: { count: 7 } },
+    expected: 'A:{"count":7}:undefined',
+  },
+  {
+    name: "stateful component preserves an explicit null state",
+    stateSpec: { initial: { count: 2 }, variants: [{ count: 2 }] },
+    props: { label: "A", state: null },
+    expected: "A:null:undefined",
+  },
+  {
+    name: "stateful component treats undefined state as absent",
+    stateSpec: { initial: { count: 2 }, variants: [{ count: 2 }] },
+    props: { label: "A", state: undefined },
+    expected: 'A:{"count":2}:undefined',
+  },
+  {
+    name: "stateless component keeps state as a user template prop",
+    stateSpec: undefined,
+    props: { label: "A", state: { kind: "active" } },
+    expected: 'A:null:{"kind":"active"}',
+  },
+  {
+    name: "stateless component omits absent state from both state and props",
+    stateSpec: undefined,
+    props: { label: "A" },
+    expected: "A:null:undefined",
+  },
+])("$name", ({ stateSpec, props, expected }) => {
+  const doc = new MockDocument();
+  const component = stateProbeComponent("probe", stateSpec);
+  const element = required(
+    create(h(component, props), asDoc(doc)),
+  ) as unknown as MockElement;
+
+  assertEquals(element.textContent, expected);
+});
+
+test("component state is instance-owned after mount and ignores state prop updates", () => {
+  const doc = new MockDocument();
+  const parent = doc.createElement("div");
+  doc.body.appendChild(parent);
+  const component = stateProbeComponent("owned", {
+    initial: { count: 1 },
+    variants: [{ count: 1 }],
+  });
+  const first = h("div", {}, [
+    h(component, { label: "A", state: { count: 5 } }),
+  ]);
+  const node = required(create(first, asDoc(doc))) as unknown as MockElement;
+  parent.appendChild(node);
+  const childNode = node.childNodes[0];
+
+  assertEquals(node.textContent, 'A:{"count":5}:undefined');
+
+  const second = h("div", {}, [
+    h(component, { label: "B", state: { count: 9 } }),
+  ]);
+  patch(asNode(node), second, first, asDoc(doc));
+
+  assertSame(node.childNodes[0], childNode);
+  assertEquals(node.textContent, 'B:{"count":5}:undefined');
+
+  const third = h("div", {}, [h(component, { label: "C" })]);
+  patch(asNode(node), third, second, asDoc(doc));
+
+  assertSame(node.childNodes[0], childNode);
+  assertEquals(node.textContent, 'C:{"count":5}:undefined');
+});
+
+test("component roots forward attributes recursively to the rendered root", () => {
+  const doc = new MockDocument();
+  const leaf: TsxComponent<LabelProps, null> = {
+    name: "leaf",
+    state: { initial: null, variants: [null] },
+    transitions: {},
+    render: ({ props }) =>
+      h("span", { class: "leaf base", style: "color:blue" }, props.label),
+  };
+  const middle: TsxComponent<LabelProps, null> = {
+    name: "middle",
+    state: { initial: null, variants: [null] },
+    transitions: {},
+    render: ({ props }) => h(leaf, props),
+  };
+  const wrapper: TsxComponent<LabelProps, null> = {
+    name: "wrapper",
+    state: { initial: null, variants: [null] },
+    transitions: {},
+    render: ({ props }) => h(middle, { label: props.label }),
+  };
+  const forwarded = {
+    label: "Hi",
+    class: ["extra", false, "hot"],
+    id: "x",
+    style: "color:red",
+    "data-kind": "a",
+    "aria-label": "outer",
+    ignored: "own",
+  };
+  const first = h("div", {}, [h(wrapper, forwarded)]);
+  const node = required(create(first, asDoc(doc))) as unknown as MockElement;
+  const span = node.children[0];
+  const spanNode = node.childNodes[0];
+
+  assertEquals(span.tagName, "SPAN");
+  assertEquals(span.textContent, "Hi");
+  assertEquals(
+    span.getAttribute("class"),
+    normalizeClass(["leaf base", "extra hot"]),
+  );
+  assertEquals(span.getAttribute("style"), "color:blue; color:red");
+  assertEquals(span.getAttribute("id"), "x");
+  assertEquals(span.getAttribute("data-kind"), "a");
+  assertEquals(span.getAttribute("aria-label"), "outer");
+  assertEquals(span.getAttribute("data-insular-component"), "wrapper");
+  assertEquals(span.getAttribute("ignored"), null);
+
+  const second = h("div", {}, [
+    h(wrapper, { label: "Bye", class: "next", style: "color:green" }),
+  ]);
+  patch(asNode(node), second, first, asDoc(doc));
+
+  assertSame(node.childNodes[0], spanNode);
+  assertEquals(span.textContent, "Bye");
+  assertEquals(span.getAttribute("class"), "leaf base next");
+  assertEquals(span.getAttribute("style"), "color:blue; color:green");
+  assertEquals(span.getAttribute("data-insular-component"), "wrapper");
+});
+
+test("component root recursion preserves forwarded omission and fragment roots", () => {
+  const doc = new MockDocument();
+  const leaf: TsxComponent<LabelProps, null> = {
+    name: "leaf",
+    state: { initial: null, variants: [null] },
+    transitions: {},
+    render: ({ props }) =>
+      h("span", { class: "base", style: "color:blue" }, props.label),
+  };
+  const wrapper: TsxComponent<LabelProps, null> = {
+    name: "wrapper",
+    state: { initial: null, variants: [null] },
+    transitions: {},
+    render: ({ props }) => h(leaf, { label: props.label }),
+  };
+  const direct = required(
+    create(h(wrapper, { label: "A", class: false, style: null }), asDoc(doc)),
+  ) as unknown as MockElement;
+
+  assertEquals(direct.getAttribute("class"), null);
+  assertEquals(direct.getAttribute("style"), null);
+  assertEquals(direct.getAttribute("data-insular-component"), "wrapper");
+
+  const fragments: TsxComponent<LabelProps, null> = {
+    name: "fragments",
+    state: { initial: null, variants: [null] },
+    transitions: {},
+    render: ({ props }) =>
+      fragment(h("b", {}, props.label), h(leaf, { label: props.label })),
+  };
+  const group = required(
+    create(
+      h("div", {}, [h(fragments, { label: "B", id: "root" })]),
+      asDoc(doc),
+    ),
+  ) as unknown as MockElement;
+
+  assertEquals(group.children.length, 2);
+  assertEquals(group.children[0].getAttribute("id"), "root");
+  assertEquals(
+    group.children[0].getAttribute("data-insular-component"),
+    "fragments",
+  );
+  assertEquals(group.children[1].getAttribute("id"), "root");
+  assertEquals(
+    group.children[1].getAttribute("data-insular-component"),
+    "fragments",
+  );
 });

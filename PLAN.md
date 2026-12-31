@@ -28,7 +28,6 @@ Historical milestone checklist (superseded by the trailchart board): [10. Milest
 
 ## 1. Destination
 
-
 `insular` is an **HTML component library for Rust**, delivered in two steps.
 
 **v0.1 — static-site generator.** You author pages, layouts, and components as plain `.html` files. `insular build` reads `pages/`, `layouts/`, `data/`, and `static/`, renders every page through the component interpreter, and writes a static site to `dist/`. No Rust code is generated; the site is the deliverable.
@@ -51,7 +50,6 @@ The name is deliberate: components are **islands** of markup. v0.1 ships a light
 ---
 
 ## 2. Scope
-
 
 ### Scope ON for v0.1 (static sites)
 
@@ -116,7 +114,6 @@ The name is deliberate: components are **islands** of markup. v0.1 ships a light
 
 ## 3. Vocabulary
 
-
 | Term | Meaning |
 |---|---|
 | **Component** | One `.html` file with a filename-derived tag name. Interpreted in v0.1; also compiled to a Rust builder type in 0.2. |
@@ -139,7 +136,6 @@ The name is deliberate: components are **islands** of markup. v0.1 ships a light
 ---
 
 ## 11. Decisions log
-
 
 Do not re-litigate these silently. If reality demands a change, append a new row with the date and reason.
 
@@ -350,13 +346,15 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 201 | JS bundle scanner and usage-report hardening (2026-12-31) | `js_bundle::strip_module_borders` now scans JavaScript tokens with regex-literal awareness (character classes, escapes, flags and token-context regex-versus-division decisions, with multibyte identifiers and punctuation advanced by scalar width), and `skip_literal` skips escaped UTF-8 characters by scalar width; current salt and motion bundle outputs are byte-identical before and after the change. `scripts/usage-report.mjs` derives the `html-island` closure from `island.js` plus the direct runtime imports of a generated HTML island view read from `tests/fixtures/html-island.view.js`, kept equal to `generate_view` plus runtime-import rewriting by a Rust test, and rejects unknown runtime modules in any closure; measured footprints stay 7 modules 26,584 B/10,519 B gzip for HTML islands, 10 modules 35,619 B/14,118 B gzip for TSX islands and 36,890 B/14,711 B gzip for the full runtime. Handwritten island `.js`/`.ts`/`.tsx` sources are documented and tested as UTF-8 text (invalid UTF-8 yields a located `cannot read island ...` diagnostic and no script), while CSS and runtime module assets remain byte copies; docs, `research/runtime-size.md` and card insular-0177 evidence were aligned with merged HEAD numbers | Lexical regex/division context and char-boundary escape skipping keep concatenated feature bundles from desynchronizing on regex content without new dependencies; a fixture tied to the view codegen by a Rust test prevents the per-usage report from silently undercounting generated view imports; the UTF-8 read contract is explicit because import rewriting and TSX compilation operate on strings |
 | 202 | Merged runtime footprint for cards 0165, 0178, 0179, 0180 and 0181 (2026-12-31) | Merging the review-note cards raises the observed TSX-island gzip footprint to 14,492 B, so its gzip cap moves from 14 KiB to 15 KiB (raw cap stays 36 KiB); full runtime is 37,768 B raw / 15,085 B gzip against the existing 37 KiB/15 KiB caps, HTML island is 27,227 B raw / 10,773 B gzip against 27 KiB/11 KiB, and TSX island raw is 36,497 B against 36 KiB | Combined runtime grows by a few hundred bytes beyond any single card measurement; one KiB gzip headroom covers the combined lifecycle, event, binding and effect fixes without exceeding the full-runtime budget |
 
+
 ---
 | 203 | PLAN.md slimmed; trailchart owns work tracking (2026-12-31) | Trailchart cards own tasks, milestones, status, acceptance criteria and done evidence; PLAN.md keeps the architecture/spec charter (§§1–3), decision ledger (§§11–12) and deferred ideas (§18), and links the detailed specs in `plan/` instead of carrying risks, conventions, repository layout or a resume checklist; the dependency allowlist and risks moved to `plan/architecture.md`, and `plan/milestones.md` stays as a historical archive; per-card decisions live in card evidence, `docs/` or `research/`, while durable architectural or dependency changes still append a §11 row | The trailchart board is the task source of truth; removing duplicated tracking, conventions and resume text prevents cross-card row conflicts and stale milestone state while preserving decision history |
 | 204 | Motion SSR forwarding and diagnostics follow-ups (2026-12-31) | Builtin motion forwarding uses one whitelist (`class`/`id`/`style`/`data-*`/`aria-*`) in `template::motion::is_forwarded_attr`, analyzer classification, and SSR `render_element`; any other attribute on `<motion>` (for example `href`/`title`) reports a located "motion component does not support attribute" diagnostic at the attribute name instead of silently diverging between SSR and client hydration (`key` stays VNode metadata and is never a DOM attribute); slot validation receives the invocation element span so unmatched/builtin slot diagnostics carry `file:line:col`; TSX `compile_components` analyzes lowered templates with aliases for all lowered component templates and propagates template diagnostics as `TsxError::Template` instead of returning an empty `MotionUsage`; builtin `insular:motion` alias registration validates `as` through the shared tag-name validation; docs budget paragraph verified against `check-size.sh`/PLAN row 195 (no stale numbers; observed runtime 36,890 B/14,711 B, HTML island 26,584/10,519, TSX island 35,619/14,118, motion 11,686/5,040 and tween-only 9,178/3,774) | Closes the GLM-5.3-Flash review notes on insular-0169 (card insular-0183): removes the SSR/client attribute mismatch, reports every problem with source locations, stops TSX motion analysis errors and invalid alias tags from being silently ignored, and keeps forwarding diagnostics and docs aligned with the existing forwarding decision (PLAN §11 row 12) |
 | 205 | Rust-only TSX toolchain (2026-12-31) | `crates/insular/src/site/tsx` adds an Insular-only module-resolution boundary (`@insular/runtime` plus relative `.ts`/`.tsx`/`.json`/`.html`/`.svg`/`.js` imports inside the site root, recursively checking helper modules; bare packages, scoped/`node_modules`/absolute/URL/unsupported-extension specifiers rejected with located diagnostics), a deterministic Rust evaluator for the declarative state/transition/JSON-import subset with a step budget and no filesystem/network/clock/randomness beyond declared JSON imports, integrated into manifest state extraction and the test runner, and a Rust semantic type-check pass (module resolution, runtime export names, `Props`, state initial/variants vs the state union and discriminant coverage, transition return types, render component tags/child props, and render lowering) collected across all components and invoked by `insular check` and `insular-lsp`; no new Cargo dependencies (`oxc_*` crates already allowed for `insular` behind `site`), `--no-default-features` hosts unaffected, lowered JS/templates/manifests/snapshots byte-identical, docs updated (README, components guide, LSP/checks) and CLI acceptance test runs check/build/test with `PATH` containing no node/deno/npm/tsc; research record in `research/tsx-rust-toolchain.md` | Keeps Insular TSX usable without Node.js/Deno/npm/tsc while enforcing the deliberate no-`node_modules` import boundary; chooses a focused evaluator and semantic subset over an embedded JS engine or `tsrs_cli` dependency for determinism, sandboxing, binary size, and testability at the coverage gate |
+| 206 | Component VNode semantics and child import hardening (2026-12-31) | Client component VNodes match by descriptor identity, not `name` (distinct descriptors sharing a name replace each other); `state` seeds child instance state at mount and is instance-owned afterwards (later `state` prop changes are ignored and documented), while stateless components (including compiled HTML/SVG children) keep `state` as an ordinary template prop matching server composition; `applyComponentRoot` forwards attributes recursively through component and fragment roots and an inherited `stamp` field makes the outer component tag win, matching server stamping; `client_imports` and `lower` rewrite ESM specifiers through a shared lexical scanner that skips comments, strings, templates and regex literals with adversarial tests and byte-identical existing outputs; `mountAll`/`mountNew` skip islands and marker ranges nested inside an island subtree after swaps (documented in islands.md); the TSX island view-codegen diagnostic exception is confirmed by a build test; runtime HTML-island raw budget raised from 26 KiB to 27 KiB (26,786 B raw / 10,579 B gzip observed; TSX island 35,821 B / 14,178 B, full runtime 37,092 B / 14,771 B) for recursive forwarding and nested-island checks | GLM review of insular-0176 found non-blocking semantic gaps: name collisions carried old instance state, state prop updates were silently ignored without docs/tests, component-root wrappers dropped forwarded props, naive import rewriting altered literals and comments, and nested-island behavior was undocumented |
+| 207 | Merged runtime footprint after cards 0183, 0168 and 0184 (2026-12-31) | Merging the motion, TSX-toolchain and component-VNode hardening raises full runtime to 37,970 B raw / 15,149 B gzip, so the raw cap moves from 37 KiB to 38 KiB (gzip cap stays 15 KiB); HTML island 27,429 B / 10,837 B gzip and TSX island 36,699 B / 14,556 B gzip stay within 27 KiB/11 KiB and 36 KiB/15 KiB | Combined runtime grows 202 B beyond the 37 KiB raw cap; one KiB raw headroom covers the combined fixes without changing gzip or per-usage budgets |
 
 ## 12. Decision ledger (all confirmed)
-
 
 Revision 2 (2026-11-04) closed every open question. A1–A10 are resolved below; the site defaults chosen during that revision are recorded in §11 rows 33–49. Do not reopen these silently — append to §11 with a date and a reason.
 
@@ -378,7 +376,6 @@ If a new question appears, add it here with a recommended default and the ticket
 ---
 
 ## 18. Deferred ideas (do not implement without a new ticket)
-
 
 These are not currently scheduled. Ideas that have been implemented (e.g. `insular test`, salt scope, per-page bundles, `insular component add`) are removed from this list and recorded in §11 and the card that delivered them.
 
@@ -406,6 +403,5 @@ These are not currently scheduled. Ideas that have been implemented (e.g. `insul
 - Visual screenshot regression testing (Chromatic-style) for gallery/component previews.
 - Standalone `.svg` output: XML declaration, `xmlns` namespace, self-closing syntax, no HTML-only content.
 - Motion drag and momentum, scroll-linked progress (`scroll`), and layout/shared-layout FLIP (`layout`, keyed reorder measurement) are deferred slices after insular-0169; the component config and analyzer currently report located "deferred motion slice" diagnostics for `drag`/`whileDrag`/`scroll`/`layout` so they are not silently ignored. The follow-up should add optional `drag`, `scroll`, and `layout` motion feature modules (tree-shaken like spring/gesture/presence) and tests for pointer drag with momentum, ScrollTimeline/scroll progress, and keyed FLIP reorder in the island patcher.
-
 
 
