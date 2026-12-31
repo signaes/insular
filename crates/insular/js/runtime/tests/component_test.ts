@@ -9,8 +9,10 @@ import {
   autoMountTsxIslands,
   hydrationMismatch,
   mountTsxComponent,
+  seedIslandState,
 } from "../src/component.ts";
 import type { TsxComponent } from "../src/component.ts";
+import { create } from "../src/diffpatch.ts";
 import { MockDocument, MockElement, MockEvent } from "./dom-mock.ts";
 import { h } from "../src/vdom.ts";
 
@@ -184,6 +186,138 @@ test("hydration mismatch reports differing markup and not matching markup", () =
   hydrateMounted.destroy();
 });
 
+type SeedState = { kind: string; count: number };
+
+const seedInitial: SeedState = { kind: "idle", count: 0 };
+const statefulDescriptor: Partial<
+  Pick<TsxComponent<unknown, SeedState>, "state">
+> = {
+  state: { initial: seedInitial, variants: [seedInitial] },
+};
+const statelessDescriptor: Partial<
+  Pick<TsxComponent<unknown, SeedState>, "state">
+> = {};
+
+interface SeedCase {
+  readonly name: string;
+  readonly descriptor: Partial<Pick<TsxComponent<unknown, SeedState>, "state">>;
+  readonly props: unknown;
+  readonly expectedState: SeedState | null;
+  readonly expectedProps: unknown;
+}
+
+test.each<SeedCase>([
+  {
+    name: "seedIslandState falls back to state.initial when state is absent",
+    descriptor: statefulDescriptor,
+    props: { label: "x" },
+    expectedState: seedInitial,
+    expectedProps: { label: "x" },
+  },
+  {
+    name: "seedIslandState seeds explicit server state and strips the reserved key",
+    descriptor: statefulDescriptor,
+    props: { label: "x", state: { kind: "active", count: 2 } },
+    expectedState: { kind: "active", count: 2 },
+    expectedProps: { label: "x" },
+  },
+  {
+    name: "seedIslandState preserves an explicit null state",
+    descriptor: statefulDescriptor,
+    props: { label: "x", state: null },
+    expectedState: null,
+    expectedProps: { label: "x" },
+  },
+  {
+    name: "seedIslandState treats an undefined state as absent",
+    descriptor: statefulDescriptor,
+    props: { label: "x", state: undefined },
+    expectedState: seedInitial,
+    expectedProps: { label: "x" },
+  },
+  {
+    name: "seedIslandState keeps a user state prop for stateless components",
+    descriptor: statelessDescriptor,
+    props: { label: "x", state: { kind: "active", count: 2 } },
+    expectedState: null,
+    expectedProps: { label: "x", state: { kind: "active", count: 2 } },
+  },
+  {
+    name: "seedIslandState ignores non-object props",
+    descriptor: statefulDescriptor,
+    props: null,
+    expectedState: seedInitial,
+    expectedProps: null,
+  },
+  {
+    name: "seedIslandState ignores array props",
+    descriptor: statefulDescriptor,
+    props: [],
+    expectedState: seedInitial,
+    expectedProps: [],
+  },
+  {
+    name: "seedIslandState ignores primitive props",
+    descriptor: statefulDescriptor,
+    props: "props",
+    expectedState: seedInitial,
+    expectedProps: "props",
+  },
+])("$name", ({ descriptor, props, expectedState, expectedProps }) => {
+  const seeded = seedIslandState<unknown, SeedState>(descriptor, props);
+
+  assertEquals(seeded.state, expectedState);
+  assertEquals(seeded.props, expectedProps);
+});
+
+test("seedIslandState ignores inherited state properties", () => {
+  const props = Object.create({
+    state: { kind: "active", count: 9 },
+  }) as Record<string, unknown>;
+
+  props.label = "x";
+  const seeded = seedIslandState<unknown, SeedState>(statefulDescriptor, props);
+
+  assertEquals(seeded.state, seedInitial);
+  assertEquals(seeded.props, props);
+});
+
+test("mountTsxComponent hydrates seeded server state without mismatch", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const component = makeComponent();
+  const serverState: State = { kind: "idle", count: 2 };
+  const serverProps = { label: "x", state: serverState };
+  const serverNode = create(
+    component.render({ props: { label: "x" }, state: serverState }),
+    asDoc(doc),
+  ) as unknown as MockElement | null;
+
+  if (serverNode) {
+    root.appendChild(serverNode);
+  }
+
+  const beforeMarkup = root.innerHTML;
+  const mismatches: unknown[] = [];
+  root.addEventListener("insular:hydration-mismatch", (event) => {
+    mismatches.push((event as CustomEvent).detail);
+  });
+  const mounted = mountTsxComponent(component, asElement(root), serverProps, {
+    doc: asDoc(doc),
+    hydrate: true,
+  });
+
+  assertEquals(mismatches.length, 0);
+  assertEquals(root.innerHTML, beforeMarkup);
+  assertEquals(mounted.getState(), serverState);
+  const section = root.firstChild as unknown as MockElement;
+  const first = section.querySelectorAll("button")[0];
+  first.dispatchEvent(new MockEvent("click", { bubbles: true }));
+  assertEquals(mounted.getState().count, 3);
+  mounted.destroy();
+});
+
 test("focus trap selector installs modal keyboard handling and restores on destroy", () => {
   const doc = new MockDocument();
   const outside = doc.createElement("button");
@@ -264,6 +398,74 @@ test("autoMountTsxIslands mounts roots by component name with JSON props", () =>
   assertEquals(missing.textContent, "");
   result.destroy();
   assertEquals(first.childNodes.length, 0);
+});
+
+test("autoMountTsxIslands seeds state from data-insular-props and data-props", () => {
+  const doc = new MockDocument();
+  const cases = [
+    {
+      name: "server props",
+      attributes: {
+        "data-insular-props": '{"label":"A","state":{"kind":"idle","count":2}}',
+      },
+      expected: "A2Open",
+    },
+    {
+      name: "server props win over data-props",
+      attributes: {
+        "data-props": '{"label":"L","state":{"kind":"idle","count":4}}',
+        "data-insular-props": '{"label":"P","state":{"kind":"idle","count":3}}',
+      },
+      expected: "P3Open",
+    },
+    {
+      name: "data-props fallback",
+      attributes: {
+        "data-props": '{"label":"B","state":{"kind":"idle","count":1}}',
+      },
+      expected: "B1Open",
+    },
+    {
+      name: "null server props",
+      attributes: { "data-insular-props": "null" },
+      expected: "0Open",
+    },
+    {
+      name: "array server props",
+      attributes: { "data-insular-props": "[]" },
+      expected: "0Open",
+    },
+    {
+      name: "malformed server props",
+      attributes: { "data-insular-props": "{" },
+      expected: "0Open",
+    },
+  ];
+  const roots = cases.map((testCase) => {
+    const root = doc.createElement("div");
+
+    root.setAttribute("data-insular-component", "counter-card");
+
+    for (const [name, value] of Object.entries(testCase.attributes)) {
+      root.setAttribute(name, value);
+    }
+
+    doc.body.appendChild(root);
+
+    return root;
+  });
+  const result = autoMountTsxIslands(
+    { "counter-card": makeComponent() },
+    { doc: asDoc(doc) },
+  );
+
+  assertEquals(result.mounted.length, cases.length);
+
+  cases.forEach((testCase, index) => {
+    assertEquals(roots[index].textContent, testCase.expected, testCase.name);
+  });
+
+  result.destroy();
 });
 
 test("mountTsxComponent forwards keydown salt transitions with the key", () => {

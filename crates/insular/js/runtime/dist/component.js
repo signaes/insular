@@ -8,6 +8,23 @@
 import { create, patch } from "./diffpatch.js";
 import { delegateSalt } from "./events.js";
 import { installFocusTrap } from "./focus.js";
+import { parseIslandProps } from "./island.js";
+const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+export function seedIslandState(component, props) {
+  const spec = component.state;
+  const initial = spec ? spec.initial : null;
+  if (!spec || !isRecord(props) || !Object.hasOwn(props, "state")) {
+    return {
+      props,
+      state: initial
+    };
+  }
+  const { state: seeded,...rest } = props;
+  return {
+    props: rest,
+    state: seeded === undefined ? initial : seeded
+  };
+}
 /** Define a typed component state spec. */
 export function state() {
   return (spec) => spec;
@@ -42,12 +59,12 @@ export function hydrationMismatch(serverHtml, expectedHtml) {
 */
 export function mountTsxComponent(component, root, props, options = {}) {
   const doc = options.doc ?? document;
-  let state = component.state?.initial;
+  let { props: userProps, state } = seedIslandState(component, props);
   let prevView = null;
   let trapCleanup = null;
   const render = () => {
     const view = component.render({
-      props,
+      props: userProps,
       state
     });
     if (options.hydrate && prevView === null) {
@@ -101,7 +118,7 @@ export function mountTsxComponent(component, root, props, options = {}) {
     };
     const result = transition({
       state,
-      props,
+      props: userProps,
       event: synthetic,
       ...binding.arg !== undefined ? { arg: binding.arg } : {}
     });
@@ -144,10 +161,7 @@ export function mountTsxComponent(component, root, props, options = {}) {
     }
   };
 }
-/**
-* Auto-mount compiled TSX components on elements carrying
-* `data-insular-component="<name>"` and optional JSON `data-props`.
-*/
+/** Auto-mount TSX components using `data-insular-props` or `data-props`. */
 export function autoMountTsxIslands(components, options = {}) {
   const doc = options.doc ?? document;
   const mounted = [];
@@ -161,15 +175,8 @@ export function autoMountTsxIslands(components, options = {}) {
     if (!component) {
       continue;
     }
-    const rawProps = root.getAttribute("data-props");
-    let props = {};
-    if (rawProps) {
-      try {
-        props = JSON.parse(rawProps);
-      } catch {
-        props = {};
-      }
-    }
+    const parsed = parseIslandProps(root.getAttribute("data-insular-props") || root.getAttribute("data-props"));
+    const props = parsed.ok ? parsed.value : {};
     mounted.push(mountTsxComponent(component, root, props, options));
   }
   return {

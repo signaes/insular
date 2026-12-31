@@ -326,6 +326,15 @@ The build emits an island module for the component, hydrates the component root
 in place, and delegates `click`, `input`, `change`, `keydown`, and `submit` salt
 bindings to its transitions.
 
+An islanded component can receive explicit server state from the page (for
+example `state="{{ state }}"`). The server renders with the explicit `state`
+prop when present and otherwise with `state.initial`, and serializes the
+effective state under the reserved `state` entry in `data-insular-props`. The
+client seeds the island model from that entry and falls back to `state.initial`
+when it is absent, so hydration uses the same state that produced the server
+markup. `state` is reserved: stateful components receive the other prop entries
+as user props.
+
 #### Authoring types
 
 `insular check` and non-dry-run `insular build` generate `.insular/runtime.d.ts`
