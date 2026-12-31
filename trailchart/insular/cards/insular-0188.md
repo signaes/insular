@@ -23,3 +23,5 @@ Release prep:
 ## Done evidence
 
 Docs/README review, snagsniffer hooks, 0.6.0-alpha.12 release prep
+
+Release completed: annotated tag v0.6.0-alpha.12 created on 1edf37e and pushed to origin and gitlab remotes; six crates published at 0.6.0-alpha.12 on crates.io in dependency order (insular-core, insular-macros, insular, insular-email, insular-lsp, insular-cli) with cargo publish verification green.
