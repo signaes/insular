@@ -50,7 +50,20 @@ pub struct CompiledComponent {
 }
 
 /// Compile every `.tsx` component in `dir` into lowered JS and manifests.
+///
+/// Relative imports are bounded to `dir`; use
+/// [`compile_components_in_site`] when the site root is wider than the
+/// components directory.
 pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError> {
+    compile_components_in_site(dir, dir)
+}
+
+/// Compile every `.tsx` component in `dir`, bounding relative imports to
+/// `site_root`.
+pub(crate) fn compile_components_in_site(
+    dir: &Path,
+    site_root: &Path,
+) -> Result<Vec<CompiledComponent>, TsxError> {
     let discovered = discover_tsx_components(dir)?;
     let mut names = BTreeSet::new();
     let mut lowered = Vec::with_capacity(discovered.len());
@@ -66,6 +79,11 @@ pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError
             )));
         }
 
+        super::resolution::validate_module_graph(
+            &component.source_text,
+            &component.source,
+            site_root,
+        )?;
         let js = lower_tsx(&component.source_text, &component.source)?;
         let template = lower_template(&component.source_text, &component.source)?;
         lowered.push((component, js, template));

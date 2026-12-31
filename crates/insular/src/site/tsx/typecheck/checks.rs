@@ -1,0 +1,636 @@
+//! Semantic checks for the Insular TSX authoring contract.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use oxc_ast::ast::{
+    Argument, ArrayExpressionElement, ArrowFunctionExpression, Expression, FunctionBody,
+    JSXAttributeItem, JSXAttributeName, JSXChild, JSXElement, JSXElementName, JSXExpression,
+    ObjectExpression, ObjectPropertyKind, Program, Statement, TSType,
+};
+use oxc_span::GetSpan;
+
+use insular_core::Diagnostic;
+
+use super::super::{eval, manifest, resolution};
+use super::types::{
+    Aliases, SemProp, SemType, discriminant_expectations, infer_expression_type, types_assignable,
+    value_matches,
+};
+
+struct StateAst<'a> {
+    state_value: &'a Expression<'a>,
+    state_type: Option<&'a TSType<'a>>,
+    initial: &'a Expression<'a>,
+    variants: &'a Expression<'a>,
+}
+
+fn state_spec_ast<'a>(
+    options: &'a ObjectExpression<'a>,
+    program: &'a Program<'a>,
+) -> Option<StateAst<'a>> {
+    let value = manifest::property_value(options, "state")?;
+    let Expression::Identifier(identifier) = manifest::unwrap_expression(value) else {
+        return None;
+    };
+    let initializer = manifest::variable_initializer(program, identifier.name.as_str())?;
+    let Expression::CallExpression(outer) = manifest::unwrap_expression(initializer) else {
+        return None;
+    };
+    let Expression::CallExpression(inner) = &outer.callee else {
+        return None;
+    };
+    let Expression::Identifier(callee) = &inner.callee else {
+        return None;
+    };
+    if callee.name != "state" {
+        return None;
+    }
+    let Some(Argument::ObjectExpression(spec)) = outer.arguments.first() else {
+        return None;
+    };
+    let initial = manifest::property_value(spec, "initial")?;
+    let variants = manifest::property_value(spec, "variants")?;
+    let state_type = inner
+        .type_arguments
+        .as_ref()
+        .and_then(|arguments| arguments.params.first());
+    Some(StateAst {
+        state_value: value,
+        state_type,
+        initial,
+        variants,
+    })
+}
+
+fn state_semantic_type(
+    options: &ObjectExpression<'_>,
+    program: &Program<'_>,
+    aliases: &Aliases<'_>,
+) -> SemType {
+    let Some(ast) = state_spec_ast(options, program) else {
+        return SemType::Unknown;
+    };
+    match ast.state_type {
+        Some(ty) => super::types::convert_type(ty, aliases),
+        None => SemType::Unknown,
+    }
+}
+
+pub(super) fn check_component(
+    program: &Program<'_>,
+    source: &str,
+    path: &Path,
+    options: &ObjectExpression<'_>,
+    aliases: &Aliases<'_>,
+    site_root: Option<&Path>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    check_state(program, source, path, options, aliases, diagnostics);
+    check_transitions(program, source, path, options, aliases, diagnostics);
+    check_render(program, source, path, options, site_root, diagnostics);
+}
+
+fn check_state(
+    program: &Program<'_>,
+    source: &str,
+    path: &Path,
+    options: &ObjectExpression<'_>,
+    aliases: &Aliases<'_>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let Some(ast) = state_spec_ast(options, program) else {
+        return;
+    };
+    let Some(state_type_ast) = ast.state_type else {
+        return;
+    };
+    let state_type = super::types::convert_type(state_type_ast, aliases);
+    let spec = match eval::state_spec_from_options(program, source, path, ast.state_value) {
+        Ok(spec) => spec,
+        Err(error) => {
+            push_located(diagnostics, path, source, 0, &error.to_string());
+            return;
+        }
+    };
+    let initial_offset = ast.initial.span().start as usize;
+    if !value_matches(&spec.initial, &state_type) {
+        push_located(
+            diagnostics,
+            path,
+            source,
+            initial_offset,
+            "state initial value does not match the declared state type",
+        );
+    }
+    let variant_spans = variant_offsets(ast.variants);
+    for (index, variant) in spec.variants.iter().enumerate() {
+        if value_matches(variant, &state_type) {
+            continue;
+        }
+        let offset = variant_spans
+            .get(index)
+            .copied()
+            .unwrap_or(ast.variants.span().start as usize);
+        push_located(
+            diagnostics,
+            path,
+            source,
+            offset,
+            &format!("state variant {index} does not match the declared state type"),
+        );
+    }
+    let Some((field, expected)) = discriminant_expectations(&state_type) else {
+        return;
+    };
+    for value in expected {
+        let covered = spec.variants.iter().any(|variant| {
+            matches!(
+                variant,
+                crate::site::tsx::TsxValue::Object(map)
+                    if matches!(map.get(&field), Some(crate::site::tsx::TsxValue::String(text)) if *text == value)
+            )
+        });
+        if covered {
+            continue;
+        }
+        push_located(
+            diagnostics,
+            path,
+            source,
+            ast.variants.span().start as usize,
+            &format!("state variants must include variant `{field}: \"{value}\"`"),
+        );
+    }
+}
+
+fn variant_offsets(expression: &Expression<'_>) -> Vec<usize> {
+    let Some(Expression::ArrayExpression(array)) = Some(manifest::unwrap_expression(expression))
+    else {
+        return Vec::new();
+    };
+    array
+        .elements
+        .iter()
+        .filter_map(|element| match element {
+            ArrayExpressionElement::SpreadElement(_) => None,
+            other => other.as_expression().map(|item| item.span().start as usize),
+        })
+        .collect()
+}
+
+fn check_transitions(
+    program: &Program<'_>,
+    source: &str,
+    path: &Path,
+    options: &ObjectExpression<'_>,
+    aliases: &Aliases<'_>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let Some(transitions_value) = manifest::property_value(options, "transitions") else {
+        return;
+    };
+    let object = match manifest::unwrap_expression(transitions_value) {
+        Expression::ObjectExpression(object) => object,
+        Expression::Identifier(identifier) => {
+            let Some(initializer) =
+                manifest::variable_initializer(program, identifier.name.as_str())
+            else {
+                return;
+            };
+            let Expression::ObjectExpression(object) = manifest::unwrap_expression(initializer)
+            else {
+                return;
+            };
+            object
+        }
+        _ => return,
+    };
+    let state_type = state_semantic_type(options, program, aliases);
+    for property in &object.properties {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            continue;
+        };
+        let Some(action) = manifest::property_key(&property.key) else {
+            continue;
+        };
+        let handler = manifest::unwrap_expression(&property.value);
+        let Expression::ArrowFunctionExpression(arrow) = handler else {
+            continue;
+        };
+        let return_type = transition_return_type(arrow, aliases);
+        if let Err(message) = validate_transition_return(&return_type, &state_type) {
+            push_located(
+                diagnostics,
+                path,
+                source,
+                arrow.span.start as usize,
+                &format!("transition `{action}` {message}"),
+            );
+        }
+    }
+}
+
+fn transition_return_type(arrow: &ArrowFunctionExpression<'_>, aliases: &Aliases<'_>) -> SemType {
+    if let Some(annotation) = &arrow.return_type {
+        return super::types::convert_type(&annotation.type_annotation, aliases);
+    }
+    let mut returns = Vec::new();
+    for statement in &arrow.body.statements {
+        match statement {
+            Statement::ReturnStatement(returned) => {
+                if let Some(argument) = &returned.argument {
+                    returns.push(infer_expression_type(argument, aliases));
+                }
+            }
+            Statement::ExpressionStatement(statement) if arrow.expression => {
+                returns.push(infer_expression_type(&statement.expression, aliases));
+            }
+            _ => {}
+        }
+    }
+    if returns.is_empty() {
+        return SemType::Unknown;
+    }
+    SemType::Union(returns)
+}
+
+fn validate_transition_return(actual: &SemType, state: &SemType) -> Result<(), String> {
+    let mut errors = Vec::new();
+    validate_result_member(actual, state, &mut errors);
+    match errors.first() {
+        Some(message) => Err(message.clone()),
+        None => Ok(()),
+    }
+}
+
+fn validate_result_member(actual: &SemType, state: &SemType, errors: &mut Vec<String>) {
+    match actual {
+        SemType::Unknown => {}
+        SemType::Union(members) => {
+            for member in members {
+                validate_result_member(member, state, errors);
+            }
+        }
+        SemType::Object(props) if props.contains_key("state") || props.contains_key("bridge") => {
+            validate_wrapper(props, state, errors);
+        }
+        other => {
+            if !types_assignable(other, state) {
+                errors.push(
+                    "must return the declared state, { state, effects? } or { bridge, effects? }"
+                        .to_string(),
+                );
+            }
+        }
+    }
+}
+
+fn validate_wrapper(props: &BTreeMap<String, SemProp>, state: &SemType, errors: &mut Vec<String>) {
+    if let Some(state_prop) = props.get("state")
+        && !types_assignable(&state_prop.ty, state)
+    {
+        errors.push("state field does not match the declared state type".to_string());
+    }
+    if let Some(bridge_prop) = props.get("bridge") {
+        let expected_bridge = SemType::Object(BTreeMap::from([
+            (
+                "target".to_string(),
+                SemProp {
+                    optional: false,
+                    ty: SemType::String,
+                },
+            ),
+            (
+                "swap".to_string(),
+                SemProp {
+                    optional: false,
+                    ty: SemType::String,
+                },
+            ),
+            (
+                "history".to_string(),
+                SemProp {
+                    optional: false,
+                    ty: SemType::String,
+                },
+            ),
+            (
+                "url".to_string(),
+                SemProp {
+                    optional: true,
+                    ty: SemType::String,
+                },
+            ),
+        ]));
+        if !types_assignable(&bridge_prop.ty, &expected_bridge) {
+            errors.push("bridge must declare target, swap and history strings".to_string());
+        }
+    }
+    if let Some(effects_prop) = props.get("effects")
+        && !matches!(effects_prop.ty, SemType::Array(_) | SemType::Unknown)
+    {
+        errors.push("effects must be an array".to_string());
+    }
+}
+
+#[derive(Clone)]
+enum ComponentBinding {
+    Props(Vec<manifest::PropSpec>),
+    Any,
+}
+
+fn check_render(
+    program: &Program<'_>,
+    source: &str,
+    path: &Path,
+    options: &ObjectExpression<'_>,
+    site_root: Option<&Path>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let Some(render_value) = manifest::property_value(options, "render") else {
+        return;
+    };
+    let render_init = match manifest::unwrap_expression(render_value) {
+        Expression::Identifier(identifier) => {
+            let Some(initializer) =
+                manifest::variable_initializer(program, identifier.name.as_str())
+            else {
+                return;
+            };
+            initializer
+        }
+        other => other,
+    };
+    let Expression::ArrowFunctionExpression(arrow) = manifest::unwrap_expression(render_init)
+    else {
+        return;
+    };
+    let bindings = component_bindings(program, path, site_root);
+    walk_body(&arrow.body, &bindings, source, path, diagnostics);
+}
+
+fn component_bindings(
+    program: &Program<'_>,
+    path: &Path,
+    site_root: Option<&Path>,
+) -> BTreeMap<String, ComponentBinding> {
+    let mut bindings = BTreeMap::new();
+    for statement in &program.body {
+        let Statement::ImportDeclaration(import) = statement else {
+            continue;
+        };
+        let specifier = import.source.value.as_str();
+        let Some(specifiers) = &import.specifiers else {
+            continue;
+        };
+        if specifier == resolution::RUNTIME_SPECIFIER {
+            for item in specifiers {
+                if let oxc_ast::ast::ImportDeclarationSpecifier::ImportSpecifier(named) = item
+                    && named.imported.name() == "Motion"
+                {
+                    bindings.insert(named.local.name.to_string(), ComponentBinding::Any);
+                }
+            }
+            continue;
+        }
+        if !specifier.starts_with("./") && !specifier.starts_with("../") {
+            continue;
+        }
+        if specifier.ends_with(".json") {
+            continue;
+        }
+        let root = site_root.unwrap_or_else(|| path.parent().unwrap_or(Path::new("")));
+        let Ok(resolved) = resolution::resolve_relative_import(path, specifier, root) else {
+            continue;
+        };
+        let binding = match resolved.extension().and_then(|ext| ext.to_str()) {
+            Some("tsx") => {
+                let source = std::fs::read_to_string(&resolved).unwrap_or_default();
+                match manifest::extract_manifest(&source, &resolved) {
+                    Ok(manifest) if !manifest.props.is_empty() => {
+                        ComponentBinding::Props(manifest.props)
+                    }
+                    Ok(_) => ComponentBinding::Any,
+                    Err(_) => continue,
+                }
+            }
+            Some("html" | "svg") => ComponentBinding::Any,
+            _ => continue,
+        };
+        for item in specifiers {
+            if let oxc_ast::ast::ImportDeclarationSpecifier::ImportDefaultSpecifier(default) = item
+            {
+                bindings.insert(default.local.name.to_string(), binding.clone());
+            }
+        }
+    }
+    bindings
+}
+
+fn walk_body(
+    body: &FunctionBody<'_>,
+    bindings: &BTreeMap<String, ComponentBinding>,
+    source: &str,
+    path: &Path,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    // Walk the body for JSX without relying on source order for diagnostics:
+    // child elements are visited before checking their parent's props.
+    let mut elements = Vec::new();
+    for statement in &body.statements {
+        match statement {
+            Statement::ReturnStatement(returned) => {
+                if let Some(argument) = &returned.argument {
+                    collect_jsx_expression(argument, &mut elements);
+                }
+            }
+            Statement::ExpressionStatement(statement) => {
+                collect_jsx_expression(&statement.expression, &mut elements);
+            }
+            Statement::VariableDeclaration(declaration) => {
+                for declarator in &declaration.declarations {
+                    if let Some(initializer) = &declarator.init {
+                        collect_jsx_expression(initializer, &mut elements);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for element in elements {
+        check_element(element, bindings, source, path, diagnostics);
+    }
+}
+
+fn collect_jsx_expression<'a>(expression: &'a Expression<'a>, out: &mut Vec<&'a JSXElement<'a>>) {
+    match expression {
+        Expression::JSXElement(element) => {
+            out.push(element);
+            collect_jsx_children(&element.children, out);
+        }
+        Expression::JSXFragment(fragment) => collect_jsx_children(&fragment.children, out),
+        Expression::ConditionalExpression(conditional) => {
+            collect_jsx_expression(&conditional.consequent, out);
+            collect_jsx_expression(&conditional.alternate, out);
+        }
+        Expression::LogicalExpression(logical) => {
+            collect_jsx_expression(&logical.left, out);
+            collect_jsx_expression(&logical.right, out);
+        }
+        Expression::CallExpression(call) => {
+            for argument in &call.arguments {
+                let Some(expression) = argument.as_expression() else {
+                    continue;
+                };
+                if let Expression::ArrowFunctionExpression(arrow) = expression {
+                    for statement in &arrow.body.statements {
+                        if let Statement::ReturnStatement(returned) = statement
+                            && let Some(argument) = &returned.argument
+                        {
+                            collect_jsx_expression(argument, out);
+                        }
+                    }
+                }
+            }
+        }
+        Expression::ArrayExpression(array) => {
+            for element in &array.elements {
+                match element {
+                    ArrayExpressionElement::SpreadElement(_)
+                    | ArrayExpressionElement::Elision(_) => {}
+                    _ => collect_jsx_expression(element.to_expression(), out),
+                }
+            }
+        }
+        Expression::ParenthesizedExpression(paren) => {
+            collect_jsx_expression(&paren.expression, out);
+        }
+        Expression::TSAsExpression(cast) => collect_jsx_expression(&cast.expression, out),
+        Expression::TSSatisfiesExpression(satisfies) => {
+            collect_jsx_expression(&satisfies.expression, out);
+        }
+        Expression::TSNonNullExpression(non_null) => {
+            collect_jsx_expression(&non_null.expression, out);
+        }
+        _ => {}
+    }
+}
+
+fn collect_jsx_children<'a>(children: &'a [JSXChild<'a>], out: &mut Vec<&'a JSXElement<'a>>) {
+    for child in children {
+        match child {
+            JSXChild::Element(element) => {
+                out.push(element);
+                collect_jsx_children(&element.children, out);
+            }
+            JSXChild::Fragment(fragment) => collect_jsx_children(&fragment.children, out),
+            JSXChild::ExpressionContainer(container) => match &container.expression {
+                JSXExpression::EmptyExpression(_) => {}
+                other => collect_jsx_expression(other.to_expression(), out),
+            },
+            JSXChild::Text(_) | JSXChild::Spread(_) => {}
+        }
+    }
+}
+
+fn check_element(
+    element: &JSXElement<'_>,
+    bindings: &BTreeMap<String, ComponentBinding>,
+    source: &str,
+    path: &Path,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let JSXElementName::IdentifierReference(identifier) = &element.opening_element.name else {
+        return;
+    };
+    let name = identifier.name.as_str();
+    let Some(binding) = bindings.get(name) else {
+        push_located(
+            diagnostics,
+            path,
+            source,
+            identifier.span.start as usize,
+            &format!("component tag `<{name}>` is not imported"),
+        );
+        return;
+    };
+    let ComponentBinding::Props(props) = binding else {
+        return;
+    };
+    let mut provided = BTreeSet::new();
+    let mut attrs = Vec::new();
+    let mut has_spread = false;
+    for item in &element.opening_element.attributes {
+        match item {
+            JSXAttributeItem::Attribute(attribute) => {
+                let JSXAttributeName::Identifier(attr) = &attribute.name else {
+                    continue;
+                };
+                provided.insert(attr.name.to_string());
+                attrs.push((attr.name.to_string(), attribute.span.start as usize));
+            }
+            JSXAttributeItem::SpreadAttribute(_) => has_spread = true,
+        }
+    }
+    if !has_spread {
+        for prop in props {
+            if prop.optional || prop.name == "children" || provided.contains(&prop.name) {
+                continue;
+            }
+            push_located(
+                diagnostics,
+                path,
+                source,
+                element.opening_element.span.start as usize,
+                &format!(
+                    "missing required prop `{}` on component `<{name}>`",
+                    prop.name
+                ),
+            );
+        }
+    }
+    for (attr, offset) in attrs {
+        if forwarded_component_attr(&attr) {
+            continue;
+        }
+        if props.iter().any(|prop| prop.name == attr) {
+            continue;
+        }
+        push_located(
+            diagnostics,
+            path,
+            source,
+            offset,
+            &format!("unknown prop `{attr}` on component `<{name}>`"),
+        );
+    }
+}
+
+fn forwarded_component_attr(name: &str) -> bool {
+    matches!(
+        name,
+        "key"
+            | "island"
+            | "state"
+            | "slot"
+            | "class"
+            | "style"
+            | "id"
+            | "salt"
+            | "bridge"
+            | "children"
+    ) || name.starts_with("data-")
+        || name.starts_with("aria-")
+}
+
+fn push_located(
+    diagnostics: &mut Vec<Diagnostic>,
+    path: &Path,
+    source: &str,
+    offset: usize,
+    message: &str,
+) {
+    let (line, column) = crate::runtime::markdown::line_column_at(source, offset);
+    diagnostics.push(Diagnostic::new(path, line, column, message));
+}

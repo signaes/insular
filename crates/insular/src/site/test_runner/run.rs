@@ -208,14 +208,31 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
     }
 
     if root.is_dir() {
-        let compiled = crate::site::tsx::compile_components(root).map_err(|error| {
-            TestRunnerError::TemplateParse {
-                path: root.to_path_buf(),
-                messages: error.to_string(),
+        let site_root = test_site_root(root);
+        let compiled =
+            crate::site::tsx::compile_components_in_site(root, &site_root).map_err(|error| {
+                TestRunnerError::TemplateParse {
+                    path: root.to_path_buf(),
+                    messages: error.to_string(),
+                }
+            })?;
+        let mut aliases = insular_core::template::Aliases::new();
+        for component in &compiled {
+            aliases =
+                aliases.with_precompiled(component.source.clone(), component.template.clone());
+            if let Some(state) = &component.manifest.state {
+                aliases = aliases.with_precompiled_state(
+                    component.source.clone(),
+                    state.initial.to_template_value(),
+                );
             }
-        })?;
+        }
         for component in compiled {
-            let template = Template::parse(&component.template, &component.source)?;
+            let template = Template::parse_with_aliases(
+                &component.template,
+                &component.source,
+                &aliases,
+            )?;
             let state = component.manifest.state.as_ref().map(|spec| {
                 let initial = tsx_value_to_value(&spec.initial);
                 let mut variants = vec![initial];
@@ -238,6 +255,15 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
     }
 
     Ok(entries)
+}
+
+fn test_site_root(root: &Path) -> PathBuf {
+    for ancestor in root.ancestors() {
+        if ancestor.join("insular.json").is_file() {
+            return ancestor.to_path_buf();
+        }
+    }
+    root.to_path_buf()
 }
 
 fn variant_snapshot_path(base: &Path, index: usize) -> PathBuf {

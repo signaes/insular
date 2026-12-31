@@ -24,6 +24,10 @@ pub enum TsxError {
     Template(String),
     /// A TSX component file or directory could not be read.
     Io(String),
+    /// A module specifier fell outside the Insular import boundary.
+    Import(String),
+    /// Deterministic build-time evaluation failed.
+    Eval(String),
 }
 
 impl fmt::Display for TsxError {
@@ -34,6 +38,8 @@ impl fmt::Display for TsxError {
             Self::Manifest(message) => write!(formatter, "TSX manifest error: {message}"),
             Self::Template(message) => write!(formatter, "TSX template error: {message}"),
             Self::Io(message) => write!(formatter, "TSX io error: {message}"),
+            Self::Import(message) => write!(formatter, "TSX import error: {message}"),
+            Self::Eval(message) => write!(formatter, "TSX eval error: {message}"),
         }
     }
 }
@@ -45,6 +51,7 @@ impl std::error::Error for TsxError {}
 /// The path determines the source flavour (`.tsx` enables JSX); relative
 /// import specifiers are rewritten for the emitted ESM files.
 pub fn lower_tsx(source: &str, path: &Path) -> Result<String, TsxError> {
+    super::resolution::validate_source_imports(source, path, None)?;
     let source = inline_json_imports(source, path)?;
     let source = source.as_str();
     let allocator = Allocator::default();
@@ -54,10 +61,6 @@ pub fn lower_tsx(source: &str, path: &Path) -> Result<String, TsxError> {
         SourceType::ts()
     };
     let parsed = Parser::new(&allocator, source, source_type).parse();
-    if !parsed.errors.is_empty() {
-        return Err(TsxError::Parse(format_errors(&parsed.errors)));
-    }
-
     let mut program = parsed.program;
     let scoping = SemanticBuilder::new()
         .build(&program)
@@ -145,9 +148,6 @@ fn rewrite_specifier(specifier: &str) -> String {
 fn inline_json_imports(source: &str, path: &Path) -> Result<String, TsxError> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
-    if !parsed.errors.is_empty() {
-        return Err(TsxError::Parse(format_errors(&parsed.errors)));
-    }
     let mut replacements = Vec::new();
     for statement in &parsed.program.body {
         let Statement::ImportDeclaration(import) = statement else {
@@ -156,12 +156,6 @@ fn inline_json_imports(source: &str, path: &Path) -> Result<String, TsxError> {
         let specifier = import.source.value.as_str();
         if !specifier.ends_with(".json") {
             continue;
-        }
-        if !specifier.starts_with("./") && !specifier.starts_with("../") {
-            return Err(TsxError::Transform(format!(
-                "{}: JSON import `{specifier}` must be a relative path",
-                path.display()
-            )));
         }
         let json_path = path.parent().unwrap_or(Path::new("")).join(specifier);
         let raw = std::fs::read_to_string(&json_path).map_err(|error| {
@@ -251,11 +245,9 @@ fn json_property_key(name: &str) -> String {
 
 /// Return TypeScript literal type declarations for relative JSON imports.
 pub fn json_import_types(source: &str, path: &Path) -> Result<Vec<(String, String)>, TsxError> {
+    super::resolution::validate_source_imports(source, path, None)?;
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
-    if !parsed.errors.is_empty() {
-        return Err(TsxError::Parse(format_errors(&parsed.errors)));
-    }
     let mut out = Vec::new();
     for statement in &parsed.program.body {
         let Statement::ImportDeclaration(import) = statement else {

@@ -429,3 +429,38 @@ fn run_handles_non_directory_root() {
     assert!(result.failures.is_empty());
     assert!(result.created.is_empty());
 }
+
+#[test]
+fn run_tsx_state_from_json_import_under_site_root() {
+    let site = temp_dir();
+    write_file(&site.join("insular.json"), "{}");
+    write_file(
+        &site.join("shared/data.json"),
+        r#"{"initial":{"count":3},"variants":[{"count":3},{"count":5}]}"#,
+    );
+    write_file(
+        &site.join("components/counter.tsx"),
+        r#"import { defineComponent, state } from "@insular/runtime";
+import data from "../shared/data.json";
+type State = { count: number };
+const counterState = state<State>()({ initial: data.initial, variants: data.variants });
+const render = ({ state }: { state: State }) => <p>{state.count}</p>;
+export const Counter = defineComponent({ name: "counter", state: counterState, transitions: {}, render });
+"#,
+    );
+    write_file(
+        &site.join("components/tests/counter/default.test.json"),
+        r#"{"js":false}"#,
+    );
+    let components = site.join("components");
+    let created = run(&components, true).unwrap();
+    assert!(created.failures.is_empty(), "{created:?}");
+    assert_eq!(created.created.len(), 2);
+    let initial =
+        fs::read_to_string(components.join("tests/counter/default.snapshot.html")).unwrap();
+    assert_eq!(initial, "<p>3</p>");
+    let variant =
+        fs::read_to_string(components.join("tests/counter/default.state-1.snapshot.html")).unwrap();
+    assert_eq!(variant, "<p>5</p>");
+    let _ = fs::remove_dir_all(&site);
+}

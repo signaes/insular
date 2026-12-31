@@ -30,7 +30,8 @@ impl Site {
         let mut config = crate::site::config::load(root)?;
         let components_root = root.join("components");
         if components_root.is_dir()
-            && let Ok(compiled) = crate::site::tsx::compile_components(&components_root)
+            && let Ok(compiled) =
+                crate::site::tsx::compile_components_in_site(&components_root, root)
         {
             for component in compiled {
                 config.aliases = config

@@ -19,10 +19,20 @@ Install from crates.io with `cargo install insular-lsp --version 0.6.0-alpha.11`
 
 | Feature | What it does |
 |---|---|
-| Diagnostics | Analyzer errors for open `.html` templates and `.md` content pages are published on `textDocument/didOpen` and `textDocument/didChange`. |
+| Diagnostics | Analyzer errors for open `.html` templates, `.md` content pages, and `.tsx` components are published on `textDocument/didOpen` and `textDocument/didChange`. |
 | Go to definition | `Ctrl+Click` (or equivalent) on a component tag jumps to the imported `.html` file. Works in `.html` templates and in the raw HTML blocks of markdown content pages. |
 | Autocomplete | Inside any tag, get prop names inferred from the component definition plus all insular directives. |
 | Hover | Hover over an insular directive (e.g. `:if`, `:each`, `:bridge`) to see a short description. |
+
+## TSX components
+
+Open `.tsx` component files are checked by the same Rust-only semantic pass as
+`insular check`: module boundaries and relative imports, imported
+`@insular/runtime` exports, `Props`, state values/variants and discriminant
+coverage, transition return types, render component tags/child props, and
+render template lowering. Findings are published as `file:line:column`
+diagnostics; `tsconfig.json` and `.insular/*.d.ts` remain available for editor
+TypeScript support without requiring `tsc`, `npm`, or Node.js at check time.
 
 ## Markdown content files
 

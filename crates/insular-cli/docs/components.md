@@ -205,8 +205,43 @@ export default Counter;
 `state<State>()` declares the initial value and the variants rendered by
 `insular test` snapshots. `defineComponent` receives the component name, state,
 transition table, and render function. Transition handlers receive
-`{ state, props, event, arg }` and return the next state, or `{ bridge: … }` to
-emit a bridge navigation request.
+`{ state, props, event, arg }` and return the next state, `{ state, effects }`,
+or `{ bridge: … }` to emit a bridge navigation request.
+
+The Insular-only TSX toolchain is Rust-only: `insular check`, `insular build`,
+`insular test`, and the LSP lower, evaluate, and type-check TSX components
+inside the CLI/library with the bundled `oxc` crates. No Node.js, Deno, `npm`,
+`tsc`, or `node_modules` is required on `PATH` or in a site. The browser runtime
+still ships as the embedded JavaScript modules described under
+[Islands](./islands.md).
+
+Imports are deliberately Insular-only: components may import the
+`@insular/runtime` authoring contract and relative `.ts`, `.tsx`, `.json`,
+`.html`, `.svg`, or `.js` files inside the site root. Bare package specifiers
+(`lodash`), scoped packages (`@scope/pkg` or anything under `@insular/` other
+than `@insular/runtime`), `node_modules` paths, absolute paths, URLs, and
+unsupported extensions fail with a located `file:line:col` diagnostic. There is
+no bundler-style package resolution by design.
+
+Build-time state extraction and tests evaluate the declarative TSX subset in a
+deterministic Rust evaluator: `state<State>()` initial values and variants may
+reference top-level `const` values, relative `.json` imports, and literals or
+declarative expressions (arithmetic, comparisons, conditionals, template
+literals, object/array literals, member access, and effect constructors).
+Transition handlers can be evaluated for the documented
+`{ state, props, event, arg }` context, returning plain state or the
+`{ state, effects? }` / `{ bridge, effects? }` wrapper. The evaluator has no
+filesystem, network, clock, or randomness access beyond declared JSON imports
+and rejects unsupported syntax or cyclic/deep expressions with a located error.
+
+`insular check` and the LSP also run a Rust semantic type-check pass over the
+Insular TSX subset: module boundaries and relative resolution, imported
+`@insular/runtime` export names, `Props` type literal members, state
+initial/variant values against the declared state type including discriminant
+coverage, transition return types, render component tags and child props, and
+render template lowering. Unsupported TypeScript type syntax degrades to
+unknown rather than producing false diagnostics. Editor completion and `.d.ts`
+authoring types remain generated as described under [Authoring types](#authoring-types).
 
 The `render` function is lowered to an Insular template at build time. Props and
 state interpolation, conditionals, `.map()` lists, fragments (`<>…</>`),
@@ -695,8 +730,10 @@ with the `@insular/runtime` path mapping when the site has none (an existing
 helpers, lifecycle hooks (`LifecycleHooks`, `LifecycleContext`), event
 declarations (`ComponentEvents`, `ComponentEventSpec`), channels (`subscribe`,
 `publish`, `broadcast`), effects, JSX elements, fragments (`h.fragment`), and
-`.html` component imports; the browser resolves the same specifier through the
-page import map.
+`.html` component imports; the project's own Rust semantic pass (used by
+`insular check` and the LSP) enforces the same Insular contract without needing
+`tsc` or `npm`, as described under TSX components above. The browser resolves
+the same specifier through the page import map.
 
 ### Distributing TSX components
 

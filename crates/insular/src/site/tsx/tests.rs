@@ -9,7 +9,7 @@ use super::{
 };
 
 const SAMPLE: &str = r#"
-import { defineComponent, state } from "./runtime";
+import { defineComponent, state } from "@insular/runtime";
 
 export type Props = {
   label: string;
@@ -139,6 +139,7 @@ fn formats_errors_for_display() {
     let manifest = TsxError::Manifest("missing component".to_string());
     let io = TsxError::Io("permission denied".to_string());
     let template = TsxError::Template("bad render".to_string());
+    let import = TsxError::Import("bare specifier".to_string());
     assert_eq!(parse.to_string(), "TSX parse error: unexpected token");
     assert_eq!(
         transform.to_string(),
@@ -150,6 +151,7 @@ fn formats_errors_for_display() {
     );
     assert_eq!(io.to_string(), "TSX io error: permission denied");
     assert_eq!(template.to_string(), "TSX template error: bad render");
+    assert_eq!(import.to_string(), "TSX import error: bare specifier");
 }
 
 #[test]
@@ -323,6 +325,14 @@ fn discovery_reports_missing_directory() {
     let dir = PathBuf::from("/nonexistent/insular-tsx-directory");
     let error = discover_tsx_components(&dir).expect_err("missing dir should fail");
     assert!(matches!(error, TsxError::Io(_)));
+}
+
+#[test]
+fn manifest_unwraps_cast_and_parenthesized_expressions() {
+    let source = "type S = { n: number };\nconst spec = state<S>()({ initial: { n: 1 }, variants: [] });\nconst trans = { go: () => 1 };\nconst render = () => <p>x</p>;\nexport const A = defineComponent({ name: \"a\", state: (spec as const), transitions: (trans as const), render });";
+    let manifest = extract_manifest(source, Path::new("components/a.tsx")).expect("manifest");
+    assert!(manifest.state.is_some());
+    assert_eq!(manifest.transitions, vec!["go"]);
 }
 
 #[test]
@@ -1214,19 +1224,23 @@ export const A = defineComponent({ name: "a", transitions: {}, render });
             .to_string()
             .contains("variants must be an array literal")
     );
-    let bad_variant = state_err("const spec = state<S>()({ initial: 1, variants: [[1]] });");
-    assert!(
-        bad_variant
-            .to_string()
-            .contains("unsupported state value expression"),
-        "{bad_variant}"
+    let nested = extract_manifest(
+        "type S = number;\nconst spec = state<S>()({ initial: 1, variants: [[1]] });\nconst render = () => <p>x</p>;\nexport const A = defineComponent({ name: \"a\", state: spec, transitions: {}, render });",
+        path,
+    )
+    .expect("nested array variant");
+    assert_eq!(
+        nested.state.expect("state").variants,
+        vec![TsxValue::Array(vec![TsxValue::Number("1".to_string())])]
     );
-    let bad_unary = state_err("const spec = state<S>()({ initial: +1, variants: [] });");
-    assert!(
-        bad_unary
-            .to_string()
-            .contains("unsupported unary expression"),
-        "{bad_unary}"
+    let unary = extract_manifest(
+        "type S = number;\nconst spec = state<S>()({ initial: +1, variants: [] });\nconst render = () => <p>x</p>;\nexport const A = defineComponent({ name: \"a\", state: spec, transitions: {}, render });",
+        path,
+    )
+    .expect("unary plus is supported");
+    assert_eq!(
+        unary.state.expect("state").initial,
+        TsxValue::Number("1".to_string())
     );
     let bad_object = state_err("const spec = state<S>()({ initial: { [key]: 1 }, variants: [] });");
     assert!(
@@ -1237,6 +1251,7 @@ export const A = defineComponent({ name: "a", transitions: {}, render });
 type S = { ok: boolean };
 function helper() {}
 const { destructured } = something;
+const base = { covered: true };
 const spec = state<S>()({
   initial: { ...base, ok: true, when: (1 as const), arr: [1, 2] },
   variants: ["x", 1, true, null, { "k": 1 }, -3],
@@ -1248,6 +1263,7 @@ export const A = defineComponent({ name: "a", state: spec, transitions: { tick: 
     assert!(manifest.state.is_some());
     let text = manifest_json(&manifest);
     assert!(text.contains("\"ok\":true"), "{text}");
+    assert!(text.contains("\"covered\":true"), "{text}");
 
     let transitions_err = |body: &str| {
         let source = format!(
@@ -1481,11 +1497,7 @@ fn components_json_lists_multiple_usage_entries_and_escapes_paths() {
         Path::new("components/m.tsx"),
     )
     .expect_err("call state");
-    assert!(
-        err.to_string()
-            .contains("unsupported state value expression"),
-        "{err}"
-    );
+    assert!(err.to_string().contains("unsupported call `foo`"), "{err}");
 }
 
 #[test]
@@ -1737,13 +1749,19 @@ fn template_lowering_handles_missing_unreadable_and_invalid_component_imports() 
 import M1 from "./missing.html";
 import M2 from "./missing";
 import M3 from "./missing.tsx";
-import M4 from "package";
 import data from "./data.json";
 const render = () => <p>x</p>;
 export const Z = defineComponent({ name: "z", render, transitions: {} });
 "#;
     let template = lower_template(source, &dir.join("a.tsx")).expect("missing skipped");
     assert!(!template.contains("insular-import"), "{template}");
+
+    let bare = "import M4 from \"package\";\nconst render = () => <p>x</p>;\nexport const Z = defineComponent({ name: \"z\", render, transitions: {} });";
+    let error = lower_template(bare, &dir.join("a.tsx")).expect_err("bare package import");
+    assert!(
+        matches!(&error, TsxError::Import(message) if message.contains("must be a relative path")),
+        "{error}"
+    );
 
     std::fs::write(
         dir.join("blocked.tsx"),

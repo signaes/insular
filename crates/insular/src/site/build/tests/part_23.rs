@@ -551,3 +551,32 @@ export const Bad = defineComponent({ name: "bad", transitions: {}, render });
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn check_reports_tsx_helper_module_boundary_errors() {
+    let dir = make_temp();
+    write_file(&dir, "insular.json", "{}");
+    write_file(
+        &dir,
+        "components/helper.ts",
+        "import lodash from \"lodash\";\nexport default lodash;\n",
+    );
+    write_file(
+        &dir,
+        "components/card.tsx",
+        r#"import { defineComponent } from "@insular/runtime";
+import helper from "./helper.ts";
+const render = () => <p>{helper}</p>;
+export const Card = defineComponent({ name: "card", transitions: {}, render });
+"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    assert!(
+        diagnostics
+            .iter()
+            .any(|item| item.message.contains("must be a relative path")),
+        "{diagnostics:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

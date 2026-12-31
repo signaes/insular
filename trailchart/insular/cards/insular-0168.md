@@ -1,7 +1,9 @@
 +++
 id = "insular-0168"
 title = "Compile and run Insular-only TSX with a Rust-only TypeScript toolchain"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-30T14:47:41Z"
 +++
 
@@ -26,3 +28,7 @@ Acceptance:
 - A site with Insular TSX components (state, transitions, island invocation, relative TSX child imports, JSON imports, versioned TSX component) passes insular check, build, and test with node, deno, npm, and tsc absent from PATH.
 - An import from node_modules or a bare package specifier fails with a clear diagnostic.
 - Generated output matches current oxc lowering output (fixtures/snapshots unchanged) and the full gate is green.
+
+## Done evidence
+
+Rust-only TSX toolchain implemented: module boundary, deterministic evaluator, semantic type-check wired to check/LSP; CLI E2E check/build/test passes with empty PATH; ./scripts/check.sh green with 100% lines/functions
