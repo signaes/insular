@@ -279,15 +279,27 @@ const render = ({ props, state }: { props: Props; state: State }) => {
   rules on both the server and the client runtime. Non-empty strings are kept,
   falsy entries (`false`, `null`, `0`, `""`, `[]`, `{}`) are dropped, nested
   arrays are flattened, and object maps keep keys whose value is truthy in
-  sorted key order. `class` strings keep their existing behavior.
+  sorted key order. `class` strings keep their existing behavior. Object keys
+  are own properties on both sides, including `"__proto__"` in generated views.
 - **Boolean attributes:** `hidden={condition}` renders a bare `hidden` when
   true and omits it when false. Boolean attribute interpolation follows HTML
   boolean semantics, so bind `aria-*` values as strings with a ternary (as
   above), not booleans.
-- **`style` objects:** `style={{ width: "10px" }}` is rejected at lowering with a
-  `file:line:col` diagnostic. Use design tokens, token classes, CSS custom
-  properties, or motion components instead; a `style` string or a dynamic
-  `style={props.style}` string prop still lowers.
+- **`style` objects:** `style={{ width: "10px" }}` and any `style` expression
+  whose lowered value may be an object or array (ternary branches, `&&`, `||`,
+  `??`, nested literals, or a local bound to an object) are rejected at
+  lowering with a `file:line:col` diagnostic. Use design tokens, token classes,
+  CSS custom properties, or motion components instead; a `style` string or a
+  dynamic `style={props.style}` string prop still lowers.
+- **Object and array attributes:** non-`class` attributes serialize as compact
+  JSON with recursively sorted keys on both the server and the client runtime,
+  so source key order never changes the output.
+- **Braces in strings:** quoted strings inside expressions may contain `{{` or
+  `}}`; the interpolation scanner ignores braces inside string literals.
+- **False children:** `false` child values, including `{cond && false}`, render
+  nothing on both the server and the client runtime, while `null` is omitted.
+  `{cond && "text"}` renders nothing when the condition is falsy; conditions
+  still follow the truthiness caveat below.
 - **Truthiness caveat:** the server evaluator treats empty lists and maps as
   falsy, while TSX render functions execute as native JavaScript on the client
   where empty arrays and objects are truthy. Keep `&&`, `||`, and `?:` conditions

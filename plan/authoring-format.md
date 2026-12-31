@@ -184,6 +184,7 @@ property := ( IDENT | STRING | NUMBER ) ":" expr
 - `??` returns the right operand when the left is `Null`.
 - The conditional is right-associative and tests Insular truthiness; only the selected branch is evaluated.
 - Array and object literals produce `List` and `Map` values. Object keys are identifiers, strings, or numbers; entries are stored in sorted key order for deterministic output, and a duplicate key keeps the last value.
+- Interpolation scanning ignores braces inside single- or double-quoted string literals, including escapes, so a string such as `'a}}b'` does not terminate `{{ … }}`.
 
 Truthiness (used by `:if`, `!`, `&&`, `||`, and `?:`):
 

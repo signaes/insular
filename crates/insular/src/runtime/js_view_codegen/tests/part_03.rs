@@ -396,8 +396,43 @@ fn js_helpers_escape_all_control_characters_and_invalid_keys() {
     );
     assert_eq!(js_key("1bad"), "\"1bad\"");
     assert_eq!(js_key("ok_1"), "ok_1");
+    assert_eq!(js_key("__proto__"), "[\"__proto__\"]");
     assert_eq!(
         JsCodegenError::UnsupportedNode { what: "x" }.to_string(),
         "unsupported for JS view codegen: x"
+    );
+}
+
+#[test]
+fn proto_keys_generate_computed_own_properties() {
+    let scope = Scope::default();
+    assert_eq!(
+        expr_to_js(&expr("{ '__proto__': a, active: true }"), &scope),
+        "{ [\"__proto__\"]: get(model, \"a\"), active: true }"
+    );
+    assert_eq!(
+        expr_to_js(
+            &Expr::Literal(Value::Map(BTreeMap::from([(
+                "__proto__".to_string(),
+                Value::Bool(true)
+            )]))),
+            &scope
+        ),
+        "{ [\"__proto__\"]: true }"
+    );
+
+    let template = analyze_component(
+        r#"<div class="{{ { '__proto__': active, active: true } }}" data-config="{{ { '__proto__': active } }}"></div>"#,
+    );
+    let js = generate_view(&template).unwrap();
+    assert!(
+        js.contains(
+            "class: normalizeClass({ [\"__proto__\"]: get(model, \"active\"), active: true })"
+        ),
+        "{js}"
+    );
+    assert!(
+        js.contains("[\"__proto__\"]: get(model, \"active\")"),
+        "{js}"
     );
 }

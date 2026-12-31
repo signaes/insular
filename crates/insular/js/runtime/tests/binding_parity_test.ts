@@ -147,3 +147,109 @@ test("binding parity table patches between states", () => {
     );
   }
 });
+
+interface ExtendedState {
+  readonly flag: boolean;
+}
+
+function extendedView(state: ExtendedState): ElementNode {
+  const classMap = { ["__proto__"]: state.flag, "is-open": state.flag };
+
+  return h(
+    "div",
+    {
+      class: ["panel", state.flag && "panel--closing", classMap],
+      "data-config": {
+        z: { b: state.flag, a: 1 },
+        a: 2,
+      },
+      "data-tags": ["x}}y", "z{{"],
+      title: state.flag ? "a}}b" : "c{{d",
+    },
+    [
+      h("i", {}, state.flag && false),
+      h("b", {}, state.flag && null),
+      h("span", {}, state.flag && "note"),
+      h("em", {}, state.flag ? "t}}u" : "v{{w"),
+    ],
+  );
+}
+
+interface ExtendedCase {
+  readonly name: string;
+  readonly state: ExtendedState;
+  readonly expected: {
+    readonly class: string;
+    readonly dataConfig: string;
+    readonly dataTags: string;
+    readonly title: string;
+    readonly text: string;
+  };
+}
+
+const extendedCases: readonly ExtendedCase[] = [
+  {
+    name: "true",
+    state: { flag: true },
+    expected: {
+      class: "panel panel--closing __proto__ is-open",
+      dataConfig: '{"a":2,"z":{"a":1,"b":true}}',
+      dataTags: '["x}}y","z{{"]',
+      title: "a}}b",
+      text: "notet}}u",
+    },
+  },
+  {
+    name: "false",
+    state: { flag: false },
+    expected: {
+      class: "panel",
+      dataConfig: '{"a":2,"z":{"a":1,"b":false}}',
+      dataTags: '["x}}y","z{{"]',
+      title: "c{{d",
+      text: "v{{w",
+    },
+  },
+];
+
+test.each(extendedCases)(
+  "extended binding parity table $name canonicalizes props and text",
+  ({ state, expected }) => {
+    const vnode = extendedView(state);
+    assertEquals(vnode.props.class, expected.class);
+    assertEquals(vnode.props["data-config"], expected.dataConfig);
+    assertEquals(vnode.props["data-tags"], expected.dataTags);
+    assertEquals(vnode.props.title, expected.title);
+
+    const doc = new MockDocument();
+    const element = create(vnode, asDoc(doc)) as unknown as MockElement;
+    assertEquals(element.getAttribute("class"), expected.class);
+    assertEquals(element.getAttribute("data-config"), expected.dataConfig);
+    assertEquals(element.getAttribute("data-tags"), expected.dataTags);
+    assertEquals(element.getAttribute("title"), expected.title);
+    assertEquals(element.textContent, expected.text);
+  },
+);
+
+test("extended binding parity table patches between false and true", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  let previous: VNode = extendedView(extendedCases[0].state);
+  const element = create(previous, asDoc(doc)) as unknown as MockElement;
+  root.appendChild(element);
+
+  for (const nextCase of [extendedCases[1], extendedCases[0]]) {
+    const next = extendedView(nextCase.state);
+    patch(root.firstChild as unknown as Node, next, previous, asDoc(doc));
+    previous = next;
+    const patched = root.firstChild as unknown as MockElement;
+    assertEquals(patched.getAttribute("class"), nextCase.expected.class);
+    assertEquals(
+      patched.getAttribute("data-config"),
+      nextCase.expected.dataConfig,
+    );
+    assertEquals(patched.getAttribute("data-tags"), nextCase.expected.dataTags);
+    assertEquals(patched.getAttribute("title"), nextCase.expected.title);
+    assertEquals(patched.textContent, nextCase.expected.text);
+  }
+});

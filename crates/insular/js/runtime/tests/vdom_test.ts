@@ -122,9 +122,9 @@ test.each<HChildrenCase>([
     expected: ["true"],
   },
   {
-    name: "normalizes false to text",
+    name: "drops false children",
     children: false,
-    expected: ["false"],
+    expected: [],
   },
   {
     name: "normalizes empty strings to empty text nodes",
@@ -132,9 +132,14 @@ test.each<HChildrenCase>([
     expected: [""],
   },
   {
-    name: "normalizes arrays of scalars in order",
+    name: "normalizes arrays of scalars in order and drops false",
     children: ["a", 1, false],
-    expected: ["a", "1", "false"],
+    expected: ["a", "1"],
+  },
+  {
+    name: "drops false inside nested arrays",
+    children: ["a", [false, "b"]],
+    expected: ["a", "b"],
   },
   {
     name: "flattens nested arrays recursively",
@@ -389,6 +394,16 @@ test.each<AttrValueCase>([
     input: { a: 1 },
     expected: '{"a":1}',
   },
+  {
+    name: "canonicalizes nested objects with sorted keys",
+    input: { z: 1, nested: { b: true, a: [2, { y: 1, x: 2 }] } },
+    expected: '{"nested":{"a":[2,{"x":2,"y":1}],"b":true},"z":1}',
+  },
+  {
+    name: "drops undefined object fields in JSON",
+    input: { a: 1, skip: undefined },
+    expected: '{"a":1}',
+  },
 ])("attrValue $name", ({ input, expected }) => {
   assertEquals(attrValue(input), expected);
 });
@@ -431,6 +446,11 @@ test.each<NormalizeClassCase>([
     input: ["panel", { "is-open": true, "is-closed": false }, ["x"]],
     expected: "panel is-open x",
   },
+  {
+    name: "keeps an own __proto__ class key",
+    input: { ["__proto__"]: true, active: true },
+    expected: "__proto__ active",
+  },
   { name: "omits empty arrays as empty string", input: [], expected: "" },
   { name: "omits empty objects as empty string", input: {}, expected: "" },
 ])("normalizeClass $name", ({ input, expected }) => {
@@ -445,11 +465,49 @@ test.each<{ name: string; input: unknown; expected: string }>([
     expected: "active",
   },
   {
-    name: "nested class array",
+    name: "normalizes nested class array",
     input: ["a", ["b", { c: true }]],
     expected: "a b c",
   },
 ])("h normalizes $name props", ({ input, expected }) => {
   const node = h("div", { class: input });
   assertEquals(node.props.class, expected);
+});
+
+test.each<{ name: string; input: unknown; expected: string }>([
+  {
+    name: "object attribute",
+    input: { z: 1, a: 2 },
+    expected: '{"a":2,"z":1}',
+  },
+  {
+    name: "array attribute",
+    input: ["x", { b: 1, a: 2 }],
+    expected: '["x",{"a":2,"b":1}]',
+  },
+])("h canonicalizes $name props", ({ input, expected }) => {
+  const node = h("div", { "data-config": input });
+  assertEquals(node.props["data-config"], expected);
+});
+
+test("h canonicalizes nested object props and keeps the original when nothing changes", () => {
+  const unchanged = { id: "x" };
+  assertSame(h("div", unchanged).props, unchanged);
+
+  const node = h("div", {
+    "data-config": { z: { b: 1, a: 2 }, a: 3 },
+  });
+  assertEquals(node.props["data-config"], '{"a":3,"z":{"a":2,"b":1}}');
+});
+
+test("h does not rewrite component props that are plain objects", () => {
+  const component = {
+    name: "child",
+    transitions: {},
+    render: () => null,
+  };
+  const config = { z: 1, a: 2 };
+  const node = h(component, { label: "x", config });
+  assertEquals(node.kind, "component");
+  assertSame(node.props.config, config);
 });

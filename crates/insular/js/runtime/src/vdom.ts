@@ -138,20 +138,33 @@ function motionStyle(values: Record<string, unknown>): string | null {
 }
 
 function stableJson(value: unknown): string {
+  return sortedJsonValue(value) ?? "null";
+}
+
+function sortedJsonValue(value: unknown): string | undefined {
   if (Array.isArray(value)) {
-    return `[${value.map(stableJson).join(",")}]`;
+    const items = value.map((item) => sortedJsonValue(item) ?? "null");
+    return `[${items.join(",")}]`;
   }
 
-  if (value && typeof value === "object") {
+  if (value !== null && typeof value === "object") {
     const record = value as Record<string, unknown>;
-    const entries = Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`);
+    const entries: string[] = [];
+
+    for (const key of Object.keys(record).sort()) {
+      const encoded = sortedJsonValue(record[key]);
+
+      if (encoded === undefined) {
+        continue;
+      }
+
+      entries.push(`${JSON.stringify(key)}:${encoded}`);
+    }
 
     return `{${entries.join(",")}}`;
   }
 
-  return JSON.stringify(value) ?? "null";
+  return JSON.stringify(value);
 }
 
 function motionTag(value: unknown): string {
@@ -378,7 +391,7 @@ export function h(
   return {
     kind: "element",
     tag,
-    props: normalizeProps(props),
+    props: canonicalizeElementProps(normalizeProps(props)),
     children: normalizeChildren(merged),
     key: props.key as string | number | undefined,
   };
@@ -545,8 +558,34 @@ function isComponentDescriptor(value: unknown): value is ComponentDescriptor {
   );
 }
 
+function canonicalizeElementProps(
+  props: Record<string, unknown>,
+): Record<string, unknown> {
+  let next: Record<string, unknown> | null = null;
+
+  for (const key of Object.keys(props)) {
+    if (key === "key") {
+      continue;
+    }
+
+    const value = props[key];
+
+    if (value === null || typeof value !== "object") {
+      continue;
+    }
+
+    if (next === null) {
+      next = { ...props };
+    }
+
+    next[key] = stableJson(value);
+  }
+
+  return next ?? props;
+}
+
 function normalizeChildren(children: Child | Child[]): VNode[] {
-  if (children == null) {
+  if (children == null || children === false) {
     return [];
   }
 
@@ -557,7 +596,7 @@ function normalizeChildren(children: Child | Child[]): VNode[] {
   const result: VNode[] = [];
 
   for (const child of children) {
-    if (child == null) {
+    if (child == null || child === false) {
       continue;
     }
 
@@ -625,5 +664,5 @@ function stringify(value: unknown): string {
     return String(value);
   }
 
-  return JSON.stringify(value);
+  return stableJson(value);
 }
