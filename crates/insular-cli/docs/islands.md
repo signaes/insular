@@ -47,6 +47,14 @@ export const listen? = (dispatch: Dispatch<Msg>) => (() => void) | void
 hydration, `update` in response to messages, and `view` to produce a virtual DOM
 that is diffed against the server-rendered HTML.
 
+Handwritten island scripts (`.js`, `.ts`, and `.tsx`) are read as UTF-8 text
+because TypeScript is compiled and runtime import specifiers are rewritten
+before output. A script that is not valid UTF-8 fails the build with a located
+`cannot read island JS` / `cannot read island TypeScript` /
+`cannot read TSX island` diagnostic and emits no script; it is never copied
+byte-for-byte. Component CSS and the built runtime modules are still copied as
+raw bytes.
+
 ## Build output
 
 For each unique island name the build emits:

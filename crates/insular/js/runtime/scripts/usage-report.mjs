@@ -38,13 +38,31 @@ const MOTION_MODULES = [
   "motion/core.js",
 ];
 
+// Direct runtime modules imported by a generated HTML island view. The
+// fixture is checked against `generate_view` + `rewrite_runtime_imports` by
+// the Rust test `generated_html_island_view_matches_usage_report_fixture`, so
+// a new view import updates this closure instead of being undercounted.
+const HTML_VIEW_FIXTURE = "tests/fixtures/html-island.view.js";
+const HTML_VIEW_MODULES = importsInSource(
+  readFileSync(join(root, HTML_VIEW_FIXTURE), "utf8"),
+);
+
+if (HTML_VIEW_MODULES.length === 0) {
+  throw new Error(
+    `html-island view fixture has no direct imports: ${HTML_VIEW_FIXTURE}`,
+  );
+}
+
 const USAGES = [
   {
     name: "html-island",
-    entries: ["island.js"],
+    entries: ["island.js", ...HTML_VIEW_MODULES],
     rawBudget: 27648, // 27 KiB
     gzipBudget: 11264, // 11 KiB
   },
+  // Representative TSX island with lifecycle, events and effects. Arbitrary
+  // TSX or hand-written island modules may import more runtime files; the
+  // full-runtime profile caps that worst case.
   {
     name: "tsx-island",
     entries: ["component.js", "events.js", "effects.js"],
@@ -78,15 +96,18 @@ function measure(file) {
   return { raw: buffer.length, gzip };
 }
 
-function importsOf(file) {
-  const source = bytesFor(file).toString("utf8");
+function importsInSource(source) {
   const targets = new Set();
 
   for (const match of source.matchAll(/from\s*["']\.\/([^"']+)["']/g)) {
     targets.add(match[1]);
   }
 
-  return [...targets];
+  return [...targets].sort();
+}
+
+function importsOf(file) {
+  return importsInSource(bytesFor(file).toString("utf8"));
 }
 
 function closure(entries) {
@@ -108,6 +129,16 @@ function closure(entries) {
   }
 
   return [...seen].sort();
+}
+
+function validateClosure(name, files) {
+  const unknown = files.filter((file) => !RUNTIME_MODULES.includes(file));
+
+  if (unknown.length > 0) {
+    throw new Error(
+      `usage ${name} imports unknown runtime module(s): ${unknown.join(", ")}`,
+    );
+  }
 }
 
 function total(files) {
@@ -143,6 +174,7 @@ function reportUsages() {
 
   for (const usage of USAGES) {
     const files = closure(usage.entries);
+    validateClosure(usage.name, files);
     const size = total(files);
     const ok = size.raw <= usage.rawBudget && size.gzip <= usage.gzipBudget;
 

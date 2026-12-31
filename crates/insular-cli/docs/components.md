@@ -649,7 +649,11 @@ merges before the caller's style string.
   `@insular/runtime` as the fallback for user imports, host-rendered pages,
   gallery previews, and namespace/default imports that cannot be rewritten.
   `scripts/usage-report.mjs` prints the per-module, per-usage, and
-  motion-feature footprint report and enforces the per-usage caps.
+  motion-feature footprint report and enforces the per-usage caps. The HTML
+  island profile counts the bootstrap plus every direct runtime module imported
+  by a generated HTML island view, read from a fixture that the Rust test suite
+  keeps equal to the actual generated view; an unknown imported runtime module
+  fails the report instead of being silently ignored.
 - **Budgets.** The island runtime stays within its 37 KiB raw / 15 KiB gzip
   budget (observed 37,236 B raw / 14,829 B gzip) and the per-usage budgets of
   27 KiB / 11 KiB for HTML islands and 36 KiB / 14 KiB for TSX islands. Motion

@@ -146,3 +146,21 @@ fn keeps_fallback_and_unrelated_imports_untouched() {
         "import { h } from \"./vdom.js\";\nconst x = 1;"
     );
 }
+
+#[test]
+fn generated_html_island_view_matches_usage_report_fixture() {
+    let source = r#"<link rel="insular-import" href="insular:motion"><motion initial="{{ { opacity: 0 } }}" animate="{{ { opacity: 1 } }}">x</motion>"#;
+    let template = insular_core::template::analyze::analyze(
+        source,
+        std::path::Path::new("components/counter.html"),
+    )
+    .unwrap();
+    let js = crate::runtime::island_assets::generate_view(&template).unwrap();
+    let rewritten = rewrite_runtime_imports(&js, "islands/counter.view.js");
+    let fixture = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/js/runtime/tests/fixtures/html-island.view.js"
+    ));
+
+    assert_eq!(rewritten, fixture);
+}

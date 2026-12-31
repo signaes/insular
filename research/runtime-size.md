@@ -105,6 +105,27 @@ tween+presence 9,918/4,190, all features 11,686/5,040.
    strings that tests assert on; message text is behavior, not dead debug
    noise.
 
+## Follow-up hardening (insular-0179)
+
+- `js_bundle::strip_module_borders` now runs a lexical scanner that skips
+  regular-expression literals (character classes and escapes included) and
+  distinguishes regex from division from token context, so a regex containing
+  `;`, braces or `import`/`export` text cannot desynchronize concatenation.
+  `skip_literal` advances escaped characters by UTF-8 width, and identifier and
+  punctuation tokens advance by scalar width so non-ASCII sources stay
+  boundary-safe. Current salt and motion bundle outputs stayed byte-identical
+  before and after the change.
+- `scripts/usage-report.mjs` counts the `html-island` closure from `island.js`
+  plus the direct runtime imports of a generated HTML island view, read from
+  `tests/fixtures/html-island.view.js`; a Rust test keeps the fixture equal to
+  `generate_view` plus runtime-import rewriting and the report rejects unknown
+  modules in a closure. Measured footprints above are unchanged: HTML island 7
+  modules 26,584 B / 10,519 B gzip, TSX island 10 modules 35,619 B / 14,118 B
+  gzip, full runtime 36,890 B / 14,711 B gzip.
+- Handwritten island `.js`/`.ts`/`.tsx` modules are explicitly UTF-8 text:
+  invalid UTF-8 fails with a located diagnostic instead of a byte copy, while
+  component CSS and runtime module assets remain raw byte copies.
+
 ## Determinism and verification
 
 - Minified dist is generated from `src/` by `crates/insular/build.rs`; `dist/`

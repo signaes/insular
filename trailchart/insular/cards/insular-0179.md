@@ -1,7 +1,9 @@
 +++
 id = "insular-0179"
 title = "Harden JS bundle scanner and usage-report accounting"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-31T19:34:22Z"
 +++
 
@@ -13,3 +15,7 @@ Follow-ups from the GLM review of insular-0177 (non-blocking notes):
 - Note `islands.rs` now reads handwritten island `.js` via `read_to_string` (UTF-8 diagnostic vs byte copy); confirm/document this contract.
 
 Acceptance: scanner tests cover regex literals and escapes; bundle output unchanged for current salt/motion sources; usage-report accounting accurate; `./scripts/check.sh` green.
+
+## Done evidence
+
+Scanner regex/division awareness + UTF-8-safe escapes/identifiers with table tests; 51 dist inputs old-vs-new strip byte-identical; html-island usage closure tied to generated-view fixture with Rust sync test and unknown-module rejection; UTF-8 island read contract documented and tested for .js/.ts/.tsx; measured html-island 7 modules 26,584/10,519 B, TSX 10 modules 35,619/14,118 B, full 36,890/14,711 B, salt 17,822/9,746 B; full ./scripts/check.sh green (100% lines/functions).
