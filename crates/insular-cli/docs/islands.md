@@ -28,6 +28,15 @@ stamps the rendered root with:
 </div>
 ```
 
+An island component must render at least one element root. A template whose
+roots are only text, comments, or empty (for example a TSX `render` returning a
+text-only or empty fragment) fails `insular check` and `insular build` with a
+located diagnostic on the `:island` invocation. When an islanded component
+renders multiple sibling roots, the server wraps them in
+`<!--insular-island-->` / `<!--/insular-island-->` range markers and the client
+runtime mounts the range as one island; see
+[components](./components.md) for the range-root contract.
+
 ## Island module contract
 
 A component can ship behavior as `components/counter/counter.js` or

@@ -104,3 +104,82 @@ fn cyclic_import_is_an_error() {
     assert!(err.to_string().contains("cyclic"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn island_component_without_element_root_reports_a_located_diagnostic() {
+    let cases = [
+        ("text only", "Hello", true),
+        ("empty", "", true),
+        ("comment only", "<!-- note -->", true),
+        ("element root", "<article>Hi</article>", false),
+        (
+            "leading text with element root",
+            "Hello <article>Hi</article>",
+            false,
+        ),
+    ];
+
+    for (name, component_source, expect_error) in cases {
+        let dir = make_temp();
+        write_file(&dir, "card.html", component_source);
+        let page = "<link rel=\"insular-import\" href=\"./card.html\">\n<card :island=\"user-card\"></card>";
+        write_file(&dir, "page.html", page);
+
+        let result = analyze(page, &dir.join("page.html"));
+
+        match result {
+            Ok(_) => assert!(!expect_error, "{name}: expected an element root diagnostic"),
+            Err(err) => {
+                assert!(expect_error, "{name}: unexpected error: {err}");
+                assert_eq!(err.diagnostics.len(), 1, "{name}: {:?}", err.diagnostics);
+                let diagnostic = &err.diagnostics[0];
+                assert_eq!(diagnostic.path, dir.join("page.html"), "{name}");
+                assert_eq!(diagnostic.line, 2, "{name}");
+                assert!(diagnostic.column > 0, "{name}");
+                assert!(
+                    diagnostic.message.contains("element root"),
+                    "{name}: {}",
+                    diagnostic.message
+                );
+                assert!(
+                    diagnostic.message.contains("card"),
+                    "{name}: {}",
+                    diagnostic.message
+                );
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn island_component_element_root_follows_delegated_components() {
+    let dir = make_temp();
+    write_file(&dir, "text.html", "Just text");
+    write_file(&dir, "box.html", "<p>Boxed</p>");
+    write_file(
+        &dir,
+        "text-wrapper.html",
+        "<link rel=\"insular-import\" href=\"./text.html\"><text></text>",
+    );
+    write_file(
+        &dir,
+        "box-wrapper.html",
+        "<link rel=\"insular-import\" href=\"./box.html\"><box></box>",
+    );
+
+    let text_page = "<link rel=\"insular-import\" href=\"./text-wrapper.html\">\n<text-wrapper :island=\"text\"></text-wrapper>";
+    let err = analyze(text_page, &dir.join("text-page.html")).unwrap_err();
+    assert!(
+        err.diagnostics[0].message.contains("element root"),
+        "{:?}",
+        err.diagnostics
+    );
+
+    let box_page = "<link rel=\"insular-import\" href=\"./box-wrapper.html\">\n<box-wrapper :island=\"box\"></box-wrapper>";
+    let template = analyze(box_page, &dir.join("box-page.html")).unwrap();
+    assert_eq!(template.roots.len(), 2);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

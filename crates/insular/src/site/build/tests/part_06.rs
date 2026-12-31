@@ -41,6 +41,44 @@ fn unsupported_island_codegen_reports_diagnostic_and_writes_nothing() {
 }
 
 #[test]
+fn text_only_tsx_island_reports_located_diagnostic_and_writes_nothing() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/label.tsx",
+        r##"type Props = { label: string };
+const render = ({ props }: { props: Props }) => <>{props.label}</>;
+export const Label = defineComponent({ name: "label", transitions: {}, render });
+"##,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<link rel=\"insular-import\" href=\"../components/label.tsx\">\n<label :island=\"label\" label=\"Hi\"></label>",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(
+        diagnostics[0].path,
+        std::path::Path::new("pages/index.html")
+    );
+    assert_eq!(diagnostics[0].line, 2);
+    assert!(
+        diagnostics[0].message.contains("element root"),
+        "{}",
+        diagnostics[0].message
+    );
+    let err = site.build(&BuildOptions::default()).unwrap_err();
+    assert!(matches!(err, SiteError::Diagnostics(_)));
+    assert!(err.to_string().contains("element root"), "{err}");
+    assert!(!dir.join("dist").exists());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn salt_bundle_is_emitted_and_linked() {
     let dir = make_temp();
     write_file(

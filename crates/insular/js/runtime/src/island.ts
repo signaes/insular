@@ -272,6 +272,8 @@ function rangeElements(start: Node, end: Node): Element[] {
   ) as unknown as Element[];
 }
 
+// Membership scans the sibling slice per event; islands span a handful of
+// siblings, and a cached index would need invalidation on every patch.
 function rangeContains(
   start: Node,
   end: Node,
@@ -316,6 +318,16 @@ interface RangeListenerEntry {
   readonly wrapper: EventListener;
 }
 
+/**
+ * Create an Element adapter over the sibling nodes between two range markers.
+ *
+ * There is no single wrapper element, so the adapter spans the range:
+ * queries search every range element, `getAttribute` returns the first
+ * non-null value, and `hasAttribute` checks any element. Attribute writes
+ * target the primary range root: the first stamped island element in the
+ * range, or the first element when none is stamped (a no-op on an empty
+ * range).
+ */
 export function createRangeRoot(
   start: Node,
   end: Node,
@@ -372,7 +384,13 @@ export function createRangeRoot(
       );
     },
     setAttribute(name: string, value: string): void {
-      rangeElements(start, end)[0]?.setAttribute(name, value);
+      const elements = rangeElements(start, end);
+      const target =
+        elements.find((element) =>
+          element.getAttribute("data-insular-island"),
+        ) ?? elements[0];
+
+      target?.setAttribute(name, value);
     },
     contains(node: Node | null): boolean {
       return rangeContains(start, end, node);
@@ -1105,7 +1123,9 @@ export interface IslandRangeGroup {
 
 export function collectIslandRanges(scope: ParentNode): IslandRangeGroup[] {
   const groups: IslandRangeGroup[] = [];
-  const stack: Node[] = [];
+  // A start marker supersedes any unclosed start in the same parent, and an
+  // end marker closes only its own parent's pending start.
+  const pendingStarts = new Map<Node, Node>();
   const candidates = scope as unknown as { readonly body?: Node };
   const rootNode = candidates.body ?? (scope as unknown as Node);
 
@@ -1119,31 +1139,25 @@ export function collectIslandRanges(scope: ParentNode): IslandRangeGroup[] {
       if (child.nodeType === 8) {
         const data =
           (child as unknown as { readonly data?: string }).data ?? "";
+        const parent = child.parentNode ?? node;
 
         if (data === ISLAND_RANGE_START) {
-          stack.push(child);
-          continue;
-        }
+          pendingStarts.set(parent, child);
+        } else if (data === ISLAND_RANGE_END) {
+          const start = pendingStarts.get(parent);
 
-        if (data === ISLAND_RANGE_END && stack.length > 0) {
-          const start = stack.pop() as Node;
-
-          if (start.parentNode !== child.parentNode) {
+          if (!start) {
             continue;
           }
+
+          pendingStarts.delete(parent);
 
           const roots = rangeNodes(start, child).filter(
             (item) =>
               item.nodeType === 1 &&
-              (item as Element).getAttribute("data-insular-island") !== "",
+              (item as Element).getAttribute("data-insular-island"),
           ) as Element[];
-          const first = roots[0];
-
-          if (!first) {
-            continue;
-          }
-
-          const name = first.getAttribute("data-insular-island");
+          const name = roots[0]?.getAttribute("data-insular-island");
 
           if (!name) {
             continue;
@@ -1154,7 +1168,7 @@ export function collectIslandRanges(scope: ParentNode): IslandRangeGroup[] {
             end: child,
             roots,
             name,
-            props: first.getAttribute("data-insular-props"),
+            props: roots[0].getAttribute("data-insular-props"),
           });
         }
 

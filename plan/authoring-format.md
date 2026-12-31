@@ -126,7 +126,7 @@ Directive attributes are consumed at compile time and never appear in output. Va
 | `:else-if` | sibling of `:if`/`:else-if` | expression | Continues an adjacency chain. |
 | `:else` | sibling of `:if`/`:else-if` | none (bare) | Renders when the preceding chain did not. |
 | `:html` | element | expression | Replaces children with unescaped HTML. Explicit raw escape hatch. Element must have no children. |
-| `:island` | component invocation | island name literal | Stamps `data-insular-island="name"` and `data-insular-props="<json>"` on every component root. Stripped from component props. |
+| `:island` | component invocation | island name literal | Stamps `data-insular-island="name"` and `data-insular-props="<json>"` on every component root. Stripped from component props. The component must render at least one element root; a text-only, comment-only, or empty template is an analysis error. |
 | `:version` | component invocation | version literal (e.g. `"1.0.0"`) | Overrides the default version of a versioned component. Stripped from component props. |
 
 `:if` / `:else-if` / `:else` chain rules:
@@ -146,6 +146,7 @@ Directive validation matrix (compile-time errors):
 | `:each` binding shadows an existing binding | allowed; inner scope wins |
 | `:island` on a literal HTML element | error |
 | `:island` on a component that has multiple roots | allowed; stamps every root |
+| `:island` on a component whose template (or delegated component) has no element root | error; located diagnostic at the invocation |
 | `:version` on a literal HTML element | error |
 | `:version` on a non-versioned component | error |
 | `:version` referencing a missing version directory | error |

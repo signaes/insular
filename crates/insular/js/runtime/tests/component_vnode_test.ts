@@ -575,3 +575,42 @@ test("autoMountTsxIslands mounts a wrapper-free marker range as one component", 
   assertSame(container.childNodes[2], end);
   assertSame(container.childNodes[3], after);
 });
+
+test("autoMountTsxIslands ignores unstamped elements inside marker ranges", () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  const start = doc.createComment("insular-island");
+  const unstamped = doc.createElement("em");
+  unstamped.textContent = "plain";
+  const first = doc.createElement("p");
+  first.setAttribute("data-insular-component", "pairs");
+  first.setAttribute("data-insular-island", "pairs");
+  first.setAttribute("data-insular-props", '{"label":"A"}');
+  first.textContent = "A";
+  const end = doc.createComment("/insular-island");
+
+  for (const node of [start, unstamped, first, end]) {
+    container.appendChild(node);
+  }
+
+  doc.body.appendChild(container);
+
+  const component: TsxComponent<{ readonly label: string }, null> = {
+    name: "pairs",
+    state: { initial: null, variants: [null] },
+    transitions: {},
+    render: ({ props }) => fragment(h("p", {}, props.label)),
+  };
+
+  const result = autoMountTsxIslands(
+    { pairs: component },
+    { doc: asDoc(doc), hydrate: true },
+  );
+
+  assertEquals(result.mounted.length, 1);
+  assertEquals(container.childNodes.length, 4);
+  assertSame(container.childNodes[2], first);
+  assertEquals(first.textContent, "A");
+  result.destroy();
+  assertEquals(container.childNodes.length, 2);
+});
