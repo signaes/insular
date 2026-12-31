@@ -1,15 +1,12 @@
 # insular — Plan
 
-**Status:** M3 done; M4 T4.4 paused; M5/M6 done; M8 done; `insular gallery` shadcn POC hydrates islands; `insular test` added; versioned components + `insular component add`/`package` done; `insular component generate` done; TypeScript component/island siblings transpiled to JavaScript at build/package time; M9/M10/M11/M12/M13/M14/M15/M16 done; M17 (Path 2 — Rust backend integration) done; M18 (markdown/collections in ViewEngine) done; M19 (islands/salt in dynamic backend responses) done; M20 done; M21 done; M22 done; **M23 done** (`insular-email` crate, built-in email components, `insular email render` feature-gated CLI); **M24 done** (modularize files over 200 lines into smaller modules for readability).
-**Date:** 2026-12-30 (revision 56 — release 0.6.0-alpha.11).
-**Current milestone:** M24 done — modularize large source files.
-**Repo state:** workspace with `crates/insular-core`, `crates/insular`, `crates/insular-cli`, `crates/insular-email`; all external sibling dependencies resolve from crates.io.
-**Release status:** alpha / active development — current public release `0.6.0-alpha.11`; APIs and formats may change before 1.0.
+**Status:** alpha / active development — current public release `0.6.0-alpha.11`; APIs and formats may change before 1.0.
+**Date:** 2026-12-31 (revision 57 — slim charter).
+**Work tracking:** trailchart board `trailchart/insular/` owns tasks, milestones, acceptance criteria, state, ownership and done evidence. This file is the architecture/spec charter, decision ledger and deferred-ideas list; detailed specifications live in `plan/`.
 
-This file is the contract and index for what `insular` is, what was decided, and how to resume the work. Detailed specifications live in the `plan/` directory. Any agent picking this up should read this file end to end, then follow the links into `plan/` before writing code.
+Read this file end to end, then follow the links into `plan/` before writing code. Durable architectural decisions are recorded in section 11 and section 12; active work lives on the trailchart board.
 
 ---
-
 
 ## Detailed specifications
 
@@ -21,12 +18,13 @@ The following sections live in the `plan/` directory:
 - [7. Static sites and CLI](./plan/cli.md)
 - [8. Testing strategy](./plan/testing.md)
 - [9. Contract and acceptance criteria](./plan/contract.md)
-- [10. Milestones and tickets](./plan/milestones.md)
 - [Design system and tokens](./plan/design-system.md)
 - [16. Worked example (target behavior)](./plan/worked-example.md)
 - [Appendix A — Syntax quick reference](./plan/syntax-reference.md)
 - [Appendix B — Error message format](./plan/error-format.md)
 - [19. Salt — lightweight client-only interactivity](./plan/salt.md)
+
+Historical milestone checklist (superseded by the trailchart board): [10. Milestones and tickets](./plan/milestones.md).
 
 ## 1. Destination
 
@@ -353,6 +351,7 @@ Do not re-litigate these silently. If reality demands a change, append a new row
 | 202 | Merged runtime footprint for cards 0165, 0178, 0179, 0180 and 0181 (2026-12-31) | Merging the review-note cards raises the observed TSX-island gzip footprint to 14,492 B, so its gzip cap moves from 14 KiB to 15 KiB (raw cap stays 36 KiB); full runtime is 37,768 B raw / 15,085 B gzip against the existing 37 KiB/15 KiB caps, HTML island is 27,227 B raw / 10,773 B gzip against 27 KiB/11 KiB, and TSX island raw is 36,497 B against 36 KiB | Combined runtime grows by a few hundred bytes beyond any single card measurement; one KiB gzip headroom covers the combined lifecycle, event, binding and effect fixes without exceeding the full-runtime budget |
 
 ---
+| 203 | PLAN.md slimmed; trailchart owns work tracking (2026-12-31) | Trailchart cards own tasks, milestones, status, acceptance criteria and done evidence; PLAN.md keeps the architecture/spec charter (§§1–3), decision ledger (§§11–12) and deferred ideas (§18), and links the detailed specs in `plan/` instead of carrying risks, conventions, repository layout or a resume checklist; the dependency allowlist and risks moved to `plan/architecture.md`, and `plan/milestones.md` stays as a historical archive; per-card decisions live in card evidence, `docs/` or `research/`, while durable architectural or dependency changes still append a §11 row | The trailchart board is the task source of truth; removing duplicated tracking, conventions and resume text prevents cross-card row conflicts and stale milestone state while preserving decision history |
 
 ## 12. Decision ledger (all confirmed)
 
@@ -376,219 +375,10 @@ If a new question appears, add it here with a recommended default and the ticket
 
 ---
 
-## 13. Risks and mitigations
-
-
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Destructive clean deletes user files | Data loss | §7.8 refusal list (site root/parent, outside root, `.git`, filesystem root/home); default-clean is tested against every refusal case |
-| A failed analysis truncates a good site | Broken deploys | Analysis completes before cleaning and before the first write; an analysis error leaves `out` untouched |
-| The site layer and the interpreter drift | Pages rendering differently from components | One analyzer and one interpreter; site tests assert on `Site::build`, never a second render path |
-| URL mapping collisions overwrite pages | Silent data loss | Two sources mapping to one output is a build error naming both |
-| Scope creep toward a full SSG | v0.1 never ships | §2 OFF list is explicit; collections, dynamic routes, asset hashing, and Markdown are in scope with bounded tickets; new ideas go to §18 |
-| The dev server grows into an app framework | Bloat and support burden | `dev` serves `out/` and reloads; `gallery` never executes user logic |
-| Untyped props hide mistakes | Blank spots in the built HTML | Strict page/layout prop checking, the `null`-means-supplied convention, and preview props |
-| Attribute namespace collisions | Surprising output | Colon directives; reserved-name errors; HTML-tag stem rejection |
-| Extracting `mrk-html` destabilizes `mrk-pdf` | Broken releases | Migrate in one PR with the full `mrk-pdf` suite green; keep a compatibility `parse()` |
-| HTML entity normalization changes bytes | Snapshot churn | Document normalization; golden tests assert the normalized output |
-| 0.2 codegen diverges from the interpreter | Silent bugs | Parity is a release gate for 0.2, not an optional test |
-| New component files do not trigger Rust rebuilds (0.2) | Confusing dev loop | Document `cargo:rerun-if-changed`; scaffold it in 0.2; `dev`/`gallery` watch files in v0.1 |
-
----
-
-## 14. Conventions
-
-
-### Styleguide rules (apply to all code, including generated code)
-
-1. Blank line before and after every block (`if`, `match` arms with blocks, loops).
-2. Enums over booleans for states and modes.
-3. Pure functions where possible; table-driven tests covering every case.
-4. No nested `if` clauses; extract a named predicate or dispatch on an enum.
-5. Depend on interfaces/adapters, not third-party implementations.
-6. Contracts and deterministic acceptance criteria before implementation (this document).
-7. Group related functionality in modules/types; no loose function sprawl.
-8. `match` over a single value with more than two cases; exhaustive, with a `default` that asserts.
-
-### Rust conventions
-
-- `#![deny(missing_docs)]` on public crates.
-- `#![forbid(unsafe_code)]` in `insular-core`, `insular`, `insular-macros`, and `mrk-html`.
-- `rustfmt` defaults.
-- Public enums are `#[non_exhaustive]` where future variants are plausible (`Value` is an exception; it is a closed data model).
-- Errors implement `std::error::Error` and `Display`.
-- No `unwrap()`/`expect()` in library code paths reachable from user input.
-- Table-driven tests for parsers, evaluators, and analyzers.
-
-### Site conventions
-
-- All paths are relative to the site root until the final write. Convert to absolute only at the filesystem boundary.
-- `PathBuf` internally; `/`-joined `String` for `page.path` and `page.url`, on every platform.
-- Sorted traversal everywhere; never let `HashMap` iteration order reach output or diagnostics.
-- Every output path is validated to stay inside `out` immediately before writing.
-- Diagnostics carry `PathBuf` plus 1-based line and column; the CLI is the only place that formats snippets.
-
-### Dependency policy
-
-| Crate | Allowed |
-|---|---|
-| `mrk-parse-html` | no third-party crates; `mrk` (first-party) only |
-| `insular-core` | `mrk`, `mrk-parse-html` |
-| `insular` | `insular-core`, `mrk`, `oxc_allocator`, `oxc_codegen`, `oxc_minifier`, `oxc_parser`, `oxc_semantic`, `oxc_span`, `oxc_transformer`, `image`, `ravif`, `notify`/`tokio` (optional, behind `watch`) |
-| `insular-macros` (0.2) | `insular-core`, `proc-macro2`, `quote` |
-| `insular-cli` | anything reasonable (`axum`, `notify`, …) |
-| dev-dependencies | prefer none; `trybuild` allowed in 0.2 |
-
-### Git and release
-
-- MIT license, `LICENSE-MIT` at the workspace root and in each publishable crate; per-crate READMEs included in packages.
-- Edition 2024, MSRV 1.99.1, `rust-version = "1.99.1"` in every crate.
-- Conventional, imperative commit subjects.
-- `crates.io` metadata: description, repository, homepage, keywords, categories.
-- Semver: `0.x` until the authoring syntax stabilizes.
-
----
-
-## 15. Repository layout (target)
-
-
-```
-insular/
-├── Cargo.toml                 # [workspace] + [workspace.dependencies]
-├── AGENTS.md                  # short working agreement for agents
-├── PLAN.md                    # this file
-├── LICENSE-MIT
-├── README.md
-├── rust-toolchain.toml
-├── scripts/
-│   └── check.sh
-├── crates/
-│   ├── insular-core/
-│   │   └── src/
-│   │       ├── lib.rs         # re-exports; crate docs
-│   │       ├── value.rs       # Value, Props, conversions
-│   │       ├── json.rs        # zero-dep encode/decode
-│   │       ├── expr/          # lexer, parser, eval
-│   │       └── template/      # analyzer, interpreter, slots, errors
-│   ├── insular/
-│   │   ├── src/
-│   │   │   ├── lib.rs         # facade: re-export core, Site
-│   │   │   └── site/          # config, pages, layouts, urls, build, clean
-│   │   └── tests/
-│   │       ├── fixtures/      # interpreter golden cases
-│   │       ├── site/          # whole-site build cases
-│   │       └── errors/        # analyzer diagnostic corpus
-│   ├── insular-cli/
-│   │   └── src/
-│   │       ├── main.rs        # arg parsing, exit codes
-│   │       ├── check.rs
-│   │       ├── build_cmd.rs
-│   │       ├── new.rs
-│   │       ├── dev.rs
-│   │       └── gallery.rs
-│   └── insular-macros/        # 0.2 only; not created in v0.1
-├── examples/
-│   └── site/                  # checked-in static site (worked example, §16)
-│       ├── insular.json
-│       ├── pages/
-│       ├── layouts/
-│       ├── components/
-│       ├── data/
-│       └── static/
-```
-
-All fixtures live under `crates/insular/tests/` (interpreter golden files, whole-site builds, analyzer diagnostics); there is no second fixture root. `insular-core` keeps only inline unit tests, so the fixtures exercise the public facade exactly as a user would.
-
-All external dependencies use registry versions:
-
-```toml
-[workspace.dependencies]
-mrk = "0.11.1"
-mrk-parse-html = "0.1.0"
-mrk-components = "0.1.0"
-mrk-css = "0.2.1"
-insular-core = { path = "crates/insular-core", version = "0.6.0-alpha.11" }
-insular = { path = "crates/insular", version = "0.6.0-alpha.11" }
-insular-macros = { path = "crates/insular-macros", version = "0.6.0-alpha.11" }
-insular-lsp = { path = "crates/insular-lsp", version = "0.6.0-alpha.11" }
-```
-
-All workspace crates (`insular-core`, `insular`, `insular-macros`, `insular-cli`, `insular-email`, `insular-lsp`) are published as `0.6.0-alpha.11`; `mrk-parse-html`, `mrk-components`, `mrk-css`, and `mrk-ir` are co-owned first-party crates.
-
----
-
-## 17. How to resume this work
-
-
-Current status:
-
-- [x] Specification complete (revision 3, 2026-11-05).
-- [x] M0 — shared parser (`mrk-html`, migrate `mrk-pdf`).
-- [x] M1 — core model and interpreter.
-- [x] M2 — site model.
-- [x] M3 — CLI.
-- [x] M4 — docs (T4.1–T4.3); T4.4 publishing paused.
-- [x] M5 — Codegen.
-- [x] M6 — Parity.
-- [ ] M7 — 0.2 release.
-- [x] M8.1 — JS runtime.
-- [x] M8.2 — static-shell JS view codegen.
-- [x] M8.3 — directive-aware JS view codegen.
-- [x] M8.4 — island asset pipeline.
-- [x] `insular gallery` command and `examples/gallery`.
-- [x] T3.9 — `insular test` component snapshot harness.
-- [x] Versioned components, `:version` directive, `insular component package`, `insular component add`.
-- [x] `insular component generate` scaffold.
-- [x] T9.1 — `insular component clone`.
-- [x] M11 — Nested component directories and aliasing (T11.1–T11.5).
-- [x] M10 — Design-system theming (T10.1–T10.4).
-- [x] T9.2 — `insular test` polish.
-- [x] M9 — CLI improvements.
-- [x] M12 — Deterministic CLI surface (T12.1–T12.5).
-- [x] M13 — Developer experience (T13.1–T13.2).
-- [x] M14 — Component lifecycle updates (T14.1–T14.3).
-- [x] M15 — Static-site enhancements (T15.1–T15.4).
-- [x] M24 — modularize large source files (T24.1–T24.6).
-- [x] Markdown content pages render Insular components (raw HTML imports/tags, mapped diagnostics, markdown-only asset scan; insular-0129).
-- [x] Dev watch/build loop exposed as `insular::dev::watch` with `insular dev` and `--no-serve` as wrappers (insular-0136).
-- [x] Render metadata and salt bundle helpers exposed without the `site` feature (`view_engine::metadata_from_nodes` / `metadata_from_html`, `insular::salt_assets`) (insular-0137).
-- [x] Runtime component discovery recognises `.ts` siblings over `.js`, reports the script source via `SiblingJs`, and `ViewEngine::component_assets` returns it (insular-0139).
-- [x] Declarative motion components (`<motion>` / TSX `Motion`, built-in `insular:motion` import, tree-shaken `motion-<hash>.js`, tween/spring/gestures/enter/exit, reduced-motion safety, gallery fixture and e2e coverage; insular-0169).
-
-Steps:
-
-1. **Read this file fully.** Sections 11 and 12 are the contract; do not silently change them.
-2. **Check the current milestone** in section 10 and `git log`. M3 is done; M4 T4.4 is paused; M5/M6 are done; M8/M9/M11/M12/M13/M14/M15 are done; `insular gallery`, `insular test`, versioned components, `insular component add`/`package`/`generate`/`clone`/`update`/`downgrade` are done; M7 release remains pending.
-3. **Run the checks** that apply:
-
-   ```sh
-   cargo fmt --all --check
-   cargo clippy --workspace --all-targets -- -D warnings
-   cargo test --workspace
-   cargo doc --workspace --no-deps
-   cargo machete
-   scripts/check.sh
-   ```
-
-4. **Load skills**: `coding-styleguide` (mandatory), `rust`, `software-architecture`, `research` when evaluating options.
-5. **Before a ticket**, restate its acceptance criteria from section 9 as failing tests. Site tickets use §9.8.
-6. **After a ticket**, mark it done in section 10, record any divergence in section 11, and update the status list above.
-7. **If blocked by a new decision**, pick a default, append a row to section 11 with the date and reason, and continue. Do not stall.
-8. **Do not expand scope.** If an idea is good but out of scope, add it to section 18 instead of implementing it.
-
-### Definition of ready for any ticket
-
-- Its acceptance criteria exist in section 9.
-- Its dependencies (crates, `mrk-parse-html`, MSRV) are available.
-- It does not contradict a §11 decision or a §12 resolution.
-- Site tickets depend on M1; codegen tickets depend on v0.1 shipping, not just M1.
-
----
-
 ## 18. Deferred ideas (do not implement without a new ticket)
 
 
-These are not currently scheduled. Ideas that have been implemented (e.g. `insular test`, salt scope, per-page bundles, `insular component add`) are removed from this list and recorded in §9 and §11.
+These are not currently scheduled. Ideas that have been implemented (e.g. `insular test`, salt scope, per-page bundles, `insular component add`) are removed from this list and recorded in §11 and the card that delivered them.
 
 - Elm architecture with JS/TS: island runtime, message loop, virtual DOM, SSR hydration.
 - Scoped slots (callee passes data to caller content).

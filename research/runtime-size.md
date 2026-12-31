@@ -2,7 +2,7 @@
 
 Date: 2026-12-31
 Status: decision record; implemented in card `insular-0177`
-Related: PLAN §11 decision 195, §14 dependency policy, §18 deferred ideas
+Related: PLAN §11 decision 195, dependency allowlist in `plan/architecture.md`, PLAN §18 deferred ideas
 
 ## Question
 
@@ -61,7 +61,7 @@ tween+presence 9,918/4,190, all features 11,686/5,040.
      on single-line minified `import{...}from"...";export function...` output.
      It now scans top-level statements while skipping strings, template
      literals, comments and nested blocks, with table-driven tests.
-   - The new dependency is recorded in PLAN §11 (decision 195) and §14.
+   - The new dependency is recorded in PLAN §11 (decision 195) and the dependency allowlist in `plan/architecture.md`.
 
 2. **Per-page tree-shaking of runtime modules.** Instead of generating
    per-page `runtime-<hash>.js` files and changing the import map URL contract

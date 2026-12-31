@@ -1,5 +1,9 @@
 ## 10. Milestones and tickets
 
+> **Historical archive:** active work, acceptance criteria and done evidence
+> live in the trailchart board (`trailchart/insular/`). This file preserves the
+> original M0–M24 milestone and ticket plan and is not updated for new work.
+
 
 Each ticket is a checkpoint. Do not start the next milestone until the previous one's acceptance tests pass.
 

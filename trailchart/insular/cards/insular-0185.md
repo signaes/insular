@@ -1,7 +1,10 @@
 +++
 id = "insular-0185"
 title = "Slim PLAN.md to architecture charter, decision ledger and deferred ideas"
-state = "idle"
+state = "in_progress"
+owner = "pi"
+claimed_at = "2026-12-31T20:48:51Z"
+attempts = 1
 created = "2026-12-31T20:48:30Z"
 +++
 

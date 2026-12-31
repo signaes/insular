@@ -33,10 +33,15 @@ Why `insular-core` exists: a proc macro cannot depend on a crate that re-exports
 
 Dependency policy:
 
-- `insular-core`, `insular`, and `mrk-html`: **zero third-party dependencies**. `mrk` and `mrk-html` are first-party siblings.
-- `insular-macros`: `proc-macro2` + `quote` only. No `syn` (we generate Rust, we do not parse it).
-- `insular-cli`: free to use libraries; these are not part of the published library contract.
-- Dev-dependencies: prefer none; `trybuild` is allowed for compile-fail tests if hand-rolled checks become painful.
+| Crate | Allowed |
+|---|---|
+| `mrk-parse-html` | no third-party crates; `mrk` (first-party) only |
+| `insular-core` | `mrk`, `mrk-parse-html` |
+| `insular` | `insular-core`, `mrk`, `oxc_allocator`, `oxc_codegen`, `oxc_minifier`, `oxc_parser`, `oxc_semantic`, `oxc_span`, `oxc_transformer`, `image`, `ravif`, `notify`/`tokio` (optional, behind `watch`) |
+| `insular-macros` | `insular-core`, `proc-macro2`, `quote` |
+| `insular-cli` | anything reasonable (`axum`, `notify`, …) |
+| dev-dependencies | prefer none; `trybuild` allowed for compile-fail tests |
+
 - No `unsafe` in `insular-core`, `insular`, `insular-macros`, or `mrk-html` (`#![forbid(unsafe_code)]`).
 
 ### 6.2 Pipeline
@@ -175,3 +180,29 @@ New behavior:
 
 ---
 
+## Risks and mitigations
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Destructive clean deletes user files | Data loss | §7.8 refusal list (site root/parent, outside root, `.git`, filesystem root/home); default-clean is tested against every refusal case |
+| A failed analysis truncates a good site | Broken deploys | Analysis completes before cleaning and before the first write; an analysis error leaves `out` untouched |
+| The site layer and the interpreter drift | Pages rendering differently from components | One analyzer and one interpreter; site tests assert on `Site::build`, never a second render path |
+| URL mapping collisions overwrite pages | Silent data loss | Two sources mapping to one output is a build error naming both |
+| Scope creep toward a full SSG | v0.1 never ships | §2 OFF list is explicit; collections, dynamic routes, asset hashing, and Markdown are in scope with bounded tickets; new ideas go to §18 |
+| The dev server grows into an app framework | Bloat and support burden | `dev` serves `out/` and reloads; `gallery` never executes user logic |
+| Untyped props hide mistakes | Blank spots in the built HTML | Strict page/layout prop checking, the `null`-means-supplied convention, and preview props |
+| Attribute namespace collisions | Surprising output | Colon directives; reserved-name errors; HTML-tag stem rejection |
+| Extracting `mrk-html` destabilizes `mrk-pdf` | Broken releases | Migrate in one PR with the full `mrk-pdf` suite green; keep a compatibility `parse()` |
+| HTML entity normalization changes bytes | Snapshot churn | Document normalization; golden tests assert the normalized output |
+| 0.2 codegen diverges from the interpreter | Silent bugs | Parity is a release gate for 0.2, not an optional test |
+| New component files do not trigger Rust rebuilds (0.2) | Confusing dev loop | Document `cargo:rerun-if-changed`; scaffold it in 0.2; `dev`/`gallery` watch files in v0.1 |
+
+---
+
+## Site conventions
+
+- All paths are relative to the site root until the final write. Convert to absolute only at the filesystem boundary.
+- `PathBuf` internally; `/`-joined `String` for `page.path` and `page.url`, on every platform.
+- Sorted traversal everywhere; never let `HashMap` iteration order reach output or diagnostics.
+- Every output path is validated to stay inside `out` immediately before writing.
+- Diagnostics carry `PathBuf` plus 1-based line and column; the CLI is the only place that formats snippets.
