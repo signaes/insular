@@ -590,7 +590,16 @@ fields `x` (translateX px), `y` (translateY px), `scale`, `scaleX`, `scaleY`,
 and `rotate` (degrees). `style` remains a string; arbitrary `style` objects are
 still rejected in TSX. Forwarded `class`, `id`, `style`, `data-*`, and `aria-*`
 attributes apply to the target element; component style (initial motion values)
-merges before the caller's style string.
+merges before the caller's style string. The SSR element builder and the
+client `motionVNode` accept the same forwarded set: any other attribute (for
+example `href` or `title`) is rejected during analysis with a located
+diagnostic instead of being silently dropped, and `key` remains client VNode
+metadata rather than a DOM attribute. The import supports `as="name"` aliases
+with the same tag-name validation as file imports (empty, whitespace/separator,
+`insular-`-prefixed, reserved, and standard HTML names report an
+`invalid import name` diagnostic). Analysis errors in lowered TSX motion
+templates propagate from `insular check` and `insular build` with
+`file:line:col` locations.
 
 #### Runtime, SSR, and tree-shaking
 
@@ -598,9 +607,9 @@ merges before the caller's style string.
   `data-insular-motion` (canonical sorted JSON config) and the initial inline
   style, e.g.
   `<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12}}" style="opacity:0;transform:translateY(12px)">…</div>`.
-  The client VNode builder produces byte-identical attributes, so hydration is
-  clean and there is no layout shift. No npm package or `node_modules`
-  dependency is required.
+  The client VNode builder produces byte-identical attributes for the same
+  motion props and forwarded set, so hydration is clean and there is no layout
+  shift. No npm package or `node_modules` dependency is required.
 - **Progressive enhancement.** Pages with motion get a small safety `<style>`
   and `<noscript><style>` block: it overrides the initial hide with
   `opacity: 1; transform: none` when scripting is unavailable or

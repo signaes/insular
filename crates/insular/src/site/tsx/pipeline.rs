@@ -53,9 +53,11 @@ pub struct CompiledComponent {
 pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError> {
     let discovered = discover_tsx_components(dir)?;
     let mut names = BTreeSet::new();
-    let mut compiled = Vec::with_capacity(discovered.len());
+    let mut lowered = Vec::with_capacity(discovered.len());
+
     for component in discovered {
         let versioned = is_versioned_tsx_source(dir, &component.source);
+
         if !versioned && !names.insert(component.manifest.name.clone()) {
             return Err(TsxError::Manifest(format!(
                 "duplicate component name `{}` in {}",
@@ -63,12 +65,23 @@ pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError
                 component.source.display()
             )));
         }
+
         let js = lower_tsx(&component.source_text, &component.source)?;
         let template = lower_template(&component.source_text, &component.source)?;
+        lowered.push((component, js, template));
+    }
+
+    let mut aliases = insular_core::template::Aliases::new();
+
+    for (component, _, template) in &lowered {
+        aliases = aliases.with_precompiled(component.source.clone(), template.clone());
+    }
+
+    let mut compiled = Vec::with_capacity(lowered.len());
+
+    for (component, js, template) in lowered {
         let usage = crate::runtime::salt_assets::collect_usage(&template);
-        let motion = insular_core::template::analyze::analyze(&template, &component.source)
-            .map(|analyzed| crate::runtime::motion_assets::collect_usage_from_template(&analyzed))
-            .unwrap_or_default();
+        let motion = collect_motion_usage(&template, &component.source, &aliases)?;
         let json_imports =
             super::lower::json_import_types(&component.source_text, &component.source)?;
         let relative = component
@@ -92,6 +105,36 @@ pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError
         });
     }
     Ok(compiled)
+}
+
+fn collect_motion_usage(
+    template: &str,
+    source: &Path,
+    aliases: &insular_core::template::Aliases,
+) -> Result<crate::runtime::motion_assets::MotionUsage, TsxError> {
+    let analyzed = insular_core::template::analyze::analyze_with_aliases(template, source, aliases)
+        .map_err(|error| TsxError::Template(format_template_error(&error)))?;
+
+    Ok(crate::runtime::motion_assets::collect_usage_from_template(
+        &analyzed,
+    ))
+}
+
+fn format_template_error(error: &insular_core::TemplateError) -> String {
+    error
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            format!(
+                "{}:{}:{}: {}",
+                diagnostic.path.display(),
+                diagnostic.line,
+                diagnostic.column,
+                diagnostic.message
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// Render the deterministic `components.json` manifest for compiled components.

@@ -249,3 +249,39 @@ fn collect_props_through_component_directives_forwarded_and_slots() {
     assert!(!template.props.contains(&"i".to_string()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn slot_diagnostics_carry_the_invocation_source_location() {
+    let cases = [
+        ("<card>Hi</card>", "has no default `<slot>`"),
+        (
+            r#"<card><template slot="other">x</template></card>"#,
+            r#"has no `<slot name="other">`"#,
+        ),
+    ];
+
+    for (call, expected) in cases {
+        let dir = make_temp();
+        write_file(
+            &dir,
+            "card.html",
+            r#"<article><slot name="footer"></slot></article>"#,
+        );
+        let source = format!("<link rel=\"insular-import\" href=\"./card.html\">\n{call}");
+        write_file(&dir, "page.html", &source);
+        let error = analyze(
+            &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+            &dir.join("page.html"),
+        )
+        .unwrap_err();
+        let diagnostic = error
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.message.contains(expected))
+            .unwrap_or_else(|| panic!("{call}: expected {expected}: {error:?}"));
+
+        assert_eq!(diagnostic.path, dir.join("page.html"), "{call}");
+        assert_eq!((diagnostic.line, diagnostic.column), (2, 1), "{call}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

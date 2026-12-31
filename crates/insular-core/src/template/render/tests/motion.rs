@@ -351,3 +351,56 @@ fn renders_motion_component_wrapper_nodes_not_stamped() {
     );
     assert!(!rendered.contains("data-insular-component"), "{rendered}");
 }
+
+#[test]
+fn motion_forwarded_attribute_whitelist_matches_the_client_builder() {
+    for (name, expected) in [
+        ("class", true),
+        ("id", true),
+        ("style", true),
+        ("data-x", true),
+        ("data-", true),
+        ("aria-label", true),
+        ("aria-", true),
+        ("href", false),
+        ("title", false),
+        ("key", false),
+        ("animate", false),
+        ("data", false),
+        ("aria", false),
+        ("", false),
+    ] {
+        assert_eq!(
+            crate::template::motion::is_forwarded_attr(name),
+            expected,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn render_motion_element_ignores_unsupported_forwarded_attributes() {
+    let props = map(&[("initial", Value::Map(numbers(&[("opacity", 0.0)])))]);
+    let rendered = crate::template::motion::render_element(
+        &props,
+        vec![mrk::Node::from("Hi")],
+        &[
+            ("href", Some(mrk::attr("href").value("/x"))),
+            ("title", Some(mrk::attr("title").value("t"))),
+            ("animate", Some(mrk::attr("animate").value("run"))),
+            ("key", Some(mrk::attr("key").value("k"))),
+            ("id", Some(mrk::attr("id").value("hero"))),
+            ("data-x", Some(mrk::attr("data-x").value("1"))),
+            ("aria-label", Some(mrk::attr("aria-label").value("Hi"))),
+        ],
+    );
+    let html = mrk::Renderable::render(&rendered);
+
+    assert!(!html.contains("href"), "{html}");
+    assert!(!html.contains("title"), "{html}");
+    assert!(!html.contains("animate"), "{html}");
+    assert!(!html.contains("key"), "{html}");
+    assert!(html.contains(r#"id="hero""#), "{html}");
+    assert!(html.contains(r#"data-x="1""#), "{html}");
+    assert!(html.contains(r#"aria-label="Hi""#), "{html}");
+}

@@ -3,7 +3,7 @@ use std::path::Path;
 
 use insular_core::Value;
 
-use super::{lower_template, lower_tsx, write_authoring_types};
+use super::{TsxError, compile_components, lower_template, lower_tsx, write_authoring_types};
 
 fn component(render: &str) -> String {
     format!(
@@ -188,4 +188,45 @@ const render = () => <Motion initial={{ opacity: 0 }}>Hi</Motion>;"#,
         &insular_core::template::ast::AnalyzedSlots::default(),
     );
     assert!(rendered.contains("style=\"opacity:0\""), "{rendered}");
+}
+
+#[test]
+fn compile_components_propagates_motion_template_diagnostics() {
+    let cases = [
+        (
+            "deferred",
+            "<Motion drag>Hi</Motion>",
+            "deferred motion slice",
+        ),
+        (
+            "unsupported",
+            "<Motion as=\"a\" href=\"/x\">Hi</Motion>",
+            "motion component does not support attribute `href`",
+        ),
+    ];
+
+    for (name, markup, expected) in cases {
+        let dir = std::env::temp_dir().join(format!(
+            "insular-motion-pipeline-{name}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = format!(
+            "import {{ defineComponent, Motion }} from \"@insular/runtime\";\nconst render = () => ({markup});\nexport const Bad = defineComponent({{ name: \"bad\", transitions: {{}}, render }});\n"
+        );
+        std::fs::write(dir.join("bad.tsx"), source).unwrap();
+
+        let error = compile_components(&dir).expect_err("analysis error should propagate");
+        let TsxError::Template(message) = error else {
+            panic!("{name}: expected template error, got {error:?}");
+        };
+        assert!(message.contains(expected), "{name}: {message}");
+        assert!(message.contains("bad.tsx:"), "{name}: {message}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -119,6 +119,20 @@ pub fn is_valid_motion_tag(tag: &str) -> bool {
     !FORBIDDEN_MOTION_TAGS.contains(&tag)
 }
 
+/// Whether `name` is an attribute forwarded onto the target motion element.
+///
+/// Matches the client `motionVNode` builder and the component-forwarding rule:
+/// only `class`, `id`, `style`, `data-*`, and `aria-*` reach the DOM. `key` is
+/// VNode metadata rather than an attribute, and other names are rejected at
+/// analysis time.
+pub fn is_forwarded_attr(name: &str) -> bool {
+    name == "class"
+        || name == "id"
+        || name == "style"
+        || name.starts_with("data-")
+        || name.starts_with("aria-")
+}
+
 /// Resolve a values target from a config key.
 ///
 /// A map is used directly; a string selects a named entry in `variants`.
@@ -229,6 +243,10 @@ pub fn render_element(
     let mut element = mrk::Element::new(tag.clone()).append_attrs(attributes);
 
     for (name, attribute) in forwarded {
+        if !is_forwarded_attr(name) {
+            continue;
+        }
+
         if *name == "style" {
             continue;
         }

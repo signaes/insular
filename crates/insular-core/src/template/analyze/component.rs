@@ -12,6 +12,7 @@ use super::analyzer::Analyzer;
 use super::directive::extract_directives_and_salt;
 use super::slot::{extract_slots, validate_slots};
 use super::versioned::resolve_versioned_component;
+use crate::template::motion::is_forwarded_attr;
 
 /// Compute the scope class for a component from its optional local config.
 pub(super) fn compute_scope_class(html_path: &Path) -> Option<String> {
@@ -82,6 +83,7 @@ pub(super) fn analyze_component_call(
     let mut props = BTreeMap::new();
     let mut forwarded = Vec::new();
     let mut prop_names_seen = BTreeSet::new();
+    let is_motion = def.builtin == Some(BuiltinComponent::Motion);
 
     for attr in attributes {
         if is_forwarded_attribute(&attr.name) {
@@ -90,6 +92,17 @@ pub(super) fn analyze_component_call(
         }
 
         let prop_name = attr.name.replace('-', "_");
+
+        if is_motion && !is_motion_prop(&prop_name) {
+            let span = attribute_name_span(el, &attr.name);
+            analyzer.diagnostics.push(analyzer.diagnostic(
+                &span,
+                &format!(
+                    "motion component does not support attribute `{}`; forwarded attributes are limited to `class`, `id`, `style`, `data-*`, and `aria-*`",
+                    attr.name
+                ),
+            ));
+        }
 
         if !prop_names_seen.insert(prop_name.clone()) {
             analyzer.diagnostics.push(analyzer.diagnostic(
@@ -101,7 +114,7 @@ pub(super) fn analyze_component_call(
         props.insert(prop_name, attr.value);
     }
 
-    if def.builtin == Some(BuiltinComponent::Motion) {
+    if is_motion {
         let mut reported = BTreeSet::new();
 
         for prop in props.keys() {
@@ -118,7 +131,7 @@ pub(super) fn analyze_component_call(
     }
 
     let (default_slot, named_slots) = extract_slots(analyzer, &el.children)?;
-    validate_slots(analyzer, &default_slot, &named_slots, &def);
+    validate_slots(analyzer, &el.span, &default_slot, &named_slots, &def);
 
     Ok(Some(Node::Component(ComponentCall {
         def: Rc::clone(&def),
@@ -133,9 +146,17 @@ pub(super) fn analyze_component_call(
 }
 
 fn is_forwarded_attribute(name: &str) -> bool {
-    name == "class"
-        || name == "id"
-        || name == "style"
-        || name.starts_with("data-")
-        || name.starts_with("aria-")
+    is_forwarded_attr(name)
+}
+
+fn is_motion_prop(prop_name: &str) -> bool {
+    prop_name == "as" || crate::template::motion::canonical_prop_name(prop_name).is_some()
+}
+
+fn attribute_name_span(el: &mrk_parse_html::Element, name: &str) -> mrk_parse_html::Span {
+    el.attributes
+        .iter()
+        .find(|attribute| attribute.name == name)
+        .map(|attribute| attribute.name_span)
+        .unwrap_or(el.span)
 }

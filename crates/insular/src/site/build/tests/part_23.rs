@@ -521,3 +521,33 @@ fn check_reports_deferred_motion_props_in_tsx_and_html() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn check_and_build_report_tsx_motion_analysis_errors() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/bad.tsx",
+        r#"import { defineComponent, Motion } from "@insular/runtime";
+const render = () => <Motion drag>Hi</Motion>;
+export const Bad = defineComponent({ name: "bad", transitions: {}, render });
+"#,
+    );
+    write_file(&dir, "pages/index.html", "<p>hi</p>");
+
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic.message.contains("deferred motion slice")
+                && diagnostic.message.contains("bad.tsx")
+        }),
+        "{diagnostics:?}"
+    );
+    let error = site.build(&BuildOptions::default()).unwrap_err();
+    assert!(
+        error.to_string().contains("deferred motion slice"),
+        "{error}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

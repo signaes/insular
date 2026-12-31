@@ -144,11 +144,9 @@ pub(super) fn register_import(
         .find(|attr| attr.name == "as")
         .and_then(|attr| attr.value.as_deref());
 
-    if let Some((as_name, message)) = invalid_import_name(as_name) {
-        analyzer.diagnostics.push(analyzer.diagnostic(
-            &el.span,
-            &format!("invalid import name `{as_name}`: {message}"),
-        ));
+    let builtin_import = href.starts_with("insular:");
+
+    if !builtin_import && report_invalid_import_name(analyzer, el, as_name) {
         return Ok(());
     }
 
@@ -258,6 +256,10 @@ fn register_builtin_motion_import(
     el: &mrk_parse_html::Element,
     as_name: Option<&str>,
 ) -> Result<(), TemplateError> {
+    if report_invalid_import_name(analyzer, el, as_name) {
+        return Ok(());
+    }
+
     let tag = as_name
         .map(str::to_ascii_lowercase)
         .unwrap_or_else(|| MOTION_TAG.to_string());
@@ -288,6 +290,22 @@ fn register_builtin_motion_import(
     analyzer.imports.insert(tag.clone(), def);
     analyzer.import_origins.insert(tag, origin);
     Ok(())
+}
+
+fn report_invalid_import_name(
+    analyzer: &mut Analyzer<'_, '_>,
+    el: &mrk_parse_html::Element,
+    as_name: Option<&str>,
+) -> bool {
+    let Some((as_name, message)) = invalid_import_name(as_name) else {
+        return false;
+    };
+
+    analyzer.diagnostics.push(analyzer.diagnostic(
+        &el.span,
+        &format!("invalid import name `{as_name}`: {message}"),
+    ));
+    true
 }
 
 fn invalid_import_name(as_name: Option<&str>) -> Option<(&str, TagNameError)> {
