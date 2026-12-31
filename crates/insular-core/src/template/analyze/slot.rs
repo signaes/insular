@@ -12,6 +12,7 @@ pub(super) type SlotContents = (Vec<Node>, BTreeMap<String, Vec<Node>>);
 
 pub(super) fn validate_slots(
     analyzer: &mut Analyzer<'_, '_>,
+    span: &mrk_parse_html::Span,
     default_slot: &[Node],
     named_slots: &BTreeMap<String, Vec<Node>>,
     def: &ComponentDef,
@@ -19,7 +20,7 @@ pub(super) fn validate_slots(
     if def.builtin.is_some() {
         for name in named_slots.keys() {
             analyzer.diagnostics.push(analyzer.diagnostic(
-                &mrk_parse_html::Span::new(0, 0),
+                span,
                 &format!("component `<{}>` has no `<slot name=\"{name}\">`", def.tag),
             ));
         }
@@ -30,7 +31,7 @@ pub(super) fn validate_slots(
 
     if has_unmatched_default_slot(default_slot, &available) {
         analyzer.diagnostics.push(analyzer.diagnostic(
-            &mrk_parse_html::Span::new(0, 0),
+            span,
             &format!("component `<{}>` has no default `<slot>`", def.tag),
         ));
     }
@@ -38,7 +39,7 @@ pub(super) fn validate_slots(
     for name in named_slots.keys() {
         if !available.contains(name.as_str()) {
             analyzer.diagnostics.push(analyzer.diagnostic(
-                &mrk_parse_html::Span::new(0, 0),
+                span,
                 &format!("component `<{}>` has no `<slot name=\"{name}\">`", def.tag),
             ));
         }

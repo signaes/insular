@@ -104,6 +104,23 @@ impl std::fmt::Display for TestRunnerError {
     }
 }
 
+impl From<insular_core::TemplateError> for TestRunnerError {
+    fn from(err: insular_core::TemplateError) -> Self {
+        let path = err
+            .diagnostics
+            .first()
+            .map(|diagnostic| diagnostic.path.clone())
+            .unwrap_or_default();
+        let messages = err
+            .diagnostics
+            .into_iter()
+            .map(|diagnostic| diagnostic.message)
+            .collect::<Vec<_>>()
+            .join("; ");
+        Self::TemplateParse { path, messages }
+    }
+}
+
 impl std::error::Error for TestRunnerError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {

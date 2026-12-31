@@ -203,20 +203,7 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
     let mut entries = Vec::new();
 
     for entry in crate::site::components::discover(root) {
-        let template = match Template::parse_file(&entry.html_path) {
-            Ok(template) => template,
-            Err(err) => {
-                return Err(TestRunnerError::TemplateParse {
-                    path: entry.html_path.clone(),
-                    messages: err
-                        .diagnostics
-                        .into_iter()
-                        .map(|d| d.message)
-                        .collect::<Vec<_>>()
-                        .join("; "),
-                });
-            }
-        };
+        let template = Template::parse_file(&entry.html_path)?;
         entries.push((entry, template, None));
     }
 
@@ -228,18 +215,7 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
             }
         })?;
         for component in compiled {
-            let template =
-                Template::parse(&component.template, &component.source).map_err(|err| {
-                    TestRunnerError::TemplateParse {
-                        path: component.source.clone(),
-                        messages: err
-                            .diagnostics
-                            .into_iter()
-                            .map(|d| d.message)
-                            .collect::<Vec<_>>()
-                            .join("; "),
-                    }
-                })?;
+            let template = Template::parse(&component.template, &component.source)?;
             let state = component.manifest.state.as_ref().map(|spec| {
                 let initial = tsx_value_to_value(&spec.initial);
                 let mut variants = vec![initial];

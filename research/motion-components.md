@@ -98,3 +98,31 @@ These props currently fail analysis with a located "deferred motion slice"
 diagnostic instead of being silently ignored. Their scanner/serializer/config
 seams are in place so adding them is an optional bundle module, not a surface
 change.
+
+## Review follow-ups (insular-0183)
+
+Follow-ups from the GLM review of insular-0169:
+
+- **Forwarded attributes:** SSR `template::motion::render_element` filters
+  `forwarded` through `template::motion::is_forwarded_attr`, the same
+  `class`/`id`/`style`/`data-*`/`aria-*` whitelist used by client
+  `vdom.motionVNode` (where `key` is VNode metadata, not a DOM attribute).
+  Builtin motion analysis rejects any other attribute (including `href`/`title`)
+  with a located diagnostic at the attribute name instead of letting SSR and
+  hydration disagree; the analysis diagnostic propagates through TSX
+  compilation.
+- **Slot diagnostics:** `validate_slots` receives the component invocation
+  element span, so unmatched default/named slot errors and builtin named-slot
+  errors carry `file:line:col` locations.
+- **TSX motion analysis errors:** `site/tsx/pipeline::compile_components`
+  analyzes lowered templates with aliases of all lowered component templates
+  and propagates `TemplateError` diagnostics as `TsxError::Template` instead of
+  falling back to an empty `MotionUsage`.
+- **Alias validation:** builtin motion import registration validates `as` with
+  `validate_tag_name` like file imports (shared `report_invalid_import_name`),
+  so invalid aliases never register unreachable tags.
+- **Budgets:** the `docs/components.md` budget paragraph was checked against
+  `js/runtime/scripts/check-size.sh` and `PLAN.md` §11 row 195; runtime 37 KiB /
+  15 KiB, per-usage 26/11 and 35/14 KiB, and motion 12 KiB / 5 KiB budgets with
+  observed 36,890 B / 14,711 B, 26,584/10,519, 35,619/14,118, 11,686/5,040 and
+  tween-only 9,178/3,774 match the current build.

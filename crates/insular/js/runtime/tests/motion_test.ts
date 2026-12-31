@@ -112,6 +112,44 @@ test("Motion is exported and h(Motion) builds the underlying element", () => {
   assertEquals(node.children.length, 1);
 });
 
+test("motionVNode forwards only the shared motion attribute whitelist", () => {
+  const node = h(
+    Motion,
+    {
+      as: "a",
+      href: "/x",
+      title: "t",
+      id: "hero",
+      class: "card",
+      style: "color: red",
+      "data-x": "1",
+      "aria-label": "Hi",
+      initial: { opacity: 0 },
+    },
+    "Hi",
+  );
+
+  assertEquals(node.tag, "a");
+  assertEquals(node.props.href, undefined);
+  assertEquals(node.props.title, undefined);
+  assertEquals(node.props.id, "hero");
+  assertEquals(node.props.class, "card");
+  assertEquals(node.props["data-x"], "1");
+  assertEquals(node.props["aria-label"], "Hi");
+  assertEquals(node.props.style, "opacity:0; color: red");
+  assertEquals(node.props["data-insular-motion"], '{"initial":{"opacity":0}}');
+});
+
+test("motionVNode keeps key as VNode metadata and never renders it as an attribute", () => {
+  const node = motionVNode({ key: "panel-1", class: "panel" });
+  assertEquals(node.key, "panel-1");
+
+  const doc = new MockDocument();
+  const element = create(node, asDoc(doc)) as unknown as MockElement;
+  assertEquals(element.getAttribute("key"), null);
+  assertEquals(element.getAttribute("class"), "panel");
+});
+
 test("motionVNode falls back to div for unsafe tags and handles variants", () => {
   const fallback = motionVNode({ as: "script", initial: "hidden" });
   assertEquals(fallback.tag, "div");
