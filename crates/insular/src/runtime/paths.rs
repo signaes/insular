@@ -44,7 +44,7 @@ pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
                 format!("/{}", relative_str.strip_suffix("index.html").unwrap_or(""))
             } else if let Some(stem) = relative_str.strip_suffix(".html") {
                 format!("/{stem}/")
-            } else if let Some(stem) = relative_str.strip_suffix(".md") {
+            } else if let Some(stem) = doc_stem(&relative_str) {
                 format!("/{stem}/")
             } else {
                 format!("/{relative_str}/")
@@ -53,8 +53,9 @@ pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
         UrlStyle::File => {
             if relative_str == "index.html" {
                 "/".to_string()
-            } else if relative_str.ends_with(".md") {
-                let stem = relative_str.strip_suffix(".md").unwrap_or(&relative_str);
+            } else if relative_str.ends_with(".html") {
+                format!("/{relative_str}")
+            } else if let Some(stem) = doc_stem(&relative_str) {
                 format!("/{stem}.html")
             } else {
                 format!("/{relative_str}")
@@ -88,7 +89,7 @@ pub(crate) fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> Pat
                 PathBuf::from(relative_str)
             } else if let Some(stem) = relative_str.strip_suffix(".html") {
                 PathBuf::from(stem).join("index.html")
-            } else if let Some(stem) = relative_str.strip_suffix(".md") {
+            } else if let Some(stem) = doc_stem(relative_str) {
                 PathBuf::from(stem).join("index.html")
             } else {
                 PathBuf::from(relative_str).join("index.html")
@@ -97,14 +98,21 @@ pub(crate) fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> Pat
         UrlStyle::File => {
             if relative_str == "index.html" {
                 PathBuf::from("index.html")
-            } else if relative_str.ends_with(".md") {
-                PathBuf::from(relative_str.strip_suffix(".md").unwrap_or(relative_str))
-                    .with_extension("html")
+            } else if relative_str.ends_with(".html") {
+                PathBuf::from(relative_str)
+            } else if let Some(stem) = doc_stem(relative_str) {
+                PathBuf::from(stem).with_extension("html")
             } else {
                 PathBuf::from(relative_str)
             }
         }
     }
+}
+
+fn doc_stem(relative_str: &str) -> Option<&str> {
+    relative_str
+        .strip_suffix(".md")
+        .or_else(|| relative_str.strip_suffix(".mdx"))
 }
 
 /// Normalize a path to forward-slash-separated text.

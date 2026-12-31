@@ -216,7 +216,8 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
                     messages: error.to_string(),
                 }
             })?;
-        let mut aliases = insular_core::template::Aliases::new();
+        let mut aliases =
+            insular_core::template::Aliases::new().with_components_root(root.to_path_buf());
         for component in &compiled {
             aliases =
                 aliases.with_precompiled(component.source.clone(), component.template.clone());
@@ -226,6 +227,52 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
                     state.initial.to_template_value(),
                 );
             }
+        }
+        let (aliases, _) =
+            crate::site::mdx::precompile_components(root, aliases, &root.join(".insular"));
+        let mut taken: std::collections::BTreeSet<String> = entries
+            .iter()
+            .map(|(entry, _, _)| entry.name.clone())
+            .collect();
+        for (name, path) in discover_markdown_component_paths(root) {
+            if !taken.insert(name.clone()) {
+                continue;
+            }
+            let source =
+                std::fs::read_to_string(&path).map_err(|error| TestRunnerError::TemplateParse {
+                    path: path.clone(),
+                    messages: error.to_string(),
+                })?;
+            let lowered = crate::site::mdx::lower_component(&source, &path).map_err(|error| {
+                TestRunnerError::TemplateParse {
+                    path: path.clone(),
+                    messages: error
+                        .diagnostics
+                        .into_iter()
+                        .map(|d| d.message)
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                }
+            })?;
+            let template =
+                Template::parse_with_aliases(&lowered, &path, &aliases).map_err(|err| {
+                    TestRunnerError::TemplateParse {
+                        path: path.clone(),
+                        messages: err
+                            .diagnostics
+                            .into_iter()
+                            .map(|d| d.message)
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    }
+                })?;
+            let entry = crate::site::components::ComponentEntry {
+                name,
+                html_path: path,
+                css_path: None,
+                script: None,
+            };
+            entries.push((entry, template, None));
         }
         for component in compiled {
             let template = Template::parse_with_aliases(
@@ -266,6 +313,53 @@ fn test_site_root(root: &Path) -> PathBuf {
     root.to_path_buf()
 }
 
+fn discover_markdown_component_paths(root: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(read_dir) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut entries: Vec<(String, PathBuf)> = Vec::new();
+
+    for entry in read_dir.flatten() {
+        let path = entry.path();
+        let hidden = path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with('.'));
+        if hidden {
+            continue;
+        }
+        if path.is_file() && is_markdown_component(&path) {
+            let name = path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            entries.push((name, path));
+            continue;
+        }
+        if path.is_dir() {
+            let dir_name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            for extension in ["mdx", "md"] {
+                let candidate = path.join(format!("{dir_name}.{extension}"));
+                if candidate.is_file() {
+                    entries.push((dir_name.clone(), candidate));
+                    break;
+                }
+            }
+        }
+    }
+    entries.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
+    entries
+}
+
+fn is_markdown_component(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|extension| extension.to_str()),
+        Some("md" | "mdx")
+    )
+}
+
 fn variant_snapshot_path(base: &Path, index: usize) -> PathBuf {
     let name = base
         .file_name()
@@ -292,5 +386,18 @@ fn tsx_value_to_value(value: &crate::site::tsx::TsxValue) -> Value {
                 .map(|(key, item)| (key.clone(), tsx_value_to_value(item)))
                 .collect(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markdown_discovery_handles_a_missing_root() {
+        let missing =
+            std::env::temp_dir().join(format!("insular-run-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&missing);
+        assert!(discover_markdown_component_paths(&missing).is_empty());
     }
 }

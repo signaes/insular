@@ -19,8 +19,8 @@ Install from crates.io with `cargo install insular-lsp --version 0.6.0-alpha.11`
 
 | Feature | What it does |
 |---|---|
-| Diagnostics | Analyzer errors for open `.html` templates, `.md` content pages, and `.tsx` components are published on `textDocument/didOpen` and `textDocument/didChange`. |
-| Go to definition | `Ctrl+Click` (or equivalent) on a component tag jumps to the imported `.html` file. Works in `.html` templates and in the raw HTML blocks of markdown content pages. |
+| Diagnostics | Analyzer errors for open `.html` templates, `.md`/`.mdx` content pages, and `.tsx` components are published on `textDocument/didOpen` and `textDocument/didChange`. |
+| Go to definition | `Ctrl+Click` (or equivalent) on a component tag jumps to the imported `.html` file. Works in `.html` templates, in the raw HTML blocks of markdown content pages, and on imported MDX component tags. |
 | Autocomplete | Inside any tag, get prop names inferred from the component definition plus all insular directives. |
 | Hover | Hover over an insular directive (e.g. `:if`, `:each`, `:bridge`) to see a short description. |
 
@@ -39,7 +39,7 @@ TypeScript support without requiring `tsc`, `npm`, or Node.js at check time.
 `content/**/*.md` pages are analyzed the same way `insular check` analyzes
 them: the frontmatter first, then the rendered body through the markdown
 component pipeline (imports, directives, slots, and component calls).
-Diagnostics are reported at the markdown line, and go-to-definition and
+Diagnostics are reported at the markdown or MDX line, and go-to-definition and
 autocomplete work on component tags inside raw HTML blocks.
 
 ## Project discovery

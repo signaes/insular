@@ -63,8 +63,9 @@ For every page, layout, and component, the analyzer:
 5. Collects `:each` bindings and slot usage.
 6. Records island names and salt usage; declared island definitions also feed the build's island asset graph.
 
-Markdown content pages under `content/` go through the same analysis after the
-markdown renderer turns the body into HTML: the analyzer sees that HTML, and
+Markdown content pages under `content/` (`.md` and `.mdx`) go through the same
+analysis after the markdown renderer (or the MDX lowerer) turns the body into
+HTML: the analyzer sees that HTML, and
 each diagnostic is mapped back to its markdown file and line. Imports, props,
 slots, directives and code-literal handling are described in
 [Components in markdown](./markdown.md).

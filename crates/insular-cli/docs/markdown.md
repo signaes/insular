@@ -1,4 +1,4 @@
-# Components in markdown
+# Components in markdown and MDX
 
 Markdown content pages under `content/` can use Insular components with the
 same authoring syntax as HTML pages. Raw HTML is passed through by the markdown
@@ -97,9 +97,159 @@ page and reports problems with the markdown file and line:
 - under `"prop_check": "strict"`, a missing page prop used in a component prop
   or markdown expression is reported at its markdown line.
 
+## MDX content pages
+
+A `.mdx` file under `content/` is a content page like `.md`, with JSX and
+leading ESM component imports lowered to an Insular template before analysis.
+The rendered output goes through the same layouts, props, slots, islands,
+asset scan, `markdown_output` companion, and deterministic build order as a
+markdown page.
+
+```mdx
+---
+title: Demo
+count: 2
+layout: base
+components:
+  h1: card
+---
+
+import Card from "../components/card.html";
+import Counter from "../components/counter.tsx";
+
+# {title}
+
+<Counter label={title} count={count} />
+
+<Card title="Featured">
+  Markdown **body** inside a component slot.
+</Card>
+
+{count > 1 ? "many" : "one"}
+```
+
+### Frontmatter, props and mapping
+
+- YAML frontmatter uses the same keys as markdown pages: `layout` selects a
+  layout, `title` and other non-reserved keys become default props, and a
+  sibling `<name>.json` sidecar overrides them. `components` is reserved for
+  tag mapping.
+- A `{identifier}` or `{props.identifier}` expression reads a prop. When the
+  frontmatter defines a default for that key, the lowered expression falls
+  back to it (`title ?? 'Demo'`), so an imported MDX document renders its
+  frontmatter defaults when the caller omits a prop.
+- `components` maps a lowercase source tag to a lowercase target tag, for
+  example `h1: card` or `p: blockquote`. Targets must be standard HTML
+  elements or tags imported by the file. Mapping rewrites both tags generated
+  by markdown (`# Heading`, paragraphs, images) and raw HTML tags.
+- `layout: null` opts out of the default layout, matching markdown pages.
+
+### Imports
+
+ESM imports must be leading statements, use relative paths, and resolve to
+`.html`, `.svg`, `.md`, `.mdx`, or `.tsx` files:
+
+- `import Card from "../components/card.html";` imports an HTML (or SVG)
+  component.
+- `import Counter from "../components/counter.tsx";` imports a TSX component.
+  Its `Props` type is read from the component manifest at build time: missing
+  required props and unknown props are diagnostics at the MDX line; `class`,
+  `id`, `style`, `island`, `slot`, `key`, `data-*`, and `aria-*` are allowed
+  as forwarded attributes.
+- `import Guide from "./guide.mdx";` (or `.md`) imports another document as a
+  component. Markdown-file components use the local import name as their tag,
+  so two files with the same stem can be imported under different names.
+- Named imports are supported only for `.tsx` components; type-only imports
+  and `export` statements are not supported. Side-effect imports add no
+  binding.
+
+### JSX and expressions
+
+- JSX intrinsics (`<div>`, `<br />`) and imported components (`<Card>`) follow
+  normal JSX rules; fragments (`<>...</>`) lower to their children. Children
+  text is rendered as inline or block markdown (headings, lists, bold, inline
+  code). Void elements need no closing tag.
+- Attributes accept string literals (HTML-escaped), booleans (`disabled`,
+  `hidden`), numeric literals, template literals, and `{expressions}`. The
+  `island` attribute lowers to Insular's `:island`; `key` is ignored.
+  Spread attributes, namespaced attribute names, and `style={ { ... } }`
+  objects are rejected with diagnostics; use classes, design tokens, or
+  `motion` instead.
+- `{expression}` in markdown body text lowers to the Insular template
+  expression subset: string/number/boolean/null literals, identifiers and
+  static member access, comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`),
+  logical `&&`/`||`/`??`, unary `!`/`-`, ternaries, arrays, object literals,
+  and template literals without interpolation. Other JavaScript (calls,
+  spreads, computed keys, methods, arbitrary operators) is rejected with a
+  `file:line:col` diagnostic; the JSX is not executed.
+- Inside JSX children, `{condition ? <A /> : <B />}`, `{condition ? <A /> : null}`,
+  and `{condition && <A />}` lower to `:if`/`:else` branches; string, boolean,
+  `null`, and template-literal children render or omit deterministically.
+  `{{ expression }}` passes an Insular template expression through unchanged.
+- Fenced code blocks (`~~~` and backtick fences), inline code spans, HTML comments,
+  `\{` / `\<` escapes, and `{/* comments */}` stay literal or are removed;
+  they are not lowered as JSX or expression code.
+
+### Escaping and diagnostics
+
+Interpolated text and string attributes are escaped by default, matching HTML
+pages. Only `:html` and `mrk::Node::Raw` bypass escaping. JSX expressions
+cannot emit raw HTML.
+
+`insular check` reports MDX errors at the source file and line: invalid
+imports and unknown imported components, invalid TSX props, unsupported JSX
+or expressions, malformed JSX, component mapping errors, page slot errors,
+and strict `prop_check` diagnostics such as `missing prop`. Undefined prefixes
+are reported against the original MDX line through the MDX source map.
+
+## Markdown and MDX as components
+
+`.md` and `.mdx` files can also be imported as components from HTML pages,
+HTML components, layouts, markdown content, and TSX components. During site
+load every markdown document outside hidden and output directories is
+precompiled into an Insular template and registered in the alias table, so
+the analyzer can resolve it like any other component.
+
+- From HTML or markdown raw HTML:
+
+  ```html
+  <link rel="insular-import" href="../components/guide.mdx">
+  <guide title="Hi"><p>Default slot child</p></guide>
+  ```
+
+  Attributes become props, default children fill `<slot>`, and named slots
+  use `<template slot="name">`. A `.mdx` component's own frontmatter provides
+  prop defaults and its `components` mapping; a `.md` component uses Insular
+  template syntax (`{{ prop }}`, `:if`, `:each`) and its own `components`
+  mapping. Imports inside the markdown component resolve relative to the
+  document file.
+- From TSX:
+
+  ```tsx
+  import Guide from "./guide.mdx";
+
+  const render = ({ props }: { props: { title: string } }) => (
+    <Guide title={props.title} />
+  );
+  ```
+
+  A default import of a `.md`/`.mdx` file lowers into the TSX server template
+  with a component import link and a tag derived from the local import name.
+  Generated authoring declarations in `.insular/components.d.ts` declare
+  `*.md` and `*.mdx` modules as components taking optional props, so editors
+  type-check the import. TSX client child-module emission covers `.tsx` and
+  `.html`/`.svg` imports; markdown imports render on the server.
+- Invalid markdown components (bad frontmatter mapping, malformed MDX, an
+  unknown import) are reported by `insular check` and fail `insular build`
+  before any output is written. `insular test` discovers flat `*.md`/`*.mdx`
+  files and `<name>/<name>.md(x)` directory components alongside HTML/TSX
+  components and renders their fixtures into the same snapshot format;
+  multi-root markdown components should set `"js": false` in their fixture.
+
 ## ViewEngine
 
-`ViewEngine::render_content` runs the same markdown component expansion. The
+`ViewEngine::render_content` runs the same markdown component expansion for
+`.md` content (MDX is lowered by the static-site build). The
 component imports resolve through `{{ components('...') }}`, configured
 aliases, or paths relative to the content file, and the returned
 `RenderMetadata` reports islands and salt usage found in the rendered markdown

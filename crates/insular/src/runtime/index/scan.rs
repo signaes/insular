@@ -86,7 +86,7 @@ fn index_content(root: &Path, site: &mut SiteIndex) -> Result<(), IndexError> {
         return Ok(());
     }
 
-    let mut sidecars: BTreeMap<PathBuf, String> = BTreeMap::new();
+    let mut sidecars: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
     let mut pages: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
 
     for entry in walk_sorted(&content_dir) {
@@ -97,28 +97,38 @@ fn index_content(root: &Path, site: &mut SiteIndex) -> Result<(), IndexError> {
             continue;
         }
 
-        if path.extension().and_then(|e| e.to_str()) == Some("md") {
-            pages.insert(relative.clone(), path);
-        } else if path.extension().and_then(|e| e.to_str()) == Some("json") {
-            let md_relative = relative.with_extension("md");
-            sidecars.insert(md_relative, path.to_string_lossy().into_owned());
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("md" | "mdx") => {
+                pages.insert(relative.clone(), path);
+            }
+            Some("json") => {
+                let stem = relative.with_extension("");
+                sidecars.insert(stem, path);
+            }
+            _ => {}
         }
     }
 
+    use std::collections::BTreeSet;
+
+    let page_stems: BTreeSet<PathBuf> = pages
+        .keys()
+        .map(|relative| relative.with_extension(""))
+        .collect();
+
     for (relative, md_path) in pages {
         let sidecar = sidecars
-            .get(&relative)
-            .cloned()
-            .map(|path| std::fs::read_to_string(&path).unwrap_or_default());
+            .get(&relative.with_extension(""))
+            .map(|path| std::fs::read_to_string(path).unwrap_or_default());
 
         site.content
             .insert(relative, ContentEntry { md_path, sidecar });
     }
 
-    for md_relative in sidecars.keys() {
-        if !site.content.contains_key(md_relative) {
+    for stem in sidecars.keys() {
+        if !page_stems.contains(stem) {
             return Err(IndexError::OrphanSidecar {
-                path: md_relative.with_extension("json"),
+                path: stem.with_extension("json"),
             });
         }
     }

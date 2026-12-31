@@ -17,6 +17,7 @@ pub struct Site {
     pub(super) config: SiteConfig,
     pub(super) index: SiteIndex,
     pub(super) collections: BTreeMap<String, Vec<Value>>,
+    pub(super) markdown_component_diagnostics: Vec<Diagnostic>,
 }
 
 impl Site {
@@ -45,6 +46,10 @@ impl Site {
                 }
             }
         }
+        let out_dir = root.join(&config.out);
+        let (aliases, markdown_component_diagnostics) =
+            crate::site::mdx::precompile_components(root, config.aliases.clone(), &out_dir);
+        config.aliases = aliases;
         let index = crate::site::index::index(root)?;
         let collections = parse_collections(root, &index, config.url_style, &config.site)?;
 
@@ -53,6 +58,7 @@ impl Site {
             config,
             index,
             collections,
+            markdown_component_diagnostics,
         })
     }
 
@@ -87,5 +93,32 @@ impl Site {
             diagnostic.column,
             diagnostic.message,
         )
+    }
+
+    pub(crate) fn append_markdown_component_diagnostics(&self, diagnostics: &mut Vec<Diagnostic>) {
+        let mut seen: std::collections::BTreeSet<_> = diagnostics
+            .iter()
+            .map(|diagnostic| {
+                (
+                    diagnostic.path.clone(),
+                    diagnostic.line,
+                    diagnostic.column,
+                    diagnostic.message.clone(),
+                )
+            })
+            .collect();
+
+        for diagnostic in &self.markdown_component_diagnostics {
+            let key = (
+                diagnostic.path.clone(),
+                diagnostic.line,
+                diagnostic.column,
+                diagnostic.message.clone(),
+            );
+
+            if seen.insert(key) {
+                diagnostics.push(diagnostic.clone());
+            }
+        }
     }
 }

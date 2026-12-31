@@ -44,6 +44,7 @@ impl Site {
         self.check_asset_references(&tasks, &manifest, &mut diagnostics);
         self.check_css_files(&manifest, &mut diagnostics);
         self.check_tsx_components(&mut diagnostics);
+        self.append_markdown_component_diagnostics(&mut diagnostics);
 
         diagnostics
     }
@@ -184,10 +185,10 @@ impl Site {
             ));
         }
 
-        if let Ok(body) = crate::site::markdown::parse_body(
+        if let Ok(body) = crate::site::pipeline::render::analyze_content_body(
+            &source,
             &parsed.body_markdown,
-            parsed.body_line_offset,
-            parsed.body_column_offset,
+            &parsed,
             &md_path,
             &task.logical_path,
             &self.config.aliases,

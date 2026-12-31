@@ -19,9 +19,9 @@ use super::TsxError;
 /// Runtime contract specifier allowed in Insular TSX modules.
 pub(crate) const RUNTIME_SPECIFIER: &str = "@insular/runtime";
 
-const ALLOWED_RELATIVE_EXTENSIONS: &[&str] = &["ts", "tsx", "json", "html", "svg", "js"];
+const ALLOWED_RELATIVE_EXTENSIONS: &[&str] = &["ts", "tsx", "json", "html", "svg", "md", "mdx", "js"];
 
-const RESOLUTION_EXTENSIONS: &[&str] = &["tsx", "ts", "json", "html", "svg", "js"];
+const RESOLUTION_EXTENSIONS: &[&str] = &["tsx", "ts", "json", "html", "svg", "md", "mdx", "js"];
 
 /// Classification of an accepted module specifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,7 +107,7 @@ fn reject_unsupported_extension(specifier: &str) -> Result<(), String> {
     }
 
     Err(format!(
-        "`{specifier}` has unsupported module extension `.{extension}`: allowed relative imports are .ts, .tsx, .json, .html, .svg and .js"
+        "`{specifier}` has unsupported module extension `.{extension}`: allowed relative imports are .ts, .tsx, .json, .html, .svg, .md, .mdx and .js"
     ))
 }
 

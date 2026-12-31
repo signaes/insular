@@ -20,6 +20,21 @@ impl MarkdownSourceMap {
         Self { segments }
     }
 
+    /// Map an HTML byte offset to a byte offset in the markdown source.
+    pub(crate) fn map_offset(
+        &self,
+        html: &str,
+        markdown: &str,
+        html_offset: usize,
+    ) -> Option<usize> {
+        let segment = self
+            .segments
+            .iter()
+            .find(|segment| html_offset < segment.out_end)
+            .or_else(|| self.segments.last())?;
+        Some(map_within_segment(html, markdown, segment, html_offset))
+    }
+
     /// Map an HTML byte offset to a one-based `(line, column)` in markdown.
     pub(crate) fn map_position(
         &self,
@@ -29,15 +44,6 @@ impl MarkdownSourceMap {
     ) -> (usize, usize) {
         let markdown_offset = self.map_offset(html, markdown, html_offset).unwrap_or(0);
         line_column_at(markdown, markdown_offset)
-    }
-
-    fn map_offset(&self, html: &str, markdown: &str, html_offset: usize) -> Option<usize> {
-        let segment = self
-            .segments
-            .iter()
-            .find(|segment| html_offset < segment.out_end)
-            .or_else(|| self.segments.last())?;
-        Some(map_within_segment(html, markdown, segment, html_offset))
     }
 }
 

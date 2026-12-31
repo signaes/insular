@@ -21,7 +21,7 @@ mod tests;
 mod to_markdown;
 mod to_markdown_text;
 
-pub(crate) use self::body::parse_body;
+pub(crate) use self::body::{MarkdownBody, parse_body};
 #[cfg(feature = "site")]
 pub(crate) use self::parse::markdown_to_html_with_map;
 pub use self::parse::parse;

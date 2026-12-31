@@ -62,6 +62,7 @@ pub(super) fn prepare_build(site: &Site, options: &BuildOptions) -> Result<Build
     let (rendered_pages, mut render_diagnostics) =
         crate::site::pipeline::render::render_pages(site, &tasks, &asset_functions);
     diagnostics.append(&mut render_diagnostics);
+    site.append_markdown_component_diagnostics(&mut diagnostics);
 
     for page in &rendered_pages {
         let output_path = out.join(&page.output_path);

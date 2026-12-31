@@ -40,10 +40,10 @@ pub(super) fn render_markdown_page(
         asset_functions.rewrite_markdown_url(url, &props)
     });
 
-    let body = match markdown::parse_body(
+    let body = match analyze_content_body(
+        &md_source,
         &body_markdown,
-        parsed.body_line_offset,
-        parsed.body_column_offset,
+        &parsed,
         &md_path,
         &task.logical_path,
         &site.config().aliases,

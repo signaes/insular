@@ -1,0 +1,459 @@
+//! MDX ESM import parsing and component resolution.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::Path;
+
+use insular_core::Diagnostic;
+use oxc_allocator::Allocator;
+use oxc_ast::ast::{ImportDeclarationSpecifier, Statement};
+use oxc_parser::Parser;
+use oxc_span::SourceType;
+
+use super::mapping::escape_attribute;
+use crate::runtime::markdown::line_column_at;
+use crate::site::tsx::{PropSpec, TsxError, extract_manifest};
+
+/// Resolved information about one imported MDX component binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ImportInfo {
+    pub(crate) tag: String,
+    pub(crate) href: String,
+    pub(crate) props: Option<Vec<PropSpec>>,
+}
+
+/// Component bindings imported by an MDX document.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ImportTable {
+    pub(crate) by_local: BTreeMap<String, ImportInfo>,
+    pub(crate) links: BTreeSet<(String, String)>,
+}
+
+impl ImportTable {
+    /// All imported component tags.
+    pub(crate) fn tags(&self) -> BTreeSet<String> {
+        self.by_local
+            .values()
+            .map(|info| info.tag.clone())
+            .collect()
+    }
+
+    /// Render the deterministic import link lines for the lowered template.
+    pub(crate) fn link_lines(&self) -> String {
+        let mut output = String::new();
+
+        for (href, tag) in &self.links {
+            let _ = writeln!(
+                output,
+                "<link rel=\"insular-import\" href=\"{}\" as=\"{}\" />",
+                escape_attribute(href),
+                escape_attribute(tag)
+            );
+        }
+        output
+    }
+}
+
+/// Imports extracted from a body and the body with import lines blanked out.
+pub(crate) struct ExtractedImports {
+    pub(crate) table: ImportTable,
+    pub(crate) blanked_body: String,
+    pub(crate) first_offset: usize,
+}
+
+/// Parse leading MDX import statements, resolve them, and blank their lines.
+pub(crate) fn extract_imports(
+    body: &str,
+    body_base: usize,
+    source: &str,
+    path: &Path,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> ExtractedImports {
+    let mut table = ImportTable::default();
+    let mut blanked = body.as_bytes().to_vec();
+    let mut cursor = 0;
+    let mut first_offset: Option<usize> = None;
+
+    while cursor < body.len() {
+        let Some(statement_start) = next_statement_start(body, cursor) else {
+            break;
+        };
+        let line_end = line_end_offset(body, statement_start);
+        let line = &body[statement_start..line_end];
+
+        if line.starts_with("import ") || line.starts_with("import\t") {
+            let Some((statement_end, statement)) = collect_import_statement(
+                body,
+                statement_start,
+                path,
+                source,
+                body_base,
+                diagnostics,
+            ) else {
+                cursor = line_end;
+                continue;
+            };
+            if first_offset.is_none() {
+                first_offset = Some(statement_start);
+            }
+            blank_range(&mut blanked, statement_start, statement_end);
+            resolve_import_statement(
+                &statement,
+                statement_start,
+                body_base,
+                path,
+                source,
+                &mut table,
+                diagnostics,
+            );
+            cursor = statement_end;
+            continue;
+        }
+
+        if line.starts_with("export ") {
+            let (line_number, column) = line_column_at(source, body_base + statement_start);
+            diagnostics.push(Diagnostic::new(
+                path,
+                line_number,
+                column,
+                "unsupported MDX export statement",
+            ));
+            cursor = line_end;
+            continue;
+        }
+
+        break;
+    }
+
+    ExtractedImports {
+        table,
+        blanked_body: String::from_utf8(blanked).unwrap_or_default(),
+        first_offset: first_offset.unwrap_or(0),
+    }
+}
+
+fn next_statement_start(body: &str, cursor: usize) -> Option<usize> {
+    let mut index = cursor;
+
+    while index < body.len() {
+        let line_end = line_end_offset(body, index);
+        let line = &body[index..line_end];
+
+        if !line.trim().is_empty() {
+            return Some(index + leading_spaces(line));
+        }
+        index = (line_end + 1).min(body.len());
+    }
+
+    None
+}
+
+fn leading_spaces(line: &str) -> usize {
+    line.bytes()
+        .take_while(|byte| *byte == b' ' || *byte == b'\t')
+        .count()
+}
+
+fn line_end_offset(body: &str, start: usize) -> usize {
+    body[start..]
+        .find('\n')
+        .map(|offset| start + offset)
+        .unwrap_or(body.len())
+}
+
+fn collect_import_statement(
+    body: &str,
+    start: usize,
+    path: &Path,
+    source: &str,
+    body_base: usize,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<(usize, String)> {
+    let mut end = line_end_offset(body, start);
+
+    loop {
+        let candidate = &body[start..end];
+
+        if let Some(statement) = parse_import_statement(candidate) {
+            return Some((end, statement));
+        }
+        if end >= body.len() {
+            break;
+        }
+
+        let next_start = end + 1;
+
+        if next_start >= body.len() {
+            break;
+        }
+        let next_end = line_end_offset(body, next_start);
+
+        if !looks_like_continuation(candidate, &body[next_start..next_end]) {
+            break;
+        }
+        end = next_end;
+    }
+
+    let (line_number, column) = line_column_at(source, body_base + start);
+    diagnostics.push(Diagnostic::new(
+        path,
+        line_number,
+        column,
+        "invalid MDX import statement",
+    ));
+    None
+}
+
+fn looks_like_continuation(candidate: &str, next_line: &str) -> bool {
+    let trimmed = next_line.trim_start();
+
+    looks_incomplete(candidate)
+        || trimmed.starts_with("from ")
+        || trimmed.starts_with('}')
+        || trimmed.starts_with(',')
+        || trimmed.starts_with('{')
+        || trimmed.starts_with("* as ")
+}
+
+fn looks_incomplete(statement: &str) -> bool {
+    let opens = statement.matches('{').count();
+    let closes = statement.matches('}').count();
+    let double_quotes = statement.matches('"').count();
+    let single_quotes = statement.matches('\'').count();
+
+    opens > closes || double_quotes % 2 == 1 || single_quotes % 2 == 1
+}
+
+fn parse_import_statement(source: &str) -> Option<String> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
+
+    if !parsed.errors.is_empty() || parsed.program.body.len() != 1 {
+        return None;
+    }
+    let Statement::ImportDeclaration(_) = &parsed.program.body[0] else {
+        return None;
+    };
+    Some(source.to_string())
+}
+
+fn blank_range(blanked: &mut [u8], start: usize, end: usize) {
+    for byte in &mut blanked[start..end] {
+        if *byte != b'\n' {
+            *byte = b' ';
+        }
+    }
+}
+
+fn resolve_import_statement(
+    statement: &str,
+    statement_offset: usize,
+    body_base: usize,
+    path: &Path,
+    source: &str,
+    table: &mut ImportTable,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, statement, SourceType::tsx()).parse();
+    let Some(Statement::ImportDeclaration(import)) = parsed.program.body.first() else {
+        return;
+    };
+    let specifier = import.source.value.as_str();
+    let diag_offset = body_base + statement_offset;
+
+    if import.import_kind.is_type() {
+        let (line, column) = line_column_at(source, diag_offset);
+        diagnostics.push(Diagnostic::new(
+            path,
+            line,
+            column,
+            "type-only MDX imports are not supported",
+        ));
+        return;
+    }
+    if !(specifier.starts_with("./") || specifier.starts_with("../")) {
+        push_at(
+            diagnostics,
+            path,
+            source,
+            diag_offset,
+            format!("MDX imports must be relative paths: `{specifier}`"),
+        );
+        return;
+    }
+
+    let resolved = path.parent().unwrap_or(Path::new("")).join(specifier);
+    let Some(extension) = resolved.extension().and_then(|ext| ext.to_str()) else {
+        push_at(
+            diagnostics,
+            path,
+            source,
+            diag_offset,
+            format!("unknown component import `{specifier}`"),
+        );
+        return;
+    };
+
+    let info = match extension {
+        "html" | "svg" | "md" | "mdx" => {
+            if !resolved.is_file() {
+                push_at(
+                    diagnostics,
+                    path,
+                    source,
+                    diag_offset,
+                    format!("unknown component import `{specifier}`"),
+                );
+                return;
+            }
+            let stem = resolved
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            ImportInfo {
+                tag: stem,
+                href: specifier.to_string(),
+                props: None,
+            }
+        }
+        "tsx" => {
+            match tsx_import_info(&resolved, specifier, diagnostics, path, source, diag_offset) {
+                Some(info) => info,
+                None => return,
+            }
+        }
+        _ => {
+            push_at(
+                diagnostics,
+                path,
+                source,
+                diag_offset,
+                format!("unsupported MDX import `{specifier}`"),
+            );
+            return;
+        }
+    };
+
+    let Some(specifiers) = &import.specifiers else {
+        return;
+    };
+    let markdown_file = matches!(extension, "md" | "mdx");
+
+    for item in specifiers {
+        let local = match item {
+            ImportDeclarationSpecifier::ImportDefaultSpecifier(default) => {
+                default.local.name.to_string()
+            }
+            ImportDeclarationSpecifier::ImportNamespaceSpecifier(namespace) => {
+                namespace.local.name.to_string()
+            }
+            ImportDeclarationSpecifier::ImportSpecifier(named) => {
+                if !matches!(extension, "tsx") {
+                    push_at(
+                        diagnostics,
+                        path,
+                        source,
+                        diag_offset,
+                        format!(
+                            "named imports are only supported for .tsx components: `{specifier}`"
+                        ),
+                    );
+                    continue;
+                }
+                named.local.name.to_string()
+            }
+        };
+
+        if table.by_local.contains_key(&local) {
+            push_at(
+                diagnostics,
+                path,
+                source,
+                diag_offset,
+                format!("duplicate MDX import binding `{local}`"),
+            );
+            continue;
+        }
+        let mut entry = info.clone();
+        if markdown_file {
+            entry.tag = local.to_ascii_lowercase();
+        }
+        table.links.insert((entry.href.clone(), entry.tag.clone()));
+        table.by_local.insert(local, entry);
+    }
+}
+
+fn tsx_import_info(
+    resolved: &Path,
+    specifier: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+    path: &Path,
+    source: &str,
+    diag_offset: usize,
+) -> Option<ImportInfo> {
+    let Ok(source_text) = std::fs::read_to_string(resolved) else {
+        push_at(
+            diagnostics,
+            path,
+            source,
+            diag_offset,
+            format!("unknown component import `{specifier}`"),
+        );
+        return None;
+    };
+    match extract_manifest(&source_text, resolved) {
+        Ok(manifest) => Some(ImportInfo {
+            tag: manifest.name,
+            href: specifier.to_string(),
+            props: Some(manifest.props),
+        }),
+        Err(error) => {
+            let message = match error {
+                TsxError::Manifest(message) => message,
+                other => other.to_string(),
+            };
+            push_at(
+                diagnostics,
+                path,
+                source,
+                diag_offset,
+                format!("invalid TSX component import `{specifier}`: {message}"),
+            );
+            None
+        }
+    }
+}
+
+fn push_at(
+    diagnostics: &mut Vec<Diagnostic>,
+    path: &Path,
+    source: &str,
+    offset: usize,
+    message: impl Into<String>,
+) {
+    let (line, column) = line_column_at(source, offset);
+    diagnostics.push(Diagnostic::new(path, line, column, message.into()));
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_import_statement_ignores_non_import_statements() {
+        let mut table = ImportTable::default();
+        let mut diagnostics = Vec::new();
+        resolve_import_statement(
+            "const x = 1;",
+            0,
+            0,
+            Path::new("page.mdx"),
+            "const x = 1;",
+            &mut table,
+            &mut diagnostics,
+        );
+        assert!(table.by_local.is_empty());
+        assert!(diagnostics.is_empty());
+    }
+}

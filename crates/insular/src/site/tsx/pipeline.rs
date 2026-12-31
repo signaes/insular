@@ -89,11 +89,14 @@ pub(crate) fn compile_components_in_site(
         lowered.push((component, js, template));
     }
 
-    let mut aliases = insular_core::template::Aliases::new();
+    let mut aliases =
+        insular_core::template::Aliases::new().with_components_root(dir.to_path_buf());
 
     for (component, _, template) in &lowered {
         aliases = aliases.with_precompiled(component.source.clone(), template.clone());
     }
+    let (aliases, _) =
+        crate::site::mdx::precompile_components(dir, aliases, &site_root.join(".insular"));
 
     let mut compiled = Vec::with_capacity(lowered.len());
 

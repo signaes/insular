@@ -415,7 +415,7 @@ fn component_bindings(
                     Err(_) => continue,
                 }
             }
-            Some("html" | "svg") => ComponentBinding::Any,
+            Some("html" | "svg" | "md" | "mdx") => ComponentBinding::Any,
             _ => continue,
         };
         for item in specifiers {
