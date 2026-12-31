@@ -54,6 +54,18 @@ pub enum Token {
     /// `??`
     Coalesce,
 
+    /// `?` (conditional expression).
+    Question,
+
+    /// `:` (conditional or object literal separator).
+    Colon,
+
+    /// `{`
+    LBrace,
+
+    /// `}`
+    RBrace,
+
     /// `.`
     Dot,
 

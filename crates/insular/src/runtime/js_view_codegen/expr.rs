@@ -51,6 +51,27 @@ pub(super) fn expr_to_js(expr: &Expr, scope: &Scope) -> String {
             expr_to_js(left, scope),
             expr_to_js(right, scope)
         ),
+        Expr::Conditional {
+            test,
+            consequent,
+            alternate,
+        } => format!(
+            "conditional({}, {}, {})",
+            expr_to_js(test, scope),
+            expr_to_js(consequent, scope),
+            expr_to_js(alternate, scope)
+        ),
+        Expr::Array(items) => {
+            let parts: Vec<String> = items.iter().map(|item| expr_to_js(item, scope)).collect();
+            format!("[{}]", parts.join(", "))
+        }
+        Expr::Object(entries) => {
+            let parts: Vec<String> = entries
+                .iter()
+                .map(|(key, value)| format!("{}: {}", js_key(key), expr_to_js(value, scope)))
+                .collect();
+            format!("{{ {} }}", parts.join(", "))
+        }
         Expr::Call { name, args } => {
             let args_js = args
                 .iter()

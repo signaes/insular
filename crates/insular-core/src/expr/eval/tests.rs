@@ -94,6 +94,70 @@ fn evaluates_literals() {
 }
 
 #[test]
+fn evaluates_conditional_with_insular_truthiness() {
+    let locals = BTreeMap::new();
+    let props = BTreeMap::from([
+        ("empty_list".to_string(), Value::List(Vec::new())),
+        ("empty_map".to_string(), Value::Map(BTreeMap::new())),
+        ("zero".to_string(), Value::Int(0)),
+        ("empty".to_string(), Value::from("")),
+        ("open".to_string(), Value::Bool(true)),
+    ]);
+
+    let cases = [
+        ("open ? 'yes' : 'no'", "yes"),
+        ("missing ? 'yes' : 'no'", "no"),
+        ("empty_list ? 'yes' : 'no'", "no"),
+        ("empty_map ? 'yes' : 'no'", "no"),
+        ("zero ? 'yes' : 'no'", "no"),
+        ("empty ? 'yes' : 'no'", "no"),
+        ("missing ? '1' : open ? '2' : '3'", "2"),
+    ];
+
+    for (input, expected) in cases {
+        assert_eq!(
+            eval(&parse(input), &props, &locals),
+            Value::from(expected),
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn evaluates_array_and_object_literals() {
+    let props = BTreeMap::from([
+        ("z".to_string(), Value::from("last")),
+        ("a".to_string(), Value::from("first")),
+        ("n".to_string(), Value::Int(2)),
+    ]);
+    let locals = BTreeMap::new();
+
+    assert_eq!(eval(&parse("[]"), &props, &locals), Value::List(Vec::new()));
+    assert_eq!(
+        eval(&parse("['a', n, true, null, [n]]"), &props, &locals),
+        Value::List(vec![
+            Value::from("a"),
+            Value::Int(2),
+            Value::Bool(true),
+            Value::Null,
+            Value::List(vec![Value::Int(2)]),
+        ])
+    );
+    assert_eq!(
+        eval(&parse("{ z: z, 'a': a, 2: n }"), &props, &locals),
+        Value::Map(BTreeMap::from([
+            ("2".to_string(), Value::Int(2)),
+            ("a".to_string(), Value::from("first")),
+            ("z".to_string(), Value::from("last")),
+        ]))
+    );
+    assert_eq!(
+        eval(&parse("{ a: 1, a: 2 }"), &props, &locals),
+        value![{ "a" => 2 }]
+    );
+}
+
+#[test]
 fn evaluates_coalesce() {
     let props = BTreeMap::from([
         ("a".to_string(), Value::Null),

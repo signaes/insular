@@ -1,3 +1,9 @@
+/**
+* Virtual DOM types and constructors.
+*
+* @module
+*/
+import { truthy } from "./expr.js";
 export function h(tag, props = {}, children = [], ...rest) {
   const normalizedProps = normalizeProps(props);
   const merged = rest.length > 0 ? [children, ...rest] : children;
@@ -9,16 +15,67 @@ export function h(tag, props = {}, children = [], ...rest) {
     key: props.key
   };
 }
+/**
+* Normalize a `class` prop using Vue-style class normalization.
+*
+* Strings are kept, falsy entries are dropped, object maps keep truthy keys in
+* sorted order, and nested arrays are flattened. Scalar booleans and `null`
+* preserve attribute omission/bare semantics.
+*
+* @param value - Class value to normalize.
+*/
+export function normalizeClass(value) {
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number") {
+    return String(value);
+  }
+  if (value === true || value === false || value == null) {
+    return attrValue(value);
+  }
+  if (!Array.isArray(value) && !isPlainObject(value)) {
+    return null;
+  }
+  const names = [];
+  collectClassNames(value, names);
+  return names.join(" ");
+}
+function collectClassNames(value, names) {
+  if (typeof value === "string") {
+    if (value.length > 0) {
+      names.push(value);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectClassNames(item, names);
+    }
+    return;
+  }
+  if (!isPlainObject(value)) {
+    return;
+  }
+  for (const name of Object.keys(value).sort()) {
+    if (name.length > 0 && truthy(value[name])) {
+      names.push(name);
+    }
+  }
+}
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 function normalizeProps(props) {
-  const hasClassArray = Array.isArray(props.class);
+  const hasClassObject = typeof props.class === "object" && props.class !== null;
   const hasSalt = Boolean(props.salt && typeof props.salt === "object");
   const hasBridge = Boolean(props.bridge && typeof props.bridge === "object");
-  if (!hasClassArray && !hasSalt && !hasBridge) {
+  if (!hasClassObject && !hasSalt && !hasBridge) {
     return props;
   }
   const next = { ...props };
-  if (Array.isArray(next.class)) {
-    next.class = next.class.filter(Boolean).join(" ");
+  if (hasClassObject) {
+    next.class = normalizeClass(next.class);
   }
   if (next.salt && typeof next.salt === "object") {
     const salt = next.salt;

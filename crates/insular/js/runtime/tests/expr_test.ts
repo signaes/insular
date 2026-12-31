@@ -8,6 +8,7 @@ import { assert, assertEquals, assertSame } from "./assert.ts";
 import {
   and,
   coalesce,
+  conditional,
   equal,
   get,
   greater,
@@ -1035,4 +1036,59 @@ test.each<EqualCase>([
   { name: "rejects object and string", a: {}, b: "", expected: false },
 ])("equal $name", ({ a, b, expected }) => {
   assertEquals(equal(a, b), expected);
+});
+
+interface ConditionalCase {
+  readonly name: string;
+  readonly condition: unknown;
+  readonly consequent: string;
+  readonly alternate: string;
+  readonly expected: string;
+}
+
+test.each<ConditionalCase>([
+  {
+    name: "picks the consequent for true",
+    condition: true,
+    consequent: "yes",
+    alternate: "no",
+    expected: "yes",
+  },
+  {
+    name: "picks the alternate for false",
+    condition: false,
+    consequent: "yes",
+    alternate: "no",
+    expected: "no",
+  },
+  {
+    name: "picks the alternate for null",
+    condition: null,
+    consequent: "yes",
+    alternate: "no",
+    expected: "no",
+  },
+  {
+    name: "treats empty arrays as falsy",
+    condition: [],
+    consequent: "yes",
+    alternate: "no",
+    expected: "no",
+  },
+  {
+    name: "treats empty objects as falsy",
+    condition: {},
+    consequent: "yes",
+    alternate: "no",
+    expected: "no",
+  },
+  {
+    name: "picks the consequent for non-empty arrays",
+    condition: ["x"],
+    consequent: "yes",
+    alternate: "no",
+    expected: "yes",
+  },
+])("conditional $name", ({ condition, consequent, alternate, expected }) => {
+  assertEquals(conditional(condition, consequent, alternate), expected);
 });

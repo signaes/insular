@@ -30,6 +30,7 @@ pub fn generate_view(template: &Template) -> Result<String, JsCodegenError> {
         "raw",
         "attrValue",
         "concat",
+        "conditional",
         "get",
         "truthy",
         "toList",
@@ -41,6 +42,7 @@ pub fn generate_view(template: &Template) -> Result<String, JsCodegenError> {
         "greaterEqual",
         "or",
         "and",
+        "normalizeClass",
         "not",
     ];
     imports.sort_by_key(|a| a.to_ascii_lowercase());

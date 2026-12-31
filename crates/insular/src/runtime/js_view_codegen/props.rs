@@ -21,7 +21,7 @@ pub(super) fn write_props(
         }
 
         let _ = write!(out, "{}: ", js_key(&attr.name));
-        write_attr_value(out, &attr.value, scope)?;
+        write_attr_value(out, &attr.name, &attr.value, scope)?;
     }
 
     for binding in salt {
@@ -111,6 +111,7 @@ fn has_no_props(attributes: &[Attribute], salt: &[SaltBinding]) -> bool {
 
 fn write_attr_value(
     out: &mut String,
+    name: &str,
     chunks: &[AttrChunk],
     scope: &Scope,
 ) -> Result<(), JsCodegenError> {
@@ -123,6 +124,9 @@ fn write_attr_value(
         }
         [AttrChunk::Static(value)] => {
             let _ = write!(out, "{}", js_string_literal(value));
+        }
+        [AttrChunk::Expr(expr)] if name == "class" => {
+            let _ = write!(out, "normalizeClass({})", expr_to_js(expr, scope));
         }
         [AttrChunk::Expr(expr)] => {
             let _ = write!(out, "attrValue({})", expr_to_js(expr, scope));
@@ -138,6 +142,9 @@ fn write_attr_value(
                 match chunk {
                     AttrChunk::Static(value) => {
                         let _ = write!(out, "{}", js_string_literal(value));
+                    }
+                    AttrChunk::Expr(expr) if name == "class" => {
+                        let _ = write!(out, "normalizeClass({})", expr_to_js(expr, scope));
                     }
                     AttrChunk::Expr(expr) => {
                         let _ = write!(out, "{}", expr_to_js(expr, scope));

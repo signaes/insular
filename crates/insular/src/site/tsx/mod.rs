@@ -22,3 +22,8 @@ pub use self::template::lower_template;
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 // Tests fail fast by panicking; production paths deny both lints.
 mod tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+// Tests fail fast by panicking; production paths deny both lints.
+mod binding_tests;

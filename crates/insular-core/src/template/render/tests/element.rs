@@ -171,6 +171,51 @@ fn attributes_convert_all_value_types_and_mixed_chunks() {
 }
 
 #[test]
+fn class_attributes_normalize_arrays_maps_and_falsy_entries() {
+    let cases = [
+        (
+            r#"<p class="{{ ['panel', false, 'panel--open', null, '', ['nested', 0]] }}"></p>"#,
+            r#"<p class="panel panel--open nested"></p>"#,
+        ),
+        (
+            r#"<p class="{{ { 'is-open': true, 'is-closing': false, 'is-loaded': 1, 'is-empty': '' } }}"></p>"#,
+            r#"<p class="is-loaded is-open"></p>"#,
+        ),
+        (
+            r#"<p class="{{ ['panel', { 'a': true, 'b': false }, ['c']] }}"></p>"#,
+            r#"<p class="panel a c"></p>"#,
+        ),
+        (r#"<p class="{{ [] }}"></p>"#, r#"<p class=""></p>"#),
+        (r#"<p class="{{ {} }}"></p>"#, r#"<p class=""></p>"#),
+        (
+            r#"<p class="pre {{ ['a', 'b'] }} post"></p>"#,
+            r#"<p class="pre a b post"></p>"#,
+        ),
+        (r#"<p class="{{ missing }}"></p>"#, r#"<p></p>"#),
+    ];
+
+    for (source, expected) in cases {
+        assert_eq!(render_string(source), expected, "{source}");
+    }
+}
+
+#[test]
+fn conditional_expressions_render_attributes_and_text() {
+    let props = BTreeMap::from([
+        ("open".to_string(), Value::Bool(true)),
+        ("kind".to_string(), Value::from("closing")),
+    ]);
+    let output = render_with_props(
+        r#"<div hidden="{{ open }}" aria-expanded="{{ open ? 'true' : 'false' }}" data-kind="{{ kind ?? 'idle' }}">{{ open ? 'Open' : 'Closed' }}</div>"#,
+        props,
+    );
+    assert_eq!(
+        output,
+        r#"<div hidden aria-expanded="true" data-kind="closing">Open</div>"#
+    );
+}
+
+#[test]
 fn template_fragment_renders_children() {
     assert_eq!(
         render_string("<template><p>One</p></template>"),
@@ -185,7 +230,7 @@ fn empty_attribute_chunks_and_static_text_are_omitted() {
     let locals = BTreeMap::new();
 
     assert!(matches!(
-        render_attribute_value(&[], &props, &locals, &ctx),
+        render_attribute_value("", &[], &props, &locals, &ctx),
         super::super::attribute::ResolvedAttributeValue::Omit
     ));
     assert!(

@@ -209,10 +209,59 @@ transition table, and render function. Transition handlers receive
 emit a bridge navigation request.
 
 The `render` function is lowered to an Insular template at build time. Props and
-state interpolation, conditionals, `.map()` lists, imported child components,
-`<slot>`, and `salt` / `bridge` attributes are supported; arbitrary JavaScript in
-render position is rejected with a diagnostic. Import a `.tsx` child with a
-normal default import and use it as a PascalCase JSX component.
+state interpolation, conditionals (including ternary text), `.map()` lists,
+imported child components, `<slot>`, and `salt` / `bridge` attributes are
+supported; arbitrary JavaScript in render position is rejected with a
+diagnostic. Import a `.tsx` child with a normal default import and use it as a
+PascalCase JSX component.
+
+### Binding expressions
+
+Attributes, render-local `const` values, template literals, and text children
+accept the same declarative expression subset as HTML templates: paths, string,
+number, boolean, and `null` literals, comparisons, `!`, `&&`, `||`, `??`, the
+ternary `cond ? a : b`, and array `[a, b]` / object `{ "name": cond }` literals.
+Nested members such as `state.meta.open` work inside those expressions.
+
+```tsx
+const render = ({ props, state }: { props: Props; state: State }) => {
+  const closing = state.kind === "closing";
+  const classes = ["panel", closing && "panel--closing"];
+  return (
+    <div
+      class={classes}
+      hidden={state.kind === "closed"}
+      aria-expanded={state.open ? "true" : "false"}
+      data-kind={state.kind ?? "idle"}
+    >
+      <p class={{ "is-open": state.open, "is-closing": closing }}>
+        {state.open ? "Open" : "Closed"}
+      </p>
+    </div>
+  );
+};
+```
+
+- **`class` normalization:** arrays and object maps use Vue `normalizeClass`
+  rules on both the server and the client runtime. Non-empty strings are kept,
+  falsy entries (`false`, `null`, `0`, `""`, `[]`, `{}`) are dropped, nested
+  arrays are flattened, and object maps keep keys whose value is truthy in
+  sorted key order. `class` strings keep their existing behavior.
+- **Boolean attributes:** `hidden={condition}` renders a bare `hidden` when
+  true and omits it when false. Boolean attribute interpolation follows HTML
+  boolean semantics, so bind `aria-*` values as strings with a ternary (as
+  above), not booleans.
+- **`style` objects:** `style={{ width: "10px" }}` is rejected at lowering with a
+  `file:line:col` diagnostic. Use design tokens, token classes, CSS custom
+  properties, or motion components instead; a `style` string or a dynamic
+  `style={props.style}` string prop still lowers.
+- **Truthiness caveat:** the server evaluator treats empty lists and maps as
+  falsy, while TSX render functions execute as native JavaScript on the client
+  where empty arrays and objects are truthy. Keep `&&`, `||`, and `?:` conditions
+  on booleans, strings, numbers, or `null` (for example `state.items.length > 0`
+  instead of `state.items`). Class map normalization uses Insular truthiness on
+  both sides, but avoid relying on collection truthiness inside native JS
+  operators.
 
 Add `island="name"` to a component invocation when a TSX component needs its
 transitions in the browser:

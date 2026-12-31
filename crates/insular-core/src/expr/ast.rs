@@ -1,5 +1,7 @@
 //! Abstract syntax tree for `insular` template expressions.
 
+use std::collections::BTreeMap;
+
 /// A parsed expression.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
@@ -38,6 +40,24 @@ pub enum Expr {
 
     /// Null-coalescing operator.
     Coalesce(Box<Expr>, Box<Expr>),
+
+    /// Conditional expression: `test ? consequent : alternate`.
+    Conditional {
+        /// Condition tested for truthiness.
+        test: Box<Expr>,
+
+        /// Value when the condition is truthy.
+        consequent: Box<Expr>,
+
+        /// Value when the condition is falsy.
+        alternate: Box<Expr>,
+    },
+
+    /// Array literal, evaluated left-to-right.
+    Array(Vec<Expr>),
+
+    /// Object literal with keys kept in sorted order for deterministic output.
+    Object(BTreeMap<String, Expr>),
 
     /// A function call such as `static('img/logo.png')`.
     Call {
@@ -91,6 +111,25 @@ impl Expr {
             | Expr::Coalesce(left, right) => {
                 left.collect_roots(names);
                 right.collect_roots(names);
+            }
+            Expr::Conditional {
+                test,
+                consequent,
+                alternate,
+            } => {
+                test.collect_roots(names);
+                consequent.collect_roots(names);
+                alternate.collect_roots(names);
+            }
+            Expr::Array(items) => {
+                for item in items {
+                    item.collect_roots(names);
+                }
+            }
+            Expr::Object(entries) => {
+                for value in entries.values() {
+                    value.collect_roots(names);
+                }
             }
             Expr::Call { args, .. } => {
                 for arg in args {

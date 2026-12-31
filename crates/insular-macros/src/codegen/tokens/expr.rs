@@ -37,6 +37,42 @@ pub(crate) fn expr_tokens(expr: &InsularExpr) -> TokenStream2 {
         InsularExpr::Gt(left, right) => binary_expr_tokens("Gt", left, right),
         InsularExpr::Ge(left, right) => binary_expr_tokens("Ge", left, right),
         InsularExpr::Coalesce(left, right) => binary_expr_tokens("Coalesce", left, right),
+        InsularExpr::Conditional {
+            test,
+            consequent,
+            alternate,
+        } => {
+            let test = expr_tokens(test);
+            let consequent = expr_tokens(consequent);
+            let alternate = expr_tokens(alternate);
+            quote! {
+                ::insular::insular_core::expr::Expr::Conditional {
+                    test: ::std::boxed::Box::new(#test),
+                    consequent: ::std::boxed::Box::new(#consequent),
+                    alternate: ::std::boxed::Box::new(#alternate),
+                }
+            }
+        }
+        InsularExpr::Array(items) => {
+            let items = items.iter().map(expr_tokens);
+            quote! {
+                ::insular::insular_core::expr::Expr::Array(::std::vec![#(#items),*])
+            }
+        }
+        InsularExpr::Object(entries) => {
+            let entries = entries.iter().map(|(key, value)| {
+                let key = key.as_str();
+                let value = expr_tokens(value);
+                quote! { map.insert(::std::string::String::from(#key), #value); }
+            });
+            quote! {
+                {
+                    let mut map: ::std::collections::BTreeMap<::std::string::String, ::insular::insular_core::expr::Expr> = ::std::collections::BTreeMap::new();
+                    #(#entries)*
+                    ::insular::insular_core::expr::Expr::Object(map)
+                }
+            }
+        }
         InsularExpr::Call { name, args } => {
             let name = name.as_str();
             let args = args.iter().map(expr_tokens);

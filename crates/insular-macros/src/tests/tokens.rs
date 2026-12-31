@@ -438,6 +438,11 @@ fn expr_tokens_cases() {
         ("a > b", "Expr :: Gt"),
         ("a >= b", "Expr :: Ge"),
         ("a ?? b", "Expr :: Coalesce"),
+        ("a ? b : c", "Expr :: Conditional"),
+        ("['a', b]", "Expr :: Array"),
+        ("{ a: b, 'c': 1 }", "Expr :: Object"),
+        ("[]", "Expr :: Array"),
+        ("{}", "Expr :: Object"),
         ("f(a, b)", "Expr :: Call"),
         ("f()", "Expr :: Call"),
     ];

@@ -60,7 +60,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, ParseError> {
-        self.parse_or()
+        self.parse_conditional()
     }
 
     fn expect(&mut self, expected: Token) -> Result<(), ParseError> {

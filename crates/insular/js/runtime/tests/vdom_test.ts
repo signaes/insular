@@ -5,7 +5,14 @@
  */
 
 import { AssertionError, assert, assertEquals, assertSame } from "./assert.ts";
-import { attrValue, concat, h, raw, text } from "../src/vdom.ts";
+import {
+  attrValue,
+  concat,
+  h,
+  normalizeClass,
+  raw,
+  text,
+} from "../src/vdom.ts";
 import type { Child, VNode } from "../src/vdom.ts";
 
 function assertTextChildren(children: VNode[], expected: string[]): void {
@@ -291,4 +298,65 @@ test.each<AttrValueCase>([
   },
 ])("attrValue $name", ({ input, expected }) => {
   assertEquals(attrValue(input), expected);
+});
+
+interface NormalizeClassCase {
+  readonly name: string;
+  readonly input: unknown;
+  readonly expected: string | boolean | null;
+}
+
+test.each<NormalizeClassCase>([
+  { name: "keeps strings", input: "panel", expected: "panel" },
+  { name: "keeps empty strings", input: "", expected: "" },
+  { name: "omits null", input: null, expected: null },
+  { name: "omits false", input: false, expected: null },
+  { name: "keeps true bare", input: true, expected: true },
+  { name: "stringifies numbers", input: 3, expected: "3" },
+  {
+    name: "joins array entries and drops falsy values",
+    input: ["panel", false, null, "", 0, "panel--open"],
+    expected: "panel panel--open",
+  },
+  {
+    name: "flattens nested arrays",
+    input: ["a", ["b", [false, "c"]], "d"],
+    expected: "a b c d",
+  },
+  {
+    name: "keeps truthy object keys in sorted order",
+    input: { z: true, a: 1, off: false, empty: "", missing: null },
+    expected: "a z",
+  },
+  {
+    name: "treats empty collections in object maps as falsy",
+    input: { list: [], map: {}, kept: ["x"] },
+    expected: "kept",
+  },
+  {
+    name: "normalizes object maps nested inside arrays",
+    input: ["panel", { "is-open": true, "is-closed": false }, ["x"]],
+    expected: "panel is-open x",
+  },
+  { name: "omits empty arrays as empty string", input: [], expected: "" },
+  { name: "omits empty objects as empty string", input: {}, expected: "" },
+])("normalizeClass $name", ({ input, expected }) => {
+  assertEquals(normalizeClass(input), expected);
+});
+
+test.each<{ name: string; input: unknown; expected: string }>([
+  { name: "array class", input: ["a", false, "b"], expected: "a b" },
+  {
+    name: "object class",
+    input: { active: true, hidden: false },
+    expected: "active",
+  },
+  {
+    name: "nested class array",
+    input: ["a", ["b", { c: true }]],
+    expected: "a b c",
+  },
+])("h normalizes $name props", ({ input, expected }) => {
+  const node = h("div", { class: input });
+  assertEquals(node.props.class, expected);
 });

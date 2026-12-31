@@ -45,6 +45,14 @@ fn expr_to_js_covers_operators_calls_and_literals() {
         ("a ?? b", "coalesce(get(model, \"a\"), get(model, \"b\"))"),
         ("fixed('x', 2)", "call_fixed(\"x\", 2)"),
         ("items[1].name", "get(model, \"items.1.name\")"),
+        (
+            "a ? 'yes' : 'no'",
+            "conditional(get(model, \"a\"), \"yes\", \"no\")",
+        ),
+        ("['a', b]", "[\"a\", get(model, \"b\")]"),
+        ("{ b: 1, 'a': c }", "{ a: get(model, \"c\"), b: 1 }"),
+        ("[]", "[]"),
+        ("{}", "{  }"),
     ];
     for (source, expected) in cases {
         assert_eq!(expr_to_js(&expr(source), &scope), expected, "{source}");
@@ -74,6 +82,30 @@ fn expr_to_js_covers_operators_calls_and_literals() {
     for (value, expected) in literal_cases {
         assert_eq!(expr_to_js(&Expr::Literal(value), &scope), expected);
     }
+}
+
+#[test]
+fn codegen_handles_class_normalization_and_conditional_arrays_objects() {
+    let template = analyze_component(
+        r#"<div class="{{ ['panel', active && 'panel--open', { 'is-open': active }] }}" aria-expanded="{{ active ? 'true' : 'false' }}">{{ active ? 'Open' : 'Closed' }}<p class="pre {{ ['a', 'b'] }} post"></p></div>"#,
+    );
+    let js = generate_view(&template).unwrap();
+    assert!(
+        js.contains(
+            "class: normalizeClass([\"panel\", and(get(model, \"active\"), \"panel--open\"), { \"is-open\": get(model, \"active\") }])"
+        ),
+        "{js}"
+    );
+    assert!(
+        js.contains(
+            "\"aria-expanded\": attrValue(conditional(get(model, \"active\"), \"true\", \"false\"))"
+        ),
+        "{js}"
+    );
+    assert!(
+        js.contains("concat(conditional(get(model, \"active\"), \"Open\", \"Closed\"))"),
+        "{js}"
+    );
 }
 
 #[test]

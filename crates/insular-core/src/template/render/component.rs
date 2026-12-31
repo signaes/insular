@@ -111,7 +111,7 @@ fn apply_forwarded(
     for node in nodes {
         if let mrk::Node::Element(el) = node {
             for attr in forwarded {
-                let value = render_attribute_value(&attr.value, props, locals, ctx);
+                let value = render_attribute_value(&attr.name, &attr.value, props, locals, ctx);
                 apply_forwarded_value(el, &attr.name, value);
             }
         }

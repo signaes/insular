@@ -6,6 +6,25 @@ use crate::expr::token::Token;
 use super::{ParseError, Parser};
 
 impl Parser<'_> {
+    pub(super) fn parse_conditional(&mut self) -> Result<Expr, ParseError> {
+        let test = self.parse_or()?;
+
+        if self.peek() != &Token::Question {
+            return Ok(test);
+        }
+
+        self.advance();
+        let consequent = self.parse_expr()?;
+        self.expect(Token::Colon)?;
+        let alternate = self.parse_expr()?;
+
+        Ok(Expr::Conditional {
+            test: Box::new(test),
+            consequent: Box::new(consequent),
+            alternate: Box::new(alternate),
+        })
+    }
+
     pub(super) fn parse_or(&mut self) -> Result<Expr, ParseError> {
         let mut left = self.parse_and()?;
 

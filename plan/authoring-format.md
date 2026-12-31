@@ -159,25 +159,32 @@ Attributes outside the `:` namespace are ordinary HTML attributes. On a componen
 Grammar (EBNF-ish):
 
 ```
-expr     := or
+expr     := conditional
+conditional := or ( "?" expr ":" expr )?
 or       := and ( "||" and )*
 and      := cmp ( "&&" cmp )*
 cmp      := coalesce ( ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) coalesce )?
 coalesce := unary ( "??" unary )*
 unary    := "!" unary | primary
-primary  := literal | path | "(" expr ")"
+primary  := literal | path | call | array | object | "(" expr ")"
 path     := IDENT ( "." ( IDENT | INT ) )*
 literal  := STRING | NUMBER | "true" | "false" | "null"
+call     := IDENT "(" ( expr ( "," expr )* )? ")"
+array    := "[" ( expr ( "," expr )* )? "]"
+object   := "{" ( property ( "," property )* )? "}"
+property := ( IDENT | STRING | NUMBER ) ":" expr
 ```
 
 - `IDENT`: `[A-Za-z_][A-Za-z0-9_]*`.
 - `INT`: decimal digits. `NUMBER`: integer or float with a dot.
 - `STRING`: single- or double-quoted, with `\\`, `\"`, `\'`, `\n`, `\t`.
 - Path indices: `items.0.name` (dot + integer).
-- No arithmetic, no function calls, no method calls, no assignment.
+- No arithmetic, no method calls, no assignment. Function calls resolve only through the registered helpers (`static`, `components`, `root`, `asset`, `json`, `default`); an unknown helper evaluates to `Null`.
 - `??` returns the right operand when the left is `Null`.
+- The conditional is right-associative and tests Insular truthiness; only the selected branch is evaluated.
+- Array and object literals produce `List` and `Map` values. Object keys are identifiers, strings, or numbers; entries are stored in sorted key order for deterministic output, and a duplicate key keeps the last value.
 
-Truthiness (used by `:if`):
+Truthiness (used by `:if`, `!`, `&&`, `||`, and `?:`):
 
 | Value | Truthy? |
 |---|---|
@@ -239,6 +246,8 @@ Attribute emission semantics for component props and forwarded attributes:
 | `Bool(true)` | bare attribute (e.g. `disabled`) |
 | `Str`, numbers | escaped value |
 | `List`, `Map` | compact JSON, escaped |
+
+`class` attributes are the one exception: a `List` or `Map` value is normalized to space-separated class names (Vue `normalizeClass` rules): non-empty strings are kept, falsy entries are dropped, object maps keep keys whose value is truthy (in sorted key order), nested arrays are flattened, and non-string scalars are dropped. Empty lists/maps produce an empty `class=""`. Other attributes keep the compact JSON rule above.
 
 ### 4.7 Scopes
 
