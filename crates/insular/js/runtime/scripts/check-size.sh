@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Budgets for the runtime modules that ship to the browser.
-RAW_BUDGET=71680      # 70 KiB (island runtime modules incl. effects, component VNodes, lifecycle/events/channels)
-GZIP_BUDGET=21504     # 21 KiB
+RAW_BUDGET=74752      # 73 KiB (island runtime modules incl. effects, component VNodes, lifecycle/events/channels, motion)
+GZIP_BUDGET=22528     # 22 KiB
 
 MODULES=(
   dist/runtime.js
@@ -52,6 +52,51 @@ fi
 
 if (( fail == 0 )); then
   echo "runtime bundle size OK (raw budget ${RAW_BUDGET}, gzip budget ${GZIP_BUDGET})"
+fi
+
+# The standalone motion bundle is generated tree-shaken per page; this
+# measures the worst case when every motion feature module is included.
+MOTION_RAW_BUDGET=24576  # 24 KiB
+MOTION_GZIP_BUDGET=8192  # 8 KiB
+MOTION_MODULES=(
+  dist/motion/style.js
+  dist/motion/state.js
+  dist/motion/driver.js
+  dist/motion/spring.js
+  dist/motion/gesture.js
+  dist/motion/presence.js
+  dist/motion/core.js
+)
+
+motion_raw=0
+for f in "${MOTION_MODULES[@]}"; do
+  if [[ ! -f "$f" ]]; then
+    echo "error: missing motion module $f" >&2
+    exit 1
+  fi
+  size=$(wc -c < "$f")
+  motion_raw=$((motion_raw + size))
+done
+
+motion_gzip=0
+for f in "${MOTION_MODULES[@]}"; do
+  size=$(gzip -c "$f" | wc -c)
+  motion_gzip=$((motion_gzip + size))
+done
+
+echo "motion bundle size: ${motion_raw} bytes raw, ${motion_gzip} bytes gzipped"
+
+if (( motion_raw > MOTION_RAW_BUDGET )); then
+  echo "error: motion raw size ${motion_raw} exceeds budget ${MOTION_RAW_BUDGET}" >&2
+  fail=1
+fi
+if (( motion_gzip > MOTION_GZIP_BUDGET )); then
+  echo "error: motion gzipped size ${motion_gzip} exceeds budget ${MOTION_GZIP_BUDGET}" >&2
+  fail=1
+fi
+
+if (( fail == 0 )); then
+  echo "motion bundle size OK (raw budget ${MOTION_RAW_BUDGET}, gzip budget ${MOTION_GZIP_BUDGET})"
 fi
 
 exit $fail

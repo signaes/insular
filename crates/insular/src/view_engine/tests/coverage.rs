@@ -90,6 +90,22 @@ fn render_metadata_merge_unions_islands_and_salt_usage() {
             .into_iter()
             .collect()
     );
+
+    left.motion
+        .features
+        .insert(crate::runtime::motion_assets::MotionFeature::Tween);
+    right
+        .motion
+        .features
+        .insert(crate::runtime::motion_assets::MotionFeature::Spring);
+    left.merge(&right);
+    assert_eq!(
+        left.motion.features,
+        std::collections::BTreeSet::from([
+            crate::runtime::motion_assets::MotionFeature::Tween,
+            crate::runtime::motion_assets::MotionFeature::Spring,
+        ])
+    );
 }
 
 #[test]
@@ -426,6 +442,26 @@ fn salt_bundle_generates_from_usage() {
     usage.actions.insert("toggle".to_string());
     assert!(engine.salt_bundle(&usage).contains("function toggle"));
     assert!(engine.salt_bundle(&SaltUsage::default()).is_empty());
+}
+
+#[test]
+fn motion_bundle_generates_from_usage() {
+    let root = temp_root();
+    let engine = ViewEngine::load(&root).unwrap();
+    let mut usage = crate::runtime::motion_assets::MotionUsage::default();
+    usage
+        .features
+        .insert(crate::runtime::motion_assets::MotionFeature::Tween);
+    assert!(
+        engine
+            .motion_bundle(&usage)
+            .contains("function mountMotion")
+    );
+    assert!(
+        engine
+            .motion_bundle(&crate::runtime::motion_assets::MotionUsage::default())
+            .is_empty()
+    );
 }
 
 #[test]

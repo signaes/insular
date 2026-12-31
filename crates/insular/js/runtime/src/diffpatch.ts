@@ -497,10 +497,88 @@ function destroyVNode(vnode: VNode): void {
   }
 }
 
+type MotionExitHook = (el: Element) => boolean;
+
+function isExitingNode(node: Node): boolean {
+  const element = node as unknown as {
+    hasAttribute?: (name: string) => boolean;
+  };
+
+  return (
+    typeof element.hasAttribute === "function" &&
+    element.hasAttribute("data-insular-motion-exiting")
+  );
+}
+
+function startMotionExit(node: Node): boolean {
+  if (node.nodeType !== 1) {
+    return false;
+  }
+
+  const element = node as unknown as Element;
+  const hasAttribute = (element as unknown as { hasAttribute?: unknown })
+    .hasAttribute;
+
+  if (
+    typeof hasAttribute !== "function" ||
+    !element.hasAttribute("data-insular-motion")
+  ) {
+    return false;
+  }
+
+  const hook = (
+    globalThis as unknown as { __insularMotionExit?: MotionExitHook }
+  ).__insularMotionExit;
+
+  if (typeof hook !== "function") {
+    return false;
+  }
+
+  let handled = false;
+
+  try {
+    handled = hook(element) === true;
+  } catch {
+    handled = false;
+  }
+
+  if (handled) {
+    element.setAttribute("data-insular-motion-exiting", "");
+  }
+
+  return handled;
+}
+
 function removeNode(node: Node): void {
+  if (startMotionExit(node)) {
+    return;
+  }
+
+  removeImmediately(node);
+}
+
+function removeImmediately(node: Node): void {
   if (node.parentNode) {
     node.parentNode.removeChild(node);
   }
+}
+
+function liveChildAt(parent: Element, index: number): Node | null {
+  let seen = 0;
+
+  for (const child of Array.from(parent.childNodes)) {
+    if (isExitingNode(child)) {
+      continue;
+    }
+
+    if (seen === index) {
+      return child;
+    }
+
+    seen += 1;
+  }
+
+  return null;
 }
 
 function replaceNode(oldNode: Node, newNode: Node): void {
@@ -691,7 +769,9 @@ export function patchChildren(
 ): void {
   newChildren = flatten(newChildren);
   oldChildren = flatten(oldChildren);
-  const oldNodes = Array.from(parent.childNodes);
+  const oldNodes = Array.from(parent.childNodes).filter(
+    (node) => !isExitingNode(node),
+  );
   const keyed = new Map<string | number, OldEntry>();
   const unkeyed: OldEntry[] = [];
   const nodeVNodes = new Map<Node, VNode>();
@@ -764,7 +844,7 @@ export function patchChildren(
       continue;
     }
 
-    const reference = parent.childNodes[cursor] ?? null;
+    const reference = liveChildAt(parent, cursor);
 
     if (reference !== node) {
       parent.insertBefore(node, reference);

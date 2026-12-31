@@ -61,6 +61,7 @@ pub(super) fn register_directory_import(
         default_version: None,
         default_state,
         scope_class,
+        builtin: None,
     });
 
     analyzer.imports.insert(tag.clone(), def);
@@ -140,6 +141,7 @@ pub(super) fn register_file_import(
         default_version: None,
         default_state,
         scope_class,
+        builtin: None,
     });
 
     analyzer.imports.insert(tag.clone(), def);

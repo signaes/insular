@@ -291,6 +291,104 @@ fn children_cover_empty_text_chain_without_else_and_mixed_directives() {
 }
 
 #[test]
+fn generate_view_emits_motion_vnode_calls_and_directives() {
+    let template = analyze_component(
+        r#"<link rel="insular-import" href="insular:motion"><motion as="div" initial="{{ { opacity: 0 } }}" animate="{{ { opacity: 1 } }}" class="card"><p>{{ label }}</p></motion>"#,
+    );
+    let js = generate_view(&template).unwrap();
+    assert!(js.contains("motionVNode("), "{js}");
+    assert!(js.contains("initial: { opacity: 0 }"), "{js}");
+    assert!(js.contains("animate: { opacity: 1 }"), "{js}");
+    assert!(js.contains("class: \"card\""), "{js}");
+    assert!(
+        js.contains("h(\"p\", {}, concat(get(model, \"label\")))"),
+        "{js}"
+    );
+    assert!(js.contains("motionVNode,"), "{js}");
+
+    let conditional = analyze_component(
+        r#"<link rel="insular-import" href="insular:motion"><div><motion :if="show" initial="{{ { opacity: 0 } }}">A</motion><motion :each="(item, i) in items" :if="active" animate="{{ { opacity: 1 } }}">{{ i }}:{{ item }}</motion></div>"#,
+    );
+    let js = generate_view(&conditional).unwrap();
+    assert!(
+        js.contains("truthy(get(model, \"show\")) ? motionVNode("),
+        "{js}"
+    );
+    assert!(js.contains("toList(get(model, \"items\")).map((item, i) => truthy(get(model, \"active\")) ? motionVNode("), "{js}");
+}
+
+#[test]
+fn generate_view_covers_motion_prop_and_forwarded_value_shapes() {
+    let plain = analyze_component(
+        r#"<link rel="insular-import" href="insular:motion"><motion>Hi</motion>"#,
+    );
+    let js = generate_view(&plain).unwrap();
+    assert!(js.contains("return motionVNode({}, \"Hi\")"), "{js}");
+
+    let shapes = analyze_component(
+        r#"<link rel="insular-import" href="insular:motion"><div><motion animate as="" data-empty data-blank="" data-bare class="{{ ['a', 'b'] }}" id="{{ id }}" data-x="pre-{{ id }}-post" initial="pre-{{ id }}"></motion><motion class="pre-{{ id }} post" data-y="pre-{{ id }}"></motion><motion :each="item in items" initial="{{ { opacity: 0 } }}">{{ item }}</motion><motion :each="item in items" :if="active">A</motion></div>"#,
+    );
+    let js = generate_view(&shapes).unwrap();
+    assert!(js.contains("animate: true"), "{js}");
+    assert!(js.contains("as: true") || js.contains("as: \"\""), "{js}");
+    assert!(js.contains("\"data-empty\": true"), "{js}");
+    assert!(js.contains("\"data-blank\": true"), "{js}");
+    assert!(js.contains("\"data-bare\": true"), "{js}");
+    assert!(js.contains("class: normalizeClass([\"a\", \"b\"])"), "{js}");
+    assert!(js.contains("id: attrValue(get(model, \"id\"))"), "{js}");
+    assert!(
+        js.contains("\"data-x\": concat(\"pre-\", get(model, \"id\"), \"-post\")"),
+        "{js}"
+    );
+    assert!(
+        js.contains("initial: concat(\"pre-\", get(model, \"id\"))"),
+        "{js}"
+    );
+    assert!(
+        js.contains("class: concat(\"pre-\", normalizeClass(get(model, \"id\")), \" post\")"),
+        "{js}"
+    );
+    assert!(
+        js.contains("\"data-y\": concat(\"pre-\", get(model, \"id\"))"),
+        "{js}"
+    );
+    assert!(
+        js.contains("toList(get(model, \"items\")).map((item, _i) => motionVNode("),
+        "{js}"
+    );
+    assert!(
+        js.contains("map((item, _i) => truthy(get(model, \"active\")) ? motionVNode("),
+        "{js}"
+    );
+}
+
+#[test]
+fn generate_view_detects_motion_in_named_slots_and_rejects_component() {
+    let dir = std::env::temp_dir().join(format!(
+        "insular_codegen_motion_slots_test_{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("card.html"), "<slot name=\"footer\"></slot>").unwrap();
+    let test_path = dir.join("test.html");
+    std::fs::write(
+        &test_path,
+        "<link rel=\"insular-import\" href=\"./card.html\"><link rel=\"insular-import\" href=\"insular:motion\"><card><template slot=\"footer\"><motion>Hi</motion></template></card>",
+    )
+    .unwrap();
+    let template = analyze(&std::fs::read_to_string(&test_path).unwrap(), &test_path).unwrap();
+    let err = generate_view(&template).unwrap_err();
+    assert_eq!(
+        err,
+        JsCodegenError::UnsupportedNode {
+            what: "component invocation"
+        }
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn js_helpers_escape_all_control_characters_and_invalid_keys() {
     assert_eq!(
         js_string_literal("a\\b\n\r\t\u{0008}\u{000C}\u{0001}"),

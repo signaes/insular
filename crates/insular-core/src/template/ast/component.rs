@@ -7,6 +7,13 @@ use std::rc::Rc;
 use super::{AttrChunk, Attribute, Directive, Node, SaltBinding, Template};
 use crate::Value;
 
+/// Built-in component kinds shipped by Insular itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuiltinComponent {
+    /// The generic motion primitive imported from `insular:motion`.
+    Motion,
+}
+
 /// A component invocation.
 #[derive(Debug, Clone)]
 pub struct ComponentCall {
@@ -66,4 +73,7 @@ pub struct ComponentDef {
     /// scope class (e.g. `insular-component-scope-a1b2c3d4`) that is added
     /// to every component root and used to prefix its CSS selectors.
     pub scope_class: Option<String>,
+
+    /// Built-in component kind, absent for ordinary file-backed components.
+    pub builtin: Option<BuiltinComponent>,
 }

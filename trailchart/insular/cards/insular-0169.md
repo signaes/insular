@@ -1,7 +1,9 @@
 +++
 id = "insular-0169"
 title = "First-class declarative animations with built-in motion components"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-30T15:09:07Z"
 +++
 
@@ -25,3 +27,7 @@ Acceptance (phased):
 1. A motion runtime module and built-in component(s) render deterministic SSR markup, animate declaratively in the browser, honor reduced motion, and are covered by JS unit tests and site/gallery fixtures without exceeding size budgets.
 2. The same motion component works from an HTML template and a TSX component (including an island with state transitions), with generated TSX types and documentation.
 3. Supports at least tween+spring transitions, gesture (hover/press/tap) and enter/exit; scroll-linked and layout/FLIP follow as documented slices with tests. Pages without motion features emit no motion JS.
+
+## Done evidence
+
+Implemented generic <motion as>/<Motion> built-in import insular:motion, deterministic SSR config/initial style, standalone tree-shaken motion-<hash>.js (tween/spring/gesture/presence), TSX lowering/types/manifest usage, island exit patching, gallery motion-card fixture/e2e; JS runtime 581 tests + 28 motion tests, Rust coverage 100% lines/functions, ./scripts/check.sh exit 0 (115 e2e passed), runtime 61170B/18972B gzip within 60/20KiB budget and motion modules 20958B/6811B gzip within 24/8KiB budget

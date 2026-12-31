@@ -187,6 +187,35 @@ async fn component_handler_renders_aliased_nested_component_with_relative_dir() 
 }
 
 #[tokio::test]
+async fn component_handler_injects_motion_runtime_for_motion_previews() {
+    let dir = temp_dir();
+    write_file(
+        &dir.join("motion-card.html"),
+        r#"<link rel="insular-import" href="insular:motion"><motion initial="{{ { opacity: 0 } }}" animate="{{ { opacity: 1 } }}" transition="{{ { type: 'spring' } }}" while-hover="{{ { scale: 1.1 } }}" exit="{{ { opacity: 0 } }}">Hi</motion>"#,
+    );
+
+    let response = component_handler(
+        State(GalleryState::new(&dir)),
+        AxumPath("motion-card.html".to_string()),
+        Query(BTreeMap::new()),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let text = String::from_utf8(body.to_vec()).unwrap();
+    assert!(text.contains("data-insular-motion"), "{text}");
+    assert!(text.contains("prefers-reduced-motion"), "{text}");
+    assert!(text.contains("<script type=\"module\">"), "{text}");
+    assert!(text.contains("function mountMotion"), "{text}");
+    assert!(text.contains("function springAnimate"), "{text}");
+    assert!(text.contains("function bindMotionGestures"), "{text}");
+    assert!(text.contains("function installMotionExitHook"), "{text}");
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
 async fn component_handler_links_directory_component_css() {
     let dir = temp_dir();
     write_file(&dir.join("button/button.html"), "<button>Hi</button>");

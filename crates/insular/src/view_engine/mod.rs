@@ -30,6 +30,7 @@ use insular_core::Value;
 pub use self::assets::ComponentAssets;
 pub use self::error::ViewEngineError;
 pub use crate::runtime::component_assets::SiblingJs;
+pub use crate::runtime::motion_assets::MotionUsage;
 pub use crate::runtime::salt_assets::SaltUsage;
 
 use crate::runtime::components::ComponentEntry;
@@ -44,6 +45,9 @@ pub struct RenderMetadata {
 
     /// Salt feature usage found in the rendered output.
     pub salt: SaltUsage,
+
+    /// Motion feature usage found in the rendered output.
+    pub motion: MotionUsage,
 }
 
 impl RenderMetadata {
@@ -57,6 +61,9 @@ impl RenderMetadata {
         self.salt.scopes.extend(other.salt.scopes.iter().cloned());
         self.salt.bridge_links |= other.salt.bridge_links;
         self.salt.bridge_stream |= other.salt.bridge_stream;
+        self.motion
+            .features
+            .extend(other.motion.features.iter().copied());
     }
 }
 
@@ -151,6 +158,7 @@ pub fn metadata_from_nodes(nodes: &[mrk::Node]) -> RenderMetadata {
     RenderMetadata {
         islands: crate::runtime::island_assets::collect_island_names_from_nodes(nodes),
         salt: crate::runtime::salt_assets::collect_usage_from_nodes(nodes),
+        motion: crate::runtime::motion_assets::collect_usage_from_nodes(nodes),
     }
 }
 
@@ -163,6 +171,7 @@ pub fn metadata_from_html(html: &str) -> RenderMetadata {
     RenderMetadata {
         islands: crate::runtime::island_assets::collect_island_names(html),
         salt: crate::runtime::salt_assets::collect_usage(html),
+        motion: crate::runtime::motion_assets::collect_usage(html),
     }
 }
 

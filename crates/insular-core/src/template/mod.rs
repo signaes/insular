@@ -3,13 +3,14 @@
 pub mod analyze;
 pub mod ast;
 pub mod component_config;
+pub mod motion;
 pub mod render;
 pub mod salt;
 
 pub use crate::template::analyze::{PageAnalysis, TagNameError, validate_tag_name};
 pub use crate::template::ast::{
-    AnalyzedSlots, AttrChunk, Attribute, ComponentCall, ComponentDef, Directive, Element, Node,
-    TextChunk,
+    AnalyzedSlots, AttrChunk, Attribute, BuiltinComponent, ComponentCall, ComponentDef, Directive,
+    Element, Node, TextChunk,
 };
 pub use crate::template::render::render;
 

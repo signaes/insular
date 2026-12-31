@@ -21,6 +21,10 @@ const RUNTIME_SRC: &str = "js/runtime/src";
 #[cfg(feature = "site")]
 const RUNTIME_DIST: &str = "js/runtime/dist";
 #[cfg(feature = "site")]
+const RUNTIME_MOTION_SRC: &str = "js/runtime/src/motion";
+#[cfg(feature = "site")]
+const RUNTIME_MOTION_DIST: &str = "js/runtime/dist/motion";
+#[cfg(feature = "site")]
 const SALT_SRC: &str = "js/salt/src";
 #[cfg(feature = "site")]
 const SALT_DIST: &str = "js/salt/dist";
@@ -39,6 +43,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 format!("{stem}.js")
             }
         })?;
+
+        transpile_tree(
+            Path::new(RUNTIME_MOTION_SRC),
+            Path::new(RUNTIME_MOTION_DIST),
+        )?;
 
         transpile_tree(Path::new(SALT_SRC), Path::new(SALT_DIST))?;
     }

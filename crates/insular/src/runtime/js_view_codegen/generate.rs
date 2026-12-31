@@ -1,6 +1,7 @@
 use super::children::{write_children, write_text};
 use super::expr::expr_to_js;
 use super::js::{is_whitespace_only, js_string_literal};
+use super::motion_component::write_motion_component;
 use super::props::write_props;
 use super::*;
 
@@ -45,6 +46,11 @@ pub fn generate_view(template: &Template) -> Result<String, JsCodegenError> {
         "normalizeClass",
         "not",
     ];
+
+    if uses_motion(root) {
+        imports.push("motionVNode");
+    }
+
     imports.sort_by_key(|a| a.to_ascii_lowercase());
     let _ = writeln!(&mut out, "import {{");
 
@@ -62,6 +68,21 @@ pub fn generate_view(template: &Template) -> Result<String, JsCodegenError> {
     Ok(out)
 }
 
+fn uses_motion(node: &Node) -> bool {
+    match node {
+        Node::Element(el) => el.children.iter().any(uses_motion),
+        Node::Component(call) => {
+            call.def.builtin == Some(BuiltinComponent::Motion)
+                || call.default_slot.iter().any(uses_motion)
+                || call
+                    .named_slots
+                    .values()
+                    .any(|children| children.iter().any(uses_motion))
+        }
+        _ => false,
+    }
+}
+
 pub(super) fn write_node(
     out: &mut String,
     node: &Node,
@@ -73,6 +94,11 @@ pub(super) fn write_node(
         Node::Text(chunks) => write_text(out, chunks, scope),
         Node::Comment(_) => Err(JsCodegenError::UnsupportedNode { what: "comment" }),
         Node::Doctype(_) => Err(JsCodegenError::UnsupportedNode { what: "doctype" }),
+        Node::Component(call)
+            if call.island.is_none() && call.def.builtin == Some(BuiltinComponent::Motion) =>
+        {
+            write_motion_component(out, call, scope, indent)
+        }
         Node::Component(ComponentCall {
             island: Some(_), ..
         }) => Err(JsCodegenError::UnsupportedNode {

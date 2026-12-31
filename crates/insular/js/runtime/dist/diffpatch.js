@@ -317,10 +317,57 @@ function destroyVNode(vnode) {
     }
   }
 }
+function isExitingNode(node) {
+  const element = node;
+  return typeof element.hasAttribute === "function" && element.hasAttribute("data-insular-motion-exiting");
+}
+function startMotionExit(node) {
+  if (node.nodeType !== 1) {
+    return false;
+  }
+  const element = node;
+  const hasAttribute = element.hasAttribute;
+  if (typeof hasAttribute !== "function" || !element.hasAttribute("data-insular-motion")) {
+    return false;
+  }
+  const hook = globalThis.__insularMotionExit;
+  if (typeof hook !== "function") {
+    return false;
+  }
+  let handled = false;
+  try {
+    handled = hook(element) === true;
+  } catch {
+    handled = false;
+  }
+  if (handled) {
+    element.setAttribute("data-insular-motion-exiting", "");
+  }
+  return handled;
+}
 function removeNode(node) {
+  if (startMotionExit(node)) {
+    return;
+  }
+  removeImmediately(node);
+}
+function removeImmediately(node) {
   if (node.parentNode) {
     node.parentNode.removeChild(node);
   }
+}
+function liveChildAt(parent, index) {
+  let seen = 0;
+  for (const child of Array.from(parent.childNodes)) {
+    if (isExitingNode(child)) {
+      continue;
+    }
+    if (seen === index) {
+      return child;
+    }
+    seen += 1;
+  }
+  return null;
 }
 function replaceNode(oldNode, newNode) {
   if (oldNode.parentNode) {
@@ -442,7 +489,7 @@ function unsetProp(el, key, value) {
 export function patchChildren(parent, newChildren, oldChildren, doc) {
   newChildren = flatten(newChildren);
   oldChildren = flatten(oldChildren);
-  const oldNodes = Array.from(parent.childNodes);
+  const oldNodes = Array.from(parent.childNodes).filter((node) => !isExitingNode(node));
   const keyed = new Map();
   const unkeyed = [];
   const nodeVNodes = new Map();
@@ -497,7 +544,7 @@ export function patchChildren(parent, newChildren, oldChildren, doc) {
     if (!node) {
       continue;
     }
-    const reference = parent.childNodes[cursor] ?? null;
+    const reference = liveChildAt(parent, cursor);
     if (reference !== node) {
       parent.insertBefore(node, reference);
     }

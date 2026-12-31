@@ -2,7 +2,8 @@
 
 use super::component_outputs::plan_component_assets;
 use super::islands::plan_islands;
-use super::page_write::{PageOutputs, write_pages};
+use super::motion_bundles::{plan_motion_bundles, write_motion_bundles as write_motion};
+use super::page_write::{PageBundles, PageOutputs, write_pages};
 use super::prepare::prepare_build;
 use super::salt_bundles::plan_salt_bundles;
 use super::sitemap::generate_sitemap_and_robots;
@@ -38,6 +39,13 @@ impl Site {
             &plan.out,
             &usage.page_salt,
             usage.any_salt,
+            &mut plan.output_paths,
+            &mut plan.diagnostics,
+        );
+        let motion_bundles = plan_motion_bundles(
+            &plan.out,
+            &usage.page_motion,
+            usage.any_motion,
             &mut plan.output_paths,
             &mut plan.diagnostics,
         );
@@ -95,11 +103,15 @@ impl Site {
                 rendered_pages: plan.rendered_pages,
                 page_islands: usage.page_islands,
                 page_salt: usage.page_salt,
+                page_motion: usage.page_motion,
                 page_component_tags: components.tags,
             },
             &theme.links,
             &island_plan,
-            &salt_bundles,
+            &PageBundles {
+                salt: &salt_bundles,
+                motion: &motion_bundles,
+            },
             &plan.manifest,
         )?;
         generate_sitemap_and_robots(
@@ -110,6 +122,7 @@ impl Site {
         )?;
         plan.manifest.write_assets_json(&plan.out)?;
         write_salt_bundles(&salt_bundles)?;
+        write_motion(&motion_bundles)?;
         write_static_files(plan.static_queue)?;
         write_images(plan.image_queue)?;
         write_islands(island_plan.queue)?;

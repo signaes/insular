@@ -506,6 +506,147 @@ effects: [broadcast("selection", { id: state.selected })];
   publishes through the same registry after render, alongside `emitEvent`
   (which dispatches a custom DOM event from the island root).
 
+### Declarative motion
+
+Insular ships one generic built-in motion component with an `as` target for
+both HTML templates and TSX components. It requires no npm package or
+`node_modules` import.
+
+**HTML templates.** Import the built-in namespace explicitly, then use
+`<motion>` like any component:
+
+```html
+<link rel="insular-import" href="insular:motion">
+<motion
+  as="article"
+  class="card"
+  initial="{{ { opacity: 0, y: 12 } }}"
+  animate="{{ { opacity: 1, y: 0 } }}"
+  exit="{{ { opacity: 0 } }}"
+  while-hover="{{ { scale: 1.04 } }}"
+  while-tap="{{ { scale: 0.96 } }}"
+  while-focus="{{ { rotate: 2 } }}"
+  transition="{{ { duration: 0.25, easing: 'ease-out', delay: 0.05 } }}"
+>
+  <h2>{{ title }}</h2>
+  <p>{{ body }}</p>
+</motion>
+```
+
+**TSX components.** Import `Motion` from `@insular/runtime`. The server
+template lowering maps it to the same built-in component, the client lowering
+emits `h(Motion, …)`, and the generated `.insular/runtime.d.ts` declares
+`Motion`, `MotionProps`, `MotionValues`, `MotionVariants`, and
+`MotionTransition`:
+
+```tsx
+import { defineComponent, Motion, state } from "@insular/runtime";
+
+const render = ({ props, state }: { props: Props; state: State }) => (
+  <section>
+    {state.open ? (
+      <Motion
+        as="div"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0 }}
+        whileHover={{ scale: 1.04 }}
+        whileTap={{ scale: 0.96 }}
+        transition={{ type: "spring", stiffness: 140, damping: 18 }}
+      >
+        <p>{props.label}</p>
+      </Motion>
+    ) : null}
+  </section>
+);
+```
+
+The HTML and TSX surfaces are equivalent: both resolve the same prop aliases
+(`whileHover` / `while-hover`), the same deterministically sorted config JSON
+in `data-insular-motion`, and the same initial inline style.
+
+#### Motion props
+
+| Prop | Value | Meaning |
+|---|---|---|
+| `as` | lowercase tag name (default `div`) | Target HTML element. Invalid or document-level/script tags fall back to `div`. Void tags (`img`, `input`, …) ignore children. |
+| `initial` | values map, variant name, or `false` | Starting values for the enter animation; also rendered as a deterministic inline `style` on the server. |
+| `animate` | values map, variant name, or array of variant names | Target values after mount. |
+| `exit` | values map or variant name | Target values before an island patch removes the element. |
+| `variants` | map of variant name to values map | Named targets usable by `initial`, `animate`, `exit`, and gesture props. |
+| `transition` | transition object | `type: "tween" \| "spring"`, `duration` (seconds, default `0.3`), `easing` (named CSS easing or `[x1, y1, x2, y2]`), `delay` (seconds), `stagger` (seconds per motion sibling index), spring `stiffness` (default `100`), `damping` (default `10`), `mass` (default `1`). Spring is selected by `type: "spring"` or the presence of `stiffness`/`damping`/`mass`. |
+| `whileHover` | values map or variant name | Gesture target while the pointer is over the element (`pointerenter`/`pointerleave`). |
+| `whileTap` | values map or variant name | Gesture target while pressed (`pointerdown`/`pointerup`/`pointercancel`). |
+| `whileFocus` | values map or variant name | Gesture target while focused (`focus`/`blur`). |
+
+Motion values are numeric `opacity` and the compositor-friendly transform
+fields `x` (translateX px), `y` (translateY px), `scale`, `scaleX`, `scaleY`,
+and `rotate` (degrees). `style` remains a string; arbitrary `style` objects are
+still rejected in TSX. Forwarded `class`, `id`, `style`, `data-*`, and `aria-*`
+attributes apply to the target element; component style (initial motion values)
+merges before the caller's style string.
+
+#### Runtime, SSR, and tree-shaking
+
+- **Deterministic SSR.** The server emits the target element with
+  `data-insular-motion` (canonical sorted JSON config) and the initial inline
+  style, e.g.
+  `<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12}}" style="opacity:0;transform:translateY(12px)">…</div>`.
+  The client VNode builder produces byte-identical attributes, so hydration is
+  clean and there is no layout shift. No npm package or `node_modules`
+  dependency is required.
+- **Progressive enhancement.** Pages with motion get a small safety `<style>`
+  and `<noscript><style>` block: it overrides the initial hide with
+  `opacity: 1; transform: none` when scripting is unavailable or
+  `prefers-reduced-motion: reduce` matches before the runtime marks the element
+  ready. Under reduced motion the runtime applies the final target state
+  immediately and does not animate gestures or exits.
+- **Enter and exit.** Mounting resolves `initial` → `animate` with the tween or
+  spring driver. Native Web Animations API (`element.animate`) runs tween
+  transitions when available, with a small JavaScript interpolation fallback;
+  springs use a small physics integration loop. Gesture state composes over the
+  base target and interrupts an in-flight animation. Exit animations defer DOM
+  removal in the island patcher: the element is marked
+  `data-insular-motion-exiting`, ignored by the next patch, animated to `exit`,
+  and removed when the animation finishes. Exit requires a rendered `exit`
+  config so the `presence` feature is included in the page bundle.
+- **Salt, bridge, and `insular:render` swaps.** The motion bundle listens for
+  `insular:render` and mounts newly inserted `[data-insular-motion]` elements
+  after salt/bridge swaps or island re-renders, just like salt. Already-mounted
+  elements are skipped.
+- **Per-feature bundles.** Like salt, the build scans each rendered page for
+  `data-insular-motion` configs and emits one content-hashed
+  `motion-<hash>.js` per identical feature set. The base bundle includes the
+  tween driver; optional modules are `spring`, `gesture` (`whileHover`,
+  `whileTap`, `whileFocus`), and `presence` (`exit`). Pages with identical
+  features share a bundle; pages without motion emit no motion script, no
+  motion style block, and no motion bundle. The motion bundle is standalone and
+  does not import the island runtime. Pages with HTML islands compile motion
+  invocations in `view.js` to `motionVNode(...)`.
+- **Budgets.** The island runtime stays within its 60 KiB raw / 20 KiB gzip
+  budget (observed 61,170 B raw / 18,972 B gzip). Motion feature modules have a
+  worst-case budget of 24 KiB raw / 8 KiB gzip in
+  `crates/insular/js/runtime/scripts/check-size.sh` (observed 20,958 B raw /
+  6,811 B gzip); tree-shaken page bundles are smaller (a tween-only bundle is
+  about 15.8 KiB raw / 4.2 KiB gzip; all features about 20.1 KiB raw / 5.0 KiB
+  gzip).
+- **Deferred motion slices.** Drag and momentum (`drag`, `whileDrag`),
+  scroll-linked progress (`scroll`), and layout/shared-layout FLIP (`layout`)
+  are explicitly deferred follow-up slices in `PLAN.md` §18; passing them now
+  reports a located "deferred motion slice" diagnostic instead of silently
+  ignoring the prop. Scroll-linked and FLIP work can build on the existing
+  keyed patch and gesture infrastructure without changing the component
+  surface above.
+- **Manifest and snapshots.** Compiled TSX component manifests include the
+  detected motion features under `usage.motion`; component HTML snapshots and
+  the gallery fixture include the deterministic motion markup and style.
+  Browser API support: WAAPI tweening when `element.animate` exists (modern
+  Chromium, WebKit, Firefox), with the JavaScript fallback for other
+  environments; transforms and opacity only, so animations stay on the
+  compositor where the browser can promote them. Accessibility: motion is
+  non-essential enhancement, respects reduced motion, and never replaces
+  content or focus semantics.
+
 ### Authoring types
 
 `insular check` and non-dry-run `insular build` write `.insular/runtime.d.ts` and

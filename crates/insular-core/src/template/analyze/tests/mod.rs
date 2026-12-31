@@ -11,6 +11,7 @@ mod helper_import;
 mod import;
 mod import_duplicates;
 mod manifest;
+mod motion;
 mod page;
 mod salt;
 mod salt_actions;

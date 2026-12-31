@@ -41,6 +41,8 @@ pub struct CompiledComponent {
     pub template: String,
     /// Salt and bridge client feature usage detected in the template.
     pub usage: crate::runtime::salt_assets::SaltUsage,
+    /// Motion feature usage detected in the template.
+    pub motion: crate::runtime::motion_assets::MotionUsage,
     /// TypeScript literal types for imported JSON files.
     pub json_imports: Vec<(String, String)>,
     /// Component manifest extracted from the source.
@@ -64,6 +66,9 @@ pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError
         let js = lower_tsx(&component.source_text, &component.source)?;
         let template = lower_template(&component.source_text, &component.source)?;
         let usage = crate::runtime::salt_assets::collect_usage(&template);
+        let motion = insular_core::template::analyze::analyze(&template, &component.source)
+            .map(|analyzed| crate::runtime::motion_assets::collect_usage_from_template(&analyzed))
+            .unwrap_or_default();
         let json_imports =
             super::lower::json_import_types(&component.source_text, &component.source)?;
         let relative = component
@@ -81,6 +86,7 @@ pub fn compile_components(dir: &Path) -> Result<Vec<CompiledComponent>, TsxError
             js,
             template,
             usage,
+            motion,
             json_imports,
             manifest: component.manifest,
         });
@@ -124,6 +130,14 @@ pub fn components_json(components: &[CompiledComponent]) -> String {
             "],\"bridge\":{}}}",
             component.usage.bridge_links || component.usage.bridge_stream
         ));
+        output.push_str(",\"motion\":[");
+        for (index, feature) in component.motion.feature_names().iter().enumerate() {
+            if index > 0 {
+                output.push(',');
+            }
+            write_json_string(&mut output, feature);
+        }
+        output.push(']');
         output.push_str(",\"jsonImports\":[");
         for (index, (specifier, type_text)) in component.json_imports.iter().enumerate() {
             if index > 0 {

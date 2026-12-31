@@ -1,0 +1,13 @@
+<link rel="insular-import" href="insular:motion">
+<motion
+  as="article"
+  class="motion-card"
+  initial="{{ { opacity: 0, y: 12 } }}"
+  animate="{{ { opacity: 1, y: 0 } }}"
+  transition="{{ { duration: 0.15, easing: 'ease-out' } }}"
+  while-hover="{{ { scale: 1.04 } }}"
+  while-tap="{{ { scale: 0.96 } }}"
+>
+  <h3 class="motion-card__title">{{ title }}</h3>
+  <p class="motion-card__body">{{ body }}</p>
+</motion>

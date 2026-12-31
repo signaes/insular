@@ -5,7 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use crate::error::TemplateError;
-use crate::template::ast::{ComponentCall, ComponentDef, Directive, Node};
+use crate::template::ast::{BuiltinComponent, ComponentCall, ComponentDef, Directive, Node};
 use crate::template::component_config::{self, CssScope};
 
 use super::analyzer::Analyzer;
@@ -72,6 +72,13 @@ pub(super) fn analyze_component_call(
         None => Rc::clone(def),
     };
 
+    if def.builtin == Some(BuiltinComponent::Motion) && island.is_some() {
+        analyzer.diagnostics.push(analyzer.diagnostic(
+            &el.span,
+            "`:island` is not supported on built-in motion components",
+        ));
+    }
+
     let mut props = BTreeMap::new();
     let mut forwarded = Vec::new();
     let mut prop_names_seen = BTreeSet::new();
@@ -92,6 +99,22 @@ pub(super) fn analyze_component_call(
         }
 
         props.insert(prop_name, attr.value);
+    }
+
+    if def.builtin == Some(BuiltinComponent::Motion) {
+        let mut reported = BTreeSet::new();
+
+        for prop in props.keys() {
+            if crate::template::motion::is_deferred_prop(prop) && reported.insert(prop.clone()) {
+                analyzer.diagnostics.push(analyzer.diagnostic(
+                    &el.span,
+                    &format!(
+                        "motion prop `{}` is not supported yet (deferred motion slice)",
+                        prop
+                    ),
+                ));
+            }
+        }
     }
 
     let (default_slot, named_slots) = extract_slots(analyzer, &el.children)?;

@@ -1,0 +1,977 @@
+/**
+ * Tests for the declarative motion runtime.
+ *
+ * @module
+ */
+
+import { vi } from "vitest";
+import { assertEquals } from "./assert.ts";
+import {
+  animateValues,
+  easingFunction,
+  interpolateValues,
+  stopMotionAnimation,
+  transitionDelayMs,
+  transitionFor,
+} from "../src/motion/driver.ts";
+import { mountMotion, unmountMotion } from "../src/motion/core.ts";
+import {
+  applyMotionStyle,
+  defaultMotionValue,
+  mergeValues,
+  motionStyle,
+  parseMotionConfig,
+  prefersReducedMotion,
+  resolveTarget,
+} from "../src/motion/style.ts";
+import {
+  springAnimate,
+  springSettled,
+  springStep,
+} from "../src/motion/spring.ts";
+import {
+  exitMotionElement,
+  installMotionExitHook,
+} from "../src/motion/presence.ts";
+import { h, Motion, motionVNode } from "../src/vdom.ts";
+import { create, patchChildren } from "../src/diffpatch.ts";
+import { MockDocument, MockElement, MockEvent } from "./dom-mock.ts";
+
+type StyledElement = MockElement & {
+  style?: { opacity?: string; transform?: string };
+  animate?: (
+    frames: Record<string, string>[],
+    options: Record<string, unknown>,
+  ) => unknown;
+};
+
+function asDoc(doc: MockDocument): Document {
+  return doc as unknown as Document;
+}
+
+function asElement(el: MockElement): Element {
+  return el as unknown as Element;
+}
+
+function setView(doc: MockDocument, reduced: boolean): void {
+  (doc as unknown as { defaultView?: unknown }).defaultView = {
+    matchMedia: (query: string) => ({ matches: reduced, media: query }),
+  };
+}
+
+function styled(el: MockElement): StyledElement {
+  const target = el as StyledElement;
+  target.style = { opacity: "", transform: "" };
+  return target;
+}
+
+function motionDoc(
+  attrs: Record<string, string>,
+  options: { reduced?: boolean } = {},
+): { doc: MockDocument; el: StyledElement } {
+  const doc = new MockDocument();
+  setView(doc, options.reduced ?? false);
+  const el = styled(doc.createElement("div"));
+  for (const [name, value] of Object.entries(attrs)) {
+    el.setAttribute(name, value);
+  }
+  doc.body.appendChild(el);
+  return { doc, el };
+}
+
+function configAttr(config: Record<string, unknown>): string {
+  return JSON.stringify(config);
+}
+
+test("Motion is exported and h(Motion) builds the underlying element", () => {
+  assertEquals(typeof Motion, "function");
+  const node = h(
+    Motion,
+    {
+      as: "span",
+      initial: { opacity: 0, y: 12 },
+      animate: { opacity: 1, y: 0 },
+      transition: { duration: 0.3, easing: "ease-out" },
+      class: "card",
+      style: "color: red",
+    },
+    "Hi",
+  );
+
+  assertEquals(node.kind, "element");
+  assertEquals(node.tag, "span");
+  assertEquals(
+    node.props["data-insular-motion"],
+    '{"animate":{"opacity":1,"y":0},"initial":{"opacity":0,"y":12},"transition":{"duration":0.3,"easing":"ease-out"}}',
+  );
+  assertEquals(
+    node.props.style,
+    "opacity:0;transform:translateY(12px); color: red",
+  );
+  assertEquals(node.props.class, "card");
+  assertEquals(node.children.length, 1);
+});
+
+test("motionVNode falls back to div for unsafe tags and handles variants", () => {
+  const fallback = motionVNode({ as: "script", initial: "hidden" });
+  assertEquals(fallback.tag, "div");
+  assertEquals(fallback.props["data-insular-motion"], '{"initial":"hidden"}');
+
+  const variant = motionVNode({
+    variants: { hidden: { opacity: 0, scale: 0.5 }, shown: { opacity: 1 } },
+    initial: "hidden",
+    animate: ["hidden", "shown"],
+    whileHover: "shown",
+    exit: false,
+    class: ["panel", false, "open"],
+  });
+  assertEquals(variant.props["data-insular-motion"], stableConfig());
+  assertEquals(variant.props.style, "opacity:0;transform:scale(0.5)");
+  assertEquals(variant.props.class, "panel open");
+
+  const custom = motionVNode({ as: "my-card", initial: { x: 1, rotate: 45 } });
+  assertEquals(custom.tag, "my-card");
+  assertEquals(custom.props.style, "transform:translateX(1px) rotate(45deg)");
+
+  const nulls = motionVNode({ as: 7, initial: null, style: true });
+  assertEquals(nulls.tag, "div");
+  assertEquals(nulls.props["data-insular-motion"], undefined);
+  assertEquals(nulls.props.style, "");
+});
+
+function stableConfig(): string {
+  return '{"animate":["hidden","shown"],"initial":"hidden","variants":{"hidden":{"opacity":0,"scale":0.5},"shown":{"opacity":1}},"whileHover":"shown"}';
+}
+
+test("motion style helpers cover values, defaults and style application", () => {
+  assertEquals(defaultMotionValue("opacity"), 1);
+  assertEquals(defaultMotionValue("scaleX"), 1);
+  assertEquals(defaultMotionValue("x"), 0);
+  assertEquals(mergeValues({ opacity: 1 }, { scale: 2 }), {
+    opacity: 1,
+    scale: 2,
+  });
+  assertEquals(mergeValues({ opacity: 1 }, null), { opacity: 1 });
+  assertEquals(motionStyle({ opacity: 0 }), "opacity:0");
+  assertEquals(
+    motionStyle({ x: 1, y: 2, scale: 3, scaleX: 4, scaleY: 5, rotate: 6 }),
+    "transform:translateX(1px) translateY(2px) scale(3) scaleX(4) scaleY(5) rotate(6deg)",
+  );
+  assertEquals(motionStyle({ opacity: NaN, x: Infinity }), null);
+
+  const doc = new MockDocument();
+  const plain = doc.createElement("div");
+  applyMotionStyle(asElement(plain), { opacity: 0.5, y: 4 });
+  assertEquals(
+    plain.getAttribute("style"),
+    "opacity:0.5;transform:translateY(4px)",
+  );
+  applyMotionStyle(asElement(plain), {});
+  assertEquals(plain.getAttribute("style"), null);
+
+  const styledEl = styled(doc.createElement("div"));
+  applyMotionStyle(asElement(styledEl), { opacity: 0.25, x: 3 });
+  assertEquals(styledEl.style?.opacity, "0.25");
+  assertEquals(styledEl.style?.transform, "translateX(3px)");
+  applyMotionStyle(asElement(styledEl), {});
+  assertEquals(styledEl.style?.opacity, "");
+  assertEquals(styledEl.style?.transform, "");
+});
+
+test("resolveTarget covers maps, variant names, arrays and invalid values", () => {
+  const config = {
+    variants: { a: { opacity: 0 }, b: { opacity: 1, x: 2 } },
+    initial: "a",
+    animate: ["a", "b", 3, "missing"],
+    direct: { scale: 2 },
+    bad: 4,
+  };
+  assertEquals(resolveTarget(config, "initial"), { opacity: 0 });
+  assertEquals(resolveTarget(config, "animate"), { opacity: 1, x: 2 });
+  assertEquals(resolveTarget(config, "direct"), { scale: 2 });
+  assertEquals(resolveTarget(config, "bad"), null);
+  assertEquals(resolveTarget({ variants: "x", initial: "a" }, "initial"), null);
+  assertEquals(
+    resolveTarget({ variants: { a: 1 }, initial: "a" }, "initial"),
+    null,
+  );
+  assertEquals(resolveTarget({ animate: [1, "missing"] }, "animate"), null);
+  assertEquals(resolveTarget({ animate: [] }, "animate"), null);
+  assertEquals(
+    resolveTarget({ animate: "missing", variants: { a: {} } }, "animate"),
+    null,
+  );
+  assertEquals(resolveTarget({ animate: "missing" }, "animate"), null);
+});
+
+test("parseMotionConfig validates JSON and prefersReducedMotion reads matchMedia", () => {
+  const doc = new MockDocument();
+  setView(doc, true);
+  assertEquals(prefersReducedMotion(asDoc(doc)), true);
+  setView(doc, false);
+  assertEquals(prefersReducedMotion(asDoc(doc)), false);
+  const bare = new MockDocument();
+  assertEquals(prefersReducedMotion(asDoc(bare)), false);
+
+  const el = doc.createElement("div");
+  assertEquals(parseMotionConfig(asElement(el)), null);
+  el.setAttribute("data-insular-motion", "not json");
+  assertEquals(parseMotionConfig(asElement(el)), null);
+  el.setAttribute("data-insular-motion", "[]");
+  assertEquals(parseMotionConfig(asElement(el)), null);
+  el.setAttribute("data-insular-motion", '{"initial":{"opacity":0}}');
+  assertEquals(parseMotionConfig(asElement(el)), { initial: { opacity: 0 } });
+});
+
+test("transitionFor parses tween, spring, delay and stagger defaults", () => {
+  assertEquals(transitionFor({}), {
+    type: "tween",
+    duration: 0.3,
+    easing: "ease-out",
+    delay: 0,
+    stagger: 0,
+    stiffness: 100,
+    damping: 10,
+    mass: 1,
+  });
+  assertEquals(
+    transitionFor({
+      transition: {
+        type: "spring",
+        stiffness: 200,
+        damping: 20,
+        mass: 2,
+        delay: 0.1,
+        stagger: 0.05,
+        duration: "bad",
+        easing: "linear",
+      },
+    }),
+    {
+      type: "spring",
+      duration: 0.3,
+      easing: "linear",
+      delay: 0.1,
+      stagger: 0.05,
+      stiffness: 200,
+      damping: 20,
+      mass: 2,
+    },
+  );
+  assertEquals(transitionFor({ transition: "bad" }).type, "tween");
+  assertEquals(transitionFor({ transition: { damping: 4 } }).type, "spring");
+  assertEquals(transitionFor({ transition: { mass: 2 } }).type, "spring");
+  assertEquals(transitionFor({ transition: { stiffness: 2 } }).type, "spring");
+});
+
+test("easingFunction covers named, bezier array and fallback easings", () => {
+  for (const name of [
+    "linear",
+    "ease",
+    "ease-in",
+    "ease-out",
+    "ease-in-out",
+    "unknown",
+  ]) {
+    const fn = easingFunction(name);
+    assertEquals(fn(0), 0, name);
+    assertEquals(Math.round(fn(1) * 1000) / 1000, 1, name);
+  }
+  const bezier = easingFunction([0.25, 0.1, 0.25, 1]);
+  assertEquals(bezier(0), 0);
+  assertEquals(Math.round(bezier(1) * 1000) / 1000, 1);
+  const flat = easingFunction([0, 0, 1, 1]);
+  assertEquals(Math.abs(flat(0.5) - 0.5) < 0.01, true);
+  assertEquals(easingFunction(12)(1), 1);
+  assertEquals(easingFunction([1, 2, 3])(1), 1);
+});
+
+test("interpolateValues merges keys and falls back to defaults", () => {
+  assertEquals(interpolateValues({ opacity: 0, y: 10 }, { opacity: 1 }, 0.5), {
+    opacity: 0.5,
+    y: 5,
+  });
+  assertEquals(interpolateValues({}, { scale: 2 }, 0.5), { scale: 1.5 });
+  assertEquals(interpolateValues({ x: "bad" }, { x: 4 }, 0.5), { x: 2 });
+});
+
+test("transitionDelayMs applies delay and sibling stagger", () => {
+  const doc = new MockDocument();
+  const parent = doc.createElement("div");
+  const first = doc.createElement("div");
+  const second = doc.createElement("div");
+  const third = styled(doc.createElement("div"));
+  first.setAttribute("data-insular-motion", "{}");
+  second.setAttribute("data-insular-motion", "{}");
+  third.setAttribute("data-insular-motion", "{}");
+  parent.appendChild(first);
+  parent.appendChild(second);
+  parent.appendChild(third);
+  const transition = transitionFor({
+    transition: { delay: 0.1, stagger: 0.05 },
+  });
+  assertEquals(transitionDelayMs(asElement(first), transition), 100);
+  assertEquals(transitionDelayMs(asElement(second), transition), 150);
+  assertEquals(transitionDelayMs(asElement(third), transition), 200);
+  assertEquals(
+    transitionDelayMs(
+      asElement(first),
+      transitionFor({ transition: { delay: -1 } }),
+    ),
+    0,
+  );
+
+  const orphan = styled(doc.createElement("div"));
+  orphan.parentElement = { children: [] } as unknown as MockElement;
+  assertEquals(transitionDelayMs(asElement(orphan), transitionForm(0.05)), 0);
+});
+
+function transitionForm(stagger: number) {
+  return transitionFor({ transition: { stagger } });
+}
+
+test("stopMotionAnimation handles no active work", () => {
+  const doc = new MockDocument();
+  const el = styled(doc.createElement("div"));
+  stopMotionAnimation(asElement(el));
+});
+
+test("animateValues uses WAAPI when available and finishes to the target", async () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const el = styled(doc.createElement("div"));
+  doc.body.appendChild(el);
+  let capturedFrames: Record<string, string>[] = [];
+  let capturedOptions: Record<string, unknown> = {};
+  let resolveFinished: (() => void) | null = null;
+  let canceled = 0;
+  el.animate = (frames, options) => {
+    capturedFrames = frames;
+    capturedOptions = options;
+    return {
+      cancel: () => {
+        canceled += 1;
+      },
+      finished: new Promise<void>((resolve) => {
+        resolveFinished = resolve;
+      }),
+    };
+  };
+  const updates: Record<string, unknown>[] = [];
+  let done = 0;
+  animateValues(
+    asElement(el),
+    { opacity: 0, y: 10 },
+    { opacity: 1, y: 0 },
+    transitionFor({
+      transition: { duration: 0.2, easing: [0.1, 0.2, 0.3, 0.4] },
+    }),
+    (values) => updates.push(values),
+    () => {
+      done += 1;
+    },
+  );
+  assertEquals(capturedFrames[0].opacity, "0");
+  assertEquals(capturedFrames[0].transform, "translateY(10px)");
+  assertEquals(capturedFrames[1].transform, "translateY(0px)");
+  assertEquals(capturedOptions.duration, 200);
+  assertEquals(capturedOptions.easing, "cubic-bezier(0.1,0.2,0.3,0.4)");
+  assertEquals(capturedOptions.fill, "forwards");
+  const finish = resolveFinished as (() => void) | null;
+  finish?.();
+  await Promise.resolve();
+  await Promise.resolve();
+  assertEquals(done, 1);
+  assertEquals(canceled >= 1, true);
+  assertEquals(updates.length, 1);
+  assertEquals(el.style?.opacity, "1");
+});
+
+test("animateValues falls back when WAAPI throws or has no finish channel", async () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const el = styled(doc.createElement("div"));
+  doc.body.appendChild(el);
+  el.animate = () => {
+    throw new Error("unsupported");
+  };
+  vi.useFakeTimers();
+  try {
+    let done = 0;
+    animateValues(
+      asElement(el),
+      { opacity: 0 },
+      { opacity: 1 },
+      transitionFor({ transition: { duration: 0 } }),
+      () => {},
+      () => {
+        done += 1;
+      },
+    );
+    assertEquals(done, 1);
+    assertEquals(el.style?.opacity, "1");
+  } finally {
+    vi.useRealTimers();
+  }
+
+  const timerEl = styled(doc.createElement("div"));
+  doc.body.appendChild(timerEl);
+  timerEl.animate = () => ({});
+  vi.useFakeTimers();
+  try {
+    let done = 0;
+    animateValues(
+      asElement(timerEl),
+      { opacity: 0 },
+      { opacity: 1 },
+      transitionFor({ transition: { duration: 0.05, delay: 0 } }),
+      () => {},
+      () => {
+        done += 1;
+      },
+    );
+    vi.advanceTimersByTime(50);
+    assertEquals(done, 1);
+    assertEquals(timerEl.style?.opacity, "1");
+  } finally {
+    vi.useRealTimers();
+  }
+
+  const cancelEl = styled(doc.createElement("div"));
+  doc.body.appendChild(cancelEl);
+  cancelEl.animate = () => ({});
+  vi.useFakeTimers();
+  try {
+    animateValues(
+      asElement(cancelEl),
+      { opacity: 0 },
+      { opacity: 1 },
+      transitionFor({ transition: { duration: 0.05 } }),
+      () => {},
+      () => {},
+    );
+    stopMotionAnimation(asElement(cancelEl));
+    vi.advanceTimersByTime(100);
+    assertEquals(cancelEl.style?.opacity, "");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("animateValues WAAPI supports finish listeners", async () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const el = styled(doc.createElement("div"));
+  doc.body.appendChild(el);
+  let listener: (() => void) | null = null;
+  el.animate = () => ({
+    addEventListener: (_type: string, callback: () => void) => {
+      listener = callback;
+    },
+  });
+  let done = 0;
+  animateValues(
+    asElement(el),
+    { opacity: 0 },
+    { opacity: 1 },
+    transitionFor({ transition: { duration: 0.1 } }),
+    () => {},
+    () => {
+      done += 1;
+    },
+  );
+  const trigger = listener as unknown as (() => void) | null;
+  trigger?.();
+  trigger?.();
+  assertEquals(done, 1);
+});
+
+test("animateValues frame driver interpolates style over time and cancels", () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const el = styled(doc.createElement("div"));
+  doc.body.appendChild(el);
+  vi.useFakeTimers();
+  try {
+    const seen: string[] = [];
+    let done = 0;
+    animateValues(
+      asElement(el),
+      { opacity: 0, y: 10 },
+      { opacity: 1, y: 0 },
+      transitionFor({
+        transition: { duration: 0.032, delay: 0.01, easing: "linear" },
+      }),
+      (values) => {
+        seen.push(String(values.opacity));
+      },
+      () => {
+        done += 1;
+      },
+    );
+    vi.advanceTimersByTime(10);
+    assertEquals(seen.length, 1);
+    vi.advanceTimersByTime(16);
+    assertEquals(seen.length >= 2, true);
+    vi.advanceTimersByTime(100);
+    assertEquals(done, 1);
+    assertEquals(el.style?.opacity, "1");
+    assertEquals(el.style?.transform, "translateY(0px)");
+
+    const cancelled = styled(doc.createElement("div"));
+    doc.body.appendChild(cancelled);
+    let cancelledDone = 0;
+    animateValues(
+      asElement(cancelled),
+      { opacity: 0 },
+      { opacity: 1 },
+      transitionFor({ transition: { duration: 0.1, delay: 0.01 } }),
+      () => {},
+      () => {
+        cancelledDone += 1;
+      },
+    );
+    vi.advanceTimersByTime(5);
+    stopMotionAnimation(asElement(cancelled));
+    vi.advanceTimersByTime(200);
+    assertEquals(cancelledDone, 0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("springStep converges, settles and springAnimate completes", () => {
+  let state = { value: 0, velocity: 0, target: 1 };
+  const params = { stiffness: 100, damping: 10, mass: 1 };
+  assertEquals(springSettled(state), false);
+  for (let i = 0; i < 500; i += 1) {
+    state = springStep(state, params, 0.016);
+  }
+  assertEquals(springSettled(state), true);
+  assertEquals(Math.abs(state.value - 1) < 0.01, true);
+
+  const doc = new MockDocument();
+  setView(doc, false);
+  const el = styled(doc.createElement("div"));
+  doc.body.appendChild(el);
+  vi.useFakeTimers();
+  try {
+    let done = 0;
+    springAnimate(
+      asElement(el),
+      { opacity: 0, y: 10 },
+      { opacity: 1, y: 0 },
+      transitionFor({
+        transition: { type: "spring", stiffness: 150, damping: 15 },
+      }),
+      0,
+      () => {},
+      () => {
+        done += 1;
+      },
+    );
+    vi.advanceTimersByTime(2000);
+    assertEquals(done, 1);
+    assertEquals(el.style?.opacity, "1");
+    assertEquals(el.style?.transform, "translateY(0px)");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("springAnimate handles empty keys, delay and cancellation", () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const el = styled(doc.createElement("div"));
+  doc.body.appendChild(el);
+  vi.useFakeTimers();
+  try {
+    let done = 0;
+    springAnimate(
+      asElement(el),
+      {},
+      {},
+      transitionFor({ transition: { type: "spring" } }),
+      0,
+      () => {},
+      () => {
+        done += 1;
+      },
+    );
+    assertEquals(done, 1);
+
+    let delayedDone = 0;
+    springAnimate(
+      asElement(el),
+      { opacity: 0 },
+      { opacity: 1 },
+      transitionFor({ transition: { type: "spring" } }),
+      10,
+      () => {},
+      () => {
+        delayedDone += 1;
+      },
+    );
+    vi.advanceTimersByTime(5);
+    stopMotionAnimation(asElement(el));
+    vi.advanceTimersByTime(1000);
+    assertEquals(delayedDone, 0);
+
+    const late = styled(doc.createElement("div"));
+    doc.body.appendChild(late);
+    let lateDone = 0;
+    springAnimate(
+      asElement(late),
+      { opacity: 0 },
+      { opacity: 1 },
+      transitionFor({ transition: { type: "spring" } }),
+      10,
+      () => {},
+      () => {
+        lateDone += 1;
+      },
+    );
+    vi.advanceTimersByTime(2000);
+    assertEquals(lateDone, 1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("springAnimate caps the frame count for unconverged springs", () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const el = styled(doc.createElement("div"));
+  doc.body.appendChild(el);
+  vi.useFakeTimers();
+  try {
+    let done = 0;
+    springAnimate(
+      asElement(el),
+      { x: 0 },
+      { x: 1000 },
+      {
+        ...transitionFor({ transition: { type: "spring" } }),
+        stiffness: 0,
+        damping: 0,
+        mass: 1,
+      },
+      0,
+      () => {},
+      () => {
+        done += 1;
+      },
+    );
+    vi.advanceTimersByTime(1000);
+    assertEquals(done, 0);
+    vi.advanceTimersByTime(10000);
+    assertEquals(done, 1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("animateValues dispatches to spring only when a spring transition requests it", () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const el = styled(doc.createElement("div"));
+  doc.body.appendChild(el);
+  vi.useFakeTimers();
+  try {
+    let done = 0;
+    animateValues(
+      asElement(el),
+      { opacity: 0 },
+      { opacity: 1 },
+      transitionFor({
+        transition: { type: "spring", stiffness: 200, damping: 20 },
+      }),
+      () => {},
+      () => {
+        done += 1;
+      },
+    );
+    vi.advanceTimersByTime(2000);
+    assertEquals(done, 1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("mountMotion plays enter animation, gestures and reduced motion", () => {
+  const { doc, el } = motionDoc({
+    "data-insular-motion": configAttr({
+      initial: { opacity: 0, y: 12 },
+      animate: { opacity: 1, y: 0 },
+      transition: { duration: 0 },
+      whileHover: { scale: 1.1 },
+      whileTap: { scale: 0.9 },
+      whileFocus: { rotate: 2 },
+    }),
+  });
+  vi.useFakeTimers();
+  try {
+    mountMotion(asDoc(doc));
+    assertEquals(el.getAttribute("data-insular-motion-ready"), "");
+    assertEquals(el.style?.opacity, "1");
+    assertEquals(el.style?.transform, "translateY(0px)");
+
+    el.dispatchEvent(new MockEvent("pointerenter"));
+    vi.advanceTimersByTime(100);
+    assertEquals(el.style?.transform, "translateY(0px) scale(1.1)");
+
+    el.dispatchEvent(new MockEvent("pointerdown"));
+    vi.advanceTimersByTime(100);
+    assertEquals(el.style?.transform, "translateY(0px) scale(0.9)");
+
+    el.dispatchEvent(new MockEvent("pointerup"));
+    vi.advanceTimersByTime(100);
+    assertEquals(el.style?.transform, "translateY(0px) scale(1.1)");
+
+    el.dispatchEvent(new MockEvent("pointerleave"));
+    vi.advanceTimersByTime(100);
+    assertEquals(el.style?.transform, "translateY(0px)");
+
+    el.dispatchEvent(new MockEvent("focus"));
+    vi.advanceTimersByTime(100);
+    assertEquals(el.style?.transform, "translateY(0px) rotate(2deg)");
+
+    el.dispatchEvent(new MockEvent("blur"));
+    vi.advanceTimersByTime(100);
+    assertEquals(el.style?.transform, "translateY(0px)");
+
+    // Mounting twice is idempotent.
+    mountMotion(asDoc(doc));
+
+    // Scoped mount sees the element itself.
+    const scoped = motionDoc({
+      "data-insular-motion": configAttr({
+        animate: { opacity: 0.5 },
+        transition: { duration: 0 },
+      }),
+    });
+    mountMotion(asElement(scoped.el));
+    assertEquals(scoped.el.style?.opacity, "0.5");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("mountMotion honors reduced motion and invalid config errors", () => {
+  const { doc, el } = motionDoc(
+    {
+      "data-insular-motion": configAttr({
+        initial: { opacity: 0, y: 20 },
+        animate: { opacity: 0.8, y: 0 },
+        whileHover: { scale: 2 },
+        transition: { duration: 0.2 },
+      }),
+    },
+    { reduced: true },
+  );
+  mountMotion(asDoc(doc));
+  assertEquals(el.getAttribute("data-insular-motion-ready"), "");
+  assertEquals(el.style?.opacity, "0.8");
+  assertEquals(el.style?.transform, "translateY(0px)");
+  el.dispatchEvent(new MockEvent("pointerenter"));
+  assertEquals(el.style?.opacity, "0.8");
+
+  const errors: string[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => {
+    errors.push(args.map(String).join(" "));
+  };
+  try {
+    const bad = motionDoc({ "data-insular-motion": "not-json" });
+    mountMotion(asDoc(bad.doc));
+    mountMotion(asDoc(bad.doc));
+  } finally {
+    console.error = original;
+  }
+  assertEquals(errors.length >= 1, true);
+});
+
+test("mountMotion animates between initial and animate targets when duration is set", () => {
+  const { doc, el } = motionDoc({
+    "data-insular-motion": configAttr({
+      initial: { opacity: 0 },
+      animate: { opacity: 1 },
+      transition: { duration: 0.032 },
+    }),
+  });
+  vi.useFakeTimers();
+  try {
+    mountMotion(asDoc(doc));
+    vi.advanceTimersByTime(100);
+    assertEquals(el.style?.opacity, "1");
+    assertEquals(el.getAttribute("data-insular-motion-ready"), "");
+    unmountMotion(asElement(el));
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("unmountMotion stops active work", () => {
+  const { doc, el } = motionDoc({
+    "data-insular-motion": configAttr({
+      initial: { opacity: 0 },
+      animate: { opacity: 1 },
+      transition: { duration: 1 },
+    }),
+  });
+  vi.useFakeTimers();
+  try {
+    mountMotion(asDoc(doc));
+    unmountMotion(asElement(el));
+    vi.advanceTimersByTime(2000);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("mountMotion with no initial applies the animate target immediately", () => {
+  const { doc, el } = motionDoc({
+    "data-insular-motion": configAttr({
+      animate: { opacity: 0.5 },
+      transition: { duration: 1 },
+    }),
+  });
+  mountMotion(asDoc(doc));
+  assertEquals(el.style?.opacity, "0.5");
+  assertEquals(el.getAttribute("data-insular-motion-ready"), "");
+});
+
+test("exit hook animates out and removes, honoring reduced motion and missing exits", () => {
+  const { doc, el } = motionDoc({
+    "data-insular-motion": configAttr({
+      initial: { opacity: 0 },
+      animate: { opacity: 1 },
+      exit: { opacity: 0 },
+      transition: { duration: 0 },
+    }),
+  });
+  installMotionExitHook();
+  vi.useFakeTimers();
+  try {
+    const handled = exitMotionElement(asElement(el));
+    assertEquals(handled, true);
+    vi.advanceTimersByTime(100);
+    assertEquals(el.parentNode, null);
+
+    const noExit = motionDoc({
+      "data-insular-motion": configAttr({ animate: { opacity: 1 } }),
+    }).el;
+    assertEquals(exitMotionElement(asElement(noExit)), false);
+
+    const badExit = motionDoc({
+      "data-insular-motion": configAttr({
+        exit: "missing",
+        variants: { other: { opacity: 0 } },
+      }),
+    }).el;
+    assertEquals(exitMotionElement(asElement(badExit)), false);
+
+    const noAttr = doc.createElement("div");
+    assertEquals(exitMotionElement(asElement(noAttr)), false);
+
+    const reduced = motionDoc(
+      {
+        "data-insular-motion": configAttr({ exit: { opacity: 0 } }),
+      },
+      { reduced: true },
+    ).el;
+    assertEquals(exitMotionElement(asElement(reduced)), false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("diffpatch defers removal of motion exits and ignores exiting nodes", () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const oldVNode = h(
+    Motion,
+    { exit: { opacity: 0 }, transition: { duration: 0.05 } },
+    "bye",
+  );
+  const oldNode = create(oldVNode, asDoc(doc)) as unknown as MockElement;
+  root.appendChild(oldNode);
+  installMotionExitHook();
+  vi.useFakeTimers();
+  try {
+    patchChildren(
+      asElement(root),
+      [h("span", {}, "next")],
+      [oldVNode],
+      asDoc(doc),
+    );
+    assertEquals(oldNode.getAttribute("data-insular-motion-exiting"), "");
+    assertEquals(root.childNodes.length, 2);
+
+    // A second patch ignores the exiting node while inserting the live child.
+    patchChildren(
+      asElement(root),
+      [h("span", {}, "two")],
+      [h("span", {}, "next")],
+      asDoc(doc),
+    );
+    vi.advanceTimersByTime(100);
+    assertEquals(oldNode.parentNode, null);
+    assertEquals(root.textContent, "two");
+  } finally {
+    vi.useRealTimers();
+    delete (globalThis as unknown as { __insularMotionExit?: unknown })
+      .__insularMotionExit;
+  }
+});
+
+test("diffpatch removes exiting motion nodes immediately when no hook is installed", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const oldVNode = h(Motion, {
+    exit: { opacity: 0 },
+    transition: { duration: 0 },
+  });
+  const oldNode = create(oldVNode, asDoc(doc)) as unknown as MockElement;
+  root.appendChild(oldNode);
+  patchChildren(asElement(root), [], [oldVNode], asDoc(doc));
+  assertEquals(oldNode.parentNode, null);
+});
+
+test("diffpatch ignores a throwing motion exit hook and removes the node", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const oldVNode = h(Motion, { exit: { opacity: 0 } });
+  const oldNode = create(oldVNode, asDoc(doc)) as unknown as MockElement;
+  root.appendChild(oldNode);
+  (
+    globalThis as unknown as { __insularMotionExit?: unknown }
+  ).__insularMotionExit = () => {
+    throw new Error("boom");
+  };
+  patchChildren(asElement(root), [], [oldVNode], asDoc(doc));
+  assertEquals(oldNode.parentNode, null);
+  delete (globalThis as unknown as { __insularMotionExit?: unknown })
+    .__insularMotionExit;
+});
+
+test("diffpatch leaves non-motion nodes untouched with exit hook installed", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const oldVNode = h("p", {}, "bye");
+  const oldNode = create(oldVNode, asDoc(doc)) as unknown as MockElement;
+  root.appendChild(oldNode);
+  installMotionExitHook();
+  try {
+    patchChildren(asElement(root), [], [oldVNode], asDoc(doc));
+    assertEquals(oldNode.parentNode, null);
+  } finally {
+    delete (globalThis as unknown as { __insularMotionExit?: unknown })
+      .__insularMotionExit;
+  }
+});

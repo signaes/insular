@@ -391,6 +391,7 @@ fn components_json_escapes_quotes_and_rejects_duplicates_and_io_errors() {
         js: String::new(),
         template: "<p>\"x\"</p>".to_string(),
         usage: Default::default(),
+        motion: Default::default(),
         json_imports: vec![(
             "./data.json".to_string(),
             "{ readonly title: \"Oi\" }".to_string(),
@@ -1423,6 +1424,7 @@ fn components_json_lists_multiple_usage_entries_and_escapes_paths() {
         js: String::new(),
         template: String::new(),
         usage,
+        motion: Default::default(),
         json_imports: vec![
             ("./a.json".to_string(), "1".to_string()),
             ("./b.json".to_string(), "2".to_string()),

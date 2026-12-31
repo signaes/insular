@@ -1,7 +1,7 @@
 //! Salt feature usage types and deterministic bundle hashing.
 
-use super::hash::Fnv1a64;
 use super::*;
+use crate::runtime::js_bundle::Fnv1a64;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 /// Usage of salt features extracted from a rendered page.

@@ -15,7 +15,7 @@ use crate::site::build::dynamic_path::{
 };
 use crate::site::build::islands::{IslandAsset, IslandPlan, plan_islands};
 use crate::site::build::output::{normalize_path as normalize_output_path, validate_out};
-use crate::site::build::page_write::{PageOutputs, write_pages};
+use crate::site::build::page_write::{PageBundles, PageOutputs, write_pages};
 use crate::site::build::salt_bundles::plan_salt_bundles;
 use crate::site::build::sitemap::generate_sitemap_and_robots;
 use crate::site::build::theme::{ThemePlan, plan_theme, write_theme_files};
@@ -39,6 +39,7 @@ fn def_at(path: &Path, tag: &str, source: &str) -> Rc<ComponentDef> {
         default_version: None,
         default_state: None,
         scope_class: None,
+        builtin: None,
     })
 }
 
@@ -380,6 +381,7 @@ fn write_pages_reports_parentless_io_error() {
         rendered_pages: vec![page],
         page_islands: vec![BTreeSet::new()],
         page_salt: vec![SaltUsage::default()],
+        page_motion: vec![crate::site::motion_assets::MotionUsage::default()],
         page_component_tags: vec![(BTreeSet::new(), BTreeSet::new())],
     };
     let island_plan = IslandPlan {
@@ -394,7 +396,10 @@ fn write_pages_reports_parentless_io_error() {
         pages,
         "",
         &island_plan,
-        &BTreeMap::new(),
+        &PageBundles {
+            salt: &BTreeMap::new(),
+            motion: &BTreeMap::new(),
+        },
         &manifest,
     )
     .unwrap_err();

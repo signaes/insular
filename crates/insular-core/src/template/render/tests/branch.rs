@@ -137,6 +137,7 @@ fn orphan_else_nodes_are_skipped() {
         default_version: None,
         default_state: None,
         scope_class: None,
+        builtin: None,
     });
     let component = Node::Component(ComponentCall {
         def,

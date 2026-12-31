@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use crate::site::build::component_outputs::ComponentAssetsPlan;
-use crate::site::build::page_write::{PageOutputs, write_pages};
+use crate::site::build::page_write::{PageBundles, PageOutputs, write_pages};
 use crate::site::build::salt_bundles::write_salt_bundles;
 use crate::site::build::theme::{ThemePlan, write_theme_files};
 use crate::site::build::tokens::{TokensPlan, write_tokens};
@@ -76,6 +76,7 @@ fn write_pages_covers_directory_salt_fallback_and_markdown_errors() {
         rendered_pages: vec![page],
         page_islands: vec![BTreeSet::new()],
         page_salt: vec![SaltUsage::default()],
+        page_motion: vec![crate::site::motion_assets::MotionUsage::default()],
         page_component_tags: vec![(BTreeSet::new(), BTreeSet::new())],
     };
     let island_plan = crate::site::build::islands::IslandPlan {
@@ -90,7 +91,10 @@ fn write_pages_covers_directory_salt_fallback_and_markdown_errors() {
         pages,
         "",
         &island_plan,
-        &BTreeMap::new(),
+        &PageBundles {
+            salt: &BTreeMap::new(),
+            motion: &BTreeMap::new(),
+        },
         &manifest,
     )
     .unwrap_err();
@@ -110,6 +114,7 @@ fn write_pages_covers_directory_salt_fallback_and_markdown_errors() {
         rendered_pages: vec![page],
         page_islands: vec![BTreeSet::new()],
         page_salt: vec![salt],
+        page_motion: vec![crate::site::motion_assets::MotionUsage::default()],
         page_component_tags: vec![(BTreeSet::new(), BTreeSet::new())],
     };
     write_pages(
@@ -118,12 +123,54 @@ fn write_pages_covers_directory_salt_fallback_and_markdown_errors() {
         pages,
         "",
         &island_plan,
-        &BTreeMap::new(),
+        &PageBundles {
+            salt: &BTreeMap::new(),
+            motion: &BTreeMap::new(),
+        },
         &manifest,
     )
     .unwrap();
     let html = std::fs::read_to_string(dir.join("out/index.html")).unwrap();
     assert!(html.contains("/salt.js"), "{html}");
+
+    let mut motion = crate::site::motion_assets::MotionUsage::default();
+    motion
+        .features
+        .insert(crate::site::motion_assets::MotionFeature::Tween);
+    let motion_page = RenderedPage {
+        output_path: PathBuf::from("motion/index.html"),
+        html: "<p>motion</p>".to_string(),
+        nodes: Vec::new(),
+        island_defs: BTreeMap::new(),
+        regular_defs: BTreeMap::new(),
+        markdown_body: None,
+    };
+    let motion_pages = PageOutputs {
+        rendered_pages: vec![motion_page],
+        page_islands: vec![BTreeSet::new()],
+        page_salt: vec![SaltUsage::default()],
+        page_motion: vec![motion],
+        page_component_tags: vec![(BTreeSet::new(), BTreeSet::new())],
+    };
+    write_pages(
+        &site,
+        &dir.join("out"),
+        motion_pages,
+        "",
+        &island_plan,
+        &PageBundles {
+            salt: &BTreeMap::new(),
+            motion: &BTreeMap::new(),
+        },
+        &manifest,
+    )
+    .unwrap();
+    let motion_html = std::fs::read_to_string(dir.join("out/motion/index.html")).unwrap();
+    assert!(motion_html.contains("/motion.js"), "{motion_html}");
+    assert!(
+        motion_html.contains("prefers-reduced-motion"),
+        "{motion_html}"
+    );
 
     std::fs::create_dir_all(dir.join("out2/index.md")).unwrap();
     let page = RenderedPage {
@@ -138,6 +185,7 @@ fn write_pages_covers_directory_salt_fallback_and_markdown_errors() {
         rendered_pages: vec![page],
         page_islands: vec![BTreeSet::new()],
         page_salt: vec![SaltUsage::default()],
+        page_motion: vec![crate::site::motion_assets::MotionUsage::default()],
         page_component_tags: vec![(BTreeSet::new(), BTreeSet::new())],
     };
     let err = write_pages(
@@ -146,7 +194,10 @@ fn write_pages_covers_directory_salt_fallback_and_markdown_errors() {
         pages,
         "",
         &island_plan,
-        &BTreeMap::new(),
+        &PageBundles {
+            salt: &BTreeMap::new(),
+            motion: &BTreeMap::new(),
+        },
         &manifest,
     )
     .unwrap_err();

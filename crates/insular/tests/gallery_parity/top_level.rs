@@ -58,6 +58,17 @@ fn card_with_footer() {
 }
 
 #[test]
+fn motion_card() {
+    let rel = "motion-card/motion-card.html";
+    let props = preview_with(rel, []);
+    let expected = interpreter_render(rel, props.clone(), &default_slots());
+    assert_eq!(
+        crate::gallery::motion_card::MotionCard::from_parts(props, default_slots()).render(),
+        expected
+    );
+}
+
+#[test]
 fn feedback_alert() {
     let rel = "feedback/alert.html";
     let props = preview_with(rel, []);

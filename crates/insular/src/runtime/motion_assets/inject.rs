@@ -1,0 +1,125 @@
+use super::*;
+
+const MOTION_STYLES: &str = "<style>@media (prefers-reduced-motion: reduce){[data-insular-motion]:not([data-insular-motion-ready]){opacity:1!important;transform:none!important}}</style><noscript><style>[data-insular-motion]{opacity:1!important;transform:none!important}</style></noscript>";
+
+/// Inject the reduced-motion and no-JavaScript safety style block into a page.
+///
+/// The initial inline style keeps server-rendered motion elements at their
+/// start state; this block makes them visible when JavaScript is unavailable
+/// or the visitor prefers reduced motion.
+pub fn inject_motion_styles(html: &str) -> String {
+    let mut result = html.to_string();
+
+    if let Some(pos) = result.to_ascii_lowercase().find("</head>") {
+        result.insert_str(pos, MOTION_STYLES);
+    } else {
+        result.insert_str(0, MOTION_STYLES);
+    }
+
+    result
+}
+
+/// Inject a `<script type="module" src="<src>"></script>` tag before `</body>`.
+pub fn inject_motion_script(html: &str, src: &str) -> String {
+    let tag = format!(r#"<script type="module" src="{src}"></script>"#);
+    let body_lower = html.to_ascii_lowercase();
+
+    if let Some(pos) = body_lower.find("</body>") {
+        let mut result = html.to_string();
+        result.insert_str(pos, &tag);
+        result
+    } else {
+        format!("{html}{tag}")
+    }
+}
+
+/// Insert the motion safety style element into a rendered node tree's head.
+pub fn inject_motion_styles_nodes(nodes: &[mrk::Node]) -> Vec<mrk::Node> {
+    let style = mrk::Node::Element(
+        mrk::Element::new("style")
+            .append_attrs(vec![mrk::attr("data-insular-motion-styles")])
+            .set_children(vec![mrk::Node::Raw(
+                "@media (prefers-reduced-motion: reduce){[data-insular-motion]:not([data-insular-motion-ready]){opacity:1!important;transform:none!important}}"
+                    .into(),
+            )]),
+    );
+    let noscript =
+        mrk::Node::Element(
+            mrk::Element::new("noscript").set_children(vec![mrk::Node::Element(
+                mrk::Element::new("style").set_children(vec![mrk::Node::Raw(
+                    "[data-insular-motion]{opacity:1!important;transform:none!important}".into(),
+                )]),
+            )]),
+        );
+    let mut result = nodes.to_vec();
+
+    if !insert_into_head(&mut result, &[style.clone(), noscript.clone()]) {
+        result.insert(0, style);
+        result.insert(1, noscript);
+    }
+
+    result
+}
+
+/// Append a module script element for the motion bundle into a node tree.
+pub fn inject_motion_script_nodes(
+    nodes: &[mrk::Node],
+    usage: &MotionUsage,
+    src: &str,
+) -> Vec<mrk::Node> {
+    if usage.is_empty() {
+        return nodes.to_vec();
+    }
+
+    let script = mrk::Element::new("script").append_attrs(vec![
+        mrk::attr("type").value("module"),
+        mrk::attr("src").value(src.to_string()),
+    ]);
+    let mut result = nodes.to_vec();
+
+    if !append_into_body(&mut result, &mrk::Node::Element(script.clone())) {
+        result.push(mrk::Node::Element(script));
+    }
+
+    result
+}
+
+fn insert_into_head(nodes: &mut [mrk::Node], additions: &[mrk::Node]) -> bool {
+    for node in nodes {
+        let mrk::Node::Element(el) = node else {
+            continue;
+        };
+
+        if el.name.as_str().eq_ignore_ascii_case("head") {
+            for addition in additions.iter().rev() {
+                el.children.insert(0, addition.clone());
+            }
+            return true;
+        }
+
+        if insert_into_head(&mut el.children, additions) {
+            return true;
+        }
+    }
+
+    false
+}
+
+fn append_into_body(nodes: &mut [mrk::Node], script: &mrk::Node) -> bool {
+    for node in nodes {
+        let mrk::Node::Element(el) = node else {
+            continue;
+        };
+
+        if el.name.as_str().eq_ignore_ascii_case("body") {
+            el.children.push(script.clone());
+            return true;
+        }
+
+        if append_into_body(&mut el.children, script) {
+            return true;
+        }
+    }
+
+    false
+}

@@ -11,8 +11,8 @@ pub mod test_runner;
 pub mod tsx;
 
 pub use crate::runtime::{
-    component_assets, components, config, index, island_assets, js_view_codegen, markdown, props,
-    salt_assets,
+    component_assets, components, config, index, island_assets, js_view_codegen, markdown,
+    motion_assets, props, salt_assets,
 };
 pub use crate::site::build::{BuildOptions, BuildReport, Site, SiteError};
 pub use crate::site::config::{ConfigError, PropCheck, SiteConfig, UrlStyle};

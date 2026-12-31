@@ -111,6 +111,7 @@ pub(super) fn resolve_versioned_component(
         default_version: Some(version.to_string()),
         default_state,
         scope_class,
+        builtin: None,
     });
 
     analyzer.versioned_defs.insert(key, Rc::clone(&versioned));

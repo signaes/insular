@@ -134,6 +134,11 @@ fn generates_builders_for_rich_component_fixture() {
         "components/root-caller.html",
         "<link rel=\"insular-import\" href=\"./widgets/widget.html\">\n<widget></widget>",
     );
+    write_file(
+        &dir,
+        "components/motion.html",
+        "<link rel=\"insular-import\" href=\"insular:motion\">\n<motion as=\"div\" initial=\"{{ { opacity: 0 } }}\" animate=\"{{ { opacity: 1 } }}\" while-hover=\"{{ { scale: 1.1 } }}\" class=\"card\">Hi {{ label }}</motion>",
+    );
 
     let tokens = generate_components_in(&dir, "components", &ident("ui"), false).unwrap();
     let rendered = tokens.to_string();
@@ -147,6 +152,8 @@ fn generates_builders_for_rich_component_fixture() {
     assert!(rendered.contains("apply_component_stamp"));
     assert!(rendered.contains("data-insular-salt-click"));
     assert!(rendered.contains("insular-component-scope-"));
+    assert!(rendered.contains("render_element"), "{rendered}");
+    assert!(rendered.contains("motion"), "{rendered}");
 }
 
 #[test]
@@ -503,6 +510,7 @@ fn component_path_tokens_are_generated_for_nested_roots() {
         default_version: None,
         default_state: None,
         scope_class: None,
+        builtin: None,
     };
     let rendered = crate::codegen::component_path(&dir.join("card.html"), &dir, &def).to_string();
     assert!(rendered.contains("widgets"));

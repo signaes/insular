@@ -31,7 +31,7 @@ use handlers::{
     bridge_handler, css_handler, index_handler, island_asset_handler, overlay_script_handler,
     raw_handler, sse_handler,
 };
-use insular::site::salt_assets;
+use insular::site::{motion_assets, salt_assets};
 use watch::{make_watcher, watch_loop_with};
 
 use crate::output::Output;
@@ -91,6 +91,9 @@ pub(super) struct ComponentPreview {
 
     /// Salt feature usage extracted from the rendered preview HTML.
     pub(super) salt_usage: salt_assets::SaltUsage,
+
+    /// Motion feature usage extracted from the rendered preview HTML.
+    pub(super) motion_usage: motion_assets::MotionUsage,
 }
 
 /// Run `insular gallery` against a components directory.
