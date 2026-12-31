@@ -1,7 +1,9 @@
 +++
 id = "insular-0172"
 title = "Fix TSX island fragment rendering and null-safe VNode props"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-31T14:58:47Z"
 +++
 
@@ -15,3 +17,7 @@ Scope:
 - Tests: runtime unit tests (fragment create/patch/destroy, keyed children inside fragments, root fragment hydration), TSX lowering tests for fragment output, island/auto-mount tests; docs updated if authoring types change.
 
 Done when: a TSX island whose render returns or contains a fragment hydrates and patches without errors; explicit null props work; existing snapshots are unchanged for non-fragment components; `./scripts/check.sh` is green.
+
+## Done evidence
+
+Fragment VNode kind in JS runtime (vdom/diffpatch/island/component) with create/patch/destroy, keyed children, component-root hydration/fill/patching and hydration markup comparison; TSX lowering uses h.fragment sentinel and h() normalizes null/undefined props; authoring types/tsconfig updated; docs/PLAN row 187; runtime 42464 B raw/13774 B gzip under raised 42 KiB budget; 454 runtime tests, TSX/build Rust tests, ./scripts/check.sh green (100% lines/functions)
