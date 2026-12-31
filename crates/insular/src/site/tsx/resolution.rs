@@ -19,7 +19,8 @@ use super::TsxError;
 /// Runtime contract specifier allowed in Insular TSX modules.
 pub(crate) const RUNTIME_SPECIFIER: &str = "@insular/runtime";
 
-const ALLOWED_RELATIVE_EXTENSIONS: &[&str] = &["ts", "tsx", "json", "html", "svg", "md", "mdx", "js"];
+const ALLOWED_RELATIVE_EXTENSIONS: &[&str] =
+    &["ts", "tsx", "json", "html", "svg", "md", "mdx", "js"];
 
 const RESOLUTION_EXTENSIONS: &[&str] = &["tsx", "ts", "json", "html", "svg", "md", "mdx", "js"];
 

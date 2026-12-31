@@ -275,11 +275,8 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
             entries.push((entry, template, None));
         }
         for component in compiled {
-            let template = Template::parse_with_aliases(
-                &component.template,
-                &component.source,
-                &aliases,
-            )?;
+            let template =
+                Template::parse_with_aliases(&component.template, &component.source, &aliases)?;
             let state = component.manifest.state.as_ref().map(|spec| {
                 let initial = tsx_value_to_value(&spec.initial);
                 let mut variants = vec![initial];
