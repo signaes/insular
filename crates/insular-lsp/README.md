@@ -1,8 +1,9 @@
 # insular-lsp
 
 Language Server Protocol implementation for [insular](https://github.com/signaes/insular)
-templates and markdown content pages. It provides diagnostics, go-to-definition,
-autocomplete, and hover over stdio.
+templates, TSX components, and markdown/MDX content pages. It provides
+diagnostics, go-to-definition, autocomplete, and hover over stdio, with the
+Rust-only TSX semantic checks and MDX source mapping.
 
 > **Status: alpha / active development.** APIs and editor features may change
 > before 1.0.
@@ -10,7 +11,7 @@ autocomplete, and hover over stdio.
 ## Installation
 
 ```sh
-cargo install insular-lsp --version 0.6.0-alpha.11
+cargo install insular-lsp --version 0.6.0-alpha.12
 ```
 
 The installed binary is named `insular-lsp`.

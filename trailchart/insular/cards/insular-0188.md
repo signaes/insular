@@ -1,7 +1,10 @@
 +++
 id = "insular-0188"
 title = "Docs and README review and prepare 0.6.0-alpha.12 release"
-state = "idle"
+state = "in_progress"
+owner = "pi"
+claimed_at = "2026-12-31T22:32:58Z"
+attempts = 1
 created = "2026-12-31T22:32:30Z"
 +++
 

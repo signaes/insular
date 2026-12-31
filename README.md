@@ -17,6 +17,9 @@ An HTML and TSX component library for Rust.
   tween and spring transitions, gestures, enter/exit animations, reduced-motion
   support, and tree-shaken per-page motion bundles; see
   [Declarative motion](./crates/insular-cli/docs/components.md#declarative-motion).
+- **MDX interop**: `.mdx` content pages and `.md`/`.mdx` files imported as
+  server-rendered components from HTML, markdown, and TSX; see
+  [Components in markdown and MDX](./crates/insular-cli/docs/markdown.md).
 
 ## Documentation
 
@@ -29,7 +32,7 @@ distribution, see the [`docs/`](./crates/insular-cli/docs) directory.
 Install the CLI from crates.io:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.11
+cargo install insular-cli --version 0.6.0-alpha.12
 ```
 
 For a local checkout of this repository, use
@@ -79,10 +82,10 @@ page will reload automatically.
   comment. Use `--write` to apply changes; without it the command previews.
 - `insular email render <file> [--props <json>] [--out <file>]` — render an
   email template to email-client-safe HTML. Requires the `email` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.11 --features email`.
+  `cargo install insular-cli --version 0.6.0-alpha.12 --features email`.
 - `insular lsp` — start the Language Server Protocol server over stdio
   (requires the `lsp` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.11 --features lsp`, or
+  `cargo install insular-cli --version 0.6.0-alpha.12 --features lsp`, or
   install `insular-lsp` directly).
 - `insular version` — show the installed insular version.
 - `insular component <subcommand>` — component lifecycle commands:
@@ -132,15 +135,15 @@ insular completions fish > ~/.config/fish/completions/insular.fish
 Install the optional Language Server Protocol binary:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.11 --features lsp
+cargo install insular-cli --version 0.6.0-alpha.12 --features lsp
 # or install the standalone server:
-cargo install insular-lsp --version 0.6.0-alpha.11
+cargo install insular-lsp --version 0.6.0-alpha.12
 ```
 
-Then configure your editor to run `insular lsp` for `html` and `markdown` files
-inside an insular project. The server communicates over stdio and provides
-diagnostics, go-to-definition, autocomplete, and hover for insular templates,
-markdown content pages, and directives.
+Then configure your editor to run `insular lsp` for `html`, `markdown`/`mdx`,
+and `tsx` files inside an insular project. The server communicates over stdio
+and provides diagnostics, go-to-definition, autocomplete, and hover for insular
+templates, TSX components, markdown/MDX content pages, and directives.
 
 ## Site structure
 
@@ -164,9 +167,10 @@ my-site/
 │       └── tests/
 │           ├── default.test.json
 │           └── default.snapshot.html
-├── content/              # .md pages rendered through a layout
-│   └── posts/
-│       └── hello.md
+├── content/              # .md/.mdx pages rendered through a layout
+│   ├── posts/
+│   │   └── hello.md
+│   └── guide.mdx
 ├── data/                 # JSON files exposed as props
 │   └── nav.json
 └── static/               # copied verbatim into the output
@@ -204,9 +208,10 @@ directory are optional.
 
 - `pages/index.html` becomes a page.
 - `pages/index.json` is the optional sidecar with page-specific props.
-- `content/posts/hello.md` becomes a page rendered through the configured layout;
-  markdown pages can import and use components like HTML pages (see the
-  Components in markdown guide).
+- `content/posts/hello.md` (or `.mdx`) becomes a page rendered through the
+  configured layout; markdown and MDX pages can import and use components like
+  HTML pages, and `.md`/`.mdx` files can also be imported as components (see
+  the [Components in markdown and MDX guide](./crates/insular-cli/docs/markdown.md)).
 - `data/nav.json` is exposed as the `nav` prop on every page and layout.
 - Props are merged: `site` < `data/*` < sidecar < injected `page`.
 
@@ -340,10 +345,11 @@ The TSX toolchain is Rust-only: `insular check`, `insular build`, `insular test`
 and the LSP run the bundled `oxc` lowering, a semantic type-check pass, and a
 deterministic evaluator without Node.js, Deno, `npm`, `tsc`, or `node_modules`
 on `PATH`. Imports must be `@insular/runtime` or relative files inside the site
-(`.ts`, `.tsx`, `.json`, `.html`, `.svg`, `.js`); bare package specifiers,
-`node_modules`, URLs, absolute paths, and unsupported extensions fail with a
-located diagnostic. The semantic pass checks module resolution, runtime export
-names, `Props`, state initial/variants and discriminant coverage, transition
+(`.ts`, `.tsx`, `.json`, `.html`, `.svg`, `.md`, `.mdx`, `.js`); bare package
+specifiers, `node_modules`, URLs, absolute paths, and unsupported extensions
+fail with a located diagnostic. The semantic pass checks module resolution,
+runtime export names, `Props`, state initial/variants and discriminant
+coverage, transition
 return types, and render component tags/child props (see the components guide).
 
 Add `island="name"` to a component invocation when a TSX component needs its
@@ -366,9 +372,13 @@ prop when present and otherwise with `state.initial`, and serializes the
 effective state under the reserved `state` entry in `data-insular-props`. The
 client seeds the island model from that entry and falls back to `state.initial`
 when it is absent, so hydration uses the same state that produced the server
-markup. `state` is reserved: stateful components receive the other prop entries
-as user props. Host-mounted TSX roots are discovered by `autoMountTsxIslands`
-from `data-insular-component="<name>"`; props come from `data-insular-props`
+markup. `state` is reserved for components that declare a TSX state spec: stateful
+components receive the other prop entries as user props, and later `state` prop
+changes do not replace the mounted instance state. Stateless components,
+including compiled HTML/SVG children, keep `state` as a normal template prop
+matching the server renderer. Host-mounted TSX roots are discovered by
+`autoMountTsxIslands` from `data-insular-component="<name>"`; props come from
+`data-insular-props`
 with `data-props` only as the fallback for an absent or empty attribute, and
 malformed props are logged and skipped. The browser runtime requires ES2022
 `Object.hasOwn` and native ES modules (no polyfill).
@@ -446,6 +456,20 @@ depth (pages, layouts, components, and markdown content pages all resolve it):
 
 `{{ components('...') }}` resolves against the site's `components/` directory
 or an alias name from `insular.json`; the relative form above still works.
+
+Markdown and MDX documents can be imported as components too; their content is
+server-rendered and a `.mdx` component accepts props, slots, and frontmatter
+defaults:
+
+```html
+<link rel="insular-import" href="../components/guide.mdx">
+
+<guide title="Getting started"></guide>
+```
+
+TSX components import `.md`/`.mdx` files with a default import and use the
+local name as a PascalCase tag (see the [Components in markdown and MDX
+guide](./crates/insular-cli/docs/markdown.md#markdown-and-mdx-as-components)).
 
 Use the `as` attribute to rename the tag when two imports would otherwise
 collide, or when a nested path produces an unwieldy default tag:
@@ -908,7 +932,7 @@ projects.
 
 ```toml
 [dependencies]
-insular = "0.6.0-alpha.11"
+insular = "0.6.0-alpha.12"
 ```
 
 For a local checkout of this repository, use
@@ -918,7 +942,7 @@ For a local checkout of this repository, use
 
 | Feature | Default | What it enables |
 | --- | --- | --- |
-| `site` | yes | The static-site pipeline behind `Site` and `BuildOptions`: markdown content pages (`pulldown-cmark`), TypeScript transpilation (`oxc_*`), image optimization (`image`, `ravif`), and CSS URL rewriting. With `default-features = false` the crate builds `ViewEngine`, `Template`, the render metadata helpers (`view_engine::metadata_from_nodes` / `metadata_from_html`), the `salt_assets` bundle helpers, and the `mrk` re-exports; markdown content pages then report that they need the feature. |
+| `site` | yes | The static-site pipeline behind `Site` and `BuildOptions`: markdown and MDX content pages (`pulldown-cmark` plus the Rust MDX lowerer), Rust-only TSX compilation/evaluation/type-checking (`oxc_*`), image optimization (`image`, `ravif`), and CSS URL rewriting. With `default-features = false` the crate builds `ViewEngine`, `Template`, the render metadata helpers (`view_engine::metadata_from_nodes` / `metadata_from_html`), the `salt_assets` bundle helpers, and the `mrk` re-exports; markdown content pages then report that they need the feature. |
 | `macros` | yes | The `components!` proc macro from `insular-macros`. |
 
 `insular-core` has no features and no third-party dependencies.
@@ -1010,7 +1034,7 @@ With the `macros` feature you can compile templates into typed builders:
 
 ```toml
 [dependencies]
-insular = { version = "0.6.0-alpha.11", features = ["macros"] }
+insular = { version = "0.6.0-alpha.12", features = ["macros"] }
 ```
 
 ```rust
