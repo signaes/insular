@@ -1,9 +1,8 @@
 +++
 id = "insular-0185"
 title = "Slim PLAN.md to architecture charter, decision ledger and deferred ideas"
-state = "in_progress"
+state = "done"
 owner = "pi"
-claimed_at = "2026-12-31T20:48:51Z"
 attempts = 1
 created = "2026-12-31T20:48:30Z"
 +++
@@ -23,3 +22,7 @@ Acceptance:
 - AGENTS.md, plan/architecture.md, plan/milestones.md and research references updated consistently; no stale instructions to update PLAN tickets/milestones or append §11 per card.
 - Grep confirms no active references to removed PLAN sections remain.
 - ./scripts/check.sh green.
+
+## Done evidence
+
+PLAN slimmed; trailchart owns work tracking
