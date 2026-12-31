@@ -122,6 +122,84 @@ fn object_literal_keys_cover_identifiers_strings_and_numbers() {
 }
 
 #[test]
+fn object_literal_nested_keys_sort_deterministically() {
+    let source = component(
+        r#"const render = ({ state }: any) => <div data-config={{ z: { b: state.open, a: state.kind }, a: 2 }} />;"#,
+    );
+    let mut props = BTreeMap::new();
+    let mut state = BTreeMap::new();
+    state.insert("kind".to_string(), Value::from("idle"));
+    state.insert("open".to_string(), Value::Bool(true));
+    props.insert("state".to_string(), Value::Map(state));
+    assert_eq!(
+        render_template(&source, props),
+        r#"<div data-config="{&quot;a&quot;:2,&quot;z&quot;:{&quot;a&quot;:&quot;idle&quot;,&quot;b&quot;:true}}"></div>"#
+    );
+}
+
+#[test]
+fn string_literals_with_braces_lower_and_render_through_ternaries_arrays_and_objects() {
+    let source = component(
+        r#"const render = ({ props }: any) => (
+  <div
+    title={props.ok ? "a}}b" : "c{{d"}
+    data-tags={["x}}y", "z{{"]}
+    data-map={{ "k{{": "v}}", a: props.ok ? "q}}" : "r{{" }}
+  >
+    <span>{props.ok ? "t}}u" : "v{{w"}</span>
+    <em>{props.ok ? "it's }} ready" : "nope"}</em>
+  </div>
+);"#,
+    );
+    let cases = [
+        (
+            true,
+            r#"<div title="a}}b" data-tags="[&quot;x}}y&quot;,&quot;z{{&quot;]" data-map="{&quot;a&quot;:&quot;q}}&quot;,&quot;k{{&quot;:&quot;v}}&quot;}"><span>t}}u</span><em>it's }} ready</em></div>"#,
+        ),
+        (
+            false,
+            r#"<div title="c{{d" data-tags="[&quot;x}}y&quot;,&quot;z{{&quot;]" data-map="{&quot;a&quot;:&quot;r{{&quot;,&quot;k{{&quot;:&quot;v}}&quot;}"><span>v{{w</span><em>nope</em></div>"#,
+        ),
+    ];
+    for (ok, expected) in cases {
+        let mut props = BTreeMap::new();
+        props.insert("ok".to_string(), Value::Bool(ok));
+        assert_eq!(render_template(&source, props), expected, "ok={ok}");
+    }
+}
+
+#[test]
+fn logical_and_false_and_null_text_children_render_empty_for_both_conditions() {
+    let source = component(
+        r#"const render = ({ props }: any) => <div><i>{props.flag && false}</i><b>{props.flag && null}</b><span>{props.flag && "note"}</span></div>;"#,
+    );
+    let cases = [
+        (true, r#"<div><i></i><b></b><span>note</span></div>"#),
+        (false, r#"<div><i></i><b></b><span></span></div>"#),
+    ];
+    for (flag, expected) in cases {
+        let mut props = BTreeMap::new();
+        props.insert("flag".to_string(), Value::Bool(flag));
+        assert_eq!(render_template(&source, props), expected, "flag={flag}");
+    }
+}
+
+#[test]
+fn class_map_proto_key_is_an_own_property() {
+    let source = component(
+        r#"const render = ({ state }: any) => <div class={{ "__proto__": state.open, active: true }} data-config={{ "__proto__": state.open }} />;"#,
+    );
+    let mut props = BTreeMap::new();
+    let mut state = BTreeMap::new();
+    state.insert("open".to_string(), Value::Bool(true));
+    props.insert("state".to_string(), Value::Map(state));
+    assert_eq!(
+        render_template(&source, props),
+        r#"<div class="__proto__ active" data-config="{&quot;__proto__&quot;:true}"></div>"#
+    );
+}
+
+#[test]
 fn style_strings_are_allowed_but_style_objects_report_a_located_diagnostic() {
     let literal = component(r#"const render = () => <div style="color: red" />;"#);
     let js = lower_tsx(&literal, Path::new("components/a.tsx")).expect("lower tsx");
@@ -146,6 +224,38 @@ fn style_strings_are_allowed_but_style_objects_report_a_located_diagnostic() {
             "const render = () => <p style={({ color: \"red\" }) as any} />;",
             "components/a.tsx:1:",
         ),
+        (
+            "const render = ({ props }: any) => <p style={props.ok ? { color: \"red\" } : null} />;",
+            "components/a.tsx:1:",
+        ),
+        (
+            "const render = ({ props }: any) => <p style={props.ok ? null : { color: \"red\" }} />;",
+            "components/a.tsx:1:",
+        ),
+        (
+            "const render = () => <p style={[\"color: red\", { color: \"blue\" }]} />;",
+            "components/a.tsx:1:",
+        ),
+        (
+            "const render = () => { const styles = { color: \"red\" }; return <p style={styles} />; };",
+            "components/a.tsx:1:",
+        ),
+        (
+            "const render = () => { const styles = { color: \"red\" }; return <p style={styles.color} />; };",
+            "components/a.tsx:1:",
+        ),
+        (
+            "const render = ({ props }: any) => <p style={props.ok && [\"color: red\"]} />;",
+            "components/a.tsx:1:",
+        ),
+        (
+            "const render = ({ props }: any) => <p style={props.ok || { color: \"red\" }} />;",
+            "components/a.tsx:1:",
+        ),
+        (
+            "const render = ({ props }: any) => <p style={props.style ?? { color: \"red\" }} />;",
+            "components/a.tsx:1:",
+        ),
     ];
     for (render, location) in rejected {
         let source = component(render);
@@ -160,6 +270,24 @@ fn style_strings_are_allowed_but_style_objects_report_a_located_diagnostic() {
         assert!(message.contains("tokens"), "{message}");
         assert!(message.contains("classes"), "{message}");
         assert!(message.contains("motion"), "{message}");
+    }
+
+    let invalid = [
+        (
+            "const render = () => <p style={} />;",
+            "unsupported template expression",
+        ),
+        (
+            "const render = ({ props }: any) => <p style={props.a + 1} />;",
+            "unsupported binary operator",
+        ),
+    ];
+    for (render, expected) in invalid {
+        let source = component(render);
+        let error = lower_template(&source, Path::new("components/a.tsx"))
+            .expect_err("invalid style expression should report its lowering error");
+        let message = error.to_string();
+        assert!(message.contains(expected), "{message} expected {expected}");
     }
 }
 

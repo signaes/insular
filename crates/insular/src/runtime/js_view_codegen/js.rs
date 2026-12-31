@@ -43,7 +43,9 @@ pub(super) fn write_indent(out: &mut String, indent: usize) {
 }
 
 pub(super) fn js_key(name: &str) -> String {
-    if is_js_identifier(name) {
+    if name == "__proto__" {
+        format!("[{}]", js_string_literal(name))
+    } else if is_js_identifier(name) {
         name.to_string()
     } else {
         js_string_literal(name)

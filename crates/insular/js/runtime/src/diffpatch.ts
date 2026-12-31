@@ -11,7 +11,7 @@ import type {
   FragmentNode,
   VNode,
 } from "./vdom.ts";
-import { flatten, normalizeClass } from "./vdom.ts";
+import { attrValue, flatten, normalizeClass } from "./vdom.ts";
 
 interface ComponentInstance {
   component: ComponentDescriptor;
@@ -710,7 +710,8 @@ function setProp(
     return;
   }
 
-  el.setAttribute(key, String(value));
+  const serialized = attrValue(value);
+  el.setAttribute(key, typeof serialized === "string" ? serialized : "");
 }
 
 function unsetProp(el: Element, key: string, value: unknown): void {

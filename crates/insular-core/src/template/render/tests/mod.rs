@@ -155,3 +155,34 @@ fn svg_void_elements_render_closing_tags() {
         r#"<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"></circle><line x1="0" y1="0" x2="100" y2="100"></line></svg>"#
     );
 }
+
+#[test]
+fn interpolation_ignores_braces_inside_string_literals() {
+    let props = BTreeMap::from([
+        ("ok".to_string(), Value::Bool(true)),
+        ("kind".to_string(), Value::from("a}}b")),
+    ]);
+    let cases = [
+        ("<p>{{ 'a}}b' }}</p>", "<p>a}}b</p>"),
+        ("<p>{{ \"{{x}}\" }}</p>", "<p>{{x}}</p>"),
+        ("<p>{{ 'it\\'s }}' }}</p>", "<p>it's }}</p>"),
+        ("<p title=\"{{ 'a}}b' }}\"></p>", "<p title=\"a}}b\"></p>"),
+        ("<p>{{ ok ? 'x}}y' : '{{z' }}</p>", "<p>x}}y</p>"),
+        (
+            "<p data-v=\"{{ ['a}}b', '{{c'] }}\"></p>",
+            "<p data-v=\"[&quot;a}}b&quot;,&quot;{{c&quot;]\"></p>",
+        ),
+        (
+            "<p data-v=\"{{ { 'k{{': kind } }}\"></p>",
+            "<p data-v=\"{&quot;k{{&quot;:&quot;a}}b&quot;}\"></p>",
+        ),
+    ];
+
+    for (source, expected) in cases {
+        assert_eq!(
+            render_with_props(source, props.clone()),
+            expected,
+            "{source}"
+        );
+    }
+}

@@ -59,9 +59,13 @@
 Expressions support paths, literals, calls, `!`, `&&`, `||`, `??`, comparisons,
 the right-associative conditional `?:`, and array/object literals. `class`
 arrays and object maps normalize to space-separated names; other object/array
-attribute values render as compact JSON. Empty lists and maps are falsy.
+attribute values render as compact JSON with recursively sorted keys. Empty
+lists and maps are falsy. Quoted strings inside expressions may contain `{{` or
+`}}` without closing the interpolation.
 
 TSX components lower `class` arrays/maps, `hidden`, `aria-*` string ternaries
-and text ternaries to the same expressions. `style={{ … }}` objects are
-rejected with a `file:line:col` diagnostic; use design tokens, classes, or
-motion instead.
+and text ternaries to the same expressions. Any `style` expression that may
+evaluate to an object or array (including ternary, `&&`/`||`/`??`, or nested
+literals) is rejected with a `file:line:col` diagnostic; use design tokens,
+classes, or motion instead. `false` and `null` child values render nothing on
+both server and client.

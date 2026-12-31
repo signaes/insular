@@ -468,10 +468,10 @@ fn lower_element_with(
         if name.name == "key" {
             continue;
         }
-        if name.name == "style" && style_object_value(attribute.value.as_ref()) {
+        if name.name == "style" && style_collection_value(attribute.value.as_ref(), locals, path) {
             let (line, column) = source_position(source, attribute.span.start as usize);
             return Err(TsxError::Template(format!(
-                "{}:{line}:{column}: `style` objects are not supported in TSX templates; use design tokens, classes, or motion instead",
+                "{}:{line}:{column}: `style` objects are not supported in TSX templates; arrays and conditional values that may evaluate to objects are rejected too; use design tokens, classes, or motion instead",
                 path.display()
             )));
         }
@@ -865,7 +865,7 @@ fn lower_and_child(
         Expression::BooleanLiteral(literal) if !literal.value => Ok(String::new()),
         _ => {
             let right = lower_expression(&logical.right, locals, path)?;
-            Ok(format!("{{{{ ({condition} && {right}) }}}}"))
+            Ok(format!("{{{{ ({condition} ? {right} : null) }}}}"))
         }
     }
 }
@@ -1092,11 +1092,45 @@ fn object_literal_key(key: &PropertyKey<'_>) -> Option<String> {
     }
 }
 
-fn style_object_value(value: Option<&JSXAttributeValue<'_>>) -> bool {
+fn style_collection_value(
+    value: Option<&JSXAttributeValue<'_>>,
+    locals: &Locals,
+    path: &Path,
+) -> bool {
     let Some(JSXAttributeValue::ExpressionContainer(container)) = value else {
         return false;
     };
-    is_object_expression(&container.expression)
+    let Some(inner) = container.expression.as_expression() else {
+        return false;
+    };
+    let Ok(lowered) = lower_expression(inner, locals, path) else {
+        return false;
+    };
+    lowered_expression_may_be_collection(&lowered)
+}
+
+fn lowered_expression_may_be_collection(lowered: &str) -> bool {
+    match insular_core::expr::parse(lowered) {
+        Ok(expr) => expression_may_be_collection(&expr),
+        Err(_) => true,
+    }
+}
+
+fn expression_may_be_collection(expr: &insular_core::expr::Expr) -> bool {
+    use insular_core::expr::Expr;
+
+    match expr {
+        Expr::Object(_) | Expr::Array(_) => true,
+        Expr::Conditional {
+            consequent,
+            alternate,
+            ..
+        } => expression_may_be_collection(consequent) || expression_may_be_collection(alternate),
+        Expr::And(left, right) | Expr::Or(left, right) | Expr::Coalesce(left, right) => {
+            expression_may_be_collection(left) || expression_may_be_collection(right)
+        }
+        _ => false,
+    }
 }
 
 fn is_object_expression(expression: &JSXExpression<'_>) -> bool {

@@ -182,14 +182,14 @@ test.each<CreatePropsCase>([
     expected: { title: null },
   },
   {
-    name: "stringifies object attributes",
-    props: { data: { a: 1 } },
-    expected: { data: "[object Object]" },
+    name: "stringifies object attributes as sorted JSON",
+    props: { data: { z: 1, a: 2 } },
+    expected: { data: '{"a":2,"z":1}' },
   },
   {
-    name: "stringifies array attributes",
+    name: "stringifies array attributes as JSON",
     props: { data: [1, 2] },
-    expected: { data: "1,2" },
+    expected: { data: "[1,2]" },
   },
   {
     name: "ignores the key prop",
@@ -486,10 +486,10 @@ test.each<AttrPatchCase>([
     expected: { title: "" },
   },
   {
-    name: "stringifies object attributes",
+    name: "stringifies object attributes as sorted JSON",
     oldProps: {},
-    newProps: { data: { a: 1 } },
-    expected: { data: "[object Object]" },
+    newProps: { data: { z: 1, a: 2 } },
+    expected: { data: '{"a":2,"z":1}' },
   },
   {
     name: "ignores the key prop while patching",

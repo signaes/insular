@@ -36,9 +36,28 @@ fn read_braced_expr(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> (St
     let mut expr = String::new();
     let mut depth = 0;
     let mut closed = false;
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
 
     while let Some(ch) = chars.next() {
+        if let Some(active) = quote {
+            expr.push(ch);
+            let (next_quote, next_escaped) = match (escaped, ch == active, ch == '\\') {
+                (true, _, _) => (Some(active), false),
+                (false, true, _) => (None, false),
+                (false, false, true) => (Some(active), true),
+                _ => (Some(active), false),
+            };
+            quote = next_quote;
+            escaped = next_escaped;
+            continue;
+        }
+
         match ch {
+            '\'' | '"' => {
+                quote = Some(ch);
+                expr.push(ch);
+            }
             '{' => {
                 depth += 1;
                 expr.push(ch);

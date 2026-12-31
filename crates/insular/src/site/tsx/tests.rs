@@ -1093,11 +1093,6 @@ export const A = defineComponent({ name: "a", transitions: {}, render });
         .expect("dynamic class array should lower");
     assert!(template.contains("class=\"{{ [kind] }}\""), "{template}");
 
-    let dynamic_class = component("const render = ({ props }) => <p class={[props.kind]} />;");
-    let template = lower_template(&dynamic_class, Path::new("components/a.tsx"))
-        .expect("dynamic class array should lower");
-    assert!(template.contains("class=\"{{ [kind] }}\""), "{template}");
-
     let fallbacks = [
         "<p bridge={{ ...props.bridge }} />",
         "<p bridge={{ [key]: \"#a\" }} />",
