@@ -1,7 +1,9 @@
 +++
 id = "insular-0187"
 title = "Restore user docs dropped by batch merges (GLM review failures 0178/0180/0181)"
-state = "idle"
+state = "done"
+owner = "pi"
+attempts = 1
 created = "2026-12-31T22:15:27Z"
 +++
 
@@ -24,3 +26,7 @@ Acceptance:
 - PLAN rows/claims for 196-199 and 208 are true again; docs link/formatting valid.
 - ./scripts/check.sh green.
 - GLM re-reviews for insular-0178, insular-0180 and insular-0181 pass (read-only follow-up round after this blocking-defect fix).
+
+## Done evidence
+
+Restored lost docs and fixed ledger/research refs
