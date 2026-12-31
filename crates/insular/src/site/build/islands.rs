@@ -10,6 +10,7 @@ use insular_core::template::ast::ComponentDef;
 use super::Site;
 use super::output::insert_output_path;
 use crate::site::island_assets;
+use crate::site::runtime_imports::rewrite_runtime_imports;
 
 /// Either a UTF-8 string or raw bytes for an island asset.
 pub(super) enum IslandAsset {
@@ -65,7 +66,11 @@ pub(super) fn plan_islands(
         }
 
         match island_assets::generate_view(&def.template) {
-            Ok(js) => island_queue.push((view_path, IslandAsset::Content(js))),
+            Ok(js) => {
+                let importer = format!("islands/{name}.view.js");
+                let js = rewrite_runtime_imports(&js, &importer);
+                island_queue.push((view_path, IslandAsset::Content(js)));
+            }
             // A TSX island renders its lowered JS view, so template view
             // codegen failures (fragments, nested components, slots) are not
             // errors for TSX components.
@@ -144,6 +149,7 @@ pub(super) fn plan_islands(
                             &manifest.lifecycle,
                             &manifest.events,
                         );
+                        let module = rewrite_runtime_imports(&module, &importer);
                         islands_with_js.insert(name.clone());
                         island_queue.push((output_path, IslandAsset::Content(module)));
                     }
@@ -193,6 +199,8 @@ pub(super) fn plan_islands(
                     ) {
                         Ok(js) => {
                             islands_with_js.insert(name.clone());
+                            let importer = format!("islands/{name}.js");
+                            let js = rewrite_runtime_imports(&js, &importer);
                             island_queue.push((output_path, IslandAsset::Content(js)));
                         }
                         Err(err) => {
@@ -215,10 +223,12 @@ pub(super) fn plan_islands(
                 }
             }
         } else {
-            match std::fs::read(js_asset.path()) {
-                Ok(bytes) => {
+            match std::fs::read_to_string(js_asset.path()) {
+                Ok(js) => {
                     islands_with_js.insert(name.clone());
-                    island_queue.push((output_path, IslandAsset::Bytes(bytes)));
+                    let importer = format!("islands/{name}.js");
+                    let js = rewrite_runtime_imports(&js, &importer);
+                    island_queue.push((output_path, IslandAsset::Content(js)));
                 }
                 Err(err) => {
                     diagnostics.push(Diagnostic::new(

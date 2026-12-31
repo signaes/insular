@@ -165,7 +165,7 @@ fn resolve_import_source(source: &Path, specifier: &str) -> Option<PathBuf> {
 }
 
 /// Compute a relative URL specifier from one output module to another.
-fn relative_url(from_output: &str, to_output: &str) -> String {
+pub(crate) fn relative_url(from_output: &str, to_output: &str) -> String {
     let from: Vec<&str> = from_output.split('/').collect();
     let to: Vec<&str> = to_output.split('/').collect();
     let from_dir_len = from.len().saturating_sub(1);

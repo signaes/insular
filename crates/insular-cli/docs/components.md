@@ -623,13 +623,28 @@ merges before the caller's style string.
   motion style block, and no motion bundle. The motion bundle is standalone and
   does not import the island runtime. Pages with HTML islands compile motion
   invocations in `view.js` to `motionVNode(...)`.
-- **Budgets.** The island runtime stays within its 60 KiB raw / 20 KiB gzip
-  budget (observed 61,170 B raw / 18,972 B gzip). Motion feature modules have a
-  worst-case budget of 24 KiB raw / 8 KiB gzip in
-  `crates/insular/js/runtime/scripts/check-size.sh` (observed 20,958 B raw /
-  6,811 B gzip); tree-shaken page bundles are smaller (a tween-only bundle is
-  about 15.8 KiB raw / 4.2 KiB gzip; all features about 20.1 KiB raw / 5.0 KiB
-  gzip).
+- **Minification and per-page loading.** The build generates `dist/*.js` from
+  the TypeScript sources with `oxc` at Rust build time (no Node build path):
+  sources are transpiled, compressed, identifier-mangled where safe, and
+  emitted minified and deterministic. Generated island views, TSX modules and
+  island scripts have their `@insular/runtime` named imports rewritten to
+  direct runtime module files (`./vdom.js`, `./expr.js`, `./component.js`, …),
+  and the page bootstrap imports `mountAll` from `/islands/island.js`. A page
+  therefore fetches only the dependency closure of the modules its islands
+  use: a plain HTML island loads 7 modules (22,552 B raw / 9,244 B gzip), a TSX
+  island with lifecycle/events/effects loads 10 modules (30,742 B raw /
+  12,553 B gzip), while the full barrel (12 modules, 32,013 B raw / 13,146 B
+  gzip) remains emitted as `islands/runtime.js` and mapped to
+  `@insular/runtime` as the fallback for user imports, host-rendered pages,
+  gallery previews, and namespace/default imports that cannot be rewritten.
+  `scripts/usage-report.mjs` prints the per-module, per-usage, and
+  motion-feature footprint report and enforces the per-usage caps.
+- **Budgets.** The island runtime stays within its 32 KiB raw / 13 KiB gzip
+  budget (observed 32,013 B raw / 13,146 B gzip) and the per-usage budgets of
+  24 KiB / 10 KiB for HTML islands and 31 KiB / 13 KiB for TSX islands. Motion
+  feature modules have a worst-case budget of 12 KiB raw / 5 KiB gzip in
+  `crates/insular/js/runtime/scripts/check-size.sh` (observed 11,686 B raw /
+  5,040 B gzip; a tween-only bundle is 9,178 B raw / 3,774 B gzip).
 - **Deferred motion slices.** Drag and momentum (`drag`, `whileDrag`),
   scroll-linked progress (`scroll`), and layout/shared-layout FLIP (`layout`)
   are explicitly deferred follow-up slices in `PLAN.md` §18; passing them now

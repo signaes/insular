@@ -254,7 +254,7 @@ Pages that use the island receive:
 
 - `<link rel="stylesheet" href="/islands/<name>.css">` in the `<head>`, if the CSS exists.
 - `<script type="module" src="/islands/<name>.js"></script>` before `</body>`, if the JS exists.
-- A small bootstrap script that imports `@insular/runtime` and calls `mountAll()`.
+- A small bootstrap script that imports `mountAll` from `/islands/island.js` and calls `mountAll()`.
 
 The generated `view.js` is not checked into source; the HTML is the single source of truth for markup.
 

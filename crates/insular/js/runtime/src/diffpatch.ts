@@ -499,30 +499,14 @@ function destroyVNode(vnode: VNode): void {
 
 type MotionExitHook = (el: Element) => boolean;
 
-function isExitingNode(node: Node): boolean {
-  const element = node as unknown as {
-    hasAttribute?: (name: string) => boolean;
-  };
+const exitingNodes = new WeakSet<Node>();
 
-  return (
-    typeof element.hasAttribute === "function" &&
-    element.hasAttribute("data-insular-motion-exiting")
-  );
+function isExitingNode(node: Node): boolean {
+  return exitingNodes.has(node);
 }
 
-function startMotionExit(node: Node): boolean {
+function startExitHook(node: Node): boolean {
   if (node.nodeType !== 1) {
-    return false;
-  }
-
-  const element = node as unknown as Element;
-  const hasAttribute = (element as unknown as { hasAttribute?: unknown })
-    .hasAttribute;
-
-  if (
-    typeof hasAttribute !== "function" ||
-    !element.hasAttribute("data-insular-motion")
-  ) {
     return false;
   }
 
@@ -537,20 +521,20 @@ function startMotionExit(node: Node): boolean {
   let handled = false;
 
   try {
-    handled = hook(element) === true;
+    handled = hook(node as Element) === true;
   } catch {
     handled = false;
   }
 
   if (handled) {
-    element.setAttribute("data-insular-motion-exiting", "");
+    exitingNodes.add(node);
   }
 
   return handled;
 }
 
 function removeNode(node: Node): void {
-  if (startMotionExit(node)) {
+  if (startExitHook(node)) {
     return;
   }
 

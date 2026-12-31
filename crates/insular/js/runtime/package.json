@@ -13,6 +13,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "check-size": "./scripts/check-size.sh",
+    "report-usage": "node scripts/usage-report.mjs",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run check-size"
   },
   "devDependencies": {

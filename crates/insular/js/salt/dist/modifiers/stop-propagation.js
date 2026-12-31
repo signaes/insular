@@ -1,11 +1,1 @@
-/**
-* Salt modifier: call `event.stopPropagation()`.
-*
-* @module
-*/
-/**
-* Stop this event from bubbling to ancestor elements.
-*/
-export function stopPropagation(event) {
-  event.stopPropagation();
-}
+export function stopPropagation(e){e.stopPropagation()}

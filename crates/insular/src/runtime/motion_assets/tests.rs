@@ -156,7 +156,8 @@ fn bundle_generation_includes_only_used_feature_modules() {
     assert!(!tween.contains("function springAnimate"), "{tween}");
     assert!(!tween.contains("function bindMotionGestures"), "{tween}");
     assert!(!tween.contains("function installMotionExitHook"), "{tween}");
-    assert!(!tween.contains("import "), "{tween}");
+    assert!(!tween.contains("import"), "{tween}");
+    assert!(!tween.contains("export"), "{tween}");
 
     let full = generate_bundle(&usage(&[
         MotionFeature::Tween,

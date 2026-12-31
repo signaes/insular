@@ -31,7 +31,9 @@ pub fn inject_island_assets(
         }
     }
     js_tags.push_str("<script type=\"module\">\n");
-    js_tags.push_str("  import { mountAll } from \"@insular/runtime\";\n");
+    js_tags.push_str(&format!(
+        "  import {{ mountAll }} from \"{base_path}island.js\";\n"
+    ));
     js_tags.push_str(&format!(
         "  mountAll(document, document, \"{base_path}\");\n"
     ));

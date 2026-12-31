@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 #[cfg(feature = "site")]
 use oxc_allocator::Allocator;
 #[cfg(feature = "site")]
-use oxc_codegen::{Codegen, CodegenOptions, IndentChar};
+use oxc_codegen::{Codegen, CodegenOptions};
+#[cfg(feature = "site")]
+use oxc_minifier::{MangleOptions, Minifier, MinifierOptions};
 #[cfg(feature = "site")]
 use oxc_parser::Parser;
 #[cfg(feature = "site")]
@@ -15,6 +17,17 @@ use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 #[cfg(feature = "site")]
 use oxc_transformer::{TransformOptions, Transformer};
+
+/// How a transpiled module's top-level bindings will be used at runtime.
+#[cfg(feature = "site")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ModuleMode {
+    /// Loaded directly as an ES module, so private top-level names can be mangled.
+    Standalone,
+    /// Concatenated into a feature bundle, so top-level names stay stable for
+    /// cross-module references and the bundle assembler.
+    Concatenated,
+}
 
 #[cfg(feature = "site")]
 const RUNTIME_SRC: &str = "js/runtime/src";
@@ -77,7 +90,7 @@ fn transpile_flat_dir(
     for src_path in &entries {
         let source = std::fs::read_to_string(src_path)
             .map_err(|err| format!("cannot read {}: {err}", src_path.display()))?;
-        let output = transpile(&source, src_path);
+        let output = transpile(&source, src_path, ModuleMode::Standalone);
 
         let Some(stem) = src_path.file_stem().and_then(|s| s.to_str()) else {
             return Err(format!("invalid source file name: {}", src_path.display()).into());
@@ -119,7 +132,7 @@ fn transpile_tree(src_dir: &Path, dist_dir: &Path) -> Result<(), Box<dyn std::er
 
         let source = std::fs::read_to_string(src_path)
             .map_err(|err| format!("cannot read {}: {err}", src_path.display()))?;
-        let output = transpile(&source, src_path);
+        let output = transpile(&source, src_path, ModuleMode::Concatenated);
 
         if let Some(parent) = out_path.parent() {
             std::fs::create_dir_all(parent)
@@ -197,7 +210,7 @@ fn remove_stale_js_recursive(root: &Path, dir: &Path, expected: &[String]) {
 }
 
 #[cfg(feature = "site")]
-fn transpile(source: &str, path: &Path) -> String {
+fn transpile(source: &str, path: &Path, mode: ModuleMode) -> String {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
 
@@ -218,12 +231,21 @@ fn transpile(source: &str, path: &Path) -> String {
         panic!("transform errors in {}: {:?}", path.display(), ret.errors);
     }
 
-    let options = CodegenOptions {
-        indent_char: IndentChar::Space,
-        indent_width: 2,
-        ..CodegenOptions::default()
+    let mangle = MangleOptions {
+        top_level: mode == ModuleMode::Standalone,
+        ..MangleOptions::default()
     };
-    let mut code = Codegen::new().with_options(options).build(&program).code;
+    let minifier = Minifier::new(MinifierOptions {
+        mangle: Some(mangle),
+        ..MinifierOptions::default()
+    });
+    let minified = minifier.minify(&allocator, &mut program);
+
+    let mut code = Codegen::new()
+        .with_options(CodegenOptions::minify())
+        .with_scoping(minified.scoping)
+        .build(&program)
+        .code;
     code = code.replace(".ts\"", ".js\"");
     code = code.replace(".ts'", ".js'");
     code
