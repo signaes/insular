@@ -1,0 +1,353 @@
+//! Tests for the built-in motion component and SSR motion helpers.
+
+use std::collections::BTreeMap;
+
+use crate::Value;
+use crate::template::ast::{AnalyzedSlots, Node};
+use crate::template::motion::{
+    canonical_prop_name, config_json, extract_config, format_number, initial_style,
+    is_deferred_prop, is_valid_motion_tag, resolve_values, style_string, target_tag,
+};
+
+use super::super::render;
+use super::make_temp;
+
+fn analyze_page(dir: &std::path::Path, page: &str) -> crate::template::ast::Template {
+    crate::template::analyze::analyze(page, &dir.join("page.html")).unwrap()
+}
+
+fn map(entries: &[(&str, Value)]) -> BTreeMap<String, Value> {
+    entries
+        .iter()
+        .map(|(key, value)| ((*key).to_string(), value.clone()))
+        .collect()
+}
+
+fn numbers(entries: &[(&str, f64)]) -> BTreeMap<String, Value> {
+    entries
+        .iter()
+        .map(|(key, value)| {
+            let value = if value.fract() == 0.0 {
+                Value::Int(*value as i64)
+            } else {
+                Value::Float(*value)
+            };
+            ((*key).to_string(), value)
+        })
+        .collect()
+}
+
+#[test]
+fn motion_prop_names_normalize_html_and_tsx_spellings() {
+    assert_eq!(canonical_prop_name("initial"), Some("initial"));
+    assert_eq!(canonical_prop_name("animate"), Some("animate"));
+    assert_eq!(canonical_prop_name("exit"), Some("exit"));
+    assert_eq!(canonical_prop_name("variants"), Some("variants"));
+    assert_eq!(canonical_prop_name("transition"), Some("transition"));
+    assert_eq!(canonical_prop_name("whileHover"), Some("whileHover"));
+    assert_eq!(canonical_prop_name("while_hover"), Some("whileHover"));
+    assert_eq!(canonical_prop_name("while-hover"), Some("whileHover"));
+    assert_eq!(canonical_prop_name("whileTap"), Some("whileTap"));
+    assert_eq!(canonical_prop_name("while_tap"), Some("whileTap"));
+    assert_eq!(canonical_prop_name("whileFocus"), Some("whileFocus"));
+    assert_eq!(canonical_prop_name("while_focus"), Some("whileFocus"));
+    assert_eq!(canonical_prop_name("whileDrag"), Some("whileDrag"));
+    assert_eq!(canonical_prop_name("drag"), Some("drag"));
+    assert_eq!(canonical_prop_name("layout"), Some("layout"));
+    assert_eq!(canonical_prop_name("scroll"), Some("scroll"));
+    assert_eq!(canonical_prop_name("class"), None);
+
+    for prop in ["while_drag", "drag", "layout", "scroll"] {
+        assert!(is_deferred_prop(prop), "{prop}");
+    }
+    assert!(!is_deferred_prop("while_hover"));
+    assert!(!is_deferred_prop("initial"));
+}
+
+#[test]
+fn extract_config_keeps_known_props_and_omits_null_false() {
+    let props = map(&[
+        ("initial", Value::Map(numbers(&[("opacity", 0.0)]))),
+        ("animate", Value::Map(numbers(&[("opacity", 1.0)]))),
+        ("exit", Value::Bool(false)),
+        ("variants", Value::Null),
+        ("transition", Value::Map(numbers(&[("duration", 0.3)]))),
+        ("while_hover", Value::Map(numbers(&[("scale", 1.1)]))),
+        ("as", Value::from("span")),
+        ("class", Value::from("card")),
+    ]);
+    let config = extract_config(&props);
+    assert_eq!(
+        config.keys().cloned().collect::<Vec<_>>(),
+        vec!["animate", "initial", "transition", "whileHover"]
+    );
+    assert_eq!(
+        config_json(&config),
+        r#"{"animate":{"opacity":1},"initial":{"opacity":0},"transition":{"duration":0.3},"whileHover":{"scale":1.1}}"#
+    );
+
+    let empty = extract_config(&BTreeMap::from([
+        ("initial".to_string(), Value::Bool(false)),
+        ("exit".to_string(), Value::Null),
+    ]));
+    assert!(empty.is_empty());
+}
+
+#[test]
+fn target_tag_accepts_safe_tags_and_falls_back_to_div() {
+    for (raw, expected) in [
+        ("div", "div"),
+        ("span", "span"),
+        ("my-card", "my-card"),
+        ("  BUTTON  ", "button"),
+        ("script", "div"),
+        ("style", "div"),
+        ("template", "div"),
+        ("", "div"),
+        ("1div", "div"),
+        ("div span", "div"),
+        ("div_x", "div"),
+    ] {
+        let props = map(&[("as", Value::from(raw))]);
+        assert_eq!(target_tag(&props), expected, "{raw}");
+    }
+    assert_eq!(target_tag(&map(&[("as", Value::Int(3))])), "div");
+    assert_eq!(target_tag(&BTreeMap::new()), "div");
+    assert!(!is_valid_motion_tag("Script"));
+    assert!(!is_valid_motion_tag(""));
+    assert!(!is_valid_motion_tag("div span"));
+}
+
+#[test]
+fn initial_style_resolves_variants_and_formats_numbers() {
+    let config = map(&[
+        (
+            "variants",
+            Value::Map(BTreeMap::from([(
+                "hidden".to_string(),
+                Value::Map(numbers(&[("opacity", 0.0), ("y", 12.0)])),
+            )])),
+        ),
+        ("initial", Value::from("hidden")),
+    ]);
+    assert_eq!(
+        initial_style(&config).as_deref(),
+        Some("opacity:0;transform:translateY(12px)")
+    );
+
+    let direct = map(&[("initial", Value::Map(numbers(&[("opacity", 0.5)])))]);
+    assert_eq!(initial_style(&direct).as_deref(), Some("opacity:0.5"));
+    assert_eq!(initial_style(&map(&[("animate", Value::Null)])), None);
+    assert_eq!(
+        resolve_values(
+            &map(&[
+                ("variants", Value::from("bad")),
+                ("initial", Value::from("hidden"))
+            ]),
+            "initial"
+        ),
+        None
+    );
+    assert_eq!(
+        resolve_values(
+            &map(&[
+                (
+                    "variants",
+                    Value::Map(BTreeMap::from([("x".to_string(), Value::Null)]))
+                ),
+                ("initial", Value::from("x"))
+            ]),
+            "initial"
+        ),
+        None
+    );
+    assert_eq!(
+        resolve_values(&map(&[("initial", Value::Int(1))]), "initial"),
+        None
+    );
+    assert_eq!(resolve_values(&BTreeMap::new(), "initial"), None);
+}
+
+#[test]
+fn style_string_maps_transform_fields_in_a_fixed_order() {
+    let values = numbers(&[
+        ("opacity", 0.0),
+        ("x", 1.0),
+        ("y", 2.0),
+        ("scale", 3.0),
+        ("scaleX", 4.0),
+        ("scaleY", 5.0),
+        ("rotate", 6.0),
+    ]);
+    assert_eq!(
+        style_string(&values).as_deref(),
+        Some(
+            "opacity:0;transform:translateX(1px) translateY(2px) scale(3) scaleX(4) scaleY(5) rotate(6deg)"
+        )
+    );
+    assert_eq!(
+        style_string(&numbers(&[("x", -0.5), ("rotate", 45.0)])).as_deref(),
+        Some("transform:translateX(-0.5px) rotate(45deg)")
+    );
+    assert_eq!(
+        style_string(&BTreeMap::from([
+            ("opacity".to_string(), Value::from("0")),
+            ("x".to_string(), Value::Float(f64::INFINITY)),
+        ])),
+        None
+    );
+    assert_eq!(format_number(-0.0), "0");
+    assert_eq!(format_number(2.5), "2.5");
+    assert_eq!(format_number(3.0), "3");
+}
+
+#[test]
+fn renders_motion_element_with_config_initial_style_and_children() {
+    let dir = make_temp();
+    let page = r#"<link rel="insular-import" href="insular:motion"><motion as="span" initial="{{ { opacity: 0, y: 12 } }}" animate="{{ { opacity: 1, y: 0 } }}" transition="{{ { duration: 0.3, easing: 'ease-out' } }}" while-hover="{{ { scale: 1.1 } }}" while-tap="{{ { scale: 0.9 } }}" class="card" id="hero" style="color: red" data-a="1" aria-label="Hi">Hello {{ name }}</motion>"#;
+    let template = analyze_page(&dir, page);
+    let props = BTreeMap::from([("name".to_string(), Value::from("Ada"))]);
+    let output = render(&template, &props, &AnalyzedSlots::default());
+
+    assert_eq!(
+        output,
+        r#"<span data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12},&quot;transition&quot;:{&quot;duration&quot;:0.3,&quot;easing&quot;:&quot;ease-out&quot;},&quot;whileHover&quot;:{&quot;scale&quot;:1.1},&quot;whileTap&quot;:{&quot;scale&quot;:0.9}}" style="opacity:0;transform:translateY(12px); color: red" class="card" id="hero" data-a="1" aria-label="Hi">Hello Ada</span>"#
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn renders_motion_without_props_as_a_plain_wrapper() {
+    let dir = make_temp();
+    let template = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="insular:motion"><motion>body</motion>"#,
+    );
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert_eq!(output, "<div>body</div>");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn renders_motion_with_invalid_as_and_void_main_tag() {
+    let dir = make_temp();
+    let template = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="insular:motion"><motion as="script" initial="{{ { opacity: 0 } }}">x</motion><motion as="img" animate="{{ { opacity: 1 } }}">ignored</motion>"#,
+    );
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert_eq!(
+        output,
+        r#"<div data-insular-motion="{&quot;initial&quot;:{&quot;opacity&quot;:0}}" style="opacity:0">x</div><img data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1}}">"#
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn render_motion_element_covers_forwarded_omissions_and_class_merges() {
+    let props = map(&[("initial", Value::Map(numbers(&[("opacity", 0.0)])))]);
+    let rendered = crate::template::motion::render_element(
+        &props,
+        vec![mrk::Node::from("Hi")],
+        &[
+            ("class", Some(mrk::attr("class").value("base"))),
+            ("class", Some(mrk::attr("class").value("extra"))),
+            ("data-active", Some(mrk::attr("data-active"))),
+            ("data-x", Some(mrk::attr("data-x").value("1"))),
+            ("data-x", None),
+        ],
+    );
+    let html = mrk::Renderable::render(&rendered);
+    assert!(html.contains(r#"class="base extra""#), "{html}");
+    assert!(html.contains("data-active"), "{html}");
+    assert!(!html.contains("data-x"), "{html}");
+
+    let bare_classes = crate::template::motion::render_element(
+        &props,
+        Vec::new(),
+        &[
+            ("class", Some(mrk::attr("class"))),
+            ("class", Some(mrk::attr("class"))),
+            ("class", None),
+        ],
+    );
+    let html = mrk::Renderable::render(&bare_classes);
+    assert!(!html.contains("class"), "{html}");
+}
+
+#[test]
+fn renders_motion_forwarded_style_variants() {
+    let dir = make_temp();
+    let bare = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="insular:motion"><motion initial="{{ { opacity: 0 } }}" style>Hi</motion>"#,
+    );
+    let output = render(&bare, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(output.contains(r#"style="""#), "{output}");
+
+    let omitted = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="insular:motion"><motion initial="{{ { opacity: 0 } }}" style="{{ missing }}">Hi</motion>"#,
+    );
+    let output = render(&omitted, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(!output.contains("style="), "{output}");
+
+    let plain = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="insular:motion"><motion style="color: blue">Hi</motion>"#,
+    );
+    let output = render(&plain, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(output.contains(r#"style="color: blue""#), "{output}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn renders_motion_with_directives_and_slot_content() {
+    let dir = make_temp();
+    let template = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="insular:motion"><motion :if="ok" animate="{{ { opacity: 1 } }}">Hi</motion><motion :if="!ok" initial="{{ { opacity: 0 } }}">Bye</motion>"#,
+    );
+    let props = BTreeMap::from([("ok".to_string(), Value::Bool(true))]);
+    let output = render(&template, &props, &AnalyzedSlots::default());
+    assert!(output.contains("Hi"), "{output}");
+    assert!(!output.contains("Bye"), "{output}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn renders_motion_with_each_items() {
+    let dir = make_temp();
+    let template = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="insular:motion"><motion :each="item in items" animate="{{ { opacity: 1 } }}">{{ item }}</motion>"#,
+    );
+    let props = BTreeMap::from([(
+        "items".to_string(),
+        Value::List(vec![Value::from("a"), Value::from("b")]),
+    )]);
+    let output = render(&template, &props, &AnalyzedSlots::default());
+    assert_eq!(
+        output,
+        r#"<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1}}">a</div><div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1}}">b</div>"#
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn renders_motion_component_wrapper_nodes_not_stamped() {
+    let dir = make_temp();
+    let template = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="insular:motion"><motion initial="{{ { opacity: 0 } }}">x</motion>"#,
+    );
+    let Node::Component(_) = template.roots.first().expect("root") else {
+        panic!("expected analyzed component root");
+    };
+    let rendered = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(
+        rendered.starts_with("<div data-insular-motion="),
+        "{rendered}"
+    );
+    assert!(!rendered.contains("data-insular-component"), "{rendered}");
+}

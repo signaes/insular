@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 
 use crate::Value;
 use crate::expr::eval_with_functions;
-use crate::template::ast::{AnalyzedSlots, AttrChunk, Attribute, ComponentCall};
+use crate::template::ast::{AnalyzedSlots, AttrChunk, Attribute, BuiltinComponent, ComponentCall};
 
 use super::Context;
 use super::attribute::{
     ResolvedAttributeValue, get_attribute_value, render_attribute_value, set_attribute,
 };
+use super::motion::render_motion;
 use super::node::render_node_list;
 use super::slot::render_slot_content;
 
@@ -20,6 +21,10 @@ pub(super) fn render_component(
     locals: &BTreeMap<String, Value>,
     ctx: &Context,
 ) -> Vec<mrk::Node> {
+    if call.def.builtin == Some(BuiltinComponent::Motion) {
+        return render_motion(call, props, outer_slots, locals, ctx);
+    }
+
     let mut component_props = BTreeMap::new();
 
     for (name, chunks) in &call.props {
@@ -74,7 +79,7 @@ pub(super) fn render_component(
     rendered
 }
 
-fn prop_value(
+pub(super) fn prop_value(
     chunks: &[AttrChunk],
     props: &BTreeMap<String, Value>,
     locals: &BTreeMap<String, Value>,
@@ -121,7 +126,11 @@ fn apply_forwarded(
     }
 }
 
-fn apply_forwarded_value(el: &mut mrk::Element, name: &str, value: ResolvedAttributeValue) {
+pub(super) fn apply_forwarded_value(
+    el: &mut mrk::Element,
+    name: &str,
+    value: ResolvedAttributeValue,
+) {
     match value {
         ResolvedAttributeValue::Omit => {
             super::attribute::remove_attribute(el, name);

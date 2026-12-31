@@ -166,6 +166,41 @@ export function defineComponent<Props, State>(options: {
   readonly render: (ctx: { readonly props: Props; readonly state: State }) => VNode;
 }): TsxComponent<Props, State>;
 
+export type MotionValues = Record<string, number>;
+
+export type MotionVariants = Record<string, MotionValues>;
+
+export interface MotionTransition {
+  readonly type?: "tween" | "spring";
+  readonly duration?: number;
+  readonly easing?: string;
+  readonly stiffness?: number;
+  readonly damping?: number;
+  readonly mass?: number;
+  readonly delay?: number;
+  readonly stagger?: number;
+}
+
+export interface MotionProps extends Record<string, unknown> {
+  readonly as?: string;
+  readonly initial?: MotionValues | string | false;
+  readonly animate?: MotionValues | string | readonly string[];
+  readonly exit?: MotionValues | string;
+  readonly variants?: MotionVariants;
+  readonly transition?: MotionTransition;
+  readonly whileHover?: MotionValues | string;
+  readonly whileTap?: MotionValues | string;
+  readonly whileFocus?: MotionValues | string;
+  readonly whileDrag?: MotionValues | string;
+  readonly drag?: boolean | "x" | "y";
+  readonly layout?: boolean;
+  readonly class?: unknown;
+  readonly style?: string;
+  readonly children?: unknown;
+}
+
+export const Motion: (props: MotionProps) => VNode;
+
 export const h: {
   (
     tag: string | typeof fragment,

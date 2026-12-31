@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use insular_core::Template;
 
-use super::{SaltUsage, ViewEngine, ViewEngineError};
+use super::{MotionUsage, SaltUsage, ViewEngine, ViewEngineError};
 
 impl ViewEngine {
     /// Return the CSS and script sibling paths for a component, if they exist.
@@ -75,6 +75,15 @@ impl ViewEngine {
     /// usage produces an empty string; pages without salt load no script.
     pub fn salt_bundle(&self, usage: &SaltUsage) -> String {
         crate::runtime::salt_assets::generate_bundle(usage)
+    }
+
+    /// Generate a tree-shaken motion bundle for the requested usage.
+    ///
+    /// Returns the same bundle body the static build writes to
+    /// `motion-<hash>.js` (see [`crate::motion_assets::bundle_name`]). An empty
+    /// usage produces an empty string; pages without motion load no script.
+    pub fn motion_bundle(&self, usage: &MotionUsage) -> String {
+        crate::runtime::motion_assets::generate_bundle(usage)
     }
 }
 

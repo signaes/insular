@@ -15,7 +15,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use insular_core::Value;
 
 mod bundle;
-mod hash;
 mod inject;
 mod mount;
 #[cfg(all(test, feature = "site"))]

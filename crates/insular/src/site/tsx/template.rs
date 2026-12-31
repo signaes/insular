@@ -69,7 +69,7 @@ pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
         }
     };
     let mut locals = collect_json_locals(source, &parsed.program, path)?;
-    let imports = collect_component_imports(&parsed.program, path)?;
+    let imports = collect_component_imports(&parsed.program, path, source)?;
     for (local, component) in &imports {
         locals.insert(format!("{COMPONENT_PREFIX}{local}"), component.tag.clone());
     }
@@ -105,6 +105,7 @@ pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
 fn collect_component_imports(
     program: &oxc_ast::ast::Program<'_>,
     path: &Path,
+    source: &str,
 ) -> Result<BTreeMap<String, ComponentImport>, TsxError> {
     let mut imports = BTreeMap::new();
     for statement in &program.body {
@@ -112,6 +113,10 @@ fn collect_component_imports(
             continue;
         };
         let specifier = import.source.value.as_str();
+        if specifier == "@insular/runtime" {
+            collect_runtime_motion_imports(import, source, &mut imports);
+            continue;
+        }
         if !(specifier.starts_with("./") || specifier.starts_with("../"))
             || specifier.ends_with(".json")
         {
@@ -130,6 +135,36 @@ fn collect_component_imports(
         }
     }
     Ok(imports)
+}
+
+fn collect_runtime_motion_imports(
+    import: &oxc_ast::ast::ImportDeclaration<'_>,
+    source: &str,
+    imports: &mut BTreeMap<String, ComponentImport>,
+) {
+    let Some(specifiers) = &import.specifiers else {
+        return;
+    };
+    for item in specifiers {
+        let ImportDeclarationSpecifier::ImportSpecifier(named) = item else {
+            continue;
+        };
+        let imported = match &named.imported {
+            ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+            _ => source[named.imported.span().start as usize..named.imported.span().end as usize]
+                .trim()
+                .to_string(),
+        };
+        if imported == "Motion" {
+            imports.insert(
+                named.local.name.to_string(),
+                ComponentImport {
+                    tag: "motion".to_string(),
+                    href: "insular:motion".to_string(),
+                },
+            );
+        }
+    }
 }
 
 fn resolve_component_import(

@@ -8,7 +8,7 @@ use axum::{
     extract::{Path as AxumPath, Query, State},
     http::{Response, StatusCode},
 };
-use insular::site::{island_assets, salt_assets};
+use insular::site::{island_assets, motion_assets, salt_assets};
 
 use super::pages::discover_themes;
 use super::preview::render_component_preview;
@@ -80,6 +80,12 @@ pub(super) async fn component_handler(
         inject_salt_script(&mut html, &salt_bundle);
     }
 
+    if !preview.motion_usage.is_empty() {
+        let motion_bundle = motion_assets::generate_bundle(&preview.motion_usage);
+        inject_inline_module(&mut html, &motion_bundle);
+        html = motion_assets::inject_motion_styles(&html);
+    }
+
     {
         let assets = state.assets.clone();
         let mut guard = assets.write().await;
@@ -113,15 +119,19 @@ pub(super) async fn component_handler(
 }
 
 pub(super) fn inject_salt_script(html: &mut String, salt_bundle: &str) {
-    let salt_script = format!(
+    inject_inline_module(html, salt_bundle);
+}
+
+pub(super) fn inject_inline_module(html: &mut String, source: &str) {
+    let script = format!(
         "<script type=\"module\">{}</script>",
-        escape_inline_script(salt_bundle)
+        escape_inline_script(source)
     );
     let body_lower = html.to_ascii_lowercase();
 
     match body_lower.find("</body>") {
-        Some(pos) => html.insert_str(pos, &salt_script),
-        None => html.push_str(&salt_script),
+        Some(pos) => html.insert_str(pos, &script),
+        None => html.push_str(&script),
     }
 }
 

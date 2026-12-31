@@ -4,12 +4,14 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::islands::IslandPlan;
+use super::motion_bundles::MotionBundles;
 use super::page::inject_theme_links;
 use super::salt_bundles::SaltBundles;
 use super::{Site, SiteError};
 use crate::site::assets::AssetManifest;
 use crate::site::component_assets;
 use crate::site::island_assets;
+use crate::site::motion_assets::{self, MotionUsage};
 use crate::site::pipeline::render::RenderedPage;
 use crate::site::salt_assets::{self, SaltUsage};
 
@@ -17,7 +19,14 @@ pub(super) struct PageOutputs {
     pub(super) rendered_pages: Vec<RenderedPage>,
     pub(super) page_islands: Vec<BTreeSet<String>>,
     pub(super) page_salt: Vec<SaltUsage>,
+    pub(super) page_motion: Vec<MotionUsage>,
     pub(super) page_component_tags: Vec<(BTreeSet<String>, BTreeSet<String>)>,
+}
+
+/// Client bundles injected into each rendered page.
+pub(super) struct PageBundles<'a> {
+    pub(super) salt: &'a SaltBundles,
+    pub(super) motion: &'a MotionBundles,
 }
 
 pub(super) fn write_pages(
@@ -26,20 +35,22 @@ pub(super) fn write_pages(
     pages: PageOutputs,
     theme_links: &str,
     island_plan: &IslandPlan,
-    salt_bundles: &SaltBundles,
+    bundles: &PageBundles<'_>,
     manifest: &AssetManifest,
 ) -> Result<(), SiteError> {
     let PageOutputs {
         rendered_pages,
         page_islands,
         page_salt,
+        page_motion,
         page_component_tags,
     } = pages;
 
-    for (((page, names), salt), (css_tags, js_tags)) in rendered_pages
+    for ((((page, names), salt), motion), (css_tags, js_tags)) in rendered_pages
         .into_iter()
         .zip(page_islands)
         .zip(page_salt)
+        .zip(page_motion)
         .zip(page_component_tags)
     {
         let path = out.join(&page.output_path);
@@ -77,12 +88,27 @@ pub(super) fn write_pages(
             html
         } else {
             let hash = salt.hash();
-            let src = salt_bundles
+            let src = bundles
+                .salt
                 .get(&hash)
                 .and_then(|(path, _)| path.file_name())
                 .map(|name| format!("/{}", name.to_string_lossy()))
                 .unwrap_or_else(|| "/salt.js".to_string());
             salt_assets::inject_salt_script(&html, &src)
+        };
+
+        let html = if motion.is_empty() {
+            html
+        } else {
+            let hash = motion.hash();
+            let src = bundles
+                .motion
+                .get(&hash)
+                .and_then(|(path, _)| path.file_name())
+                .map(|name| format!("/{}", name.to_string_lossy()))
+                .unwrap_or_else(|| "/motion.js".to_string());
+            let html = motion_assets::inject_motion_styles(&html);
+            motion_assets::inject_motion_script(&html, &src)
         };
 
         let html = manifest.rewrite_refs(&html);

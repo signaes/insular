@@ -20,6 +20,7 @@ fn def_with_path(path: &str) -> ComponentDef {
         default_version: None,
         default_state: None,
         scope_class: None,
+        builtin: None,
     }
 }
 
@@ -80,6 +81,7 @@ fn regular_asset_stems_returns_nested_stems() {
         default_version: None,
         default_state: None,
         scope_class: None,
+        builtin: None,
     });
 
     let mut regular_defs = BTreeMap::new();
@@ -164,6 +166,7 @@ fn asset_stem_handles_curdir_and_empty_paths() {
         default_version: None,
         default_state: None,
         scope_class: None,
+        builtin: None,
     };
     assert_eq!(asset_stem(&empty, root), ".");
     assert_eq!(

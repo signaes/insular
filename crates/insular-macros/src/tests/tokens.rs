@@ -67,6 +67,7 @@ fn component_def(path: PathBuf, tag: &str) -> ComponentDef {
         default_version: None,
         default_state: None,
         scope_class: None,
+        builtin: None,
     }
 }
 

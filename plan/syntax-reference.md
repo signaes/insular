@@ -30,6 +30,11 @@
   hidden="{{ user.closed }}"
 ></div>
 
+<!-- built-in motion component -->
+<link rel="insular-import" href="insular:motion">
+<motion as="div" initial="{{ { opacity: 0 } }}" animate="{{ { opacity: 1 } }}"
+  while-hover="{{ { scale: 1.05 } }}" transition="{{ { duration: 0.25 } }}"></motion>
+
 <!-- component invocation -->
 <card user="{{ user }}" id="main" class="wide">
   <p>Default slot</p>

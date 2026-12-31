@@ -29,7 +29,7 @@
 #[cfg(feature = "site")]
 pub use crate::site::{BuildOptions, BuildReport, Site, SiteError};
 pub use crate::view_engine::{
-    ComponentAssets, RenderMetadata, SaltUsage, SiblingJs, ViewEngine, ViewEngineError,
+    ComponentAssets, MotionUsage, RenderMetadata, SaltUsage, SiblingJs, ViewEngine, ViewEngineError,
 };
 pub use insular_core::{
     Diagnostic, JsonError, PageAnalysis, Props, Slots, Template, TemplateError, Value, ValueError,
@@ -85,6 +85,19 @@ pub mod salt_assets {
     pub use crate::runtime::salt_assets::{
         SaltUsage, bundle_name, collect_usage, collect_usage_from_nodes, generate_bundle,
         inject_salt_script, inject_salt_script_nodes,
+    };
+}
+
+/// Motion client-bundle helpers for rendering hosts.
+///
+/// Available with or without the `site` feature. Mirrors [`salt_assets`]: scan
+/// rendered output for motion features, name and generate the tree-shaken
+/// `motion-<hash>.js` bundle, and inject its script and safety styles.
+pub mod motion_assets {
+    pub use crate::runtime::motion_assets::{
+        MotionFeature, MotionUsage, bundle_name, collect_usage, collect_usage_from_nodes,
+        collect_usage_from_template, generate_bundle, inject_motion_script,
+        inject_motion_script_nodes, inject_motion_styles, inject_motion_styles_nodes,
     };
 }
 

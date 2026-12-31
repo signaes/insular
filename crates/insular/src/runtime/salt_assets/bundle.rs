@@ -1,5 +1,6 @@
 use super::mount::registry_and_mount;
 use super::*;
+use crate::runtime::js_bundle::strip_module_borders;
 
 const BRIDGE_ACTIONS: &[&str] = &[
     "get",
@@ -181,25 +182,4 @@ pub(super) fn include_salt_module(relative_path: &str) -> String {
     };
 
     strip_module_borders(content)
-}
-
-fn strip_module_borders(source: &str) -> String {
-    source
-        .lines()
-        .filter_map(|line| {
-            let trimmed = line.trim_start();
-            let leading_spaces = &line[..line.len() - trimmed.len()];
-
-            if trimmed.starts_with("import ") {
-                return None;
-            }
-
-            match trimmed.strip_prefix("export ") {
-                Some(rest) if rest.starts_with('{') => None,
-                Some(rest) => Some(format!("{leading_spaces}{rest}")),
-                None => Some(line.to_string()),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }

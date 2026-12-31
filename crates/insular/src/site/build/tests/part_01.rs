@@ -514,6 +514,7 @@ fn compiled_card() -> crate::site::tsx::CompiledComponent {
         js: "export const Card = 1;".to_string(),
         template: "<p>x</p>".to_string(),
         usage: Default::default(),
+        motion: Default::default(),
         json_imports: vec![],
         manifest: crate::site::tsx::TsxComponentManifest {
             name: "card".to_string(),

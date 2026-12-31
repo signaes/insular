@@ -114,6 +114,7 @@ pub(super) fn register_versioned_import(
         default_version: Some(version),
         default_state,
         scope_class,
+        builtin: None,
     });
 
     analyzer.imports.insert(tag.clone(), def);

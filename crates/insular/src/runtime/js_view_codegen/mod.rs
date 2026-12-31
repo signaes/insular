@@ -12,14 +12,15 @@ use std::fmt::Write;
 use insular_core::Value;
 use insular_core::expr::{Expr, PathSegment};
 use insular_core::template::ast::{
-    AttrChunk, Attribute, ComponentCall, Directive, Element, Node, SaltArg, SaltBinding, Template,
-    TextChunk,
+    AttrChunk, Attribute, BuiltinComponent, ComponentCall, Directive, Element, Node, SaltArg,
+    SaltBinding, Template, TextChunk,
 };
 
 mod children;
 mod expr;
 mod generate;
 mod js;
+mod motion_component;
 mod props;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

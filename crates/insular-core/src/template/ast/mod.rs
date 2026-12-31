@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use crate::expr::Expr;
 
-pub use self::component::{ComponentCall, ComponentDef};
+pub use self::component::{BuiltinComponent, ComponentCall, ComponentDef};
 pub use self::directive::Directive;
 pub use self::element::{AttrChunk, Attribute, Element};
 pub use crate::template::salt::ast::{SaltAction, SaltArg, SaltBinding, ScopeKind};

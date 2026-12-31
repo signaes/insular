@@ -1,10 +1,14 @@
 //! Import element recognition and top-level import dispatch.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::Value;
 use crate::error::TemplateError;
 use crate::expr::{Expr, parse as parse_expr};
+use crate::template::ast::{BuiltinComponent, ComponentDef, Template};
+use crate::template::motion::{MOTION_IMPORT_HREF, MOTION_TAG};
 
 use super::analyzer::Analyzer;
 use super::import_file::{register_directory_import, register_file_import};
@@ -159,6 +163,16 @@ pub(super) fn register_import(
         }
     };
 
+    if href.starts_with("insular:") {
+        if href != MOTION_IMPORT_HREF {
+            analyzer
+                .diagnostics
+                .push(analyzer.diagnostic(&el.span, &format!("unknown built-in import `{href}`")));
+            return Ok(());
+        }
+        return register_builtin_motion_import(analyzer, el, as_name);
+    }
+
     let is_alias = analyzer.aliases.contains_key(&href);
     let target = if let Some(path) = &component_path {
         if !is_safe_component_path(path) {
@@ -237,6 +251,43 @@ fn has_unsupported_extension(path: &Path) -> bool {
 
 fn is_versioned_component_dir(target: &Path) -> bool {
     target.is_dir() && target.join("manifest.json").is_file()
+}
+
+fn register_builtin_motion_import(
+    analyzer: &mut Analyzer<'_, '_>,
+    el: &mrk_parse_html::Element,
+    as_name: Option<&str>,
+) -> Result<(), TemplateError> {
+    let tag = as_name
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_else(|| MOTION_TAG.to_string());
+
+    if analyzer.report_duplicate_import(el, &tag) {
+        return Ok(());
+    }
+
+    let origin = analyzer.import_origin(el);
+    let path = PathBuf::from(MOTION_IMPORT_HREF);
+    let def = Rc::new(ComponentDef {
+        path: path.clone(),
+        tag: tag.clone(),
+        template: Template {
+            origin: path,
+            roots: Vec::new(),
+            imports: BTreeMap::new(),
+            props: Vec::new(),
+        },
+        versioned: false,
+        root: PathBuf::new(),
+        default_version: None,
+        default_state: None,
+        scope_class: None,
+        builtin: Some(BuiltinComponent::Motion),
+    });
+
+    analyzer.imports.insert(tag.clone(), def);
+    analyzer.import_origins.insert(tag, origin);
+    Ok(())
 }
 
 fn invalid_import_name(as_name: Option<&str>) -> Option<(&str, TagNameError)> {

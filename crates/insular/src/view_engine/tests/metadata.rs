@@ -28,6 +28,38 @@ fn render_with_metadata_reports_island() {
     assert!(html.contains("data-insular-island=\"counter\""));
     assert!(meta.islands.contains("counter"));
     assert!(meta.salt.is_empty());
+    assert!(meta.motion.is_empty());
+}
+
+#[test]
+fn render_with_metadata_reports_motion() {
+    let root = temp_root();
+    write(
+        root.join("pages/index.html"),
+        r#"<link rel="insular-import" href="insular:motion"><motion initial="{{ { opacity: 0 } }}" animate="{{ { opacity: 1 } }}" while-hover="{{ { scale: 1.1 } }}" transition="{{ { type: 'spring' } }}">Hi</motion>"#,
+    );
+
+    let engine = ViewEngine::load(&root).unwrap();
+    let (html, meta) = engine
+        .render_page_with_metadata("index", &BTreeMap::new(), None)
+        .unwrap();
+
+    assert!(html.contains("data-insular-motion"), "{html}");
+    assert!(
+        meta.motion
+            .features
+            .contains(&crate::runtime::motion_assets::MotionFeature::Tween)
+    );
+    assert!(
+        meta.motion
+            .features
+            .contains(&crate::runtime::motion_assets::MotionFeature::Spring)
+    );
+    assert!(
+        meta.motion
+            .features
+            .contains(&crate::runtime::motion_assets::MotionFeature::Gesture)
+    );
 }
 
 #[test]
@@ -75,6 +107,7 @@ fn metadata_from_nodes_and_html_report_islands_and_salt() {
                     .value(r#"{"m":["prevent-default"],"a":["toggle",".menu","open"]}"#),
                 mrk::attr("data-insular-bridge-link").value("{}"),
                 mrk::attr("data-insular-bridge-stream").value("/events"),
+                mrk::attr("data-insular-motion").value(r#"{"exit":{"opacity":0}}"#),
             ])
             .set_children(vec![mrk::Node::from("x")]),
     )];
@@ -85,6 +118,11 @@ fn metadata_from_nodes_and_html_report_islands_and_salt() {
     assert!(meta.salt.modifiers.contains("prevent-default"));
     assert!(meta.salt.bridge_links);
     assert!(meta.salt.bridge_stream);
+    assert!(
+        meta.motion
+            .features
+            .contains(&crate::runtime::motion_assets::MotionFeature::Presence)
+    );
 
     let html = crate::render_nodes(&nodes);
     let from_html = metadata_from_html(&html);
@@ -93,4 +131,10 @@ fn metadata_from_nodes_and_html_report_islands_and_salt() {
     assert!(from_html.salt.modifiers.contains("prevent-default"));
     assert!(from_html.salt.bridge_links);
     assert!(from_html.salt.bridge_stream);
+    assert!(
+        from_html
+            .motion
+            .features
+            .contains(&crate::runtime::motion_assets::MotionFeature::Presence)
+    );
 }

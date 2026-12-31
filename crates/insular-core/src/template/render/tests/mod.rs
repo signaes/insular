@@ -5,6 +5,7 @@
 mod branch;
 mod component;
 mod element;
+mod motion;
 mod salt;
 mod slots;
 

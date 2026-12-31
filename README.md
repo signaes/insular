@@ -13,6 +13,10 @@ An HTML and TSX component library for Rust.
   interactivity layer.
 - **v0.2**: typed Rust builders compiled from the same templates, and the same
   components rendered from inside a Rust backend through `ViewEngine`.
+- **Motion**: built-in declarative `<motion>` / `<Motion>` components with
+  tween and spring transitions, gestures, enter/exit animations, reduced-motion
+  support, and tree-shaken per-page motion bundles; see
+  [Declarative motion](./crates/insular-cli/docs/components.md#declarative-motion).
 
 ## Documentation
 

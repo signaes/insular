@@ -16,6 +16,16 @@ pub(super) fn validate_slots(
     named_slots: &BTreeMap<String, Vec<Node>>,
     def: &ComponentDef,
 ) {
+    if def.builtin.is_some() {
+        for name in named_slots.keys() {
+            analyzer.diagnostics.push(analyzer.diagnostic(
+                &mrk_parse_html::Span::new(0, 0),
+                &format!("component `<{}>` has no `<slot name=\"{name}\">`", def.tag),
+            ));
+        }
+        return;
+    }
+
     let available = collect_slot_names(&def.template.roots);
 
     if has_unmatched_default_slot(default_slot, &available) {

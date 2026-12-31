@@ -11,6 +11,7 @@ mod dynamic;
 mod dynamic_path;
 mod error;
 mod islands;
+mod motion_bundles;
 mod options;
 mod output;
 mod page;

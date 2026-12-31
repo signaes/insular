@@ -1,0 +1,7 @@
+{
+  "props": {
+    "title": "Declarative motion",
+    "body": "This card enters, hovers and presses with the built-in motion component."
+  },
+  "js": true
+}

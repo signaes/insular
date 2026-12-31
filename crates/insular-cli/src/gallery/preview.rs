@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use insular::site::{island_assets, salt_assets};
+use insular::site::{island_assets, motion_assets, salt_assets};
 use insular_core::{Template, TemplateError};
 
 use super::ComponentPreview;
@@ -156,6 +156,7 @@ pub(super) fn render_component_preview(
     }
 
     let salt_usage = salt_assets::collect_usage(&html);
+    let motion_usage = motion_assets::collect_usage(&html);
 
     ComponentPreview {
         html,
@@ -164,6 +165,7 @@ pub(super) fn render_component_preview(
         sibling_assets,
         asset_diagnostics,
         salt_usage,
+        motion_usage,
     }
 }
 

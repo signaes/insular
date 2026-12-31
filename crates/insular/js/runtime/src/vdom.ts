@@ -9,6 +9,234 @@ import { truthy } from "./expr.ts";
 /** A virtual node: an element, a text node, raw HTML, a fragment, or nothing. */
 export type VNode = ElementNode | TextNode | RawNode | FragmentNode | null;
 
+/** Motion values: numeric transform fields and opacity. */
+export type MotionValues = Record<string, number>;
+
+/** Motion variant targets keyed by variant name. */
+export type MotionVariants = Record<string, MotionValues>;
+
+/** Transition configuration for tween and spring motion. */
+export interface MotionTransition {
+  readonly type?: "tween" | "spring";
+  readonly duration?: number;
+  readonly easing?: string;
+  readonly stiffness?: number;
+  readonly damping?: number;
+  readonly mass?: number;
+  readonly delay?: number;
+  readonly stagger?: number;
+}
+
+/** Declarative props accepted by the built-in {@link Motion} component. */
+export interface MotionProps extends Record<string, unknown> {
+  readonly as?: string;
+  readonly initial?: MotionValues | string | false;
+  readonly animate?: MotionValues | string | readonly string[];
+  readonly exit?: MotionValues | string;
+  readonly variants?: MotionVariants;
+  readonly transition?: MotionTransition;
+  readonly whileHover?: MotionValues | string;
+  readonly whileTap?: MotionValues | string;
+  readonly whileFocus?: MotionValues | string;
+  readonly whileDrag?: MotionValues | string;
+  readonly drag?: boolean | "x" | "y";
+  readonly layout?: boolean;
+  readonly class?: unknown;
+  readonly style?: string;
+  readonly children?: unknown;
+}
+
+/** Built-in motion component factory recognized by {@link h}. */
+export type MotionFactory = (props: MotionProps) => VNode;
+
+const MOTION_KEYS =
+  "initial animate exit variants transition whileHover whileTap whileFocus whileDrag drag layout scroll".split(
+    " ",
+  );
+const FORBIDDEN_MOTION_TAGS =
+  "base body head html link meta noscript script slot style template title".split(
+    " ",
+  );
+const MOTION_TRANSFORM_KEYS = ["x", "y", "scale", "scaleX", "scaleY", "rotate"];
+
+function isForwardedMotionAttr(name: string): boolean {
+  return (
+    name === "class" ||
+    name === "id" ||
+    name === "style" ||
+    name === "key" ||
+    name.startsWith("data-") ||
+    name.startsWith("aria-")
+  );
+}
+
+function isMotionValues(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function resolveMotionValues(
+  config: Record<string, unknown>,
+  key: string,
+): Record<string, unknown> | null {
+  const value = config[key];
+
+  if (isMotionValues(value)) {
+    return value;
+  }
+
+  if (typeof value !== "string" || !isMotionValues(config.variants)) {
+    return null;
+  }
+
+  const target = config.variants[value];
+
+  return isMotionValues(target) ? target : null;
+}
+
+function motionNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function motionStyle(values: Record<string, unknown>): string | null {
+  const parts: string[] = [];
+  const opacity = motionNumber(values.opacity);
+
+  if (opacity !== null) {
+    parts.push(`opacity:${opacity}`);
+  }
+
+  const transforms: string[] = [];
+
+  for (const key of MOTION_TRANSFORM_KEYS) {
+    const value = motionNumber(values[key]);
+
+    if (value === null) {
+      continue;
+    }
+
+    const format =
+      key === "rotate"
+        ? `rotate(${value}deg)`
+        : key === "x" || key === "y"
+          ? `translate${key.toUpperCase()}(${value}px)`
+          : `${key}(${value})`;
+
+    transforms.push(format);
+  }
+
+  if (transforms.length > 0) {
+    parts.push(`transform:${transforms.join(" ")}`);
+  }
+
+  return parts.length > 0 ? parts.join(";") : null;
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableJson).join(",")}]`;
+  }
+
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const entries = Object.keys(record)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`);
+
+    return `{${entries.join(",")}}`;
+  }
+
+  return JSON.stringify(value) ?? "null";
+}
+
+function motionTag(value: unknown): string {
+  if (typeof value !== "string") {
+    return "div";
+  }
+
+  const tag = value.trim().toLowerCase();
+
+  return /^[a-z][a-z0-9-]*$/.test(tag) && !FORBIDDEN_MOTION_TAGS.includes(tag)
+    ? tag
+    : "div";
+}
+
+function mergeMotionStyle(base: string | null, value: unknown): string | null {
+  if (value === null || value === undefined || value === false) {
+    return null;
+  }
+
+  if (value === true) {
+    return "";
+  }
+
+  const text = typeof value === "string" ? value : String(value);
+
+  return base ? `${base}; ${text}` : text;
+}
+
+/** Build the motion element VNode matching server-rendered motion markup. */
+export function motionVNode(
+  props: Record<string, unknown> | null | undefined,
+  children: Child | Child[] = [],
+): ElementNode {
+  const source = props ?? {};
+  const config: Record<string, unknown> = {};
+  const forwarded: Record<string, unknown> = {};
+  let tag = "div";
+
+  for (const key of Object.keys(source)) {
+    const value = source[key];
+
+    if (key === "as") {
+      tag = motionTag(value);
+      continue;
+    }
+
+    const canonical = key.replace(/[-_]([a-z])/g, (_, letter: string) =>
+      letter.toUpperCase(),
+    );
+
+    if (MOTION_KEYS.includes(canonical)) {
+      if (value !== null && value !== undefined && value !== false) {
+        config[canonical] = value;
+      }
+
+      continue;
+    }
+
+    if (isForwardedMotionAttr(key)) {
+      forwarded[key] = value;
+    }
+  }
+
+  const attrs: Record<string, unknown> = {};
+
+  if (Object.keys(config).length > 0) {
+    attrs["data-insular-motion"] = stableJson(config);
+  }
+
+  const initial = resolveMotionValues(config, "initial");
+  let style = initial ? motionStyle(initial) : null;
+
+  if (Object.hasOwn(forwarded, "style")) {
+    style = mergeMotionStyle(style, forwarded.style);
+    delete forwarded.style;
+  }
+
+  if (style !== null) {
+    attrs.style = style;
+  }
+
+  Object.assign(attrs, forwarded);
+
+  return h(tag, attrs, children);
+}
+
+/** Declarative motion component; use as `<Motion as="div" …>`. */
+export function Motion(_props: MotionProps): VNode {
+  return null;
+}
+
 /** Virtual element node. */
 export interface ElementNode {
   readonly kind: "element";
@@ -74,13 +302,19 @@ export function h(
   ...rest: Child[]
 ): ElementNode;
 export function h(
+  tag: MotionFactory,
+  props?: Record<string, unknown> | null,
+  children?: Child | Child[],
+  ...rest: Child[]
+): ElementNode;
+export function h(
   tag: FragmentFactory,
   props?: Record<string, unknown> | null,
   children?: Child | Child[],
   ...rest: Child[]
 ): FragmentNode;
 export function h(
-  tag: string | FragmentFactory,
+  tag: string | FragmentFactory | MotionFactory,
   props: Record<string, unknown> | null = {},
   children: Child | Child[] = [],
   ...rest: Child[]
@@ -89,6 +323,10 @@ export function h(
   const merged = rest.length > 0 ? [children, ...rest] : children;
 
   if (typeof tag !== "string") {
+    if (tag === Motion) {
+      return motionVNode(props, merged);
+    }
+
     return fragment(merged);
   }
 
