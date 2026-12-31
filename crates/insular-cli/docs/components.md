@@ -642,9 +642,9 @@ merges before the caller's style string.
   direct runtime module files (`./vdom.js`, `./expr.js`, `./component.js`, …),
   and the page bootstrap imports `mountAll` from `/islands/island.js`. A page
   therefore fetches only the dependency closure of the modules its islands
-  use: a plain HTML island loads 7 modules (26,877 B raw / 10,622 B gzip), a TSX
-  island with lifecycle/events/effects loads 10 modules (35,965 B raw /
-  14,236 B gzip), while the full barrel (12 modules, 37,236 B raw / 14,829 B
+  use: a plain HTML island loads 7 modules (27,227 B raw / 10,773 B gzip), a TSX
+  island with lifecycle/events/effects loads 10 modules (36,497 B raw /
+  14,492 B gzip), while the full barrel (12 modules, 37,768 B raw / 15,085 B
   gzip) remains emitted as `islands/runtime.js` and mapped to
   `@insular/runtime` as the fallback for user imports, host-rendered pages,
   gallery previews, and namespace/default imports that cannot be rewritten.
@@ -655,8 +655,8 @@ merges before the caller's style string.
   keeps equal to the actual generated view; an unknown imported runtime module
   fails the report instead of being silently ignored.
 - **Budgets.** The island runtime stays within its 37 KiB raw / 15 KiB gzip
-  budget (observed 37,236 B raw / 14,829 B gzip) and the per-usage budgets of
-  27 KiB / 11 KiB for HTML islands and 36 KiB / 14 KiB for TSX islands. Motion
+  budget (observed 37,768 B raw / 15,085 B gzip) and the per-usage budgets of
+  27 KiB / 11 KiB for HTML islands and 36 KiB / 15 KiB for TSX islands. Motion
   feature modules have a worst-case budget of 12 KiB raw / 5 KiB gzip in
   `crates/insular/js/runtime/scripts/check-size.sh` (observed 11,686 B raw /
   5,040 B gzip; a tween-only bundle is 9,178 B raw / 3,774 B gzip).

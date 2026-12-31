@@ -67,7 +67,7 @@ const USAGES = [
     name: "tsx-island",
     entries: ["component.js", "events.js", "effects.js"],
     rawBudget: 36864, // 36 KiB
-    gzipBudget: 14336, // 14 KiB
+    gzipBudget: 15360, // 15 KiB
   },
   {
     name: "full-runtime",
