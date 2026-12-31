@@ -99,11 +99,16 @@ to forward them.
 
 ## Effect execution and cleanup
 
-`IslandEvent` covers declarative effects too: `emit`, `focus` (optionally
-`select`), `scrollIntoView`, `after`, `animationend`, `request`, `history` and
-`storage`. `createIsland` returns a cleanup function that detaches listeners,
-intervals and pending effect timers/animation listeners; superseding a
-transition also clears pending timers/listeners so stale follow-ups cannot fire.
-The same executor runs for `mountTsxComponent`/`autoMountTsxIslands`, so TSX
-components behave identically in static builds and host-rendered pages. See
-[components](./components.md#transition-effects) for the TSX authoring surface.
+`IslandEvent` covers declarative effects too: `emit`, `broadcast`, `focus`
+(optionally `select`), `scrollIntoView`, `after`, `animationend`, `request`,
+`history` and `storage`. `createIsland` returns a cleanup function that detaches
+listeners, intervals and pending effect timers/animation listeners; superseding
+a transition also clears pending timers/listeners so stale follow-ups cannot
+fire. Optional `mounted`/`updated`/`unmounted` module hooks run after render and
+on destroy for generated TSX island modules. The same executor and lifecycle
+semantics run for `mountTsxComponent`/`autoMountTsxIslands` and the generated
+island module path, so TSX components behave identically in static builds and
+host-rendered pages. Cross-island communication uses the module-scoped
+`subscribe`/`publish` channels (`broadcast` effect) instead of document-level
+globals. See [components](./components.md#transition-effects) for the TSX
+authoring surface, lifecycle hooks, delegated events and channels.

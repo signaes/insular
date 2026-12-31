@@ -130,7 +130,12 @@ pub(super) fn plan_islands(
                     crate::site::tsx::extract_manifest(&source, &def.path),
                 ) {
                     (Ok(js), Ok(manifest)) => {
-                        let module = crate::site::tsx::island_module(&js, &manifest.export);
+                        let module = crate::site::tsx::island_module_with_features(
+                            &js,
+                            &manifest.export,
+                            &manifest.lifecycle,
+                            &manifest.events,
+                        );
                         islands_with_js.insert(name.clone());
                         island_queue.push((output_path, IslandAsset::Content(module)));
                     }

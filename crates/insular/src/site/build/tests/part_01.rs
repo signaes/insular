@@ -521,6 +521,8 @@ fn compiled_card() -> crate::site::tsx::CompiledComponent {
             props: vec![],
             state: None,
             transitions: vec![],
+            lifecycle: Vec::new(),
+            events: Vec::new(),
         },
     }
 }
@@ -742,5 +744,69 @@ fn site_analyze_reports_cyclic_and_duplicate_directory_imports() {
         file_cyclic.to_string().contains("cyclic import `self`"),
         "{file_cyclic}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn build_wires_tsx_lifecycle_and_declared_events_into_island_module() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/row-list.tsx",
+        r##"type Props = { label: string };
+const render = ({ props }: { props: Props }) => (
+  <ul class="list">
+    <li class="row" data-label={props.label}>{props.label}</li>
+  </ul>
+);
+export const RowList = defineComponent({
+  name: "row-list",
+  transitions: {
+    start: () => ({ label: "started" }),
+    drop: () => ({ label: "dropped" }),
+  },
+  events: {
+    dragstart: { selector: ".row", action: "start" },
+    drop: "drop",
+  },
+  lifecycle: {
+    mount: ({ root }: { root: Element }) => {
+      root.setAttribute("data-mounted", "true");
+      return () => root.removeAttribute("data-mounted");
+    },
+  },
+  render,
+});
+"##,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/row-list.tsx"><row-list label="Hi" :island="row-list"></row-list>"#,
+    );
+    let site = crate::Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&crate::BuildOptions::default()).unwrap();
+    let page = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(page.contains("data-label=\"Hi\""), "{page}");
+    assert!(!page.contains("data-mounted"), "{page}");
+    let island = std::fs::read_to_string(report.out.join("islands/row-list.js")).unwrap();
+    assert!(
+        island.contains("lifecycleHook as __lifecycleHook"),
+        "{island}"
+    );
+    assert!(
+        island.contains("componentEventListeners as __componentEventListeners"),
+        "{island}"
+    );
+    assert!(island.contains("mounted:"), "{island}");
+    assert!(!island.contains("updated:"), "{island}");
+    assert!(!island.contains("unmounted:"), "{island}");
+    let template = std::fs::read_to_string(report.out.join("tsx/row-list.html")).unwrap();
+    assert!(template.contains("<li class=\"row\""), "{template}");
+    assert!(!template.contains("data-mounted"), "{template}");
+    let manifest = std::fs::read_to_string(report.out.join("tsx/components.json")).unwrap();
+    assert!(manifest.contains("\"lifecycle\":[\"mount\"]"), "{manifest}");
+    assert!(manifest.contains("\"event\":\"dragstart\""), "{manifest}");
     let _ = std::fs::remove_dir_all(&dir);
 }

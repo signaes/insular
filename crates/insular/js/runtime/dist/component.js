@@ -26,6 +26,130 @@ export function seedIslandState(component, props) {
     state: seeded === undefined ? initial : seeded
   };
 }
+function normalizeComponentEvents(events) {
+  if (!isRecord(events)) {
+    return [];
+  }
+  const specs = [];
+  for (const event of Object.keys(events).sort()) {
+    const value = events[event];
+    const record = isRecord(value) ? value : undefined;
+    const action = typeof value === "string" ? value : record && typeof record.action === "string" ? record.action : "";
+    let selector;
+    if (record && Object.hasOwn(record, "selector")) {
+      if (typeof record.selector !== "string" || record.selector === "") {
+        continue;
+      }
+      selector = record.selector;
+    }
+    if (!event || !action) {
+      continue;
+    }
+    specs.push(selector ? {
+      event,
+      action,
+      selector
+    } : {
+      event,
+      action
+    });
+  }
+  return specs;
+}
+function componentEventMessage(spec, event) {
+  const detail = "detail" in event ? event.detail : undefined;
+  return detail === undefined ? {
+    action: spec.action,
+    event
+  } : {
+    action: spec.action,
+    event,
+    arg: detail
+  };
+}
+function componentEventMatches(origin, selector) {
+  if (!selector) {
+    return true;
+  }
+  if (!origin) {
+    return false;
+  }
+  try {
+    return origin.closest?.(selector) != null;
+  } catch {
+    return false;
+  }
+}
+/**
+* Run one lifecycle hook of a component descriptor with a dispatch adapter.
+*/
+export function lifecycleHook(component, name, props, state, previousState, root, send) {
+  const lifecycle = component.lifecycle;
+  if (!isRecord(lifecycle)) {
+    return undefined;
+  }
+  const hook = lifecycle[name];
+  if (typeof hook !== "function") {
+    return undefined;
+  }
+  const dispatchEvent = {
+    type: "insular:dispatch",
+    target: root,
+    currentTarget: root,
+    preventDefault: () => {},
+    stopPropagation: () => {}
+  };
+  const dispatch = (action, arg) => {
+    send(arg === undefined ? {
+      action,
+      event: dispatchEvent
+    } : {
+      action,
+      arg,
+      event: dispatchEvent
+    });
+  };
+  const context = {
+    props,
+    state,
+    root,
+    dispatch,
+    previousState
+  };
+  const run = hook;
+  return run(context);
+}
+/**
+* Convert declared component events into delegated island listeners.
+*/
+export function componentEventListeners(component) {
+  return normalizeComponentEvents(component.events).map((spec) => ({
+    tag: "on",
+    event: spec.event,
+    ...spec.selector ? { selector: spec.selector } : {},
+    closest: true,
+    capture: true,
+    msg: (event) => componentEventMessage(spec, event)
+  }));
+}
+function bindComponentEvents(component, root, dispatch) {
+  const cleanups = [];
+  for (const spec of normalizeComponentEvents(component.events)) {
+    const listener = (event) => {
+      if (!componentEventMatches(event.target, spec.selector)) {
+        return;
+      }
+      dispatch(componentEventMessage(spec, event));
+    };
+    root.addEventListener(spec.event, listener, true);
+    cleanups.push(() => root.removeEventListener(spec.event, listener, true));
+  }
+  return () => {
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+  };
+}
 function readEffects(raw) {
   return Array.isArray(raw) ? raw : [];
 }
@@ -125,6 +249,11 @@ function effectEvent(effect) {
       name: effect.name,
       detail: effect.detail
     };
+    case "broadcast": return {
+      tag: "broadcast",
+      name: effect.name,
+      detail: effect.detail
+    };
     default: return { tag: "none" };
   }
 }
@@ -197,11 +326,25 @@ export function mountTsxComponent(component, root, props, options = {}) {
   const pendingCleanups = [];
   let destroyed = false;
   let runtime;
+  let mountCleanup = null;
+  let updateCleanup = null;
   const clearPending = () => {
     for (const cleanup of pendingCleanups.splice(0)) {
       cleanup();
     }
   };
+  const runCleanup = (cleanup) => {
+    if (cleanup) {
+      cleanup();
+    }
+  };
+  const syntheticEvent = () => ({
+    type: "insular:dispatch",
+    target: root,
+    currentTarget: root,
+    preventDefault: () => {},
+    stopPropagation: () => {}
+  });
   const dispatch = (message) => {
     if (destroyed) {
       return;
@@ -211,16 +354,18 @@ export function mountTsxComponent(component, root, props, options = {}) {
       return;
     }
     clearPending();
+    const previousState = state;
+    const event = message.event ?? syntheticEvent();
     const result = transition({
       state,
       props: userProps,
-      event: message.event,
+      event,
       ...message.arg !== undefined ? { arg: message.arg } : {}
     });
     const outcome = transitionOutcome(result);
     if (outcome.kind === "bridge") {
       if (options.onBridge) {
-        options.onBridge(outcome.bridge, message.event);
+        options.onBridge(outcome.bridge, event);
       } else {
         root.dispatchEvent(new CustomEvent("insular:bridge", {
           bubbles: true,
@@ -230,6 +375,9 @@ export function mountTsxComponent(component, root, props, options = {}) {
     } else {
       state = outcome.state;
       render();
+      runCleanup(updateCleanup);
+      updateCleanup = null;
+      updateCleanup = lifecycleHook(component, "updated", userProps, state, previousState, root, dispatch) ?? null;
     }
     runIslandEvent(effectEvents(outcome.effects), runtime);
   };
@@ -296,14 +444,25 @@ export function mountTsxComponent(component, root, props, options = {}) {
     "keydown",
     "submit"
   ], handleSalt);
+  const cleanupEvents = bindComponentEvents(component, root, dispatch);
   render();
+  mountCleanup = lifecycleHook(component, "mount", userProps, state, undefined, root, dispatch) ?? null;
   return {
     getState: () => state,
     render,
     destroy: () => {
+      if (destroyed) {
+        return;
+      }
       destroyed = true;
+      lifecycleHook(component, "unmount", userProps, state, undefined, root, dispatch);
+      runCleanup(updateCleanup);
+      updateCleanup = null;
+      runCleanup(mountCleanup);
+      mountCleanup = null;
       clearPending();
       cleanupSalt();
+      cleanupEvents();
       if (trapCleanup) {
         trapCleanup();
         trapCleanup = null;

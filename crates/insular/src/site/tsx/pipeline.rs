@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::TsxError;
 use super::lower::lower_tsx;
-use super::manifest::{discover_tsx_components, manifest_json};
+use super::manifest::{TsxEventSpec, discover_tsx_components, manifest_json};
 use super::template::lower_template;
 
 /// Whether a `.tsx` source lives under a versioned component's `dist/v*` tree.
@@ -205,6 +205,17 @@ fn strip_default_export(js: &str) -> String {
 /// Wrap lowered component JavaScript in an insular island module that exports
 /// the runtime `init`/`update`/`view`/`listen` contract.
 pub fn island_module(js: &str, export: &str) -> String {
+    island_module_with_features(js, export, &[], &[])
+}
+
+/// Wrap lowered component JavaScript, wiring only the lifecycle hooks and
+/// delegated events the component declares.
+pub fn island_module_with_features(
+    js: &str,
+    export: &str,
+    lifecycle: &[String],
+    events: &[TsxEventSpec],
+) -> String {
     let js = strip_default_export(js);
     let has_import = |name: &str| {
         js.lines()
@@ -224,9 +235,32 @@ pub fn island_module(js: &str, export: &str) -> String {
             imports.join(", ")
         )
     };
+    let has_lifecycle = !lifecycle.is_empty();
+    let mut component_imports = vec![
+        "seedIslandState as __seedIslandState",
+        "transitionOutcome as __transitionOutcome",
+        "transitionEvent as __transitionEvent",
+    ];
+    if has_lifecycle {
+        component_imports.push("lifecycleHook as __lifecycleHook");
+    }
+    if !events.is_empty() {
+        component_imports.push("componentEventListeners as __componentEventListeners");
+    }
+    let component_imports = component_imports.join(", ");
+    let lifecycle_block = if has_lifecycle {
+        lifecycle_hook_fields(lifecycle)
+    } else {
+        String::new()
+    };
+    let listen_extra = if events.is_empty() {
+        ""
+    } else {
+        ".concat(__componentEventListeners(__component))"
+    };
     format!(
         r#"{prelude}import {{ parseSaltBinding as __parseSalt }} from "./events.js";
-import {{ seedIslandState as __seedIslandState, transitionOutcome as __transitionOutcome, transitionEvent as __transitionEvent }} from "./component.js";
+import {{ {component_imports} }} from "./component.js";
 {js}
 const __component = {export};
 export default {{
@@ -250,7 +284,7 @@ export default {{
     ];
   }},
   view: (model) => __component.render({{ props: model.props, state: model.state }}),
-  listen: () =>
+{lifecycle_block}  listen: () =>
     ["click", "input", "change", "keydown", "submit"].map((eventName) => ({{
       tag: "on",
       event: eventName,
@@ -269,8 +303,29 @@ export default {{
           event,
         }};
       }},
-    }})),
+    }})){listen_extra},
 }};
 "#
     )
+}
+
+fn lifecycle_hook_fields(lifecycle: &[String]) -> String {
+    let mut fields = String::new();
+    let declared = |name: &str| lifecycle.iter().any(|hook| hook == name);
+    if declared("mount") {
+        fields.push_str(
+            "  mounted: (model, root, send) => __lifecycleHook(__component, \"mount\", model.props, model.state, undefined, root, send),\n",
+        );
+    }
+    if declared("updated") {
+        fields.push_str(
+            "  updated: (model, previous, root, send) => __lifecycleHook(__component, \"updated\", model.props, model.state, previous.state, root, send),\n",
+        );
+    }
+    if declared("unmount") {
+        fields.push_str(
+            "  unmounted: (model, root, send) => {\n    __lifecycleHook(__component, \"unmount\", model.props, model.state, undefined, root, send);\n  },\n",
+        );
+    }
+    fields
 }

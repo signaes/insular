@@ -17,6 +17,7 @@ import {
   runIslandEvent,
   type EventRuntime,
   type IslandEvent,
+  type Listen,
 } from "./island.ts";
 import { flatten } from "./vdom.ts";
 import type { VNode } from "./vdom.ts";
@@ -81,6 +82,214 @@ export interface ActionMessage {
   readonly action: string;
   readonly arg?: unknown;
   readonly event?: Event;
+}
+
+/** Lifecycle hook names supported by TSX component descriptors. */
+export type LifecycleName = "mount" | "updated" | "unmount";
+
+/** Context passed to component lifecycle hooks. */
+export interface LifecycleContext<Props, State> {
+  readonly props: Props;
+  readonly state: State;
+  readonly root: Element;
+  readonly dispatch: (action: string, arg?: unknown) => void;
+}
+
+/** Context passed to the updated lifecycle hook. */
+export interface UpdatedLifecycleContext<Props, State> extends LifecycleContext<
+  Props,
+  State
+> {
+  readonly previousState: State;
+}
+
+/** Cleanup returned by a lifecycle hook. */
+export type LifecycleCleanup = () => void;
+
+/** Declarative lifecycle hooks on a TSX component. */
+export interface LifecycleHooks<Props, State> {
+  readonly mount?: (
+    context: LifecycleContext<Props, State>,
+  ) => void | LifecycleCleanup;
+  readonly updated?: (
+    context: UpdatedLifecycleContext<Props, State>,
+  ) => void | LifecycleCleanup;
+  readonly unmount?: (context: LifecycleContext<Props, State>) => void;
+}
+
+/** Declaration for one delegated event binding. */
+export interface ComponentEventSpec {
+  readonly action: string;
+  readonly selector?: string;
+}
+
+/** Shorthand event declaration: a transition action name or an object. */
+export type ComponentEventDeclaration = ComponentEventSpec | string;
+
+/** Delegated event declarations keyed by event name. */
+export type ComponentEvents = Readonly<
+  Record<string, ComponentEventDeclaration>
+>;
+
+interface NormalizedComponentEvent {
+  readonly event: string;
+  readonly action: string;
+  readonly selector?: string;
+}
+
+function normalizeComponentEvents(events: unknown): NormalizedComponentEvent[] {
+  if (!isRecord(events)) {
+    return [];
+  }
+
+  const specs: NormalizedComponentEvent[] = [];
+
+  for (const event of Object.keys(events).sort()) {
+    const value = events[event];
+    const record = isRecord(value) ? value : undefined;
+    const action =
+      typeof value === "string"
+        ? value
+        : record && typeof record.action === "string"
+          ? record.action
+          : "";
+    let selector: string | undefined;
+
+    if (record && Object.hasOwn(record, "selector")) {
+      if (typeof record.selector !== "string" || record.selector === "") {
+        continue;
+      }
+
+      selector = record.selector;
+    }
+
+    if (!event || !action) {
+      continue;
+    }
+
+    specs.push(selector ? { event, action, selector } : { event, action });
+  }
+
+  return specs;
+}
+
+function componentEventMessage(
+  spec: NormalizedComponentEvent,
+  event: Event,
+): ActionMessage {
+  const detail = "detail" in event ? (event as CustomEvent).detail : undefined;
+
+  return detail === undefined
+    ? { action: spec.action, event }
+    : { action: spec.action, event, arg: detail };
+}
+
+function componentEventMatches(
+  origin: Element | null,
+  selector: string | undefined,
+): boolean {
+  if (!selector) {
+    return true;
+  }
+
+  if (!origin) {
+    return false;
+  }
+
+  try {
+    return origin.closest?.(selector) != null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Run one lifecycle hook of a component descriptor with a dispatch adapter.
+ */
+export function lifecycleHook<Props, State>(
+  component: Partial<Pick<TsxComponent<Props, State>, "lifecycle">>,
+  name: LifecycleName,
+  props: Props,
+  state: State,
+  previousState: State | undefined,
+  root: Element,
+  send: (message: ActionMessage) => void,
+): void | LifecycleCleanup {
+  const lifecycle = component.lifecycle as unknown;
+
+  if (!isRecord(lifecycle)) {
+    return undefined;
+  }
+
+  const hook = lifecycle[name];
+
+  if (typeof hook !== "function") {
+    return undefined;
+  }
+
+  const dispatchEvent = {
+    type: "insular:dispatch",
+    target: root,
+    currentTarget: root,
+    preventDefault: () => {},
+    stopPropagation: () => {},
+  } as unknown as Event;
+  const dispatch = (action: string, arg?: unknown) => {
+    send(
+      arg === undefined
+        ? { action, event: dispatchEvent }
+        : { action, arg, event: dispatchEvent },
+    );
+  };
+  const context = { props, state, root, dispatch, previousState };
+  const run = hook as (input: typeof context) => void | LifecycleCleanup;
+
+  return run(context);
+}
+
+/**
+ * Convert declared component events into delegated island listeners.
+ */
+export function componentEventListeners<Props, State>(
+  component: Partial<Pick<TsxComponent<Props, State>, "events">>,
+): Listen<ActionMessage>[] {
+  return normalizeComponentEvents(component.events).map((spec) => ({
+    tag: "on",
+    event: spec.event,
+    ...(spec.selector ? { selector: spec.selector } : {}),
+    closest: true,
+    capture: true,
+    msg: (event: Event) => componentEventMessage(spec, event),
+  }));
+}
+
+function bindComponentEvents<Props, State>(
+  component: Partial<Pick<TsxComponent<Props, State>, "events">>,
+  root: Element,
+  dispatch: (message: ActionMessage) => void,
+): () => void {
+  const cleanups: (() => void)[] = [];
+
+  for (const spec of normalizeComponentEvents(component.events)) {
+    const listener = (event: Event) => {
+      if (
+        !componentEventMatches(event.target as Element | null, spec.selector)
+      ) {
+        return;
+      }
+
+      dispatch(componentEventMessage(spec, event));
+    };
+
+    root.addEventListener(spec.event, listener, true);
+    cleanups.push(() => root.removeEventListener(spec.event, listener, true));
+  }
+
+  return () => {
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+  };
 }
 
 function readEffects(raw: unknown): readonly Effect[] {
@@ -190,6 +399,9 @@ function effectEvent(effect: Effect): IslandEvent<ActionMessage> {
     case "emit":
       return { tag: "emit", name: effect.name, detail: effect.detail };
 
+    case "broadcast":
+      return { tag: "broadcast", name: effect.name, detail: effect.detail };
+
     default:
       return { tag: "none" };
   }
@@ -269,6 +481,8 @@ export interface TsxComponent<Props, State> {
     readonly props: Props;
     readonly state: State;
   }) => VNode;
+  readonly lifecycle?: LifecycleHooks<Props, State>;
+  readonly events?: ComponentEvents;
 }
 
 /** Result of auto-mounting every island root in a document. */
@@ -349,12 +563,29 @@ export function mountTsxComponent<Props, State>(
   const pendingCleanups: (() => void)[] = [];
   let destroyed = false;
   let runtime: EventRuntime<ActionMessage>;
+  let mountCleanup: (() => void) | null = null;
+  let updateCleanup: (() => void) | null = null;
 
   const clearPending = () => {
     for (const cleanup of pendingCleanups.splice(0)) {
       cleanup();
     }
   };
+
+  const runCleanup = (cleanup: (() => void) | null) => {
+    if (cleanup) {
+      cleanup();
+    }
+  };
+
+  const syntheticEvent = (): Event =>
+    ({
+      type: "insular:dispatch",
+      target: root,
+      currentTarget: root,
+      preventDefault: () => {},
+      stopPropagation: () => {},
+    }) as unknown as Event;
 
   const dispatch = (message: ActionMessage) => {
     if (destroyed) {
@@ -368,17 +599,19 @@ export function mountTsxComponent<Props, State>(
     }
 
     clearPending();
+    const previousState = state;
+    const event = message.event ?? syntheticEvent();
     const result = transition({
       state,
       props: userProps,
-      event: message.event as Event,
+      event,
       ...(message.arg !== undefined ? { arg: message.arg } : {}),
     });
     const outcome = transitionOutcome(result);
 
     if (outcome.kind === "bridge") {
       if (options.onBridge) {
-        options.onBridge(outcome.bridge, message.event as Event);
+        options.onBridge(outcome.bridge, event);
       } else {
         root.dispatchEvent(
           new CustomEvent("insular:bridge", {
@@ -390,6 +623,18 @@ export function mountTsxComponent<Props, State>(
     } else {
       state = outcome.state;
       render();
+      runCleanup(updateCleanup);
+      updateCleanup = null;
+      updateCleanup =
+        lifecycleHook(
+          component,
+          "updated",
+          userProps,
+          state,
+          previousState,
+          root,
+          dispatch,
+        ) ?? null;
     }
 
     runIslandEvent(effectEvents(outcome.effects), runtime);
@@ -469,16 +714,45 @@ export function mountTsxComponent<Props, State>(
     ["click", "input", "change", "keydown", "submit"],
     handleSalt,
   );
+  const cleanupEvents = bindComponentEvents(component, root, dispatch);
 
   render();
+  mountCleanup =
+    lifecycleHook(
+      component,
+      "mount",
+      userProps,
+      state,
+      undefined,
+      root,
+      dispatch,
+    ) ?? null;
 
   return {
     getState: () => state,
     render,
     destroy: () => {
+      if (destroyed) {
+        return;
+      }
+
       destroyed = true;
+      lifecycleHook(
+        component,
+        "unmount",
+        userProps,
+        state,
+        undefined,
+        root,
+        dispatch,
+      );
+      runCleanup(updateCleanup);
+      updateCleanup = null;
+      runCleanup(mountCleanup);
+      mountCleanup = null;
       clearPending();
       cleanupSalt();
+      cleanupEvents();
 
       if (trapCleanup) {
         trapCleanup();

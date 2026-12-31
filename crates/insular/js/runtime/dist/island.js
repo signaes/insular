@@ -4,6 +4,7 @@
 * @module
 */
 import { submitBridge, updateHistoryUrl } from "./bridge.js";
+import { publish } from "./channel.js";
 import { patch, patchChildren } from "./diffpatch.js";
 import { prefersReducedMotion } from "./focus.js";
 /** No effect. */
@@ -100,8 +101,15 @@ export function createIsland(module, root, props, doc = document) {
   const pendingCleanups = [];
   let destroyed = false;
   let runtime;
+  let mountCleanup = null;
+  let updateCleanup = null;
   const clearPending = () => {
     for (const cleanup of pendingCleanups.splice(0)) {
+      cleanup();
+    }
+  };
+  const runCleanup = (cleanup) => {
+    if (cleanup) {
       cleanup();
     }
   };
@@ -110,9 +118,16 @@ export function createIsland(module, root, props, doc = document) {
       return;
     }
     clearPending();
+    const previousModel = state.model;
     const [newModel, event] = module.update(msg, state.model, { root });
     state.model = newModel;
     render();
+    if (newModel !== previousModel) {
+      runCleanup(updateCleanup);
+      updateCleanup = null;
+      const lifecycleCleanup = module.updated?.(newModel, previousModel, root, send);
+      updateCleanup = lifecycleCleanup ?? null;
+    }
     runIslandEvent(event, runtime);
     refreshListeners();
   };
@@ -163,18 +178,16 @@ export function createIsland(module, root, props, doc = document) {
     for (const listen of state.listeners) {
       if (listen.tag === "on") {
         const handler = (event) => {
-          if (listen.selector) {
-            const target = event.target;
-            if (!target || !target.matches(listen.selector)) {
-              return;
-            }
+          if (!matchesListener(event.target, listen)) {
+            return;
           }
           send(listen.msg(event));
         };
-        root.addEventListener(listen.event, handler);
+        const capture = listen.capture === true;
+        root.addEventListener(listen.event, handler, capture);
         state.handles.push({
           tag: "cleanup",
-          fn: () => root.removeEventListener(listen.event, handler)
+          fn: () => root.removeEventListener(listen.event, handler, capture)
         });
         continue;
       }
@@ -206,14 +219,40 @@ export function createIsland(module, root, props, doc = document) {
     }
   };
   render();
+  const initialCleanup = module.mounted?.(state.model, root, send);
+  mountCleanup = initialCleanup ?? null;
   runIslandEvent(initEvent, runtime);
   refreshListeners();
   return () => {
+    if (destroyed) {
+      return;
+    }
     destroyed = true;
+    module.unmounted?.(state.model, root, send);
+    runCleanup(updateCleanup);
+    updateCleanup = null;
+    runCleanup(mountCleanup);
+    mountCleanup = null;
     clearPending();
     clearHandles();
     state.listeners = [];
   };
+}
+function matchesListener(target, listen) {
+  if (!listen.selector) {
+    return true;
+  }
+  if (!target) {
+    return false;
+  }
+  try {
+    if (listen.closest === true) {
+      return target.closest?.(listen.selector) != null;
+    }
+    return target.matches?.(listen.selector) === true;
+  } catch {
+    return false;
+  }
 }
 function selectTarget(target) {
   const field = target;
@@ -368,6 +407,9 @@ export function runIslandEvent(event, runtime) {
       }
       break;
     }
+    case "broadcast":
+      publish(event.name, event.detail);
+      break;
   }
 }
 function isJsonObject(value) {

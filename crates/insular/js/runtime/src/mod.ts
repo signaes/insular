@@ -13,6 +13,7 @@ export * from "./diffpatch.ts";
 export * from "./island.ts";
 export * from "./events.ts";
 export * from "./effects.ts";
+export * from "./channel.ts";
 export * from "./focus.ts";
 export * from "./drag.ts";
 export * from "./component.ts";

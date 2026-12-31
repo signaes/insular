@@ -6,6 +6,7 @@
 
 import { submitBridge, updateHistoryUrl } from "./bridge.ts";
 import type { BridgeSubmitOptions } from "./bridge.ts";
+import { publish } from "./channel.ts";
 import { patch, patchChildren } from "./diffpatch.ts";
 import type { BridgeCommand } from "./events.ts";
 import { prefersReducedMotion } from "./focus.ts";
@@ -58,6 +59,11 @@ export type IslandEvent<Msg> =
       readonly op: "set" | "remove";
       readonly key: string;
       readonly value?: string;
+    }
+  | {
+      readonly tag: "broadcast";
+      readonly name: string;
+      readonly detail: unknown;
     };
 
 /** A subscription that can deliver messages to an island. */
@@ -66,6 +72,8 @@ export type Listen<Msg> =
       readonly tag: "on";
       readonly event: string;
       readonly selector?: string;
+      readonly closest?: boolean;
+      readonly capture?: boolean;
       readonly msg: (event: Event) => Msg;
     }
   | { readonly tag: "interval"; readonly ms: number; readonly msg: Msg }
@@ -76,7 +84,7 @@ export interface UpdateContext {
   readonly root: Element;
 }
 
-/** An island module: init, update, view, and optional subscriptions. */
+/** An island module: init, update, view, optional subscriptions and hooks. */
 export interface IslandModule<Props, Model, Msg> {
   readonly init: (props: Props, root: Element) => [Model, IslandEvent<Msg>];
   readonly update: (
@@ -86,6 +94,18 @@ export interface IslandModule<Props, Model, Msg> {
   ) => [Model, IslandEvent<Msg>];
   readonly view: (model: Model, send: Send<Msg>) => VNode;
   readonly listen?: (model: Model) => Listen<Msg>[];
+  readonly mounted?: (
+    model: Model,
+    root: Element,
+    send: Send<Msg>,
+  ) => void | (() => void);
+  readonly updated?: (
+    model: Model,
+    previous: Model,
+    root: Element,
+    send: Send<Msg>,
+  ) => void | (() => void);
+  readonly unmounted?: (model: Model, root: Element, send: Send<Msg>) => void;
 }
 
 /** No effect. */
@@ -204,9 +224,17 @@ export function createIsland<Props, Model, Msg>(
   const pendingCleanups: (() => void)[] = [];
   let destroyed = false;
   let runtime: EventRuntime<Msg>;
+  let mountCleanup: (() => void) | null = null;
+  let updateCleanup: (() => void) | null = null;
 
   const clearPending = () => {
     for (const cleanup of pendingCleanups.splice(0)) {
+      cleanup();
+    }
+  };
+
+  const runCleanup = (cleanup: (() => void) | null) => {
+    if (cleanup) {
       cleanup();
     }
   };
@@ -217,10 +245,25 @@ export function createIsland<Props, Model, Msg>(
     }
 
     clearPending();
+    const previousModel = state.model;
     const [newModel, event] = module.update(msg, state.model, { root });
 
     state.model = newModel;
     render();
+
+    if (newModel !== previousModel) {
+      runCleanup(updateCleanup);
+      updateCleanup = null;
+      const lifecycleCleanup = module.updated?.(
+        newModel,
+        previousModel,
+        root,
+        send,
+      );
+
+      updateCleanup = lifecycleCleanup ?? null;
+    }
+
     runIslandEvent(event, runtime);
     refreshListeners();
   };
@@ -293,21 +336,18 @@ export function createIsland<Props, Model, Msg>(
     for (const listen of state.listeners) {
       if (listen.tag === "on") {
         const handler = (event: Event) => {
-          if (listen.selector) {
-            const target = event.target as Element | null;
-
-            if (!target || !target.matches(listen.selector)) {
-              return;
-            }
+          if (!matchesListener(event.target as Element | null, listen)) {
+            return;
           }
 
           send(listen.msg(event));
         };
+        const capture = listen.capture === true;
 
-        root.addEventListener(listen.event, handler);
+        root.addEventListener(listen.event, handler, capture);
         state.handles.push({
           tag: "cleanup",
-          fn: () => root.removeEventListener(listen.event, handler),
+          fn: () => root.removeEventListener(listen.event, handler, capture),
         });
         continue;
       }
@@ -342,15 +382,50 @@ export function createIsland<Props, Model, Msg>(
   };
 
   render();
+  const initialCleanup = module.mounted?.(state.model, root, send);
+
+  mountCleanup = initialCleanup ?? null;
   runIslandEvent(initEvent, runtime);
   refreshListeners();
 
   return () => {
+    if (destroyed) {
+      return;
+    }
+
     destroyed = true;
+    module.unmounted?.(state.model, root, send);
+    runCleanup(updateCleanup);
+    updateCleanup = null;
+    runCleanup(mountCleanup);
+    mountCleanup = null;
     clearPending();
     clearHandles();
     state.listeners = [];
   };
+}
+
+function matchesListener<Msg>(
+  target: Element | null,
+  listen: Extract<Listen<Msg>, { tag: "on" }>,
+): boolean {
+  if (!listen.selector) {
+    return true;
+  }
+
+  if (!target) {
+    return false;
+  }
+
+  try {
+    if (listen.closest === true) {
+      return target.closest?.(listen.selector) != null;
+    }
+
+    return target.matches?.(listen.selector) === true;
+  } catch {
+    return false;
+  }
 }
 
 function selectTarget(target: HTMLElement): void {
@@ -565,6 +640,10 @@ export function runIslandEvent<Msg>(
 
       break;
     }
+
+    case "broadcast":
+      publish(event.name, event.detail);
+      break;
   }
 }
 

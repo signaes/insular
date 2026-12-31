@@ -9,12 +9,13 @@ mod template;
 pub use self::authoring::write_authoring_types;
 pub use self::lower::{TsxError, json_import_types, lower_tsx};
 pub use self::manifest::{
-    DiscoveredComponent, PropSpec, StateSpec, TsxComponentManifest, TsxValue,
+    DiscoveredComponent, PropSpec, StateSpec, TsxComponentManifest, TsxEventSpec, TsxValue,
     discover_tsx_components, extract_manifest, manifest_json,
 };
 pub(crate) use self::pipeline::is_versioned_tsx_source;
 pub use self::pipeline::{
     CompiledComponent, compile_components, compile_to_dir, components_json, island_module,
+    island_module_with_features,
 };
 pub use self::template::lower_template;
 
