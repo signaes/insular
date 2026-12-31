@@ -10,6 +10,7 @@ import { create, patch } from "./diffpatch.ts";
 import { delegateSalt } from "./events.ts";
 import type { BridgeCommand, SaltBinding } from "./events.ts";
 import { installFocusTrap } from "./focus.ts";
+import { parseIslandProps } from "./island.ts";
 import type { VNode } from "./vdom.ts";
 
 /** Context passed to TSX component transitions. */
@@ -18,6 +19,34 @@ export interface TransitionContext<Props, State> {
   readonly props: Props;
   readonly event: Event;
   readonly arg?: unknown;
+}
+
+/** Props split into user props and the seeded island state. */
+export interface SeededIsland<Props, State> {
+  readonly props: Props;
+  readonly state: State;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export function seedIslandState<Props, State>(
+  component: Partial<Pick<TsxComponent<Props, State>, "state">>,
+  props: Props,
+): SeededIsland<Props, State> {
+  const spec = component.state;
+  const initial = (spec ? spec.initial : null) as State;
+
+  if (!spec || !isRecord(props) || !Object.hasOwn(props, "state")) {
+    return { props, state: initial };
+  }
+
+  const { state: seeded, ...rest } = props;
+
+  return {
+    props: rest as Props,
+    state: (seeded === undefined ? initial : seeded) as State,
+  };
 }
 
 /** A transition result: the next state or a bridge command. */
@@ -129,12 +158,12 @@ export function mountTsxComponent<Props, State>(
   options: MountOptions = {},
 ): MountedComponent<State> {
   const doc = options.doc ?? document;
-  let state = component.state?.initial as State;
+  let { props: userProps, state } = seedIslandState(component, props);
   let prevView: VNode = null;
   let trapCleanup: (() => void) | null = null;
 
   const render = () => {
-    const view = component.render({ props, state });
+    const view = component.render({ props: userProps, state });
 
     if (options.hydrate && prevView === null) {
       const mismatch = hydrationMismatch(
@@ -203,7 +232,7 @@ export function mountTsxComponent<Props, State>(
     } as unknown as Event;
     const result = transition({
       state,
-      props,
+      props: userProps,
       event: synthetic,
       ...(binding.arg !== undefined ? { arg: binding.arg } : {}),
     });
@@ -254,10 +283,7 @@ export function mountTsxComponent<Props, State>(
   };
 }
 
-/**
- * Auto-mount compiled TSX components on elements carrying
- * `data-insular-component="<name>"` and optional JSON `data-props`.
- */
+/** Auto-mount TSX components using `data-insular-props` or `data-props`. */
 export function autoMountTsxIslands<Props, State>(
   components: Readonly<Record<string, TsxComponent<Props, State>>>,
   options: MountOptions = {},
@@ -281,16 +307,11 @@ export function autoMountTsxIslands<Props, State>(
       continue;
     }
 
-    const rawProps = root.getAttribute("data-props");
-    let props = {} as Props;
-
-    if (rawProps) {
-      try {
-        props = JSON.parse(rawProps) as Props;
-      } catch {
-        props = {} as Props;
-      }
-    }
+    const parsed = parseIslandProps(
+      root.getAttribute("data-insular-props") ||
+        root.getAttribute("data-props"),
+    );
+    const props = (parsed.ok ? parsed.value : {}) as Props;
 
     mounted.push(mountTsxComponent(component, root, props, options));
   }

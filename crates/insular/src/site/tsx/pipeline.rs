@@ -226,11 +226,12 @@ pub fn island_module(js: &str, export: &str) -> String {
     };
     format!(
         r#"{prelude}import {{ parseSaltBinding as __parseSalt }} from "./events.js";
+import {{ seedIslandState as __seedIslandState }} from "./component.js";
 {js}
 const __component = {export};
 export default {{
   init: (props, _root) => [
-    {{ props, state: __component.state ? __component.state.initial : null }},
+    __seedIslandState(__component, props),
     {{ tag: "none" }},
   ],
   update: (msg, model) => {{

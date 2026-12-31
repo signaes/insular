@@ -28,6 +28,9 @@ pub(super) fn render_component(
         }
     }
 
+    // `state` is reserved in island props: the effective server state (an
+    // explicit invocation prop or the component default) seeds TSX island
+    // hydration from `data-insular-props`.
     if let Some(state) = &call.def.default_state {
         component_props
             .entry("state".to_string())

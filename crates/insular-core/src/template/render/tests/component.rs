@@ -226,6 +226,63 @@ fn island_stamps_root_elements() {
 }
 
 #[test]
+fn island_props_serialize_explicit_state_and_default_state() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "card.html",
+        r#"<article data-kind="{{ state.kind }}">{{ state.count }}</article>"#,
+    );
+    let explicit = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="./card.html"><card :island="user-card" state="{{ st }}"></card>"#,
+    );
+    let props = BTreeMap::from([(
+        "st".to_string(),
+        Value::Map(BTreeMap::from([
+            ("count".to_string(), Value::Int(2)),
+            ("kind".to_string(), Value::from("active")),
+        ])),
+    )]);
+    let output = render(&explicit, &props, &AnalyzedSlots::default());
+    assert!(output.contains(r#"data-kind="active""#), "{output}");
+    assert!(output.contains(">2<"), "{output}");
+    assert!(
+        output.contains(
+            r#"data-insular-props="{&quot;state&quot;:{&quot;count&quot;:2,&quot;kind&quot;:&quot;active&quot;}}""#
+        ),
+        "{output}"
+    );
+
+    let page_path = dir.join("page.html");
+    let source =
+        r#"<link rel="insular-import" href="./card.tsx"><card :island="user-card"></card>"#;
+    write_file(&dir, "page.html", source);
+    let default_state = Value::Map(BTreeMap::from([
+        ("count".to_string(), Value::Int(0)),
+        ("kind".to_string(), Value::from("idle")),
+    ]));
+    let aliases = crate::template::Aliases::new()
+        .with_precompiled(
+            dir.join("card.tsx"),
+            r#"<article data-kind="{{ state.kind }}">{{ state.count }}</article>"#,
+        )
+        .with_precompiled_state(dir.join("card.tsx"), default_state);
+    let template =
+        crate::template::analyze::analyze_with_aliases(source, &page_path, &aliases).unwrap();
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(output.contains(r#"data-kind="idle""#), "{output}");
+    assert!(output.contains(">0<"), "{output}");
+    assert!(
+        output.contains(
+            r#"data-insular-props="{&quot;state&quot;:{&quot;count&quot;:0,&quot;kind&quot;:&quot;idle&quot;}}""#
+        ),
+        "{output}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn component_with_unrelated_directive_still_renders() {
     let dir = make_temp();
     write_file(&dir, "card.html", "<article>{{ label }}</article>");

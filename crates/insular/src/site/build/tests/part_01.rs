@@ -260,6 +260,88 @@ export const Badge = defineComponent({ name: "badge", transitions: {}, render })
 }
 
 #[test]
+fn build_tsx_island_seeds_state_from_serialized_props() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/panel.tsx",
+        r##"type Props = { label: string };
+type PanelState = { kind: string; count: number };
+const panelState = state<PanelState>()({
+  initial: { kind: "idle", count: 0 },
+  variants: [
+    { kind: "idle", count: 0 },
+    { kind: "active", count: 2 },
+  ],
+});
+const render = ({ props, state }: { props: Props; state: PanelState }) => (
+  <div class="panel" data-kind={state.kind}>
+    <p>{props.label}</p>
+    <span>{state.count}</span>
+  </div>
+);
+export const Panel = defineComponent({ name: "panel", state: panelState, transitions: {}, render });
+"##,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/panel.tsx"><panel :island="panel" label="Hi" state="{{ state }}"></panel>"#,
+    );
+    write_file(
+        &dir,
+        "pages/index.json",
+        r#"{"state":{"kind":"active","count":2}}"#,
+    );
+    write_file(
+        &dir,
+        "pages/idle.html",
+        r#"<link rel="insular-import" href="../components/panel.tsx"><panel :island="panel" label="Hi"></panel>"#,
+    );
+
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+
+    let active = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(active.contains("data-kind=\"active\""), "{active}");
+    assert!(active.contains("<span>2</span>"), "{active}");
+    assert!(!active.contains("data-kind=\"idle\""), "{active}");
+    assert!(
+        active.contains(
+            "data-insular-props=\"{&quot;label&quot;:&quot;Hi&quot;,&quot;state&quot;:{&quot;count&quot;:2,&quot;kind&quot;:&quot;active&quot;}}\""
+        ),
+        "{active}"
+    );
+
+    let idle = std::fs::read_to_string(report.out.join("idle/index.html")).unwrap();
+    assert!(idle.contains("data-kind=\"idle\""), "{idle}");
+    assert!(idle.contains("<span>0</span>"), "{idle}");
+    assert!(
+        idle.contains(
+            "data-insular-props=\"{&quot;label&quot;:&quot;Hi&quot;,&quot;state&quot;:{&quot;count&quot;:0,&quot;kind&quot;:&quot;idle&quot;}}\""
+        ),
+        "{idle}"
+    );
+
+    let module = std::fs::read_to_string(report.out.join("islands/panel.js")).unwrap();
+    assert!(
+        module.contains("__seedIslandState(__component, props)"),
+        "{module}"
+    );
+    assert!(
+        !module.contains("state: __component.state ? __component.state.initial : null"),
+        "{module}"
+    );
+    assert!(
+        module.contains("seedIslandState as __seedIslandState"),
+        "{module}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn build_reads_json_data_from_html_templates() {
     let dir = make_temp();
     write_file(

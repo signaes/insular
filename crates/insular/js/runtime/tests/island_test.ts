@@ -7,6 +7,7 @@
 import { vi } from "vitest";
 import { AssertionError, assert, assertEquals, assertSame } from "./assert.ts";
 import { create } from "../src/diffpatch.ts";
+import { seedIslandState } from "../src/component.ts";
 import { h } from "../src/vdom.ts";
 import type { VNode } from "../src/vdom.ts";
 import {
@@ -441,6 +442,86 @@ test("createIsland passes props to init and root to update context", () => {
   button.dispatchEvent(new Event("click"));
   assertEquals(root.textContent, "hi!");
   assertSame(seen[2], root);
+});
+
+test("createIsland seeds TSX state from server props and preserves markup", () => {
+  type PanelState = { count: number };
+  const component = {
+    state: {
+      initial: { count: 0 },
+      variants: [{ count: 0 }, { count: 2 }],
+    },
+    transitions: {
+      increment: ({ state }: { state: PanelState }): PanelState => ({
+        count: state.count + 1,
+      }),
+    },
+    render: ({
+      props,
+      state,
+    }: {
+      props: Record<string, unknown>;
+      state: PanelState;
+    }) =>
+      h("section", { class: "panel" }, [
+        h("p", {}, String(props.label ?? "")),
+        h("button", {}, String(state.count)),
+      ]),
+  };
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+
+  root.setAttribute("data-insular-component", "panel");
+  root.setAttribute("data-insular-island", "panel");
+  doc.body.appendChild(root);
+  const serverState: PanelState = { count: 2 };
+  const serverNode = create(
+    component.render({ props: { label: "Hi" }, state: serverState }),
+    asDoc(doc),
+  ) as unknown as MockElement | null;
+
+  if (serverNode) {
+    root.appendChild(serverNode);
+  }
+
+  const beforeMarkup = root.innerHTML;
+  const module: IslandModule<
+    Record<string, unknown>,
+    { props: Record<string, unknown>; state: PanelState },
+    string
+  > = {
+    init: (props) => {
+      const seeded = seedIslandState<Record<string, unknown>, PanelState>(
+        component,
+        props,
+      );
+
+      return [{ props: seeded.props, state: seeded.state }, none()];
+    },
+    update: (_msg, model) => [
+      {
+        ...model,
+        state: component.transitions.increment({ state: model.state }),
+      },
+      none(),
+    ],
+    view: (model) =>
+      component.render({ props: model.props, state: model.state }),
+    listen: () => [{ tag: "on", event: "click", msg: () => "increment" }],
+  };
+
+  createIsland(
+    module,
+    asElement(root),
+    { label: "Hi", state: serverState },
+    asDoc(doc),
+  );
+
+  assertEquals(root.innerHTML, beforeMarkup);
+  const button = required(findElement(root, "button"), "button");
+
+  button.dispatchEvent(new Event("click", { bubbles: true }));
+  assertEquals(root.textContent, "Hi3");
 });
 
 interface InitEventCase {
