@@ -3,8 +3,11 @@
 `insular` is an HTML component library for Rust. It ships a static-site
 generator over `.html` pages, layouts, and components, plus typed Rust builders
 (`insular-macros`) that render the same components from a Rust backend.
-`PLAN.md` is the specification and the only source of truth. Read it end to end
-before writing code.
+`PLAN.md` is the slim architecture/spec charter, decision ledger and
+deferred-ideas list; detailed specifications live in `plan/`. Read `PLAN.md`
+and the specs your card touches before writing code. Trailchart
+(`trailchart/insular/`) is the source of truth for tasks, state, acceptance
+criteria and done evidence.
 
 <!-- principles:begin general -->
 ## Principles: general
@@ -301,15 +304,12 @@ set with the `principles` tool and keep `principles check` exiting 0.
 1. Read `PLAN.md` end to end. Sections 11 (decisions log) and 12 (confirmed
    decision ledger) are contractual; detailed specifications live in `plan/`.
 2. Load the `coding-styleguide` skill. Load `rust` for language work.
-3. Check the current milestone in `PLAN.md` §10 and `git log`. Right now that is
-   **M24 done** — modularize large source files. The workspace, CLI, gallery,
-   component lifecycle, git-backed components, email crate, LSP, and both
-   static-site and backend view rendering are implemented; `PLAN.md` records
-   any paused or pending earlier items.
-4. Restate the target ticket's acceptance criteria from `PLAN.md` §9 as failing
-   tests before implementing. Site tickets use §9.8.
-5. Check the trailchart board with `tt check --dir .` (cards live in
-   `trailchart/insular/`).
+3. Check the trailchart board with `tt check --dir .` and `tt status` (cards
+   live in `trailchart/insular/`), then claim the card you are working on.
+4. Restate the card's acceptance criteria (and any referenced `plan/contract.md`
+   §9 table) as failing tests before implementing.
+5. Check `git log` and the card evidence for current state; there is no
+   milestone checklist tracked in `PLAN.md`.
 
 ## Layout
 
@@ -330,24 +330,30 @@ set with the `principles` tool and keep `principles check` exiting 0.
 - `js/e2e` — Playwright browser tests: accessibility (axe-core), HTML
   validation, responsive widths, print, islands, salt, scopes.
 - `examples/` — `site`, `app`, `backend-axum`, and `gallery` fixtures.
-- `plan/` — detailed specs referenced by `PLAN.md`; `research/` — decision log.
+- `plan/` — detailed specs referenced by `PLAN.md`; `research/` — decision log;
+  `trailchart/insular/` — trailchart board and cards (tasks and done evidence).
   User documentation lives in `crates/insular-cli/docs/`.
 - `scripts/` — `check.sh` (the repository gate, same as CI), `coverage.sh`,
   `build.sh`, `install-hooks.sh`; tracked Git hooks live in `.githooks/`.
 
 ## Working rules
 
-- **Do not re-litigate decisions silently.** If reality forces a change, append
-  a row to `PLAN.md` §11 with the date and reason.
-- **Do not stall on new decisions.** Pick a default, append it to §11 with the
-  date and reason, and continue.
+- **Do not re-litigate decisions silently.** If reality forces a durable
+  architecture or dependency change, append a row to `PLAN.md` §11 with the
+  date and reason; record per-card design choices in the card's done evidence or
+  `research/`/`docs/`.
+- **Do not stall on new decisions.** Pick a default, record a card-level
+  decision in the card evidence (or append a §11 row when it is durable), and
+  continue.
 - **Do not expand scope.** Ideas that are good but out of scope go to §18.
 - **Keep the tree green.** Run `./scripts/check.sh` before handing off.
-- **Write the test first.** Every behavior in §9 is an executable acceptance
-  criterion.
-- **Update `PLAN.md`.** Mark tickets done, record divergences, and keep the
-  resume checklist accurate.
-- **No new dependency without an entry in `PLAN.md` §11 and §14.**
+- **Write the test first.** Every behavior in §9 (`plan/contract.md`) and the
+  card's acceptance criteria is an executable criterion.
+- **Update the trailchart card.** Mark it done with evidence; update `PLAN.md`
+  or `plan/` only when a durable decision, spec change, deferred idea or
+  dependency allowlist changes.
+- **No new dependency without a trailchart card and an entry in `PLAN.md` §11;
+  update the dependency allowlist in `plan/architecture.md`.**
 
 ## Checks
 
@@ -395,7 +401,7 @@ with `insular check <dir>`.
 7. Builds are reproducible: the same inputs produce byte-identical output in
    sorted traversal order.
 8. A build writes only inside `out`; cleaning `out` is guarded by the safety
-   checks in `PLAN.md` §7.8.
+   checks in `plan/cli.md` §7.8.
 
 ## Repo-specific notes
 
@@ -414,8 +420,10 @@ with `insular check <dir>`.
 ## Review checklist
 
 - [ ] Tests were written before the implementation and cover the relevant §9
-      table (including §9.8 for site work).
-- [ ] No new dependency without an entry in `PLAN.md` §11 and §14.
+      table (including §9.8 for site work) and the card's acceptance criteria.
+- [ ] No new dependency without a trailchart card and an entry in `PLAN.md`
+      §11 plus the allowlist in `plan/architecture.md`.
 - [ ] A site build is byte-reproducible and a failed analysis writes nothing.
-- [ ] `PLAN.md` reflects what was actually built.
+- [ ] The trailchart card has done evidence and `PLAN.md`/`plan/` reflect any
+      durable change.
 - [ ] Code review was performed before publishing or tagging a release.
