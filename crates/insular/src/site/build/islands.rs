@@ -1,4 +1,10 @@
 //! Island asset planning.
+//!
+//! Handwritten island `.js` and `.ts`/`.tsx` modules are UTF-8 text: they are
+//! read with `read_to_string`, compiled or had their runtime imports rewritten,
+//! and emitted as [`IslandAsset::Content`]. A non-UTF-8 island script produces
+//! a diagnostic instead of being copied byte-for-byte; copied CSS files and
+//! runtime module assets remain raw bytes in [`IslandAsset::Bytes`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

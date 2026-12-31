@@ -1231,6 +1231,64 @@ fn island_plan_reports_missing_collisions_and_read_errors() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn island_plan_rejects_non_utf8_handwritten_island_sources() {
+    let cases = [
+        ("js", "components/card.html", "cannot read island JS"),
+        (
+            "ts",
+            "components/card.html",
+            "cannot read island TypeScript",
+        ),
+        ("tsx", "components/card.tsx", "cannot read TSX island"),
+    ];
+
+    for (extension, component_path, expected) in cases {
+        let dir = make_temp();
+        write_file(&dir, "insular.json", "{}");
+        let site = Site::load(&dir).unwrap();
+        let out = dir.join("dist");
+        let components = dir.join("components");
+        let component = dir.join(component_path);
+        write_file(&dir, component_path, "<div></div>");
+        let source = components.join(format!("card.{extension}"));
+
+        std::fs::write(&source, [0xff, 0xfe, b'e']).unwrap();
+        let mut defs = BTreeMap::new();
+        defs.insert(
+            "card".to_string(),
+            def_at(&component, "card", "<div></div>"),
+        );
+        let mut diagnostics = Vec::new();
+        let plan = plan_islands(
+            &site,
+            &out,
+            &BTreeSet::from(["card".to_string()]),
+            &defs,
+            &mut BTreeSet::new(),
+            &mut diagnostics,
+            &crate::site::tsx::ClientImports::default(),
+        );
+        let text = diagnostics
+            .iter()
+            .map(|d| d.message.clone())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains(expected), "{extension}: {text}");
+        assert!(text.contains("valid UTF-8"), "{extension}: {text}");
+        assert!(plan.with_js.is_empty(), "{extension}");
+        assert!(
+            !plan
+                .queue
+                .iter()
+                .any(|(path, _)| path.ends_with("islands/card.js")),
+            "{extension}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 fn task(logical: &str) -> RenderTask {
     RenderTask {
         logical_path: PathBuf::from(logical),

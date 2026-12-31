@@ -127,7 +127,11 @@ Each JavaScript package's `check` script is the TypeScript gate: `tsc --noEmit`,
 `oxlint`, `oxfmt --check`, `vitest run` (or Playwright for `e2e`), and the bundle
 size budget where the package has one. The runtime's `check-size.sh` also runs
 `scripts/usage-report.mjs`, which prints the per-module breakdown plus the
-per-usage and motion-feature footprints and enforces the per-usage caps.
+per-usage and motion-feature footprints and enforces the per-usage caps. The
+report resolves each usage's module closure from its bootstrap, direct imports
+and runtime module imports; the HTML island view imports come from a fixture
+that a Rust test keeps in sync with the generated view, and an unknown module
+in a closure fails the report.
 `oxlint` and `oxfmt` are pinned to exact versions in `package.json` and
 configured by `.oxlintrc.json` and `.oxfmtrc.json`.
 
