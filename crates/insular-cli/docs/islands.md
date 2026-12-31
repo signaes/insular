@@ -96,3 +96,14 @@ Salt bindings can live inside island templates. They are emitted as data
 attributes and handled by the salt runtime after hydration. The island's
 `update` function receives salt events as messages if the runtime is configured
 to forward them.
+
+## Effect execution and cleanup
+
+`IslandEvent` covers declarative effects too: `emit`, `focus` (optionally
+`select`), `scrollIntoView`, `after`, `animationend`, `request`, `history` and
+`storage`. `createIsland` returns a cleanup function that detaches listeners,
+intervals and pending effect timers/animation listeners; superseding a
+transition also clears pending timers/listeners so stale follow-ups cannot fire.
+The same executor runs for `mountTsxComponent`/`autoMountTsxIslands`, so TSX
+components behave identically in static builds and host-rendered pages. See
+[components](./components.md#transition-effects) for the TSX authoring surface.

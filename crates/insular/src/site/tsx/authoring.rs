@@ -20,6 +20,113 @@ export interface BridgeCommand {
   readonly url?: string;
 }
 
+export interface FocusEffect {
+  readonly t: "focus";
+  readonly selector: string;
+  readonly select?: boolean;
+}
+
+export interface ScrollIntoViewEffect {
+  readonly t: "scrollIntoView";
+  readonly selector: string;
+  readonly block?: "center";
+}
+
+export interface AfterEffect {
+  readonly t: "after";
+  readonly ms: number;
+  readonly action: string;
+  readonly arg?: unknown;
+}
+
+export interface AnimationEndEffect {
+  readonly t: "animationend";
+  readonly selector: string;
+  readonly action: string;
+}
+
+export interface RequestEffect {
+  readonly t: "request";
+  readonly url: string;
+  readonly method?: "GET" | "POST";
+  readonly form?: string;
+  readonly target: string;
+  readonly swap?: string;
+  readonly history?: "push" | "replace" | "none";
+  readonly onError?: string;
+  readonly onDone?: string;
+}
+
+export interface HistoryEffect {
+  readonly t: "history";
+  readonly url: string;
+  readonly mode: "push" | "replace";
+}
+
+export interface StorageEffect {
+  readonly t: "storage";
+  readonly area: "session" | "local";
+  readonly op: "set" | "remove";
+  readonly key: string;
+  readonly value?: string;
+}
+
+export interface EmitEffect {
+  readonly t: "emit";
+  readonly name: string;
+  readonly detail?: unknown;
+}
+
+export type Effect =
+  | FocusEffect
+  | ScrollIntoViewEffect
+  | AfterEffect
+  | AnimationEndEffect
+  | RequestEffect
+  | HistoryEffect
+  | StorageEffect
+  | EmitEffect;
+
+export type RequestEffectOptions = Omit<RequestEffect, "t">;
+
+export function focusOn(
+  selector: string,
+  options?: { readonly select?: boolean },
+): FocusEffect;
+
+export function scrollIntoView(
+  selector: string,
+  options?: { readonly block?: "center" },
+): ScrollIntoViewEffect;
+
+export function after(ms: number, action: string, arg?: unknown): AfterEffect;
+
+export function animationEnd(
+  selector: string,
+  action: string,
+): AnimationEndEffect;
+
+export function request(options: RequestEffectOptions): RequestEffect;
+
+export const submitForm: typeof request;
+
+export function historyPush(url: string): HistoryEffect;
+
+export function historyReplace(url: string): HistoryEffect;
+
+export function storageSet(
+  area: "session" | "local",
+  key: string,
+  value: string,
+): StorageEffect;
+
+export function storageRemove(
+  area: "session" | "local",
+  key: string,
+): StorageEffect;
+
+export function emitEvent(name: string, detail?: unknown): EmitEffect;
+
 export interface TransitionContext<Props, State> {
   readonly props: Props;
   readonly state: State;
@@ -27,7 +134,10 @@ export interface TransitionContext<Props, State> {
   readonly arg?: unknown;
 }
 
-export type TransitionResult<State> = State | { readonly bridge: BridgeCommand };
+export type TransitionResult<State> =
+  | State
+  | { readonly state: State; readonly effects?: readonly Effect[] }
+  | { readonly bridge: BridgeCommand; readonly effects?: readonly Effect[] };
 
 export interface StateSpec<State> {
   readonly initial: State;

@@ -189,6 +189,7 @@ export const CounterCard = defineComponent({ name: "counter-card", transitions: 
     assert!(adapter.contains("CounterCard"), "{adapter}");
     assert!(report.out.join("islands/runtime.js").is_file());
     assert!(report.out.join("islands/component.js").is_file());
+    assert!(report.out.join("islands/effects.js").is_file());
 
     let _ = std::fs::remove_dir_all(&dir);
 }

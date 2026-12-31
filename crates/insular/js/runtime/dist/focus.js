@@ -100,6 +100,10 @@ export function installFocusTrap(container, options = {}) {
 export function rectInside(container, target) {
   return target.top >= container.top && target.bottom <= container.bottom && target.left >= container.left && target.right <= container.right;
 }
+/** Whether the document's window prefers reduced motion. */
+export function prefersReducedMotion(doc) {
+  return doc.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+}
 /**
 * Scroll a target into view only when it is not fully visible, respecting
 * reduced-motion preferences.
@@ -116,7 +120,7 @@ export function scrollIntoViewSafe(target, options = {}) {
   if (visible) {
     return false;
   }
-  const reduces = doc.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const reduces = prefersReducedMotion(doc);
   const behavior = reduces ? "auto" : "smooth";
   target.scrollIntoView?.({
     block: "nearest",

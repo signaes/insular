@@ -1,7 +1,9 @@
 +++
 id = "insular-0174"
 title = "Transition effects channel and one island mount runtime"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-31T14:58:58Z"
 +++
 
@@ -15,3 +17,7 @@ Scope:
 - Tests: JS runtime unit tests per effect (ordering, failure path, cleanup, stale message), TSX island lowering tests for effects, site/build tests; docs updated.
 
 Done when: a TSX island transition can focus/select, request and swap a server fragment, push history, set state after a timer/animationend and emit events with no imperative DOM writes; both mount paths behave identically; `./scripts/check.sh` is green (with any budget decision recorded).
+
+## Done evidence
+
+Implemented transition effects and one island effect executor: new runtime effects.ts (Effect union + focusOn/scrollIntoView/after/animationEnd/request/submitForm/historyPush/historyReplace/storageSet/storageRemove/emitEvent), Extended TransitionResult {state,effects}/{bridge,effects}; island.ts executes effects with cleanup on unmount/superseding transition and reduced-motion handling; pipeline.rs lowers outcomes via transitionOutcome/transitionEvent and mountTsxComponent shares the executor; authoring.rs mirrors types; bridge request GET/form/history; runtime tests (effects_test.ts, island_effects_test.ts, bridge/component additions) and Rust tsx/build tests; docs updated; budget recorded (PLAN §11 decision 190, raw 60 KiB/gzip 20 KiB, 56028/17486 B observed). ./scripts/check.sh green (100% lines/functions coverage, e2e 108 passed).

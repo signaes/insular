@@ -284,6 +284,88 @@ when it is absent, so hydration uses the same state that produced the server
 markup. `state` is reserved: stateful components receive the other prop entries
 as user props.
 
+### Transition effects
+
+A transition normally returns the next state. To ask the runtime to do
+something imperative, return `{ state, effects }` (or `{ bridge, effects }` to
+emit a bridge event as well). A plain state stays supported; a wrapper is
+recognized by its own `state` or `bridge` key, so those two keys stay reserved
+on plain state objects.
+
+```tsx
+import {
+  after,
+  defineComponent,
+  emitEvent,
+  focusOn,
+  request,
+  state,
+} from "@insular/runtime";
+
+const transitions = {
+  open: () => ({
+    state: { phase: "open" },
+    effects: [focusOn("#catalog-name", { select: true })],
+  }),
+  close: ({ state }) =>
+    state.phase === "open"
+      ? { state: { phase: "closing" }, effects: [after(140, "closed")] }
+      : state,
+  closed: ({ state }) =>
+    state.phase === "closing" ? { phase: "closed" } : state,
+  save: () => ({
+    state: { phase: "busy" },
+    effects: [
+      request({
+        url: "/save",
+        method: "POST",
+        form: "#edit-form",
+        target: "#panel",
+        swap: "innerHTML",
+        history: "push",
+        onDone: "saved",
+        onError: "failed",
+      }),
+    ],
+  }),
+};
+```
+
+The `Effect` union and constructors exported from `@insular/runtime` (and
+declared in the generated `.insular/runtime.d.ts`):
+
+| Constructor | Effect | Runtime behaviour |
+|---|---|---|
+| `focusOn(selector, { select? })` | `focus` | Focus the matching element inside the island root; `select: true` selects its text (`select()` or `setSelectionRange`). |
+| `scrollIntoView(selector, { block? })` | `scrollIntoView` | Scroll the matching element into view (`block: "center"` by default); uses `behavior: "auto"` under reduced motion. |
+| `after(ms, action, arg?)` | `after` | Schedule a follow-up action message into the reducer after `ms`. The timer is cleared on unmount or a superseding transition. |
+| `animationEnd(selector, action)` | `animationend` | Listen once for `animationend` on the matching element and dispatch the follow-up action. The listener is removed on unmount or a superseding transition. |
+| `request(options)` / `submitForm(options)` | `request` | Submit through the bridge (`bridge.ts`): encodes fields from the `form` selector (named, non-disabled inputs/selects/textareas), adds the CSRF token, sends `X-Insular-Bridge`, optionally `GET` as a query string, swaps the response into `target` (`swap` defaults to `innerHTML`), updates history (`push`/`replace`/`none`) on success, and dispatches `onDone` or `onError` as reducer actions. |
+| `historyPush(url)` / `historyReplace(url)` | `history` | Push or replace the browser URL. Missing window/history is a no-op. |
+| `storageSet(area, key, value)` / `storageRemove(area, key)` | `storage` | Set or remove a `session` or `local` storage entry; storage errors are reported and never crash the island. |
+| `emitEvent(name, detail?)` | `emit` | Dispatch a custom DOM event from the island root with `detail`. |
+
+Effects run **after render**, in declaration order: a `focusOn` selector can
+match markup that only exists in the next state, and an `emitEvent` listener
+observes the patched DOM. Both mount paths use the same executor: generated
+`out/islands/<name>.js` modules mounted by `createIsland`/`mountAll`, and
+host-rendered components mounted by `mountTsxComponent`/`autoMountTsxIslands`.
+
+**Stale follow-up guard.** Follow-up actions from timers, animations and
+requests re-enter the same reducer; they are ordinary messages. Guard the
+phase inside the transition instead of tracking timers: `closed` only acts when
+`state.phase === "closing"` and returns the state unchanged otherwise, so a
+late request response or reused transition cannot close a panel the user
+reopened. The runtime clears pending `after` timers and `animationend`
+listeners on a superseding transition and on unmount, while request follow-ups
+are filtered by this phase guard.
+
+**Reduced motion at the effect edge.** Effects check
+`(prefers-reduced-motion: reduce)` when they run, never inside `render`: under
+reduced motion `after` and `animationend` dispatch their follow-up action
+immediately (skipping the closing phase), and `scrollIntoView` scrolls with
+`behavior: "auto"` instead of `"smooth"`.
+
 ### Authoring types
 
 `insular check` and non-dry-run `insular build` write `.insular/runtime.d.ts` and

@@ -165,6 +165,14 @@ export function rectInside(container: RectLike, target: RectLike): boolean {
   );
 }
 
+/** Whether the document's window prefers reduced motion. */
+export function prefersReducedMotion(doc: Document): boolean {
+  return (
+    doc.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)")
+      .matches === true
+  );
+}
+
 /** Options for {@link scrollIntoViewSafe}. */
 export interface ScrollOptions {
   readonly container?: Element;
@@ -200,9 +208,7 @@ export function scrollIntoViewSafe(
     return false;
   }
 
-  const reduces = doc.defaultView?.matchMedia?.(
-    "(prefers-reduced-motion: reduce)",
-  ).matches;
+  const reduces = prefersReducedMotion(doc);
   const behavior: ScrollBehavior = reduces ? "auto" : "smooth";
   target.scrollIntoView?.({ block: "nearest", behavior });
 

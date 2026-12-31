@@ -1353,6 +1353,43 @@ fn covers_rewrite_imports_and_island_module_edge_cases() {
 }
 
 #[test]
+fn island_module_wires_transition_outcomes_and_effects() {
+    let source = r##"
+import { after, defineComponent, emitEvent, focusOn } from "@insular/runtime";
+const render = ({ state }: { state: { open: boolean } }) => <p>{state.open ? "open" : "closed"}</p>;
+export const A = defineComponent({
+  name: "a",
+  transitions: {
+    open: () => ({ state: { open: true }, effects: [focusOn("#name", { select: true }), emitEvent("opened")] }),
+    close: () => ({ state: { open: false }, effects: [after(140, "closed")] }),
+  },
+  render,
+});
+"##;
+    let js = lower_tsx(source, Path::new("components/a.tsx")).expect("lowering should succeed");
+    assert!(js.contains("from \"@insular/runtime\""), "{js}");
+    assert!(js.contains("focusOn(\"#name\""), "{js}");
+    assert!(js.contains("after(140, \"closed\")"), "{js}");
+    let module = island_module(&js, "A");
+    assert!(
+        module.contains(
+            "seedIslandState as __seedIslandState, transitionOutcome as __transitionOutcome, transitionEvent as __transitionEvent"
+        ),
+        "{module}"
+    );
+    assert!(
+        module.contains("const outcome = __transitionOutcome(result);"),
+        "{module}"
+    );
+    assert!(
+        module.contains("outcome.kind === \"state\" ? { ...model, state: outcome.state } : model"),
+        "{module}"
+    );
+    assert!(module.contains("__transitionEvent(outcome)"), "{module}");
+    assert!(!module.contains("insular:bridge"), "{module}");
+}
+
+#[test]
 fn components_json_lists_multiple_usage_entries_and_escapes_paths() {
     let mut usage = crate::runtime::salt_assets::SaltUsage::default();
     usage.actions.insert("a".to_string());
@@ -1802,6 +1839,38 @@ fn writes_authoring_types_and_preserves_existing_tsconfig() {
         runtime.contains("export function defineComponent<Props, State>"),
         "{runtime}"
     );
+    assert!(
+        runtime.contains("export type TransitionResult<State> ="),
+        "{runtime}"
+    );
+    assert!(
+        runtime.contains("readonly effects?: readonly Effect[]"),
+        "{runtime}"
+    );
+    for effect in [
+        "export interface FocusEffect",
+        "export interface ScrollIntoViewEffect",
+        "export interface AfterEffect",
+        "export interface AnimationEndEffect",
+        "export interface RequestEffect",
+        "export interface HistoryEffect",
+        "export interface StorageEffect",
+        "export interface EmitEffect",
+        "export type Effect =",
+        "export function focusOn(",
+        "export function scrollIntoView(",
+        "export function after(",
+        "export function animationEnd(",
+        "export function request(",
+        "export const submitForm: typeof request;",
+        "export function historyPush(",
+        "export function historyReplace(",
+        "export function storageSet(",
+        "export function storageRemove(",
+        "export function emitEvent(",
+    ] {
+        assert!(runtime.contains(effect), "missing {effect} in {runtime}");
+    }
     assert!(
         runtime.contains("export function fragment(...children: unknown[]): VNode;"),
         "{runtime}"

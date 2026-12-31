@@ -305,8 +305,16 @@ export default Counter;
 `state<State>()` declares the initial value and the state variants used by
 `insular test` snapshots. `defineComponent` receives the component name, state,
 transition table, and render function. Transition handlers receive
-`{ state, props, event, arg }` and return the next state, or `{ bridge: … }` to
-emit a bridge navigation request.
+`{ state, props, event, arg }` and return the next state, `{ state, effects }`
+to run declarative effects after render, or `{ bridge: … }` / `{ bridge, effects }`
+to emit a bridge navigation request. Effects cover focus/select, scroll into
+view, follow-up actions after a timer or `animationend`, bridge form
+submission with DOM swap and history, history push/replace, session/local
+storage, and custom events (`focusOn`, `scrollIntoView`, `after`,
+`animationEnd`, `request`/`submitForm`, `historyPush`, `historyReplace`,
+`storageSet`, `storageRemove`, `emitEvent`). Both static island modules and
+host-mounted components run the same effect executor; see the components guide
+for the effect table, stale-follow-up phase guards, and reduced-motion rules.
 
 The `render` function is lowered to an Insular template at build time: props and
 state interpolation, conditionals, `.map()` lists, fragments (`<>…</>`),
@@ -343,9 +351,9 @@ as user props.
 and `.insular/components.d.ts` in the site root and create a `tsconfig.json` with
 the `@insular/runtime` path mapping when the site has none (an existing
 `tsconfig.json` is left untouched). Editors use that config to type-check
-`state`, `defineComponent`, JSX elements, fragments (`h.fragment`), and `.html`
-component imports. The browser resolves the same `@insular/runtime` specifier
-through the page import map.
+`state`, `defineComponent`, transition effects and their constructors, JSX
+elements, fragments (`h.fragment`), and `.html` component imports. The browser
+resolves the same `@insular/runtime` specifier through the page import map.
 
 ### Component config and CSS scoping
 

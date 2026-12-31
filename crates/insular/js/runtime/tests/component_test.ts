@@ -14,6 +14,7 @@ import {
 import type { TsxComponent } from "../src/component.ts";
 import { create } from "../src/diffpatch.ts";
 import { MockDocument, MockElement, MockEvent } from "./dom-mock.ts";
+import { emitEvent } from "../src/effects.ts";
 import { fragment, h } from "../src/vdom.ts";
 
 type Props = { label: string };
@@ -658,4 +659,39 @@ test("hydration comparison concatenates markup from fragment views", () => {
     },
   ]);
   mismatched.destroy();
+});
+
+test("bridge transitions with effects emit bridge first and then run effects", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const order: string[] = [];
+  root.addEventListener("insular:bridge", () => order.push("bridge"));
+  root.addEventListener("after-bridge", (event) => {
+    order.push(`effect:${(event as CustomEvent).detail.ok}`);
+  });
+  const component: TsxComponent<Props, State> = {
+    ...makeComponent(),
+    transitions: {
+      ...makeComponent().transitions,
+      open: () => ({
+        bridge: { target: "#panel", swap: "innerHTML", history: "push" },
+        effects: [emitEvent("after-bridge", { ok: true })],
+      }),
+    },
+  };
+  const mounted = mountTsxComponent(
+    component,
+    asElement(root),
+    { label: "x" },
+    { doc: asDoc(doc) },
+  );
+  const section = root.firstChild as unknown as MockElement;
+
+  section
+    .querySelectorAll("button")[1]
+    .dispatchEvent(new MockEvent("click", { bubbles: true }));
+  assertEquals(order, ["bridge", "effect:true"]);
+  assertEquals(root.textContent.includes("x0"), true);
+  mounted.destroy();
 });

@@ -10,6 +10,7 @@ import {
   findCsrfToken,
   submitBridge,
   swapBridgeHtml,
+  updateHistoryUrl,
 } from "../src/bridge.ts";
 import { MockDocument, MockElement, MockEvent } from "./dom-mock.ts";
 
@@ -148,4 +149,75 @@ test("submitBridge reports failures and missing targets", async () => {
   assertEquals(failedOffline, false);
   assertEquals(errors.length, 2);
   void MockEvent;
+});
+
+test("updateHistoryUrl pushes, replaces and ignores none or missing windows", () => {
+  const calls: Array<[string, string]> = [];
+  const doc = new MockDocument();
+  (doc as unknown as { defaultView?: unknown }).defaultView = {
+    history: {
+      pushState: (_state: unknown, _title: string, url: string) =>
+        calls.push(["push", url]),
+      replaceState: (_state: unknown, _title: string, url: string) =>
+        calls.push(["replace", url]),
+    },
+  };
+  updateHistoryUrl(asDoc(doc), "/one", "push");
+  updateHistoryUrl(asDoc(doc), "/two", "replace");
+  updateHistoryUrl(asDoc(doc), "/three", "none");
+  updateHistoryUrl(asDoc(doc), "", "push");
+  assertEquals(calls, [
+    ["push", "/one"],
+    ["replace", "/two"],
+  ]);
+
+  updateHistoryUrl(asDoc(new MockDocument()), "/x", "push");
+  assertEquals(calls.length, 2);
+});
+
+test("submitBridge sends GET data as a query string and keeps replace history", async () => {
+  const doc = new MockDocument();
+  const panel = doc.createElement("div");
+  panel.setAttribute("id", "panel");
+  doc.body.appendChild(panel);
+  const calls: Array<[string, string]> = [];
+  (doc as unknown as { defaultView?: unknown }).defaultView = {
+    history: {
+      pushState: () => calls.push(["push", ""]),
+      replaceState: (_state: unknown, _title: string, url: string) =>
+        calls.push(["replace", url]),
+    },
+  };
+  let capturedUrl = "";
+  let capturedInit: RequestInit | undefined;
+  const fetchImpl = ((url: RequestInfo | URL, init?: RequestInit) => {
+    capturedUrl = String(url);
+    capturedInit = init;
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      text: () => Promise.resolve("<p>found</p>"),
+    } as Response);
+  }) as typeof fetch;
+  const ok = await submitBridge(
+    {
+      target: "#panel",
+      swap: "innerHTML",
+      history: "push",
+      url: "/search?q=1",
+    },
+    {
+      doc: asDoc(doc),
+      fetchImpl,
+      method: "GET",
+      history: "replace",
+      data: { q: "a b", page: "2" },
+      csrfToken: "tok",
+    },
+  );
+  assertEquals(ok, true);
+  assertEquals(capturedUrl, "/search?q=1&q=a+b&page=2&csrf_token=tok");
+  assertEquals(capturedInit?.method, "GET");
+  assertEquals(capturedInit?.body, undefined);
+  assertEquals(calls, [["replace", "/search?q=1"]]);
 });

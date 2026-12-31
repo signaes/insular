@@ -7,10 +7,17 @@
  */
 
 import { create, patchChildren } from "./diffpatch.ts";
+import type { Effect } from "./effects.ts";
 import { delegateSalt } from "./events.ts";
 import type { BridgeCommand, SaltBinding } from "./events.ts";
 import { installFocusTrap } from "./focus.ts";
-import { parseIslandProps } from "./island.ts";
+import {
+  batch,
+  parseIslandProps,
+  runIslandEvent,
+  type EventRuntime,
+  type IslandEvent,
+} from "./island.ts";
 import { flatten } from "./vdom.ts";
 import type { VNode } from "./vdom.ts";
 
@@ -50,10 +57,183 @@ export function seedIslandState<Props, State>(
   };
 }
 
-/** A transition result: the next state or a bridge command. */
+/** A transition result: the next state, optionally with effects, or bridge. */
 export type TransitionResult<State> =
   | State
-  | { readonly bridge: BridgeCommand };
+  | { readonly state: State; readonly effects?: readonly Effect[] }
+  | { readonly bridge: BridgeCommand; readonly effects?: readonly Effect[] };
+
+/** Normalized transition result: a state or bridge command plus effects. */
+export type TransitionOutcome<State> =
+  | {
+      readonly kind: "state";
+      readonly state: State;
+      readonly effects: readonly Effect[];
+    }
+  | {
+      readonly kind: "bridge";
+      readonly bridge: BridgeCommand;
+      readonly effects: readonly Effect[];
+    };
+
+/** Message exchanged between a TSX component and its island adapter. */
+export interface ActionMessage {
+  readonly action: string;
+  readonly arg?: unknown;
+  readonly event?: Event;
+}
+
+function readEffects(raw: unknown): readonly Effect[] {
+  return Array.isArray(raw) ? (raw as readonly Effect[]) : [];
+}
+
+/**
+ * Split a transition result into its state or bridge outcome and effects.
+ *
+ * A wrapper is recognized by its own `state` or `bridge` key; plain state
+ * objects therefore must not carry a top-level `state` or `bridge` key.
+ */
+export function transitionOutcome<State>(
+  result: TransitionResult<State>,
+): TransitionOutcome<State> {
+  const record = result as Record<string, unknown>;
+  const has = (key: string) => isRecord(result) && Object.hasOwn(record, key);
+
+  if (has("bridge")) {
+    return {
+      kind: "bridge",
+      bridge: record.bridge as BridgeCommand,
+      effects: readEffects(record.effects),
+    };
+  }
+
+  if (has("state")) {
+    return {
+      kind: "state",
+      state: record.state as State,
+      effects: readEffects(record.effects),
+    };
+  }
+
+  return { kind: "state", state: result as State, effects: [] };
+}
+
+function effectEvent(effect: Effect): IslandEvent<ActionMessage> {
+  if (!isRecord(effect) || typeof effect.t !== "string") {
+    return { tag: "none" };
+  }
+
+  switch (effect.t) {
+    case "focus":
+      return effect.select
+        ? { tag: "focus", selector: effect.selector, select: true }
+        : { tag: "focus", selector: effect.selector };
+
+    case "scrollIntoView":
+      return effect.block
+        ? {
+            tag: "scrollIntoView",
+            selector: effect.selector,
+            block: effect.block,
+          }
+        : { tag: "scrollIntoView", selector: effect.selector };
+
+    case "after":
+      return {
+        tag: "after",
+        ms: effect.ms,
+        msg:
+          effect.arg === undefined
+            ? { action: effect.action }
+            : { action: effect.action, arg: effect.arg },
+      };
+
+    case "animationend":
+      return {
+        tag: "animationend",
+        selector: effect.selector,
+        msg: { action: effect.action },
+      };
+
+    case "request":
+      return {
+        tag: "request",
+        url: effect.url,
+        target: effect.target,
+        swap: effect.swap ?? "innerHTML",
+        history: effect.history ?? "none",
+        ...(effect.method ? { method: effect.method } : {}),
+        ...(effect.form ? { form: effect.form } : {}),
+        ...(effect.onDone ? { done: { action: effect.onDone } } : {}),
+        ...(effect.onError ? { fail: { action: effect.onError } } : {}),
+      };
+
+    case "history":
+      return { tag: "history", url: effect.url, mode: effect.mode };
+
+    case "storage":
+      return effect.value === undefined
+        ? {
+            tag: "storage",
+            area: effect.area,
+            op: effect.op,
+            key: effect.key,
+          }
+        : {
+            tag: "storage",
+            area: effect.area,
+            op: effect.op,
+            key: effect.key,
+            value: effect.value,
+          };
+
+    case "emit":
+      return { tag: "emit", name: effect.name, detail: effect.detail };
+
+    default:
+      return { tag: "none" };
+  }
+}
+
+/** Convert declared effects into one island event (none/batch). */
+export function effectEvents(
+  effects: readonly Effect[],
+): IslandEvent<ActionMessage> {
+  const events: IslandEvent<ActionMessage>[] = [];
+
+  for (const effect of effects) {
+    const event = effectEvent(effect);
+
+    if (event.tag !== "none") {
+      events.push(event);
+    }
+  }
+
+  if (events.length === 0) {
+    return { tag: "none" };
+  }
+
+  return events.length === 1 ? events[0] : batch(events);
+}
+
+/** Convert a normalized transition outcome into its island event. */
+export function transitionEvent<State>(
+  outcome: TransitionOutcome<State>,
+): IslandEvent<ActionMessage> {
+  const effects = effectEvents(outcome.effects);
+
+  if (outcome.kind === "state") {
+    return effects;
+  }
+
+  const bridge: IslandEvent<ActionMessage> = {
+    tag: "emit",
+    name: "insular:bridge",
+    detail: outcome.bridge,
+  };
+
+  return effects.tag === "none" ? bridge : batch([bridge, effects]);
+}
 
 /** Define a typed component state spec. */
 export function state<State>() {
@@ -166,6 +346,63 @@ export function mountTsxComponent<Props, State>(
   let { props: userProps, state } = seedIslandState(component, props);
   let prevView: VNode = null;
   let trapCleanup: (() => void) | null = null;
+  const pendingCleanups: (() => void)[] = [];
+  let destroyed = false;
+  let runtime: EventRuntime<ActionMessage>;
+
+  const clearPending = () => {
+    for (const cleanup of pendingCleanups.splice(0)) {
+      cleanup();
+    }
+  };
+
+  const dispatch = (message: ActionMessage) => {
+    if (destroyed) {
+      return;
+    }
+
+    const transition = component.transitions[message.action];
+
+    if (!transition) {
+      return;
+    }
+
+    clearPending();
+    const result = transition({
+      state,
+      props: userProps,
+      event: message.event as Event,
+      ...(message.arg !== undefined ? { arg: message.arg } : {}),
+    });
+    const outcome = transitionOutcome(result);
+
+    if (outcome.kind === "bridge") {
+      if (options.onBridge) {
+        options.onBridge(outcome.bridge, message.event as Event);
+      } else {
+        root.dispatchEvent(
+          new CustomEvent("insular:bridge", {
+            bubbles: true,
+            detail: outcome.bridge,
+          }),
+        );
+      }
+    } else {
+      state = outcome.state;
+      render();
+    }
+
+    runIslandEvent(effectEvents(outcome.effects), runtime);
+  };
+
+  runtime = {
+    root,
+    doc,
+    send: (message) => dispatch(message),
+    onCleanup: (cleanup) => {
+      pendingCleanups.push(cleanup);
+    },
+  };
 
   const render = () => {
     const view = component.render({ props: userProps, state });
@@ -212,12 +449,6 @@ export function mountTsxComponent<Props, State>(
   };
 
   const handleSalt = (binding: SaltBinding, event: Event, element: Element) => {
-    const transition = component.transitions[binding.action];
-
-    if (!transition) {
-      return;
-    }
-
     const synthetic = {
       currentTarget: element,
       target: event.target ?? element,
@@ -225,29 +456,12 @@ export function mountTsxComponent<Props, State>(
       preventDefault: () => event.preventDefault(),
       key: (event as KeyboardEvent).key,
     } as unknown as Event;
-    const result = transition({
-      state,
-      props: userProps,
+
+    dispatch({
+      action: binding.action,
       event: synthetic,
       ...(binding.arg !== undefined ? { arg: binding.arg } : {}),
     });
-
-    if (result && typeof result === "object" && "bridge" in result) {
-      const command = (result as { bridge: BridgeCommand }).bridge;
-
-      if (options.onBridge) {
-        options.onBridge(command, event);
-      } else {
-        root.dispatchEvent(
-          new CustomEvent("insular:bridge", { bubbles: true, detail: command }),
-        );
-      }
-
-      return;
-    }
-
-    state = result as State;
-    render();
   };
 
   const cleanupSalt = delegateSalt(
@@ -262,6 +476,8 @@ export function mountTsxComponent<Props, State>(
     getState: () => state,
     render,
     destroy: () => {
+      destroyed = true;
+      clearPending();
       cleanupSalt();
 
       if (trapCleanup) {
