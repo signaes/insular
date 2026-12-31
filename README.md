@@ -310,11 +310,16 @@ to run declarative effects after render, or `{ bridge: … }` / `{ bridge, effec
 to emit a bridge navigation request. Effects cover focus/select, scroll into
 view, follow-up actions after a timer or `animationend`, bridge form
 submission with DOM swap and history, history push/replace, session/local
-storage, and custom events (`focusOn`, `scrollIntoView`, `after`,
-`animationEnd`, `request`/`submitForm`, `historyPush`, `historyReplace`,
-`storageSet`, `storageRemove`, `emitEvent`). Both static island modules and
-host-mounted components run the same effect executor; see the components guide
-for the effect table, stale-follow-up phase guards, and reduced-motion rules.
+storage, custom events and cross-island channels (`focusOn`,
+`scrollIntoView`, `after`, `animationEnd`, `request`/`submitForm`,
+`historyPush`, `historyReplace`, `storageSet`, `storageRemove`, `emitEvent`,
+`broadcast`). Components can also declare `lifecycle` hooks (`mount`, `updated`,
+`unmount` with cleanup and `dispatch`) and an `events` map for delegated
+drag/focus/scroll/custom events. Channels use `subscribe`/`publish` from the
+runtime module, without document-level globals. Both static island modules and
+host-mounted components run the same executor and lifecycle semantics; see the
+components guide for the effect table, lifecycle and event declarations,
+channels, stale-follow-up phase guards, and reduced-motion rules.
 
 The `render` function is lowered to an Insular template at build time: props and
 state interpolation, conditionals, `.map()` lists, fragments (`<>…</>`),
@@ -351,9 +356,11 @@ as user props.
 and `.insular/components.d.ts` in the site root and create a `tsconfig.json` with
 the `@insular/runtime` path mapping when the site has none (an existing
 `tsconfig.json` is left untouched). Editors use that config to type-check
-`state`, `defineComponent`, transition effects and their constructors, JSX
-elements, fragments (`h.fragment`), and `.html` component imports. The browser
-resolves the same `@insular/runtime` specifier through the page import map.
+`state`, `defineComponent`, transition effects and their constructors,
+lifecycle hooks, event declarations, channels (`subscribe`, `publish`,
+`broadcast`), JSX elements, fragments (`h.fragment`), and `.html` component
+imports. The browser resolves the same `@insular/runtime` specifier through the
+page import map.
 
 ### Component config and CSS scoping
 

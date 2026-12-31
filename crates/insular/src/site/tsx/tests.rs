@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use super::{
-    CompiledComponent, PropSpec, StateSpec, TsxComponentManifest, TsxError, TsxValue,
+    CompiledComponent, PropSpec, StateSpec, TsxComponentManifest, TsxError, TsxEventSpec, TsxValue,
     compile_components, compile_to_dir, components_json, discover_tsx_components, extract_manifest,
-    is_versioned_tsx_source, island_module, lower_template, lower_tsx, manifest_json,
-    write_authoring_types,
+    is_versioned_tsx_source, island_module, island_module_with_features, lower_template, lower_tsx,
+    manifest_json, write_authoring_types,
 };
 
 const SAMPLE: &str = r#"
@@ -214,6 +214,8 @@ fn renders_manifest_json() {
             ],
         }),
         transitions: vec!["toggle".to_string()],
+        lifecycle: Vec::new(),
+        events: Vec::new(),
     };
     let json = manifest_json(&manifest);
     assert!(json.contains("\"name\":\"demo\""), "{json}");
@@ -399,6 +401,8 @@ fn components_json_escapes_quotes_and_rejects_duplicates_and_io_errors() {
             props: Vec::new(),
             state: None,
             transitions: Vec::new(),
+            lifecycle: Vec::new(),
+            events: Vec::new(),
         },
     };
     let json = components_json(&[component]);
@@ -1440,6 +1444,8 @@ fn components_json_lists_multiple_usage_entries_and_escapes_paths() {
             ],
             state: None,
             transitions: vec!["go".to_string(), "stop".to_string()],
+            lifecycle: Vec::new(),
+            events: Vec::new(),
         },
     };
     let json = components_json(&[component]);
@@ -1882,6 +1888,18 @@ fn writes_authoring_types_and_preserves_existing_tsconfig() {
         "export function storageSet(",
         "export function storageRemove(",
         "export function emitEvent(",
+        "export interface BroadcastEffect",
+        "export function broadcast(",
+        "export type LifecycleName",
+        "export interface LifecycleContext<Props, State>",
+        "export interface UpdatedLifecycleContext<Props, State>",
+        "export interface LifecycleHooks<Props, State>",
+        "export interface ComponentEventSpec",
+        "export type ComponentEvents",
+        "readonly lifecycle?: LifecycleHooks<Props, State>;",
+        "readonly events?: ComponentEvents;",
+        "export function subscribe<T = unknown>(",
+        "export function publish<T = unknown>(",
     ] {
         assert!(runtime.contains(effect), "missing {effect} in {runtime}");
     }
@@ -1957,4 +1975,275 @@ export default Card;
         &dir.join("card/dist/v/card.tsx")
     ));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn manifest_extracts_lifecycle_and_events_and_keeps_default_json_unchanged() {
+    let source = r#"
+const lifecycle = { updated: onUpdate, mount: onMount, mount: onMount };
+const events = { drop: "drop", dragstart: { action: "start", selector: ".row" } };
+const render = () => <p>x</p>;
+export const A = defineComponent({ name: "a", transitions: {}, render, lifecycle, events });
+"#;
+    let manifest = extract_manifest(source, Path::new("components/a.tsx")).expect("manifest");
+    assert_eq!(manifest.lifecycle, vec!["mount", "updated"]);
+    assert_eq!(
+        manifest.events,
+        vec![
+            TsxEventSpec {
+                event: "dragstart".to_string(),
+                action: "start".to_string(),
+                selector: Some(".row".to_string()),
+            },
+            TsxEventSpec {
+                event: "drop".to_string(),
+                action: "drop".to_string(),
+                selector: None,
+            },
+        ]
+    );
+    let json = manifest_json(&manifest);
+    assert!(
+        json.contains("\"lifecycle\":[\"mount\",\"updated\"]"),
+        "{json}"
+    );
+    assert!(
+        json.contains(
+            "\"events\":[{\"event\":\"dragstart\",\"action\":\"start\",\"selector\":\".row\"},{\"event\":\"drop\",\"action\":\"drop\"}]"
+        ),
+        "{json}"
+    );
+
+    let inline = r#"
+const render = () => <p>x</p>;
+export const A = defineComponent({
+  name: "a",
+  transitions: {},
+  render,
+  lifecycle: { unmount: onUnmount },
+  events: { "selection:change": { action: "changed", selector: ".item" }, ping: "ping" },
+});
+"#;
+    let inline_manifest =
+        extract_manifest(inline, Path::new("components/b.tsx")).expect("inline manifest");
+    assert_eq!(inline_manifest.lifecycle, vec!["unmount"]);
+    assert_eq!(
+        inline_manifest.events,
+        vec![
+            TsxEventSpec {
+                event: "ping".to_string(),
+                action: "ping".to_string(),
+                selector: None,
+            },
+            TsxEventSpec {
+                event: "selection:change".to_string(),
+                action: "changed".to_string(),
+                selector: Some(".item".to_string()),
+            },
+        ]
+    );
+    assert!(manifest_json(&inline_manifest).contains("\"lifecycle\":[\"unmount\"]"));
+
+    let plain = extract_manifest(
+        "const render = () => <p>x</p>;\nexport const A = defineComponent({ name: \"a\", transitions: {}, render });",
+        Path::new("components/plain.tsx"),
+    )
+    .expect("plain manifest");
+    assert!(plain.lifecycle.is_empty());
+    assert!(plain.events.is_empty());
+    let plain_json = manifest_json(&plain);
+    assert!(!plain_json.contains("\"lifecycle\""), "{plain_json}");
+    assert!(!plain_json.contains("\"events\""), "{plain_json}");
+}
+
+#[test]
+fn manifest_rejects_invalid_lifecycle_and_events_declarations() {
+    let cases: &[(&str, &str)] = &[
+        ("lifecycle: 1", "lifecycle"),
+        (
+            "lifecycle: { mounted: fn }",
+            "unknown lifecycle hook `mounted`",
+        ),
+        ("lifecycle: { ...base }", "spread"),
+        ("lifecycle: { [key]: fn }", "lifecycle hook key"),
+        ("lifecycle: missingLifecycle", "lifecycle declaration"),
+        ("events: 1", "events"),
+        ("events: { ...base }", "spread"),
+        ("events: { [key]: \"go\" }", "event key"),
+        ("events: { \"\": \"go\" }", "event name"),
+        ("events: { drop: 1 }", "events entry"),
+        ("events: { drop: \"\" }", "action must not be empty"),
+        (
+            "events: { drop: { action: \"\", selector: \".row\" } }",
+            "action must not be empty",
+        ),
+        (
+            "events: { drop: { [key]: \"drop\", action: \"drop\" } }",
+            "event option key",
+        ),
+        ("events: { drop: { selector: \".row\" } }", "action"),
+        ("events: { drop: { action: 1 } }", "action"),
+        (
+            "events: { drop: { action: \"go\", selector: 1 } }",
+            "selector",
+        ),
+        (
+            "events: { drop: { action: \"go\", selector: \"\" } }",
+            "selector",
+        ),
+        (
+            "events: { drop: { action: \"go\", capture: true } }",
+            "event option",
+        ),
+        ("events: { drop: { ...base, action: \"drop\" } }", "spread"),
+        ("events: missingEvents", "events declaration"),
+    ];
+    for (clause, expected) in cases {
+        let source = format!(
+            "const render = () => <p>x</p>;\nexport const A = defineComponent({{ name: \"a\", transitions: {{}}, render, {clause} }});"
+        );
+        let error = extract_manifest(&source, Path::new("components/a.tsx"))
+            .expect_err("invalid declaration should fail");
+        match error {
+            TsxError::Manifest(message) => assert!(
+                message.contains(expected),
+                "{clause}: expected `{expected}` in `{message}`"
+            ),
+            other => panic!("{clause}: expected manifest error, got {other}"),
+        }
+    }
+
+    let bad_identifier = "const events = 5;\nconst render = () => <p>x</p>;\nexport const A = defineComponent({ name: \"a\", transitions: {}, render, events });";
+    let error = extract_manifest(bad_identifier, Path::new("components/a.tsx"))
+        .expect_err("identifier events must resolve to an object literal");
+    assert!(matches!(error, TsxError::Manifest(message) if message.contains("object literal")));
+}
+
+#[test]
+fn island_module_features_are_tree_shaken_and_keep_default_output() {
+    let source = r#"
+const render = () => <p>x</p>;
+export const A = defineComponent({ name: "a", transitions: {}, render });
+"#;
+    let js = lower_tsx(source, Path::new("components/a.tsx")).expect("lowering should succeed");
+    let default_module = island_module(&js, "A");
+    assert_eq!(
+        default_module,
+        island_module_with_features(&js, "A", &[], &[])
+    );
+    assert!(
+        !default_module.contains("__lifecycleHook"),
+        "{default_module}"
+    );
+    assert!(
+        !default_module.contains("__componentEventListeners"),
+        "{default_module}"
+    );
+    assert!(!default_module.contains("mounted:"), "{default_module}");
+    assert!(!default_module.contains("updated:"), "{default_module}");
+    assert!(!default_module.contains("unmounted:"), "{default_module}");
+
+    let mount_only = island_module_with_features(&js, "A", &["mount".to_string()], &[]);
+    assert!(
+        mount_only.contains("lifecycleHook as __lifecycleHook"),
+        "{mount_only}"
+    );
+    assert!(mount_only.contains("mounted:"), "{mount_only}");
+    assert!(!mount_only.contains("updated:"), "{mount_only}");
+    assert!(!mount_only.contains("unmounted:"), "{mount_only}");
+    assert!(
+        !mount_only.contains("__componentEventListeners"),
+        "{mount_only}"
+    );
+
+    let all_hooks = island_module_with_features(
+        &js,
+        "A",
+        &[
+            "mount".to_string(),
+            "updated".to_string(),
+            "unmount".to_string(),
+        ],
+        &[],
+    );
+    assert!(all_hooks.contains("mounted:"), "{all_hooks}");
+    assert!(all_hooks.contains("updated:"), "{all_hooks}");
+    assert!(all_hooks.contains("unmounted:"), "{all_hooks}");
+    assert_eq!(
+        all_hooks
+            .matches("lifecycleHook as __lifecycleHook")
+            .count(),
+        1,
+        "{all_hooks}"
+    );
+
+    let events = vec![TsxEventSpec {
+        event: "dragstart".to_string(),
+        action: "start".to_string(),
+        selector: Some(".row".to_string()),
+    }];
+    let events_module = island_module_with_features(&js, "A", &[], &events);
+    assert!(
+        events_module.contains("componentEventListeners as __componentEventListeners"),
+        "{events_module}"
+    );
+    assert!(
+        events_module.contains("__componentEventListeners(__component)"),
+        "{events_module}"
+    );
+    assert!(
+        !events_module.contains("__lifecycleHook"),
+        "{events_module}"
+    );
+    assert!(!events_module.contains("mounted:"), "{events_module}");
+
+    let both = island_module_with_features(&js, "A", &["updated".to_string()], &events);
+    assert!(both.contains("__lifecycleHook"), "{both}");
+    assert!(both.contains("__componentEventListeners"), "{both}");
+    assert!(both.contains("updated:"), "{both}");
+    assert!(!both.contains("mounted:"), "{both}");
+}
+
+#[test]
+fn lifecycle_and_events_do_not_change_lowered_template_or_compiled_js() {
+    let plain = r#"
+const render = ({ state }: { state: { open: boolean } }) => <p>{state.open ? "open" : "closed"}</p>;
+export const A = defineComponent({ name: "a", transitions: { toggle: () => ({ open: true }) }, render });
+"#;
+    let decorated = r#"
+const render = ({ state }: { state: { open: boolean } }) => <p>{state.open ? "open" : "closed"}</p>;
+export const A = defineComponent({
+  name: "a",
+  transitions: { toggle: () => ({ open: true }) },
+  render,
+  lifecycle: { mount: ({ root }: { root: Element }) => () => { root.removeAttribute("data-ready"); }, updated: ({ root }: { root: Element }) => { root.setAttribute("data-updated", "true"); } },
+  events: { dragstart: { action: "toggle", selector: ".row" }, "selection:change": "toggle" },
+});
+"#;
+    assert_eq!(
+        lower_template(plain, Path::new("components/a.tsx")).expect("plain template"),
+        lower_template(decorated, Path::new("components/a.tsx")).expect("decorated template")
+    );
+    let plain_js = lower_tsx(plain, Path::new("components/a.tsx")).expect("plain js");
+    let decorated_js = lower_tsx(decorated, Path::new("components/a.tsx")).expect("decorated js");
+    assert!(decorated_js.contains("lifecycle"), "{decorated_js}");
+    assert!(decorated_js.contains("selection:change"), "{decorated_js}");
+    let plain_module = island_module(&plain_js, "A");
+    let decorated_manifest =
+        extract_manifest(decorated, Path::new("components/a.tsx")).expect("manifest");
+    let decorated_module = island_module_with_features(
+        &decorated_js,
+        "A",
+        &decorated_manifest.lifecycle,
+        &decorated_manifest.events,
+    );
+    assert!(!plain_module.contains("__lifecycleHook"), "{plain_module}");
+    assert!(
+        decorated_module.contains("__lifecycleHook"),
+        "{decorated_module}"
+    );
+    assert!(
+        decorated_module.contains("__componentEventListeners"),
+        "{decorated_module}"
+    );
 }

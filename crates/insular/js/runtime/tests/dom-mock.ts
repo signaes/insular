@@ -341,7 +341,13 @@ export class MockElement extends MockNode {
   readonly tagName: string;
 
   private _attributes = new Map<string, string>();
-  private _listeners = new Map<string, EventListenerOrEventListenerObject[]>();
+  private _listeners = new Map<
+    string,
+    Array<{
+      readonly listener: EventListenerOrEventListenerObject;
+      readonly capture: boolean;
+    }>
+  >();
   selectionStart: number | null = null;
   selectionEnd: number | null = null;
 
@@ -512,7 +518,7 @@ export class MockElement extends MockNode {
   addEventListener(
     type: string,
     listener: EventListenerOrEventListenerObject | null,
-    _options?: AddEventListenerOptions | boolean,
+    options?: AddEventListenerOptions | boolean,
   ): void {
     if (listener == null) {
       return;
@@ -520,15 +526,17 @@ export class MockElement extends MockNode {
 
     const key = type.toLowerCase();
     const list = this._listeners.get(key) ?? [];
+    const capture =
+      typeof options === "boolean" ? options : options?.capture === true;
 
-    list.push(listener);
+    list.push({ listener, capture });
     this._listeners.set(key, list);
   }
 
   removeEventListener(
     type: string,
     listener: EventListenerOrEventListenerObject | null,
-    _options?: EventListenerOptions | boolean,
+    options?: EventListenerOptions | boolean,
   ): void {
     if (listener == null) {
       return;
@@ -536,7 +544,11 @@ export class MockElement extends MockNode {
 
     const key = type.toLowerCase();
     const list = this._listeners.get(key) ?? [];
-    const index = list.indexOf(listener);
+    const capture =
+      typeof options === "boolean" ? options : options?.capture === true;
+    const index = list.findIndex(
+      (entry) => entry.listener === listener && entry.capture === capture,
+    );
 
     if (index >= 0) {
       list.splice(index, 1);
@@ -548,76 +560,115 @@ export class MockElement extends MockNode {
 
     mockEvent.target = this as unknown as EventTarget;
 
-    this.invokeListeners(this, mockEvent);
+    const path: MockElement[] = [this];
+
+    for (
+      let node: MockNode | null = this.parentNode;
+      node;
+      node = node.parentNode
+    ) {
+      if (node instanceof MockElement) {
+        path.push(node);
+      }
+    }
+
+    for (const ancestor of path.slice(1).reverse()) {
+      ancestor.invokeListeners(ancestor, mockEvent, true);
+
+      if (mockEvent.stopped) {
+        return true;
+      }
+    }
+
+    this.invokeListeners(this, mockEvent, true);
+
+    if (mockEvent.stopped) {
+      return true;
+    }
+
+    const previousCurrent = mockEvent.currentTarget;
+    this.invokeListeners(this, mockEvent, false);
+    mockEvent.currentTarget = previousCurrent;
 
     if (!mockEvent.bubbles || mockEvent.stopped) {
       return true;
     }
 
-    let bubble: MockNode | null = this.parentNode;
+    for (const ancestor of path.slice(1)) {
+      ancestor.invokeListeners(ancestor, mockEvent, false);
 
-    while (bubble) {
-      if (bubble instanceof MockElement) {
-        bubble.invokeListeners(bubble, mockEvent);
-
-        if (mockEvent.stopped) {
-          break;
-        }
+      if (mockEvent.stopped) {
+        break;
       }
-
-      bubble = bubble.parentNode;
     }
 
     return true;
   }
 
-  private invokeListeners(target: MockElement, event: MockEvent): void {
+  private invokeListeners(
+    target: MockElement,
+    event: MockEvent,
+    capture: boolean,
+  ): void {
     event.currentTarget = target as unknown as EventTarget;
 
     const key = event.type.toLowerCase();
     const list = this._listeners.get(key) ?? [];
 
-    for (const handler of list) {
+    for (const { listener, capture: listenerCapture } of list) {
+      if (listenerCapture !== capture) {
+        continue;
+      }
+
       if (event.stoppedImmediate) {
         break;
       }
 
-      if (typeof handler === "function") {
-        handler(event as unknown as Event);
+      if (typeof listener === "function") {
+        listener(event as unknown as Event);
       } else {
-        handler.handleEvent(event as unknown as Event);
+        listener.handleEvent(event as unknown as Event);
       }
     }
   }
 
   querySelectorAll(selector: string): MockElement[] {
-    const result: MockElement[] = [];
-    const trimmed = selector.trim();
+    const parts = selector.trim().split(/\s+/).filter(Boolean);
 
-    if (trimmed === "*") {
-      for (const child of this.childNodes) {
+    if (parts.length === 0) {
+      return [];
+    }
+
+    const all: MockElement[] = [];
+    const walk = (node: MockNode) => {
+      for (const child of node.childNodes) {
         if (child instanceof MockElement) {
-          result.push(child);
-          result.push(...child.querySelectorAll("*"));
+          all.push(child);
+          walk(child);
         }
       }
+    };
 
-      return result;
-    }
+    walk(this);
 
-    const parts = trimmed.split(/\s+/);
+    return all.filter((element) => {
+      if (!matchesSelector(element, parts[parts.length - 1])) {
+        return false;
+      }
 
-    for (const child of this.childNodes) {
-      if (child instanceof MockElement) {
-        if (matchesSelector(child, parts[0])) {
-          result.push(child);
+      let current = element.parentElement;
+      let partIndex = parts.length - 2;
+
+      while (partIndex >= 0 && current) {
+        if (current !== null && matchesSelector(current, parts[partIndex])) {
+          partIndex -= 1;
         }
 
-        result.push(...child.querySelectorAll(parts.slice(1).join(" ")));
+        current = current.parentElement;
       }
-    }
 
-    return result;
+      return partIndex < 0;
+    });
   }
 
   querySelector(selector: string): MockElement | null {
@@ -749,6 +800,15 @@ export class MockDocument {
 }
 
 function matchesSelector(element: MockElement, selector: string): boolean {
+  return selector
+    .split(",")
+    .some((part) => matchesSimpleSelector(element, part.trim()));
+}
+
+function matchesSimpleSelector(
+  element: MockElement,
+  selector: string,
+): boolean {
   if (selector === "*") {
     return true;
   }

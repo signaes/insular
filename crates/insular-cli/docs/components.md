@@ -289,7 +289,9 @@ transitions in the browser:
 
 The build emits an island module for the component, hydrates the component root
 in place, and delegates `click`, `input`, `change`, `keydown`, and `submit` salt
-bindings to its transitions.
+bindings to its transitions. Components that also declare lifecycle hooks or
+additional delegated events (below) get those wired into the generated island
+module; components that declare neither keep the same generated output.
 
 An islanded component can receive explicit server state from the page (for
 example `state="{{ state }}"`). The server renders with the explicit `state`
@@ -360,6 +362,7 @@ declared in the generated `.insular/runtime.d.ts`):
 | `historyPush(url)` / `historyReplace(url)` | `history` | Push or replace the browser URL. Missing window/history is a no-op. |
 | `storageSet(area, key, value)` / `storageRemove(area, key)` | `storage` | Set or remove a `session` or `local` storage entry; storage errors are reported and never crash the island. |
 | `emitEvent(name, detail?)` | `emit` | Dispatch a custom DOM event from the island root with `detail`. |
+| `broadcast(name, detail?)` | `broadcast` | Publish `detail` to subscribers of the named cross-island channel. |
 
 Effects run **after render**, in declaration order: a `focusOn` selector can
 match markup that only exists in the next state, and an `emitEvent` listener
@@ -382,14 +385,138 @@ reduced motion `after` and `animationend` dispatch their follow-up action
 immediately (skipping the closing phase), and `scrollIntoView` scrolls with
 `behavior: "auto"` instead of `"smooth"`.
 
+### Lifecycle hooks
+
+Add a `lifecycle` object to `defineComponent` to run work around the island's
+DOM lifecycle. Hooks receive `{ props, state, root, dispatch }`; `updated` also
+receives `previousState`. `dispatch(action, arg?)` sends an ordinary transition
+action back into the reducer (its transition receives a synthetic
+`insular:dispatch` event).
+
+```tsx
+export const Rows = defineComponent<Props, State>({
+  name: "rows",
+  state: rowsState,
+  transitions,
+  render,
+  lifecycle: {
+    mount: ({ root }) => {
+      root.setAttribute("data-ready", "true");
+      return () => root.removeAttribute("data-ready");
+    },
+    updated: ({ root, state, previousState }) => {
+      if (state.items.length !== previousState.items.length) {
+        root.setAttribute("data-count", String(state.items.length));
+      }
+    },
+    unmount: ({ root }) => {
+      root.removeAttribute("data-count");
+    },
+  },
+});
+```
+
+- Hooks run **after render** and are browser-only, so server rendering and
+  hydration stay deterministic; the server template and markup are unchanged.
+  `mount` runs once after the initial render (after hydration), `updated` runs
+  after each state transition that re-renders (not for bridge-only outcomes),
+  and `unmount` runs before the island is torn down while the DOM is still
+  present.
+- `mount` and `updated` may return a cleanup function. An `updated` cleanup
+  runs before the next `updated` and again on unmount, after the `unmount` hook;
+  the `mount` cleanup runs last. The runtime clears stored hooks on destroy.
+- The generated island module wires only the hooks you declare (`mounted`,
+  `updated`, `unmounted` on the runtime module contract). `mountTsxComponent`
+  runs the same hooks for host-mounted components.
+
+### Delegated events
+
+Use the `events` map on `defineComponent` to listen for names beyond the
+built-in salt set (drag, focus/scroll, or custom DOM events). Each entry is an
+action name or `{ action, selector? }`; the listener is attached once to the
+island root in the capture phase, so non-bubbling events such as `scroll` work
+and the selector matches the closest ancestor of the event target.
+
+```tsx
+export const Rows = defineComponent<Props, State>({
+  name: "rows",
+  state: rowsState,
+  transitions: {
+    dragStart: ({ event }) => {
+      /* read event.target */
+      return state;
+    },
+    drop: ({ state, event }) => {
+      event.preventDefault();
+      /* compute the reordered state */
+      return state;
+    },
+    selectionChanged: ({ state, arg }) => {
+      /* arg is the CustomEvent detail */
+      return state;
+    },
+  },
+  events: {
+    dragstart: { selector: ".row", action: "dragStart" },
+    dragover: { selector: ".row", action: "dragOver" },
+    drop: { selector: ".row", action: "drop" },
+    "selection:change": { selector: ".row", action: "selectionChanged" },
+    scroll: { selector: ".list", action: "scrolled" },
+    ping: "ping",
+  },
+  render,
+});
+```
+
+Events route through the same transition table, state update and effects
+execution as salt bindings. Native events arrive as `event`; a custom event's
+`detail` is passed as `arg` when present (including `null`, omitted when
+`undefined`). An empty entry or a malformed declaration is ignored at runtime,
+and invalid static declarations are reported by `insular check`/`build` as
+manifest errors. Only declared event names add listeners; undeclared events
+never reach a transition.
+
+### Cross-island channels
+
+Islands coordinate through named channels in the runtime module instead of
+document-level globals or `document` listeners:
+
+```tsx
+import { broadcast, defineComponent, subscribe } from "@insular/runtime";
+
+const lifecycle = {
+  mount: ({ dispatch, root }: { root: Element; dispatch: (action: string, arg?: unknown) => void }) => {
+    const off = subscribe<{ id: string }>("selection", (detail) => {
+      dispatch("selected", detail);
+    });
+    return off;
+  },
+};
+
+// On the publishing island, return a broadcast effect from a transition:
+effects: [broadcast("selection", { id: state.selected })];
+```
+
+- `subscribe(channel, listener)` returns an idempotent cleanup; call it from a
+  lifecycle cleanup so the island detaches on unmount.
+- `publish(channel, detail?)` delivers synchronously to current subscribers in
+  subscription order; a listener removed during delivery still finishes the
+  current snapshot. Listener errors are logged and never stop other listeners.
+- `broadcast(name, detail?)` is a transition effect (`t: "broadcast"`) that
+  publishes through the same registry after render, alongside `emitEvent`
+  (which dispatches a custom DOM event from the island root).
+
 ### Authoring types
 
 `insular check` and non-dry-run `insular build` write `.insular/runtime.d.ts` and
 `.insular/components.d.ts` next to the site config and create a `tsconfig.json`
 with the `@insular/runtime` path mapping when the site has none (an existing
 `tsconfig.json` is left untouched). Text editors use that config to resolve the
-helpers, JSX elements, fragments (`h.fragment`), and `.html` component imports;
-the browser resolves the same specifier through the page import map.
+helpers, lifecycle hooks (`LifecycleHooks`, `LifecycleContext`), event
+declarations (`ComponentEvents`, `ComponentEventSpec`), channels (`subscribe`,
+`publish`, `broadcast`), effects, JSX elements, fragments (`h.fragment`), and
+`.html` component imports; the browser resolves the same specifier through the
+page import map.
 
 ### Distributing TSX components
 

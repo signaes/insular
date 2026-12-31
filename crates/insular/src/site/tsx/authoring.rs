@@ -77,6 +77,12 @@ export interface EmitEffect {
   readonly detail?: unknown;
 }
 
+export interface BroadcastEffect {
+  readonly t: "broadcast";
+  readonly name: string;
+  readonly detail?: unknown;
+}
+
 export type Effect =
   | FocusEffect
   | ScrollIntoViewEffect
@@ -85,7 +91,8 @@ export type Effect =
   | RequestEffect
   | HistoryEffect
   | StorageEffect
-  | EmitEffect;
+  | EmitEffect
+  | BroadcastEffect;
 
 export type RequestEffectOptions = Omit<RequestEffect, "t">;
 
@@ -127,6 +134,54 @@ export function storageRemove(
 
 export function emitEvent(name: string, detail?: unknown): EmitEffect;
 
+export function broadcast(name: string, detail?: unknown): BroadcastEffect;
+
+export type ChannelListener<T = unknown> = (detail: T) => void;
+
+export function subscribe<T = unknown>(
+  channel: string,
+  listener: ChannelListener<T>,
+): () => void;
+
+export function publish<T = unknown>(channel: string, detail?: T): void;
+
+export type LifecycleName = "mount" | "updated" | "unmount";
+
+export interface LifecycleContext<Props, State> {
+  readonly props: Props;
+  readonly state: State;
+  readonly root: Element;
+  readonly dispatch: (action: string, arg?: unknown) => void;
+}
+
+export interface UpdatedLifecycleContext<Props, State>
+  extends LifecycleContext<Props, State> {
+  readonly previousState: State;
+}
+
+export type LifecycleCleanup = () => void;
+
+export interface LifecycleHooks<Props, State> {
+  readonly mount?: (
+    context: LifecycleContext<Props, State>,
+  ) => void | LifecycleCleanup;
+  readonly updated?: (
+    context: UpdatedLifecycleContext<Props, State>,
+  ) => void | LifecycleCleanup;
+  readonly unmount?: (context: LifecycleContext<Props, State>) => void;
+}
+
+export interface ComponentEventSpec {
+  readonly action: string;
+  readonly selector?: string;
+}
+
+export type ComponentEventDeclaration = ComponentEventSpec | string;
+
+export type ComponentEvents = Readonly<
+  Record<string, ComponentEventDeclaration>
+>;
+
 export interface TransitionContext<Props, State> {
   readonly props: Props;
   readonly state: State;
@@ -155,6 +210,8 @@ export interface TsxComponent<Props, State> {
   readonly state: StateSpec<State>;
   readonly transitions: Transitions<Props, State>;
   readonly render: (ctx: { readonly props: Props; readonly state: State }) => VNode;
+  readonly lifecycle?: LifecycleHooks<Props, State>;
+  readonly events?: ComponentEvents;
 }
 
 export function state<State>(): (spec: StateSpec<State>) => StateSpec<State>;
@@ -164,6 +221,8 @@ export function defineComponent<Props, State>(options: {
   readonly state: StateSpec<State>;
   readonly transitions: Transitions<Props, State>;
   readonly render: (ctx: { readonly props: Props; readonly state: State }) => VNode;
+  readonly lifecycle?: LifecycleHooks<Props, State>;
+  readonly events?: ComponentEvents;
 }): TsxComponent<Props, State>;
 
 export type ComponentTag = string | typeof fragment | TsxComponent<any, any>;

@@ -64,6 +64,13 @@ export interface StorageEffect {
   readonly value?: string;
 }
 
+/** Broadcast a value to subscribers of a named cross-island channel. */
+export interface BroadcastEffect {
+  readonly t: "broadcast";
+  readonly name: string;
+  readonly detail?: unknown;
+}
+
 /** Emit a custom DOM event from the island root. */
 export interface EmitEffect {
   readonly t: "emit";
@@ -80,7 +87,8 @@ export type Effect =
   | RequestEffect
   | HistoryEffect
   | StorageEffect
-  | EmitEffect;
+  | EmitEffect
+  | BroadcastEffect;
 
 /** Options for {@link request} and {@link submitForm}. */
 export type RequestEffectOptions = Omit<RequestEffect, "t">;
@@ -160,4 +168,11 @@ export function emitEvent(name: string, detail?: unknown): EmitEffect {
   return detail === undefined
     ? { t: "emit", name }
     : { t: "emit", name, detail };
+}
+
+/** Publish a value on a cross-island channel for any subscribed island. */
+export function broadcast(name: string, detail?: unknown): BroadcastEffect {
+  return detail === undefined
+    ? { t: "broadcast", name }
+    : { t: "broadcast", name, detail };
 }

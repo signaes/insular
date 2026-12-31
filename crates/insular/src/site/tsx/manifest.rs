@@ -1,6 +1,6 @@
 //! Static TSX component descriptor extraction for build discovery.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -79,6 +79,17 @@ pub struct StateSpec {
     pub variants: Vec<TsxValue>,
 }
 
+/// One statically declared delegated event binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TsxEventSpec {
+    /// DOM event name.
+    pub event: String,
+    /// Transition action to dispatch.
+    pub action: String,
+    /// Optional CSS selector the event must originate from.
+    pub selector: Option<String>,
+}
+
 /// Static metadata extracted from a TSX component module.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TsxComponentManifest {
@@ -92,6 +103,11 @@ pub struct TsxComponentManifest {
     pub state: Option<StateSpec>,
     /// Sorted transition names.
     pub transitions: Vec<String>,
+    /// Declared lifecycle hooks in canonical order (`mount`, `updated`,
+    /// `unmount`).
+    pub lifecycle: Vec<String>,
+    /// Sorted delegated event declarations.
+    pub events: Vec<TsxEventSpec>,
 }
 
 /// A discovered TSX component file and its manifest.
@@ -132,12 +148,16 @@ pub fn extract_manifest(source: &str, path: &Path) -> Result<TsxComponentManifes
         variants: spec.variants,
     });
     let transitions = transitions_property(options, &parsed.program)?;
+    let lifecycle = lifecycle_property(options, &parsed.program, path)?;
+    let events = events_property(options, &parsed.program, path)?;
     Ok(TsxComponentManifest {
         name,
         export,
         props,
         state,
         transitions,
+        lifecycle,
+        events,
     })
 }
 
@@ -240,7 +260,36 @@ pub fn manifest_json(manifest: &TsxComponentManifest) -> String {
         }
         write_json_string(&mut output, transition);
     }
-    output.push_str("]}");
+    output.push(']');
+    if !manifest.lifecycle.is_empty() {
+        output.push_str(",\"lifecycle\":[");
+        for (index, hook) in manifest.lifecycle.iter().enumerate() {
+            if index > 0 {
+                output.push(',');
+            }
+            write_json_string(&mut output, hook);
+        }
+        output.push(']');
+    }
+    if !manifest.events.is_empty() {
+        output.push_str(",\"events\":[");
+        for (index, event) in manifest.events.iter().enumerate() {
+            if index > 0 {
+                output.push(',');
+            }
+            output.push_str("{\"event\":");
+            write_json_string(&mut output, &event.event);
+            output.push_str(",\"action\":");
+            write_json_string(&mut output, &event.action);
+            if let Some(selector) = &event.selector {
+                output.push_str(",\"selector\":");
+                write_json_string(&mut output, selector);
+            }
+            output.push('}');
+        }
+        output.push(']');
+    }
+    output.push('}');
     output
 }
 
@@ -515,6 +564,217 @@ fn transitions_property<'a>(
     }
     names.sort();
     Ok(names)
+}
+
+fn lifecycle_property<'a>(
+    options: &'a ObjectExpression<'a>,
+    program: &'a Program<'a>,
+    path: &Path,
+) -> Result<Vec<String>, TsxError> {
+    let Some(value) = property_value(options, "lifecycle") else {
+        return Ok(Vec::new());
+    };
+    let object = resolve_object(value, program, "lifecycle", path)?;
+    let mut declared = BTreeSet::new();
+    for property in &object.properties {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            return Err(TsxError::Manifest(format!(
+                "{}: lifecycle spread properties are not supported",
+                path.display()
+            )));
+        };
+        let Some(key) = property_key(&property.key) else {
+            return Err(TsxError::Manifest(format!(
+                "{}: unsupported lifecycle hook key",
+                path.display()
+            )));
+        };
+        if !matches!(key.as_str(), "mount" | "updated" | "unmount") {
+            return Err(TsxError::Manifest(format!(
+                "{}: unknown lifecycle hook `{key}`",
+                path.display()
+            )));
+        }
+        declared.insert(key);
+    }
+    Ok(["mount", "updated", "unmount"]
+        .into_iter()
+        .filter(|name| declared.contains(*name))
+        .map(str::to_string)
+        .collect())
+}
+
+fn events_property<'a>(
+    options: &'a ObjectExpression<'a>,
+    program: &'a Program<'a>,
+    path: &Path,
+) -> Result<Vec<TsxEventSpec>, TsxError> {
+    let Some(value) = property_value(options, "events") else {
+        return Ok(Vec::new());
+    };
+    let object = resolve_object(value, program, "events", path)?;
+    let mut events = BTreeMap::new();
+    for property in &object.properties {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
+            return Err(TsxError::Manifest(format!(
+                "{}: events spread properties are not supported",
+                path.display()
+            )));
+        };
+        let Some(event) = property_key(&property.key) else {
+            return Err(TsxError::Manifest(format!(
+                "{}: unsupported event key",
+                path.display()
+            )));
+        };
+        if event.is_empty() {
+            return Err(TsxError::Manifest(format!(
+                "{}: event name must not be empty",
+                path.display()
+            )));
+        }
+        let spec = parse_event_spec(&event, &property.value, path)?;
+        events.insert(event, spec);
+    }
+    Ok(events.into_values().collect())
+}
+
+fn parse_event_spec(
+    event: &str,
+    value: &Expression<'_>,
+    path: &Path,
+) -> Result<TsxEventSpec, TsxError> {
+    match unwrap_expression(value) {
+        Expression::StringLiteral(action) => {
+            if action.value.is_empty() {
+                return Err(TsxError::Manifest(format!(
+                    "{}: event `{event}` action must not be empty",
+                    path.display()
+                )));
+            }
+            Ok(TsxEventSpec {
+                event: event.to_string(),
+                action: action.value.to_string(),
+                selector: None,
+            })
+        }
+        Expression::ObjectExpression(spec) => {
+            let mut action = None;
+            let mut selector = None;
+            for property in &spec.properties {
+                let ObjectPropertyKind::ObjectProperty(property) = property else {
+                    return Err(TsxError::Manifest(format!(
+                        "{}: events spread properties are not supported",
+                        path.display()
+                    )));
+                };
+                let Some(key) = property_key(&property.key) else {
+                    return Err(TsxError::Manifest(format!(
+                        "{}: unsupported event option key",
+                        path.display()
+                    )));
+                };
+                match key.as_str() {
+                    "action" => action = Some(parse_event_action(event, &property.value, path)?),
+                    "selector" => {
+                        selector = Some(parse_event_selector(event, &property.value, path)?)
+                    }
+                    other => {
+                        return Err(TsxError::Manifest(format!(
+                            "{}: unsupported event option `{other}`",
+                            path.display()
+                        )));
+                    }
+                }
+            }
+            let Some(action) = action else {
+                return Err(TsxError::Manifest(format!(
+                    "{}: event `{event}` requires a static action",
+                    path.display()
+                )));
+            };
+            Ok(TsxEventSpec {
+                event: event.to_string(),
+                action,
+                selector,
+            })
+        }
+        _ => Err(TsxError::Manifest(format!(
+            "{}: events entry `{event}` must be a string or object literal",
+            path.display()
+        ))),
+    }
+}
+
+fn parse_event_action(
+    event: &str,
+    value: &Expression<'_>,
+    path: &Path,
+) -> Result<String, TsxError> {
+    match unwrap_expression(value) {
+        Expression::StringLiteral(action) if action.value.is_empty() => {
+            Err(TsxError::Manifest(format!(
+                "{}: event `{event}` action must not be empty",
+                path.display()
+            )))
+        }
+        Expression::StringLiteral(action) => Ok(action.value.to_string()),
+        _ => Err(TsxError::Manifest(format!(
+            "{}: event `{event}` action must be a string literal",
+            path.display()
+        ))),
+    }
+}
+
+fn parse_event_selector(
+    event: &str,
+    value: &Expression<'_>,
+    path: &Path,
+) -> Result<String, TsxError> {
+    match unwrap_expression(value) {
+        Expression::StringLiteral(selector) if selector.value.is_empty() => {
+            Err(TsxError::Manifest(format!(
+                "{}: event `{event}` selector must not be empty",
+                path.display()
+            )))
+        }
+        Expression::StringLiteral(selector) => Ok(selector.value.to_string()),
+        _ => Err(TsxError::Manifest(format!(
+            "{}: event `{event}` selector must be a string literal",
+            path.display()
+        ))),
+    }
+}
+
+fn resolve_object<'a>(
+    value: &'a Expression<'a>,
+    program: &'a Program<'a>,
+    label: &str,
+    path: &Path,
+) -> Result<&'a ObjectExpression<'a>, TsxError> {
+    match unwrap_expression(value) {
+        Expression::ObjectExpression(object) => Ok(object),
+        Expression::Identifier(identifier) => {
+            let Some(initializer) = variable_initializer(program, identifier.name.as_str()) else {
+                return Err(TsxError::Manifest(format!(
+                    "{label} declaration `{}` not found",
+                    identifier.name
+                )));
+            };
+            match unwrap_expression(initializer) {
+                Expression::ObjectExpression(object) => Ok(object),
+                _ => Err(TsxError::Manifest(format!(
+                    "{}: {label} declaration `{}` must be an object literal",
+                    path.display(),
+                    identifier.name
+                ))),
+            }
+        }
+        _ => Err(TsxError::Manifest(format!(
+            "{}: {label} must be an object literal",
+            path.display()
+        ))),
+    }
 }
 
 fn variable_initializer<'a>(program: &'a Program<'a>, name: &str) -> Option<&'a Expression<'a>> {

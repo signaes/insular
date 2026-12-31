@@ -96,3 +96,14 @@ export function emitEvent(name, detail) {
     detail
   };
 }
+/** Publish a value on a cross-island channel for any subscribed island. */
+export function broadcast(name, detail) {
+  return detail === undefined ? {
+    t: "broadcast",
+    name
+  } : {
+    t: "broadcast",
+    name,
+    detail
+  };
+}
