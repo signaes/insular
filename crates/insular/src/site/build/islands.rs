@@ -33,6 +33,7 @@ pub(super) fn plan_islands(
     island_defs: &BTreeMap<String, Rc<ComponentDef>>,
     output_paths: &mut BTreeSet<PathBuf>,
     diagnostics: &mut Vec<Diagnostic>,
+    client_imports: &crate::site::tsx::ClientImports,
 ) -> IslandPlan {
     let islands_dir = out.join("islands");
 
@@ -65,19 +66,19 @@ pub(super) fn plan_islands(
 
         match island_assets::generate_view(&def.template) {
             Ok(js) => island_queue.push((view_path, IslandAsset::Content(js))),
-            Err(island_assets::JsCodegenError::MultipleRoots)
-                if def.path.extension().and_then(|ext| ext.to_str()) == Some("tsx") =>
-            {
-                // A TSX island renders its fragment view from lowered JS, so the
-                // template static-shell view is not needed for multiple roots.
-            }
-            Err(err) => {
-                diagnostics.push(Diagnostic::new(
-                    site.strip_root(&def.path),
-                    1,
-                    1,
-                    format!("cannot generate JS view for island `{name}`: {err}"),
-                ));
+            // A TSX island renders its lowered JS view, so template view
+            // codegen failures (fragments, nested components, slots) are not
+            // errors for TSX components.
+            Err(error) => {
+                let is_tsx = def.path.extension().and_then(|ext| ext.to_str()) == Some("tsx");
+                if !is_tsx {
+                    diagnostics.push(Diagnostic::new(
+                        site.strip_root(&def.path),
+                        1,
+                        1,
+                        format!("cannot generate JS view for island `{name}`: {error}"),
+                    ));
+                }
             }
         }
 
@@ -130,6 +131,13 @@ pub(super) fn plan_islands(
                     crate::site::tsx::extract_manifest(&source, &def.path),
                 ) {
                     (Ok(js), Ok(manifest)) => {
+                        let importer = format!("islands/{name}.js");
+                        let js = crate::site::tsx::rewrite_client_imports(
+                            &js,
+                            &def.path,
+                            &importer,
+                            client_imports,
+                        );
                         let module = crate::site::tsx::island_module(&js, &manifest.export);
                         islands_with_js.insert(name.clone());
                         island_queue.push((output_path, IslandAsset::Content(module)));

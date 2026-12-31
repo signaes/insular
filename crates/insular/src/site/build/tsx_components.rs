@@ -15,10 +15,11 @@ pub(super) fn plan_tsx_components(
     out: &Path,
     output_paths: &mut BTreeSet<PathBuf>,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Vec<CompiledComponent> {
+    imports: &crate::site::tsx::ClientImports,
+) -> TsxPlan {
     let components_root = root.join("components");
     if !components_root.is_dir() {
-        return Vec::new();
+        return TsxPlan::default();
     }
     let components: Vec<CompiledComponent> = match compile_components(&components_root) {
         Ok(components) => components
@@ -29,7 +30,7 @@ pub(super) fn plan_tsx_components(
             .collect(),
         Err(error) => {
             diagnostics.push(tsx_diagnostic(root, &error));
-            return Vec::new();
+            return TsxPlan::default();
         }
     };
     let mut outputs = Vec::with_capacity(components.len() * 3 + 1);
@@ -41,7 +42,18 @@ pub(super) fn plan_tsx_components(
     if !components.is_empty() {
         outputs.push("tsx/components.json".to_string());
     }
-    for relative in outputs {
+    let mut html_modules = Vec::new();
+    let mut output_paths_list = outputs;
+    for module in imports.html_modules() {
+        match crate::site::tsx::compile_html_client_module(&module) {
+            Ok(content) => {
+                output_paths_list.push(module.output.clone());
+                html_modules.push((module.output, content));
+            }
+            Err(error) => diagnostics.push(tsx_diagnostic(root, &error)),
+        }
+    }
+    for relative in output_paths_list {
         let path = out.join(&relative);
         if !insert_output_path(output_paths, &path) {
             diagnostics.push(Diagnostic::new(
@@ -52,7 +64,7 @@ pub(super) fn plan_tsx_components(
             ));
         }
     }
-    if !components.is_empty() {
+    if !components.is_empty() || !html_modules.is_empty() {
         for (file, _) in crate::runtime::island_assets::RUNTIME_MODULES {
             let path = out.join("islands").join(file);
             if !has_output_path(output_paths, &path) {
@@ -60,26 +72,41 @@ pub(super) fn plan_tsx_components(
             }
         }
     }
-    components
+    TsxPlan {
+        components,
+        html_modules,
+    }
+}
+
+/// Planned TSX component and generated HTML child modules.
+#[derive(Debug, Default)]
+pub(super) struct TsxPlan {
+    pub(super) components: Vec<CompiledComponent>,
+    pub(super) html_modules: Vec<(String, String)>,
 }
 
 /// Write compiled TSX artifacts into the output directory.
 pub(super) fn write_tsx_components(
     out: &Path,
-    components: &[CompiledComponent],
+    plan: &TsxPlan,
+    imports: &crate::site::tsx::ClientImports,
 ) -> Result<(), SiteError> {
-    if components.is_empty() {
+    if plan.components.is_empty() && plan.html_modules.is_empty() {
         return Ok(());
     }
     let dir = out.join("tsx");
     std::fs::create_dir_all(&dir)
         .map_err(|error| SiteError::Io(format!("cannot create tsx output: {error}")))?;
-    for component in components {
+    for component in &plan.components {
         let js_path = dir.join(format!("{}.js", component.manifest.name));
-        let js = format!(
-            "import {{ h }} from \"../islands/runtime.js\";\n{}",
-            component.js
+        let importer = format!("tsx/{}.js", component.manifest.name);
+        let rewritten = crate::site::tsx::rewrite_client_imports(
+            &component.js,
+            &component.source,
+            &importer,
+            imports,
         );
+        let js = format!("import {{ h }} from \"../islands/runtime.js\";\n{rewritten}");
         std::fs::write(&js_path, js).map_err(|error| {
             SiteError::Io(format!("cannot write `{}`: {error}", js_path.display()))
         })?;
@@ -102,6 +129,16 @@ pub(super) fn write_tsx_components(
             ))
         })?;
     }
+    for (relative, content) in &plan.html_modules {
+        let path = out.join(relative);
+        let parent = path.parent().unwrap_or(out);
+        std::fs::create_dir_all(parent).map_err(|error| {
+            SiteError::Io(format!("cannot create `{}`: {error}", parent.display()))
+        })?;
+        std::fs::write(&path, content).map_err(|error| {
+            SiteError::Io(format!("cannot write `{}`: {error}", path.display()))
+        })?;
+    }
     let islands_dir = out.join("islands");
     std::fs::create_dir_all(&islands_dir)
         .map_err(|error| SiteError::Io(format!("cannot create islands output: {error}")))?;
@@ -112,16 +149,18 @@ pub(super) fn write_tsx_components(
         })?;
     }
     let manifest_path = dir.join("components.json");
-    std::fs::write(
-        &manifest_path,
-        crate::site::tsx::components_json(components),
-    )
-    .map_err(|error| {
-        SiteError::Io(format!(
-            "cannot write `{}`: {error}",
-            manifest_path.display()
-        ))
-    })?;
+    if !plan.components.is_empty() {
+        std::fs::write(
+            &manifest_path,
+            crate::site::tsx::components_json(&plan.components),
+        )
+        .map_err(|error| {
+            SiteError::Io(format!(
+                "cannot write `{}`: {error}",
+                manifest_path.display()
+            ))
+        })?;
+    }
     Ok(())
 }
 

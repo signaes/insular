@@ -439,11 +439,15 @@ async function mountOne(root, doc, base) {
 */
 export async function mountAll(scope = document, doc = document, base = "/islands/") {
   for (const root of scope.querySelectorAll("[data-insular-island]")) {
-    if (mounted.has(root)) {
+    if (mounted.has(root) || hasIslandAncestor(root)) {
       continue;
     }
     await mountOne(root, doc, base);
   }
+}
+function hasIslandAncestor(root) {
+  const parent = root.parentElement;
+  return Boolean(parent?.closest?.("[data-insular-island]"));
 }
 /**
 * Mount only `[data-insular-island]` roots inside `scope` that are not already

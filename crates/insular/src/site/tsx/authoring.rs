@@ -166,9 +166,11 @@ export function defineComponent<Props, State>(options: {
   readonly render: (ctx: { readonly props: Props; readonly state: State }) => VNode;
 }): TsxComponent<Props, State>;
 
+export type ComponentTag = string | typeof fragment | TsxComponent<any, any>;
+
 export const h: {
   (
-    tag: string | typeof fragment,
+    tag: ComponentTag,
     props?: Record<string, unknown> | null,
     ...children: unknown[]
   ): VNode;
@@ -192,7 +194,7 @@ declare global {
   }
   const h: {
     (
-      tag: string | typeof fragment,
+      tag: ComponentTag,
       props?: Record<string, unknown> | null,
       ...children: unknown[]
     ): VNode;

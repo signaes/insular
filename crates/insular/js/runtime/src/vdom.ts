@@ -6,13 +6,42 @@
 
 import { truthy } from "./expr.ts";
 
-/** A virtual node: an element, a text node, raw HTML, a fragment, or nothing. */
-export type VNode = ElementNode | TextNode | RawNode | FragmentNode | null;
+/** A virtual node: an element, a text node, raw HTML, a fragment, a component, or nothing. */
+export type VNode =
+  | ElementNode
+  | TextNode
+  | RawNode
+  | FragmentNode
+  | ComponentNode
+  | null;
 
 /** Virtual element node. */
 export interface ElementNode {
   readonly kind: "element";
   readonly tag: string;
+  readonly props: Record<string, unknown>;
+  readonly children: VNode[];
+  readonly key?: string | number;
+}
+
+/** Component descriptor accepted by {@link h} (as produced by defineComponent). */
+export interface ComponentDescriptor<Props = any, State = any> {
+  readonly name?: string;
+  readonly state?: {
+    readonly initial: State;
+    readonly variants?: readonly State[];
+  };
+  readonly transitions?: Record<string, unknown>;
+  readonly render: (ctx: {
+    readonly props: Props;
+    readonly state: State;
+  }) => VNode;
+}
+
+/** Virtual component node whose view is rendered in place. */
+export interface ComponentNode {
+  readonly kind: "component";
+  readonly component: ComponentDescriptor;
   readonly props: Record<string, unknown>;
   readonly children: VNode[];
   readonly key?: string | number;
@@ -79,16 +108,32 @@ export function h(
   children?: Child | Child[],
   ...rest: Child[]
 ): FragmentNode;
+export function h<Props, State>(
+  tag: ComponentDescriptor<Props, State>,
+  props?: Record<string, unknown> | null,
+  children?: Child | Child[],
+  ...rest: Child[]
+): ComponentNode;
 export function h(
-  tag: string | FragmentFactory,
+  tag: string | FragmentFactory | ComponentDescriptor,
   props: Record<string, unknown> | null = {},
   children: Child | Child[] = [],
   ...rest: Child[]
-): ElementNode | FragmentNode {
+): ElementNode | FragmentNode | ComponentNode {
   props ??= {};
   const merged = rest.length > 0 ? [children, ...rest] : children;
 
   if (typeof tag !== "string") {
+    if (isComponentDescriptor(tag)) {
+      return {
+        kind: "component",
+        component: tag,
+        props: normalizeProps(props),
+        children: normalizeChildren(merged),
+        key: props.key as string | number | undefined,
+      };
+    }
+
     return fragment(merged);
   }
 
@@ -247,6 +292,18 @@ export function flatten(nodes: VNode[]): VNode[] {
       : node.kind === "fragment"
         ? flatten(node.children)
         : [node],
+  );
+}
+
+function isComponentDescriptor(value: unknown): value is ComponentDescriptor {
+  if (typeof value === "function") {
+    return typeof (value as { render?: unknown }).render === "function";
+  }
+
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { render?: unknown }).render === "function"
   );
 }
 

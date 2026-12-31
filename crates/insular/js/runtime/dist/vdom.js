@@ -15,6 +15,15 @@ export function h(tag, props = {}, children = [], ...rest) {
   props ??= {};
   const merged = rest.length > 0 ? [children, ...rest] : children;
   if (typeof tag !== "string") {
+    if (isComponentDescriptor(tag)) {
+      return {
+        kind: "component",
+        component: tag,
+        props: normalizeProps(props),
+        children: normalizeChildren(merged),
+        key: props.key
+      };
+    }
     return fragment(merged);
   }
   return {
@@ -129,6 +138,12 @@ export function raw(html) {
 /** Expand nested fragments into concrete virtual nodes. */
 export function flatten(nodes) {
   return nodes.flatMap((node) => node == null ? [] : node.kind === "fragment" ? flatten(node.children) : [node]);
+}
+function isComponentDescriptor(value) {
+  if (typeof value === "function") {
+    return typeof value.render === "function";
+  }
+  return typeof value === "object" && value !== null && typeof value.render === "function";
 }
 function normalizeChildren(children) {
   if (children == null) {

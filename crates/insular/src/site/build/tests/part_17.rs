@@ -1084,6 +1084,7 @@ fn island_plan_reports_missing_collisions_and_read_errors() {
         &BTreeMap::new(),
         &mut BTreeSet::new(),
         &mut diagnostics,
+        &crate::site::tsx::ClientImports::default(),
     );
     assert!(diagnostics[0].message.contains("has no matching component"));
     assert!(!plan.queue.is_empty());
@@ -1100,6 +1101,7 @@ fn island_plan_reports_missing_collisions_and_read_errors() {
         &defs,
         &mut paths,
         &mut diagnostics,
+        &crate::site::tsx::ClientImports::default(),
     );
     assert!(diagnostics[0].message.contains("output collision"));
     assert!(
@@ -1124,6 +1126,7 @@ fn island_plan_reports_missing_collisions_and_read_errors() {
         &defs,
         &mut paths,
         &mut diagnostics,
+        &crate::site::tsx::ClientImports::default(),
     );
     let text = diagnostics
         .iter()
@@ -1144,6 +1147,7 @@ fn island_plan_reports_missing_collisions_and_read_errors() {
         &defs,
         &mut BTreeSet::new(),
         &mut diagnostics,
+        &crate::site::tsx::ClientImports::default(),
     );
     chmod(&css_path, 0o644);
     assert!(
@@ -1164,6 +1168,7 @@ fn island_plan_reports_missing_collisions_and_read_errors() {
         &defs,
         &mut BTreeSet::new(),
         &mut diagnostics,
+        &crate::site::tsx::ClientImports::default(),
     );
     chmod(&js_path, 0o644);
     assert!(
@@ -1187,6 +1192,7 @@ fn island_plan_reports_missing_collisions_and_read_errors() {
         &bad_defs,
         &mut BTreeSet::new(),
         &mut diagnostics,
+        &crate::site::tsx::ClientImports::default(),
     );
     assert!(
         diagnostics
@@ -1206,6 +1212,7 @@ fn island_plan_reports_missing_collisions_and_read_errors() {
         &bad_defs,
         &mut BTreeSet::new(),
         &mut diagnostics,
+        &crate::site::tsx::ClientImports::default(),
     );
     chmod(&ts_path, 0o644);
     assert!(

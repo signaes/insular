@@ -420,6 +420,13 @@ export function mountTsxComponent<Props, State>(
             detail: mismatch,
           }),
         );
+      } else if (root.firstChild) {
+        prevView = view;
+        syncFocusTrap();
+        root.dispatchEvent(
+          new CustomEvent("insular:render", { bubbles: true }),
+        );
+        return;
       }
     }
 
@@ -494,6 +501,14 @@ export function mountTsxComponent<Props, State>(
   };
 }
 
+function hasComponentAncestor(root: Element): boolean {
+  const parent = root.parentElement;
+
+  return Boolean(
+    parent?.closest?.("[data-insular-component], [data-insular-island]"),
+  );
+}
+
 /** Auto-mount TSX components using `data-insular-props` or `data-props`. */
 export function autoMountTsxIslands<Props, State>(
   components: Readonly<Record<string, TsxComponent<Props, State>>>,
@@ -508,7 +523,7 @@ export function autoMountTsxIslands<Props, State>(
     const root = node as unknown as Element;
     const name = root.getAttribute("data-insular-component");
 
-    if (!name) {
+    if (!name || hasComponentAncestor(root)) {
       continue;
     }
 

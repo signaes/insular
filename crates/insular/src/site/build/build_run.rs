@@ -15,11 +15,13 @@ use super::write::{
     write_static_files, write_theme_and_tokens,
 };
 use super::{BuildOptions, BuildReport, Site, SiteError};
+use crate::site::tsx::ClientImports;
 
 impl Site {
     /// Build the site to the configured output directory.
     pub fn build(&self, options: &BuildOptions) -> Result<BuildReport, SiteError> {
         let mut plan = prepare_build(self, options)?;
+        let client_imports = ClientImports::discover(&plan.components_root);
         let usage = collect_page_usage(&plan.rendered_pages);
         let mut island_names = usage.all_islands.clone();
         island_names.extend(plan.island_defs.keys().cloned());
@@ -30,6 +32,7 @@ impl Site {
             &plan.island_defs,
             &mut plan.output_paths,
             &mut plan.diagnostics,
+            &client_imports,
         );
         let salt_bundles = plan_salt_bundles(
             &plan.out,
@@ -60,11 +63,12 @@ impl Site {
             &mut plan.output_paths,
             &mut plan.diagnostics,
         );
-        let tsx_components = plan_tsx_components(
+        let tsx_plan = plan_tsx_components(
             &self.root,
             &plan.out,
             &mut plan.output_paths,
             &mut plan.diagnostics,
+            &client_imports,
         );
 
         if !plan.diagnostics.is_empty() {
@@ -83,7 +87,7 @@ impl Site {
         prepare_output_dir(&plan.out, options.clean)?;
         write_theme_and_tokens(self, &theme, &tokens, &plan.manifest)?;
         write_component_assets(&components)?;
-        write_tsx_components(&plan.out, &tsx_components)?;
+        write_tsx_components(&plan.out, &tsx_plan, &client_imports)?;
         write_pages(
             self,
             &plan.out,

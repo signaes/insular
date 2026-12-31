@@ -253,6 +253,11 @@ export function mountTsxComponent(component, root, props, options = {}) {
           bubbles: true,
           detail: mismatch
         }));
+      } else if (root.firstChild) {
+        prevView = view;
+        syncFocusTrap();
+        root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
+        return;
       }
     }
     patchChildren(root, view ? [view] : [], prevView ? [prevView] : [], doc);
@@ -315,6 +320,10 @@ export function mountTsxComponent(component, root, props, options = {}) {
     }
   };
 }
+function hasComponentAncestor(root) {
+  const parent = root.parentElement;
+  return Boolean(parent?.closest?.("[data-insular-component], [data-insular-island]"));
+}
 /** Auto-mount TSX components using `data-insular-props` or `data-props`. */
 export function autoMountTsxIslands(components, options = {}) {
   const doc = options.doc ?? document;
@@ -322,7 +331,7 @@ export function autoMountTsxIslands(components, options = {}) {
   for (const node of Array.from(doc.querySelectorAll("[data-insular-component]"))) {
     const root = node;
     const name = root.getAttribute("data-insular-component");
-    if (!name) {
+    if (!name || hasComponentAncestor(root)) {
       continue;
     }
     const component = components[name];
