@@ -1,7 +1,9 @@
 +++
 id = "insular-0184"
 title = "Harden component VNode semantics and child import rewriting"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-31T19:34:22Z"
 +++
 
@@ -14,3 +16,7 @@ Follow-ups from the GLM review of insular-0176 (non-blocking notes):
 - Document/test `hasIslandAncestor` behavior for islands nested inside an island subtree after salt swaps; confirm the TSX view-codegen diagnostic exception comment.
 
 Acceptance: tests + docs/PLAN accurate; `./scripts/check.sh` green.
+
+## Done evidence
+
+descriptor-identity matching, instance-owned state docs+tests, recursive forwarding, lexical import scanner with adversarial coverage, nested-island skip after swaps, TSX diagnostic exception test; ./scripts/check.sh green (coverage 100% lines/functions)
