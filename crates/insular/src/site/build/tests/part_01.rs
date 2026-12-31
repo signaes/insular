@@ -237,6 +237,48 @@ export const Fragments = defineComponent({ name: "fragments", transitions: {}, r
 }
 
 #[test]
+fn build_renders_a_tsx_fragment_island_without_template_view_codegen() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/fragments.tsx",
+        r##"type Props = { label: string };
+const render = ({ props }: { props: Props }) => (
+  <>
+    <p>{props.label}</p>
+    <span>{props.label}</span>
+  </>
+);
+export const Fragments = defineComponent({ name: "fragments", transitions: {}, render });
+"##,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/fragments.tsx"><fragments :island="fragments" label="Hi"></fragments>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(
+        output
+            .contains("<p data-insular-component=\"fragments\" data-insular-island=\"fragments\""),
+        "{output}"
+    );
+    assert!(
+        output.contains(
+            "<span data-insular-component=\"fragments\" data-insular-island=\"fragments\""
+        ),
+        "{output}"
+    );
+    assert!(!report.out.join("islands/fragments.view.js").exists());
+    let island = std::fs::read_to_string(report.out.join("islands/fragments.js")).unwrap();
+    assert!(island.contains("h(h.fragment, null"), "{island}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn build_and_check_report_invalid_tsx_components() {
     let dir = make_temp();
     write_file(&dir, "pages/index.html", "<p>Home</p>");
