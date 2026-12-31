@@ -13,8 +13,10 @@ import type { VNode } from "../src/vdom.ts";
 import {
   animationFrame,
   batch,
+  collectIslandRanges,
   createIsland,
   createIslandRange,
+  createRangeRoot,
   emit,
   focus,
   interval,
@@ -28,7 +30,12 @@ import {
   parseIslandProps,
   task,
 } from "../src/island.ts";
-import { MockDocument, MockElement, MockEvent } from "./dom-mock.ts";
+import {
+  MockComment,
+  MockDocument,
+  MockElement,
+  MockEvent,
+} from "./dom-mock.ts";
 
 function asDoc(doc: MockDocument): Document {
   return doc as unknown as Document;
@@ -1940,4 +1947,206 @@ test("mountAll reports malformed props for marker ranges once and skips them", a
   assertEquals(errors.length, 1);
   assert(errors[0].includes("invalid props"), errors[0]);
   assertEquals(first.getAttribute("data-init-count"), null);
+});
+
+test("collectIslandRanges keeps only stamped roots inside markers", () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  const start = doc.createComment("insular-island");
+  const unstamped = doc.createElement("div");
+  unstamped.textContent = "plain";
+  const empty = doc.createElement("aside");
+  empty.setAttribute("data-insular-island", "");
+  const first = doc.createElement("p");
+  first.setAttribute("data-insular-island", "mount-island");
+  first.setAttribute("data-insular-props", '{"label":"hi"}');
+  const second = doc.createElement("span");
+  second.setAttribute("data-insular-island", "mount-island");
+  const end = doc.createComment("/insular-island");
+
+  for (const node of [start, unstamped, empty, first, second, end]) {
+    container.appendChild(node);
+  }
+
+  doc.body.appendChild(container);
+  const groups = collectIslandRanges(asParent(doc));
+
+  assertEquals(groups.length, 1);
+  assertSame(groups[0].start, start as unknown as Node);
+  assertSame(groups[0].end, end as unknown as Node);
+  assertEquals(groups[0].roots.length, 2);
+  assertSame(groups[0].roots[0], first as unknown as Element);
+  assertSame(groups[0].roots[1], second as unknown as Element);
+  assertEquals(groups[0].name, "mount-island");
+  assertEquals(groups[0].props, '{"label":"hi"}');
+});
+
+test.each<{ name: string; nodes: string; expected: number }>([
+  {
+    name: "a range with only unstamped elements is ignored",
+    nodes: "start,unstamped,end",
+    expected: 0,
+  },
+  {
+    name: "a range with an empty stamp is ignored",
+    nodes: "start,empty,end",
+    expected: 0,
+  },
+  {
+    name: "a stray end before a balanced range keeps scanning",
+    nodes: "end,start,stamped,end",
+    expected: 1,
+  },
+  {
+    name: "an unclosed start is ignored",
+    nodes: "start,stamped",
+    expected: 0,
+  },
+  {
+    name: "nested same-parent markers close the newest start only",
+    nodes: "start,stamped,start,stamped,end,stamped,end",
+    expected: 1,
+  },
+])("collectIslandRanges marker scan: $name", ({ nodes, expected }) => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  let start: MockComment | null = null;
+
+  for (const rawLabel of nodes.split(",")) {
+    const label = rawLabel.trim();
+
+    if (label === "start") {
+      const comment = doc.createComment("insular-island");
+      start ??= comment;
+      container.appendChild(comment);
+      continue;
+    }
+
+    if (label === "end") {
+      container.appendChild(doc.createComment("/insular-island"));
+      continue;
+    }
+
+    const element = doc.createElement(label === "stamped" ? "p" : "aside");
+
+    if (label === "stamped") {
+      element.setAttribute("data-insular-island", "scan-island");
+    }
+
+    if (label === "empty") {
+      element.setAttribute("data-insular-island", "");
+    }
+
+    container.appendChild(element);
+  }
+
+  doc.body.appendChild(container);
+  const groups = collectIslandRanges(asParent(doc));
+
+  assertEquals(groups.length, expected);
+  const nested = nodes.startsWith("start,stamped,start,stamped,end");
+  if (nested && groups[0]) {
+    const innerStart = container.childNodes[2] as unknown as Node;
+    assertSame(groups[0].start, innerStart);
+    assert(groups[0].start !== (start as unknown as Node));
+    assertEquals(groups[0].roots.length, 1);
+  }
+});
+
+test("collectIslandRanges ignores stray ends inside nested elements", () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  const start = doc.createComment("insular-island");
+  const stamped = doc.createElement("p");
+  stamped.setAttribute("data-insular-island", "outer-island");
+  const nested = doc.createElement("div");
+  const strayEnd = doc.createComment("/insular-island");
+  nested.appendChild(strayEnd);
+  const end = doc.createComment("/insular-island");
+
+  for (const node of [start, stamped, nested, end]) {
+    container.appendChild(node);
+  }
+
+  doc.body.appendChild(container);
+  const groups = collectIslandRanges(asParent(doc));
+
+  assertEquals(groups.length, 1);
+  assertSame(groups[0].start, start as unknown as Node);
+  assertSame(groups[0].end, end as unknown as Node);
+  assertEquals(groups[0].roots.length, 1);
+  assertSame(groups[0].roots[0], stamped as unknown as Element);
+});
+
+test("mountAll ignores unstamped siblings inside marker ranges", async () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  const start = doc.createComment("insular-island");
+  const unstamped = doc.createElement("div");
+  unstamped.textContent = "plain";
+  const stamped = doc.createElement("p");
+  stamped.setAttribute("data-insular-island", "mount-island");
+  stamped.setAttribute("data-insular-props", '{"label":"hi"}');
+  stamped.setAttribute("data-insular-component", "mount-island");
+  const end = doc.createComment("/insular-island");
+
+  for (const node of [start, unstamped, stamped, end]) {
+    container.appendChild(node);
+  }
+
+  doc.body.appendChild(container);
+  const errors = await captureAsyncErrors(() =>
+    mountAll(asParent(doc), asDoc(doc), fixtureBase),
+  );
+
+  assertEquals(errors, []);
+  assertEquals(stamped.getAttribute("data-init-count"), "1");
+  assertEquals(unstamped.getAttribute("data-init-count"), null);
+});
+
+test("createRangeRoot reads across the range and writes the primary root", () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  const start = doc.createComment("insular-island");
+  const unstamped = doc.createElement("em");
+  const first = doc.createElement("p");
+  first.setAttribute("data-insular-island", "range-island");
+  const second = doc.createElement("span");
+  second.setAttribute("data-insular-island", "range-island");
+  second.setAttribute("data-other", "second");
+  const end = doc.createComment("/insular-island");
+
+  for (const node of [start, unstamped, first, second, end]) {
+    container.appendChild(node);
+  }
+
+  doc.body.appendChild(container);
+  const root = createRangeRoot(
+    start as unknown as Node,
+    end as unknown as Node,
+    asElement(container),
+  );
+
+  assertEquals(root.getAttribute("data-other"), "second");
+  assertEquals(root.getAttribute("data-flag"), null);
+  root.setAttribute("data-flag", "yes");
+  assertEquals(unstamped.getAttribute("data-flag"), null);
+  assertEquals(first.getAttribute("data-flag"), "yes");
+  assertEquals(second.getAttribute("data-flag"), null);
+  assertEquals(root.getAttribute("data-flag"), "yes");
+  assertEquals(root.hasAttribute("data-flag"), true);
+
+  const emptyContainer = doc.createElement("div");
+  const emptyStart = doc.createComment("insular-island");
+  const emptyEnd = doc.createComment("/insular-island");
+  emptyContainer.appendChild(emptyStart);
+  emptyContainer.appendChild(emptyEnd);
+  doc.body.appendChild(emptyContainer);
+  const emptyRoot = createRangeRoot(
+    emptyStart as unknown as Node,
+    emptyEnd as unknown as Node,
+    asElement(emptyContainer),
+  );
+  emptyRoot.setAttribute("data-flag", "yes");
+  assertEquals(emptyRoot.getAttribute("data-flag"), null);
 });

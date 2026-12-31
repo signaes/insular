@@ -77,6 +77,9 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | the same | rendered | `data-insular-props` decodes to `{"user":{…}}` |
 | `:island` on a literal `<div>` | analyzed | compile error |
 | a component with two roots and `:island` | rendered | both roots carry the attributes |
+| an island component whose template has no element root | analyzed | located diagnostic at the `:island` invocation naming the component |
+| an island range containing an unstamped sibling element | mounted | only elements stamped with a non-empty `data-insular-island` mount |
+| a stray or unbalanced range end marker | scanned | ignored without discarding a pending start in another parent |
 
 ### 9.7 Diagnostics
 

@@ -1,7 +1,9 @@
 +++
 id = "insular-0178"
 title = "Harden wrapper-free range island markers and edge cases"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-31T19:34:22Z"
 +++
 
@@ -13,3 +15,7 @@ Follow-ups from the GLM re-review of insular-0172 (non-blocking notes):
 - Range membership (`rangeContains`) scans nodes per event; optimize only if it stays simple, otherwise leave and note.
 
 Acceptance: edge cases covered by tests without weakening gates; no silent drift; docs/PLAN accurate; `./scripts/check.sh` green.
+
+## Done evidence
+
+Harden range islands: src island.ts non-null stamped-root filter, per-parent marker pairing, range-root setAttribute contract; component.rs element-root diagnostic for text/empty island templates; runtime island/component tests, core analyzer and site build tests; docs/PLAN updated; ./scripts/check.sh exit 0 (coverage gate, runtime 636 tests, e2e 115 passed, sizes within budgets)

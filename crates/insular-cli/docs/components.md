@@ -219,9 +219,19 @@ the server keeps the roots as siblings and marks their range with
 `<!--insular-island-->` / `<!--/insular-island-->` comments around the stamped
 roots; the client runtime groups the range as one island, hydrates and patches
 the siblings in place, and scopes selectors, listeners and effects to the range.
-Single-root island output has no range markers. Import a `.tsx` child with a normal
-default import and use it as a PascalCase JSX component; import an `.html` or
-`.svg` child the same way.
+Single-root island output has no range markers. An island component must render
+at least one element root: a template whose roots are only text, comments, or
+empty (for example a TSX `render` returning a text-only or empty fragment)
+reports a located diagnostic at the `:island` invocation in `insular check` and
+`insular build` instead of emitting markers that cannot mount. Marker scanning
+is per parent: a stray or unbalanced end marker is ignored, a start marker
+replaces any unclosed start in the same parent, and only elements with a
+non-empty `data-insular-island` attribute become range roots. The range root
+adapter searches every range element for queries and attribute reads, while
+`setAttribute` targets the primary range root (the first stamped island element,
+or the first element in a hand-built range). Import a `.tsx` child with a
+normal default import and use it as a PascalCase JSX component; import an
+`.html` or `.svg` child the same way.
 
 An islanded TSX component composes imported children on the client as well as
 on the server. The build emits compiled TSX child modules and client component

@@ -79,6 +79,19 @@ pub(super) fn analyze_component_call(
         ));
     }
 
+    if let Some(island_name) = &island
+        && def.builtin.is_none()
+        && !component_has_element_root(&def)
+    {
+        analyzer.diagnostics.push(analyzer.diagnostic(
+            &el.span,
+            &format!(
+                "island `{island_name}` component `{}` has no element root; island templates must render at least one element",
+                def.tag
+            ),
+        ));
+    }
+
     let mut props = BTreeMap::new();
     let mut forwarded = Vec::new();
     let mut prop_names_seen = BTreeSet::new();
@@ -138,4 +151,16 @@ fn is_forwarded_attribute(name: &str) -> bool {
         || name == "style"
         || name.starts_with("data-")
         || name.starts_with("aria-")
+}
+
+fn component_has_element_root(def: &ComponentDef) -> bool {
+    template_has_element_root(&def.template.roots)
+}
+
+fn template_has_element_root(roots: &[Node]) -> bool {
+    roots.iter().any(|node| match node {
+        Node::Element(el) => el.name != "slot",
+        Node::Component(call) => component_has_element_root(&call.def),
+        _ => false,
+    })
 }
