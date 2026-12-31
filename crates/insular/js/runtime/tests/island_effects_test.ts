@@ -369,7 +369,7 @@ test("after effect dispatches a follow-up action after the delay", () => {
   }
 });
 
-test("after effect skips the timer under reduced motion", () => {
+test("after effect schedules its follow-up asynchronously under reduced motion", () => {
   vi.useFakeTimers();
 
   try {
@@ -386,8 +386,61 @@ test("after effect skips the timer under reduced motion", () => {
     const { root } = mount(module, { reduced: true });
     click(root);
 
+    assertEquals(phaseOf(root), "closing");
+    assertEquals(vi.getTimerCount(), 1);
+    vi.advanceTimersByTime(1);
     assertEquals(phaseOf(root), "closed");
     assertEquals(vi.getTimerCount(), 0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("reduced motion self-rescheduling after transition runs across timer turns and terminates", () => {
+  vi.useFakeTimers();
+
+  try {
+    const module = moduleFrom({
+      start: () => ({ phase: "t0", effects: [after(0, "tick")] }),
+      tick: (model) => {
+        if (model.phase === "t0") {
+          return { phase: "t1", effects: [after(0, "tick")] };
+        }
+
+        if (model.phase === "t1") {
+          return { phase: "t2", effects: [after(0, "tick")] };
+        }
+
+        return { phase: "t3" };
+      },
+    });
+    const { root } = mount(module, { reduced: true });
+    click(root);
+    assertEquals(phaseOf(root), "t0");
+    vi.advanceTimersByTime(10);
+    assertEquals(phaseOf(root), "t3");
+    assertEquals(vi.getTimerCount(), 0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("reduced motion self-rescheduling after transition is cancelled on destroy", () => {
+  vi.useFakeTimers();
+
+  try {
+    const module = moduleFrom({
+      start: () => ({ phase: "loop", effects: [after(0, "tick")] }),
+      tick: () => ({ phase: "loop", effects: [after(0, "tick")] }),
+    });
+    const { root, destroy } = mount(module, { reduced: true });
+    click(root);
+    assertEquals(phaseOf(root), "loop");
+    assertEquals(vi.getTimerCount(), 1);
+    destroy();
+    assertEquals(vi.getTimerCount(), 0);
+    vi.advanceTimersByTime(100);
+    assertEquals(phaseOf(root), "loop");
   } finally {
     vi.useRealTimers();
   }
@@ -461,33 +514,44 @@ test("animationend effect updates once and ignores later events", () => {
   assertEquals(renders, before + 1);
 });
 
-test("animationend skips under reduced motion and ignores missing targets", () => {
-  const reducedModule = moduleFrom(
-    {
+test("animationend schedules its follow-up asynchronously under reduced motion and ignores missing targets", () => {
+  vi.useFakeTimers();
+
+  try {
+    const reducedModule = moduleFrom(
+      {
+        start: () => ({
+          phase: "closing",
+          effects: [animationEnd(".panel", "closed")],
+        }),
+        closed: (model) =>
+          model.phase === "closing" ? { phase: "closed" } : model,
+      },
+      () => [h("section", { class: "panel" })],
+    );
+    const reduced = mount(reducedModule, { reduced: true });
+    click(reduced.root);
+    assertEquals(phaseOf(reduced.root), "closing");
+    assertEquals(vi.getTimerCount(), 1);
+    vi.advanceTimersByTime(1);
+    assertEquals(phaseOf(reduced.root), "closed");
+    assertEquals(vi.getTimerCount(), 0);
+
+    const missingModule = moduleFrom({
       start: () => ({
         phase: "closing",
-        effects: [animationEnd(".panel", "closed")],
+        effects: [animationEnd(".missing", "closed")],
       }),
       closed: (model) =>
         model.phase === "closing" ? { phase: "closed" } : model,
-    },
-    () => [h("section", { class: "panel" })],
-  );
-  const reduced = mount(reducedModule, { reduced: true });
-  click(reduced.root);
-  assertEquals(phaseOf(reduced.root), "closed");
-
-  const missingModule = moduleFrom({
-    start: () => ({
-      phase: "closing",
-      effects: [animationEnd(".missing", "closed")],
-    }),
-    closed: (model) =>
-      model.phase === "closing" ? { phase: "closed" } : model,
-  });
-  const missing = mount(missingModule);
-  click(missing.root);
-  assertEquals(phaseOf(missing.root), "closing");
+    });
+    const missing = mount(missingModule);
+    click(missing.root);
+    assertEquals(phaseOf(missing.root), "closing");
+    assertEquals(vi.getTimerCount(), 0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("animationend listener is removed on destroy and superseding transition", () => {
@@ -730,6 +794,100 @@ test("request effect reads live form control values and skips non-submitting con
     assertEquals(
       capturedBody,
       "typed=new&live=live&agree=yes&flag=on&choice=b&picked=x&text=Plain&valued=v&note=typed+note&raw=raw+note",
+    );
+    assertEquals(phaseOf(root), "saved");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("request effect encodes repeated names and multi-select values in document order", async () => {
+  const module = moduleFrom({
+    start: () => ({
+      phase: "busy",
+      effects: [
+        request({
+          url: "/save",
+          method: "POST",
+          form: "#edit",
+          target: "#panel",
+          onDone: "saved",
+        }),
+      ],
+    }),
+    saved: () => ({ phase: "saved" }),
+  });
+  const { doc, root } = mount(module);
+  const panel = doc.createElement("div");
+  panel.setAttribute("id", "panel");
+  doc.body.appendChild(panel);
+  const form = doc.createElement("form");
+  form.setAttribute("id", "edit");
+  const firstTag = doc.createElement("input");
+  firstTag.setAttribute("name", "tag");
+  firstTag.setAttribute("value", "a");
+  const multi = doc.createElement("select");
+  multi.setAttribute("name", "lang");
+  multi.setAttribute("multiple", "");
+  (
+    multi as unknown as { selectedOptions: Array<{ value: string }> }
+  ).selectedOptions = [{ value: "en" }, { value: "es" }];
+  const secondTag = doc.createElement("input");
+  secondTag.setAttribute("name", "tag");
+  secondTag.setAttribute("value", "b");
+  const weirdDisabled = doc.createElement("input");
+  weirdDisabled.setAttribute("name", "weird_disabled");
+  weirdDisabled.setAttribute("value", "kept");
+  (weirdDisabled as unknown as { disabled: string }).disabled = "yes";
+  const checkedFalse = doc.createElement("input");
+  checkedFalse.setAttribute("name", "weird_checked");
+  checkedFalse.setAttribute("type", "checkbox");
+  checkedFalse.setAttribute("value", "no");
+  (checkedFalse as unknown as { checked: string }).checked = "yes";
+  const checkedAttrFallback = doc.createElement("input");
+  checkedAttrFallback.setAttribute("name", "attr_checked");
+  checkedAttrFallback.setAttribute("type", "checkbox");
+  checkedAttrFallback.setAttribute("value", "on");
+  checkedAttrFallback.setAttribute("checked", "");
+  (checkedAttrFallback as unknown as { checked: number }).checked = 1;
+  const disabledByAttr = doc.createElement("input");
+  disabledByAttr.setAttribute("name", "locked");
+  disabledByAttr.setAttribute("value", "skip");
+  disabledByAttr.setAttribute("disabled", "");
+  (disabledByAttr as unknown as { disabled: boolean }).disabled = false;
+
+  for (const child of [
+    firstTag,
+    multi,
+    secondTag,
+    weirdDisabled,
+    checkedFalse,
+    checkedAttrFallback,
+    disabledByAttr,
+  ]) {
+    form.appendChild(child);
+  }
+
+  doc.body.appendChild(form);
+  let capturedBody = "";
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = ((_url: RequestInfo | URL, init?: RequestInit) => {
+    capturedBody = String(init?.body ?? "");
+
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      text: () => Promise.resolve("<p>saved</p>"),
+    } as Response);
+  }) as typeof fetch;
+
+  try {
+    click(root);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assertEquals(
+      capturedBody,
+      "tag=a&lang=en&lang=es&tag=b&weird_disabled=kept&attr_checked=on",
     );
     assertEquals(phaseOf(root), "saved");
   } finally {
@@ -981,6 +1139,38 @@ test("history effect pushes then replaces the URL and tolerates no window", () =
   assertEquals(phaseOf(rootElement), "open");
 });
 
+test("history effect reports SecurityError without aborting later effects", () => {
+  const module = moduleFrom({
+    start: () => ({
+      phase: "open",
+      effects: [
+        historyPush("https://other.example/one"),
+        historyReplace("https://other.example/two"),
+        emitEvent("after-history"),
+      ],
+    }),
+  });
+  const { doc, root } = mount(module);
+  const view = (doc as unknown as { defaultView?: unknown }).defaultView as {
+    history: { pushState: () => void; replaceState: () => void };
+  };
+  view.history.pushState = () => {
+    throw new Error("SecurityError: cross-origin");
+  };
+  view.history.replaceState = () => {
+    throw new Error("SecurityError: cross-origin");
+  };
+  let emitted = 0;
+  root.addEventListener("after-history", () => {
+    emitted += 1;
+  });
+  const errors = capturedErrors(() => click(root));
+
+  assertEquals(phaseOf(root), "open");
+  assertEquals(emitted, 1);
+  assertEquals(errors.length, 2);
+});
+
 test("storage effect sets and removes values in local and session storage", () => {
   const local = makeStorage();
   const session = makeStorage();
@@ -1227,3 +1417,175 @@ test.each<PathCase>([
     vi.useRealTimers();
   }
 });
+
+type RetentionState = { readonly phase: "idle" | "closing" | "closed" };
+
+const retentionComponent: TsxComponent<
+  Record<string, never>,
+  RetentionState
+> = {
+  name: "retention",
+  state: {
+    initial: { phase: "idle" },
+    variants: [{ phase: "idle" }, { phase: "closing" }, { phase: "closed" }],
+  },
+  transitions: {
+    start: () => ({
+      state: { phase: "closing" },
+      effects: [after(100, "closed")],
+    }),
+    ping: ({ state }) => state,
+    closed: ({ state }) =>
+      state.phase === "closing" ? { phase: "closed" } : state,
+  },
+  render: ({ state }) =>
+    fragment(
+      h("p", { class: "phase" }, state.phase),
+      h(
+        "button",
+        { type: "button", class: "start", salt: { click: "start" } },
+        "start",
+      ),
+      h(
+        "button",
+        { type: "button", class: "ping", salt: { click: "ping" } },
+        "ping",
+      ),
+    ),
+};
+
+interface RetentionHandle {
+  readonly state: () => string;
+  readonly click: (selector: string) => void;
+  readonly destroy: () => void;
+}
+
+function mountRetentionComponent(
+  doc: MockDocument,
+  root: MockElement,
+): RetentionHandle {
+  const mounted = mountTsxComponent(
+    retentionComponent,
+    asElement(root),
+    {},
+    { doc: asDoc(doc) },
+  );
+
+  return {
+    state: () => phaseOf(root),
+    click: (selector) => click(root, selector),
+    destroy: () => mounted.destroy(),
+  };
+}
+
+function mountRetentionStatic(
+  doc: MockDocument,
+  root: MockElement,
+): RetentionHandle {
+  const module: IslandModule<
+    Record<string, never>,
+    RetentionState,
+    PhaseMsg
+  > = {
+    init: () => [{ phase: "idle" }, { tag: "none" }],
+    update: (msg, model) => {
+      if (msg.action === "ping") {
+        return [model, { tag: "none" }];
+      }
+
+      const transition = retentionComponent.transitions[msg.action];
+
+      if (!transition) {
+        return [model, { tag: "none" }];
+      }
+
+      const outcome = transitionOutcome(
+        transition({
+          state: model,
+          props: {},
+          event: msg.event as Event,
+        }),
+      );
+
+      return [
+        outcome.kind === "state" ? outcome.state : model,
+        transitionEvent(outcome),
+      ];
+    },
+    view: (model) => retentionComponent.render({ props: {}, state: model }),
+    listen: () => [
+      {
+        tag: "on",
+        event: "click",
+        msg: (event) => ({
+          action: (
+            (event.target as Element | null)?.getAttribute?.("class") ?? ""
+          ).includes("ping")
+            ? "ping"
+            : "start",
+        }),
+      },
+    ],
+  };
+  const destroy = createIsland(module, asElement(root), {}, asDoc(doc));
+
+  return {
+    state: () => phaseOf(root),
+    click: (selector) => click(root, selector),
+    destroy: () => destroy(),
+  };
+}
+
+const retentionPaths: Array<{
+  readonly name: string;
+  readonly mount: (doc: MockDocument, root: MockElement) => RetentionHandle;
+}> = [
+  { name: "mountTsxComponent path", mount: mountRetentionComponent },
+  { name: "generated island module path", mount: mountRetentionStatic },
+];
+
+test.each(retentionPaths)(
+  "$name preserves a pending timer across a no-op message and clears it on unmount",
+  ({ mount: mounting }) => {
+    vi.useFakeTimers();
+
+    try {
+      const doc = new MockDocument();
+      setView(doc);
+      const root = doc.createElement("div");
+      doc.body.appendChild(root);
+      const handle = mounting(doc, root);
+      handle.click(".start");
+      assertEquals(handle.state(), "closing");
+      assertEquals(vi.getTimerCount(), 1);
+      vi.advanceTimersByTime(50);
+      handle.click(".ping");
+      assertEquals(handle.state(), "closing");
+      assertEquals(vi.getTimerCount(), 1);
+      vi.advanceTimersByTime(50);
+      assertEquals(handle.state(), "closed");
+      assertEquals(vi.getTimerCount(), 0);
+      handle.destroy();
+
+      const destroyDoc = new MockDocument();
+      setView(destroyDoc);
+      const destroyRoot = destroyDoc.createElement("div");
+      destroyDoc.body.appendChild(destroyRoot);
+      let renders = 0;
+      destroyRoot.addEventListener("insular:render", () => {
+        renders += 1;
+      });
+      const destroyed = mounting(destroyDoc, destroyRoot);
+      destroyed.click(".start");
+      destroyed.click(".ping");
+      assertEquals(vi.getTimerCount(), 1);
+      destroyed.destroy();
+      assertEquals(vi.getTimerCount(), 0);
+      const before = renders;
+      vi.advanceTimersByTime(100);
+      assertEquals(renders, before);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

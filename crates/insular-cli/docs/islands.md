@@ -28,15 +28,6 @@ stamps the rendered root with:
 </div>
 ```
 
-An island component must render at least one element root. A template whose
-roots are only text, comments, or empty (for example a TSX `render` returning a
-text-only or empty fragment) fails `insular check` and `insular build` with a
-located diagnostic on the `:island` invocation. When an islanded component
-renders multiple sibling roots, the server wraps them in
-`<!--insular-island-->` / `<!--/insular-island-->` range markers and the client
-runtime mounts the range as one island; see
-[components](./components.md) for the range-root contract.
-
 ## Island module contract
 
 A component can ship behavior as `components/counter/counter.js` or
@@ -79,13 +70,6 @@ The page links:
 <script type="module" src="/islands/page-counter.view.js"></script>
 ```
 
-Island modules are planned from the union of islands rendered into the static
-pages and islands declared anywhere in the analyzed page, layout, and component
-template graph. An invocation behind `:if="false"` or a state that only becomes
-true at runtime therefore still emits its module; only pages that render the
-island at build time link its tags, and later client-side swaps can hydrate it.
-`BuildReport.islands` reports the distinct emitted island count.
-
 ## Runtime modules and loading
 
 The build transpiles and minifies the TypeScript runtime at Rust build time
@@ -94,24 +78,15 @@ island views, TSX modules and island scripts import runtime symbols from direct
 module files (`islands/vdom.js`, `islands/expr.js`, `islands/component.js`, …)
 instead of the full barrel, and the page bootstrap imports `mountAll` from
 `/islands/island.js`. A page fetches only the dependency closure of the modules
-its islands use: a plain HTML island loads 7 runtime modules (26,615 B raw /
-10,527 B gzip), and a TSX island with lifecycle, events and effects loads 10
-(35,832 B raw / 14,228 B gzip). The complete `islands/runtime.js` barrel is
+its islands use: a plain HTML island loads 7 runtime modules (26,877 B raw /
+10,622 B gzip), and a TSX island with lifecycle, events and effects loads 10
+(35,965 B raw / 14,236 B gzip). The complete `islands/runtime.js` barrel is
 still emitted and mapped to `@insular/runtime` in the import map so hand-written
 modules, host-rendered pages, gallery previews, and namespace/default imports
-fall back to every runtime module (37,103 B raw / 14,821 B gzip). All module
+fall back to every runtime module (37,236 B raw / 14,829 B gzip). All module
 files remain served from `/islands/`; only the import specifiers inside
 generated modules change, and `scripts/usage-report.mjs` reports and budgets the
 per-usage footprints.
-
-## Browser baseline
-
-The client runtime ships as native ES modules and requires ES2022
-`Object.hasOwn` for prototype-safe lookups (state seeding, transition wrappers,
-forwarded props and salt registries). Supported browsers are those with native
-`Object.hasOwn` support (Chrome/Edge 93+, Firefox 92+, Safari 15.4+); no
-polyfill is bundled. The runtime also relies on modern DOM APIs such as
-`CustomEvent` and `Element.closest`.
 
 ## Hydration flow
 
@@ -146,9 +121,12 @@ to forward them.
 (optionally `select`), `scrollIntoView`, `after`, `animationend`, `request`,
 `history` and `storage`. `createIsland` returns a cleanup function that detaches
 listeners, intervals and pending effect timers/animation listeners; superseding
-a transition also clears pending timers/listeners so stale follow-ups cannot
-fire. Optional `mounted`/`updated`/`unmounted` module hooks run after render and
-on destroy for generated TSX island modules. The same executor and lifecycle
+a transition (a state change or an event with effects) also clears pending
+timers/listeners so stale follow-ups cannot fire, while no-op messages keep
+them pending. Under reduced motion `after` and `animationend` dispatch through a
+zero-delay timer instead of synchronously. Optional `mounted`/`updated`/
+`unmounted` module hooks run after render and on destroy for generated TSX
+island modules. The same executor and lifecycle
 semantics run for `mountTsxComponent`/`autoMountTsxIslands` and the generated
 island module path, so TSX components behave identically in static builds and
 host-rendered pages. Cross-island communication uses the module-scoped

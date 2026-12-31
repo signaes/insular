@@ -219,19 +219,9 @@ the server keeps the roots as siblings and marks their range with
 `<!--insular-island-->` / `<!--/insular-island-->` comments around the stamped
 roots; the client runtime groups the range as one island, hydrates and patches
 the siblings in place, and scopes selectors, listeners and effects to the range.
-Single-root island output has no range markers. An island component must render
-at least one element root: a template whose roots are only text, comments, or
-empty (for example a TSX `render` returning a text-only or empty fragment)
-reports a located diagnostic at the `:island` invocation in `insular check` and
-`insular build` instead of emitting markers that cannot mount. Marker scanning
-is per parent: a stray or unbalanced end marker is ignored, a start marker
-replaces any unclosed start in the same parent, and only elements with a
-non-empty `data-insular-island` attribute become range roots. The range root
-adapter searches every range element for queries and attribute reads, while
-`setAttribute` targets the primary range root (the first stamped island element,
-or the first element in a hand-built range). Import a `.tsx` child with a
-normal default import and use it as a PascalCase JSX component; import an
-`.html` or `.svg` child the same way.
+Single-root island output has no range markers. Import a `.tsx` child with a normal
+default import and use it as a PascalCase JSX component; import an `.html` or
+`.svg` child the same way.
 
 An islanded TSX component composes imported children on the client as well as
 on the server. The build emits compiled TSX child modules and client component
@@ -279,27 +269,15 @@ const render = ({ props, state }: { props: Props; state: State }) => {
   rules on both the server and the client runtime. Non-empty strings are kept,
   falsy entries (`false`, `null`, `0`, `""`, `[]`, `{}`) are dropped, nested
   arrays are flattened, and object maps keep keys whose value is truthy in
-  sorted key order. `class` strings keep their existing behavior. Object keys
-  are own properties on both sides, including `"__proto__"` in generated views.
+  sorted key order. `class` strings keep their existing behavior.
 - **Boolean attributes:** `hidden={condition}` renders a bare `hidden` when
   true and omits it when false. Boolean attribute interpolation follows HTML
   boolean semantics, so bind `aria-*` values as strings with a ternary (as
   above), not booleans.
-- **`style` objects:** `style={{ width: "10px" }}` and any `style` expression
-  whose lowered value may be an object or array (ternary branches, `&&`, `||`,
-  `??`, nested literals, or a local bound to an object) are rejected at
-  lowering with a `file:line:col` diagnostic. Use design tokens, token classes,
-  CSS custom properties, or motion components instead; a `style` string or a
-  dynamic `style={props.style}` string prop still lowers.
-- **Object and array attributes:** non-`class` attributes serialize as compact
-  JSON with recursively sorted keys on both the server and the client runtime,
-  so source key order never changes the output.
-- **Braces in strings:** quoted strings inside expressions may contain `{{` or
-  `}}`; the interpolation scanner ignores braces inside string literals.
-- **False children:** `false` child values, including `{cond && false}`, render
-  nothing on both the server and the client runtime, while `null` is omitted.
-  `{cond && "text"}` renders nothing when the condition is falsy; conditions
-  still follow the truthiness caveat below.
+- **`style` objects:** `style={{ width: "10px" }}` is rejected at lowering with a
+  `file:line:col` diagnostic. Use design tokens, token classes, CSS custom
+  properties, or motion components instead; a `style` string or a dynamic
+  `style={props.style}` string prop still lowers.
 - **Truthiness caveat:** the server evaluator treats empty lists and maps as
   falsy, while TSX render functions execute as native JavaScript on the client
   where empty arrays and objects are truthy. Keep `&&`, `||`, and `?:` conditions
@@ -329,17 +307,6 @@ client seeds the island model from that entry and falls back to `state.initial`
 when it is absent, so hydration uses the same state that produced the server
 markup. `state` is reserved: stateful components receive the other prop entries
 as user props.
-
-Host-mounted TSX roots are discovered by `autoMountTsxIslands` through
-`data-insular-component="<name>"` (where `<name>` selects the component
-descriptor), and wrapper-free range islands are grouped by their runtime
-markers. Props are read from `data-insular-props`, falling back to `data-props`
-only when `data-insular-props` is absent or empty (an empty
-`data-insular-props` does not shadow a populated `data-props`). Malformed props
-are logged as `insular: invalid props for island "<name>": …` and that root is
-skipped, matching HTML island mounting. The client runtime requires native ES
-modules and ES2022 `Object.hasOwn`; see the browser baseline in the islands
-guide.
 
 ### Transition effects
 
@@ -395,10 +362,10 @@ declared in the generated `.insular/runtime.d.ts`):
 |---|---|---|
 | `focusOn(selector, { select? })` | `focus` | Focus the matching element inside the island root; `select: true` selects its text (`select()` or `setSelectionRange`). |
 | `scrollIntoView(selector, { block? })` | `scrollIntoView` | Scroll the matching element into view (`block: "center"` by default); uses `behavior: "auto"` under reduced motion. |
-| `after(ms, action, arg?)` | `after` | Schedule a follow-up action message into the reducer after `ms`. The timer is cleared on unmount or a superseding transition. |
-| `animationEnd(selector, action)` | `animationend` | Listen once for `animationend` on the matching element and dispatch the follow-up action. The listener is removed on unmount or a superseding transition. |
-| `request(options)` / `submitForm(options)` | `request` | Submit through the bridge (`bridge.ts`): encodes fields from the `form` selector (named, non-disabled inputs/selects/textareas), adds the CSRF token, sends `X-Insular-Bridge`, optionally `GET` as a query string, swaps the response into `target` (`swap` defaults to `innerHTML`), updates history (`push`/`replace`/`none`) on success, and dispatches `onDone` or `onError` as reducer actions. |
-| `historyPush(url)` / `historyReplace(url)` | `history` | Push or replace the browser URL. Missing window/history is a no-op. |
+| `after(ms, action, arg?)` | `after` | Schedule a follow-up action message into the reducer after `ms`. The timer is cleared on unmount or a superseding transition and preserved across no-op messages; under reduced motion it runs as a zero-delay timer. |
+| `animationEnd(selector, action)` | `animationend` | Listen once for `animationend` on the matching element and dispatch the follow-up action. The listener is removed on unmount or a superseding transition and preserved across no-op messages; under reduced motion the follow-up runs as a zero-delay timer. |
+| `request(options)` / `submitForm(options)` | `request` | Submit through the bridge (`bridge.ts`): encodes fields from the `form` selector (named, non-disabled inputs/selects/textareas), adds the CSRF token, sends `X-Insular-Bridge`, optionally `GET` as a query string, swaps the response into `target` (`swap` defaults to `innerHTML`), updates history (`push`/`replace`/`none`) on success, and dispatches `onDone` or `onError` as reducer actions. Repeated field names and multi-select options are encoded as repeated keys in document order. |
+| `historyPush(url)` / `historyReplace(url)` | `history` | Push or replace the browser URL. Missing window/history is a no-op; a `SecurityError` from a cross-origin URL is reported to `console.error` without aborting later effects. |
 | `storageSet(area, key, value)` / `storageRemove(area, key)` | `storage` | Set or remove a `session` or `local` storage entry; storage errors are reported and never crash the island. |
 | `emitEvent(name, detail?)` | `emit` | Dispatch a custom DOM event from the island root with `detail`. |
 | `broadcast(name, detail?)` | `broadcast` | Publish `detail` to subscribers of the named cross-island channel. |
@@ -416,13 +383,18 @@ phase inside the transition instead of tracking timers: `closed` only acts when
 late request response or reused transition cannot close a panel the user
 reopened. The runtime clears pending `after` timers and `animationend`
 listeners on a superseding transition and on unmount, while request follow-ups
-are filtered by this phase guard.
+are filtered by this phase guard. A no-op message that returns the same state
+with no effects leaves pending timers and listeners in place, so unrelated
+listener or interval traffic does not cancel a running transition cleanup.
 
 **Reduced motion at the effect edge.** Effects check
 `(prefers-reduced-motion: reduce)` when they run, never inside `render`: under
-reduced motion `after` and `animationend` dispatch their follow-up action
-immediately (skipping the closing phase), and `scrollIntoView` scrolls with
-`behavior: "auto"` instead of `"smooth"`.
+reduced motion `after` and `animationend` schedule their follow-up action as a
+zero-delay timer (instead of dispatching synchronously, so a self-rescheduling
+transition cannot overflow the stack), and `scrollIntoView` scrolls with
+`behavior: "auto"` instead of `"smooth"`. The scheduled timer follows the same
+cleanup rules as a normal timer: it is cancelled on unmount or a superseding
+transition.
 
 ### Lifecycle hooks
 
@@ -463,10 +435,7 @@ export const Rows = defineComponent<Props, State>({
   present.
 - `mount` and `updated` may return a cleanup function. An `updated` cleanup
   runs before the next `updated` and again on unmount, after the `unmount` hook;
-  the `mount` cleanup runs last. Updated cleanups are kept as a stack, so a
-  transition dispatched synchronously from inside an `updated` hook does not
-  clobber the nested hook's cleanup; every queued cleanup runs on the next
-  update or unmount. The runtime clears stored hooks on destroy.
+  the `mount` cleanup runs last. The runtime clears stored hooks on destroy.
 - The generated island module wires only the hooks you declare (`mounted`,
   `updated`, `unmounted` on the runtime module contract). `mountTsxComponent`
   runs the same hooks for host-mounted components.
@@ -513,18 +482,10 @@ export const Rows = defineComponent<Props, State>({
 Events route through the same transition table, state update and effects
 execution as salt bindings. Native events arrive as `event`; a custom event's
 `detail` is passed as `arg` when present (including `null`, omitted when
-`undefined`). Only `CustomEvent`s supply `detail`: native events never populate
-`arg`, even though UIEvent-derived events carry a default `detail` of `0`. An
-empty entry or a malformed declaration is ignored at runtime, and invalid
-static declarations are reported by `insular check`/`build` as manifest errors.
-Only declared event names add listeners; undeclared events never reach a
-transition.
-
-The built-in salt event names (`click`, `input`, `change`, `keydown`, `submit`)
-are reserved: declaring one in `events` is rejected by `insular check`/`build`
-with a located manifest diagnostic, and the runtime ignores it so a salt
-binding cannot double-dispatch the same transition. Use a salt binding for
-those events or a custom event name such as `selection:change`.
+`undefined`). An empty entry or a malformed declaration is ignored at runtime,
+and invalid static declarations are reported by `insular check`/`build` as
+manifest errors. Only declared event names add listeners; undeclared events
+never reach a transition.
 
 ### Cross-island channels
 
@@ -681,17 +642,17 @@ merges before the caller's style string.
   direct runtime module files (`./vdom.js`, `./expr.js`, `./component.js`, …),
   and the page bootstrap imports `mountAll` from `/islands/island.js`. A page
   therefore fetches only the dependency closure of the modules its islands
-  use: a plain HTML island loads 7 modules (26,615 B raw / 10,527 B gzip), a TSX
-  island with lifecycle/events/effects loads 10 modules (35,832 B raw /
-  14,228 B gzip), while the full barrel (12 modules, 37,103 B raw / 14,821 B
+  use: a plain HTML island loads 7 modules (26,877 B raw / 10,622 B gzip), a TSX
+  island with lifecycle/events/effects loads 10 modules (35,965 B raw /
+  14,236 B gzip), while the full barrel (12 modules, 37,236 B raw / 14,829 B
   gzip) remains emitted as `islands/runtime.js` and mapped to
   `@insular/runtime` as the fallback for user imports, host-rendered pages,
   gallery previews, and namespace/default imports that cannot be rewritten.
   `scripts/usage-report.mjs` prints the per-module, per-usage, and
   motion-feature footprint report and enforces the per-usage caps.
 - **Budgets.** The island runtime stays within its 37 KiB raw / 15 KiB gzip
-  budget (observed 37,103 B raw / 14,821 B gzip) and the per-usage budgets of
-  26 KiB / 11 KiB for HTML islands and 35 KiB / 14 KiB for TSX islands. Motion
+  budget (observed 37,236 B raw / 14,829 B gzip) and the per-usage budgets of
+  27 KiB / 11 KiB for HTML islands and 36 KiB / 14 KiB for TSX islands. Motion
   feature modules have a worst-case budget of 12 KiB raw / 5 KiB gzip in
   `crates/insular/js/runtime/scripts/check-size.sh` (observed 11,686 B raw /
   5,040 B gzip; a tween-only bundle is 9,178 B raw / 3,774 B gzip).

@@ -7,11 +7,15 @@
 
 import type { BridgeCommand } from "./events.ts";
 
+/** One encoded form field entry, preserving repeated names. */
+export type BridgeField = readonly [name: string, value: string];
+
 /** Options for {@link submitBridge}. */
 export interface BridgeSubmitOptions {
   readonly doc?: Document;
   readonly fetchImpl?: typeof fetch;
   readonly data?: Readonly<Record<string, string>>;
+  readonly fields?: readonly BridgeField[];
   readonly csrfToken?: string;
   readonly method?: string;
   readonly history?: "push" | "replace" | "none";
@@ -55,11 +59,18 @@ export function findCsrfToken(root: ParentNode): string | null {
 export function encodeBridgeForm(
   data: Readonly<Record<string, string>> | undefined,
   csrfToken?: string | null,
+  fields?: readonly BridgeField[],
 ): URLSearchParams {
   const params = new URLSearchParams();
 
   if (data) {
     for (const [key, value] of Object.entries(data)) {
+      params.append(key, value);
+    }
+  }
+
+  if (fields) {
+    for (const [key, value] of fields) {
       params.append(key, value);
     }
   }
@@ -119,10 +130,14 @@ export function updateHistoryUrl(
     return;
   }
 
-  if (mode === "replace") {
-    view.history.replaceState(null, "", url);
-  } else {
-    view.history.pushState(null, "", url);
+  try {
+    if (mode === "replace") {
+      view.history.replaceState(null, "", url);
+    } else {
+      view.history.pushState(null, "", url);
+    }
+  } catch (error) {
+    console.error("insular history failed:", error);
   }
 }
 
@@ -144,7 +159,7 @@ export async function submitBridge(
   }
 
   const token = options.csrfToken ?? findCsrfToken(doc);
-  const params = encodeBridgeForm(options.data, token);
+  const params = encodeBridgeForm(options.data, token, options.fields);
   const query = params.toString();
   const hasBody = query.length > 0;
   const method = options.method ?? (hasBody ? "POST" : "GET");

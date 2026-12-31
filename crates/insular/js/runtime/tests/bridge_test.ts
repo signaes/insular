@@ -53,6 +53,23 @@ test("encodeBridgeForm appends csrf token without overriding fields", () => {
   assertEquals(encodeBridgeForm(undefined).toString(), "");
 });
 
+test("encodeBridgeForm preserves repeated form field names", () => {
+  const params = encodeBridgeForm(undefined, "token", [
+    ["tag", "a"],
+    ["lang", "en"],
+    ["tag", "b"],
+    ["lang", "es"],
+  ]);
+  assertEquals(
+    params.toString(),
+    "tag=a&lang=en&tag=b&lang=es&csrf_token=token",
+  );
+  const provided = encodeBridgeForm(undefined, "other", [
+    ["csrf_token", "given"],
+  ]);
+  assertEquals(provided.toString(), "csrf_token=given");
+});
+
 test("swapBridgeHtml applies each swap mode", () => {
   const doc = new MockDocument();
   const target = doc.createElement("div");
@@ -173,6 +190,34 @@ test("updateHistoryUrl pushes, replaces and ignores none or missing windows", ()
 
   updateHistoryUrl(asDoc(new MockDocument()), "/x", "push");
   assertEquals(calls.length, 2);
+});
+
+test("updateHistoryUrl reports SecurityError without throwing", () => {
+  const doc = new MockDocument();
+  (doc as unknown as { defaultView?: unknown }).defaultView = {
+    history: {
+      pushState: () => {
+        throw new Error("SecurityError: push");
+      },
+      replaceState: () => {
+        throw new Error("SecurityError: replace");
+      },
+    },
+  };
+  const errors: string[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => {
+    errors.push(args.map(String).join(" "));
+  };
+
+  try {
+    updateHistoryUrl(asDoc(doc), "https://other.example/one", "push");
+    updateHistoryUrl(asDoc(doc), "https://other.example/two", "replace");
+  } finally {
+    console.error = original;
+  }
+
+  assertEquals(errors.length, 2);
 });
 
 test("submitBridge sends GET data as a query string and keeps replace history", async () => {

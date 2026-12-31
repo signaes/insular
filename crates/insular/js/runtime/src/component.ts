@@ -637,7 +637,6 @@ function mountTsxWithRange<Props, State>(
       return;
     }
 
-    clearPending();
     const previousState = state;
     const event = message.event ?? dispatchEventFor(root);
     const result = transition({
@@ -647,6 +646,14 @@ function mountTsxWithRange<Props, State>(
       ...(message.arg !== undefined ? { arg: message.arg } : {}),
     });
     const outcome = transitionOutcome(result);
+    const isNoOp =
+      outcome.kind === "state" &&
+      outcome.state === previousState &&
+      outcome.effects.length === 0;
+
+    if (!isNoOp) {
+      clearPending();
+    }
 
     if (outcome.kind === "bridge") {
       if (options.onBridge) {

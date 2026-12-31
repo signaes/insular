@@ -5,7 +5,7 @@
  */
 
 import { submitBridge, updateHistoryUrl } from "./bridge.ts";
-import type { BridgeSubmitOptions } from "./bridge.ts";
+import type { BridgeField, BridgeSubmitOptions } from "./bridge.ts";
 import { publish } from "./channel.ts";
 import { patch, patchChildren } from "./diffpatch.ts";
 import { flatten } from "./vdom.ts";
@@ -491,6 +491,14 @@ function rangeHost(start: Node, end: Node, doc: Document): IslandHost | null {
   };
 }
 
+function isNoOpUpdate<Model, Msg>(
+  previous: Model,
+  next: Model,
+  event: IslandEvent<Msg>,
+): boolean {
+  return previous === next && event.tag === "none";
+}
+
 function createIslandWithHost<Props, Model, Msg>(
   module: IslandModule<Props, Model, Msg>,
   props: Props,
@@ -537,9 +545,12 @@ function createIslandWithHost<Props, Model, Msg>(
       return;
     }
 
-    clearPending();
     const previousModel = state.model;
     const [newModel, event] = module.update(msg, state.model, { root });
+
+    if (!isNoOpUpdate(previousModel, newModel, event)) {
+      clearPending();
+    }
 
     state.model = newModel;
     render();
@@ -747,6 +758,7 @@ function selectTarget(target: HTMLElement): void {
 }
 
 interface FormFieldLike {
+  readonly tagName?: unknown;
   readonly name?: unknown;
   readonly type?: unknown;
   readonly value?: unknown;
@@ -780,9 +792,14 @@ function fieldName(element: FormFieldLike): string | null {
   return element.getAttribute?.("name") ?? null;
 }
 
+function booleanState(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
 function fieldDisabled(element: FormFieldLike): boolean {
   return (
-    element.disabled === true || element.hasAttribute?.("disabled") === true
+    booleanState(element.disabled) === true ||
+    element.hasAttribute?.("disabled") === true
   );
 }
 
@@ -799,9 +816,8 @@ function inputFieldValue(element: FormFieldLike): string | null {
 
   if (type === "checkbox" || type === "radio") {
     const checked =
-      typeof element.checked === "boolean"
-        ? element.checked
-        : element.hasAttribute?.("checked") === true;
+      booleanState(element.checked) ??
+      element.hasAttribute?.("checked") === true;
 
     if (!checked) {
       return null;
@@ -815,13 +831,7 @@ function inputFieldValue(element: FormFieldLike): string | null {
   return stringValue(element.value) ?? element.getAttribute?.("value") ?? "";
 }
 
-function selectFieldValue(element: FormFieldLike): string {
-  const property = stringValue(element.value);
-
-  if (property !== null) {
-    return property;
-  }
-
+function selectFieldValues(element: FormFieldLike): string[] {
   const selected = element.selectedOptions;
 
   if (
@@ -830,72 +840,89 @@ function selectFieldValue(element: FormFieldLike): string {
     "length" in selected &&
     (selected as ArrayLike<unknown>).length > 0
   ) {
-    const first = (
+    const values: string[] = [];
+
+    for (const option of Array.from(
       selected as ArrayLike<{
         readonly value?: unknown;
         readonly textContent?: unknown;
-      }>
-    )[0];
-    const value = stringValue(first.value);
+      }>,
+    )) {
+      const value =
+        stringValue(option.value) ?? stringValue(option.textContent);
 
-    if (value !== null) {
-      return value;
+      if (value !== null) {
+        values.push(value);
+      }
     }
 
-    const text = stringValue(first.textContent);
-
-    if (text !== null) {
-      return text;
+    if (values.length > 0) {
+      return values;
     }
   }
 
-  return element.getAttribute?.("value") ?? "";
+  const property = stringValue(element.value);
+
+  if (property !== null) {
+    return [property];
+  }
+
+  return [element.getAttribute?.("value") ?? ""];
 }
 
 function textareaFieldValue(element: FormFieldLike): string {
   return stringValue(element.value) ?? stringValue(element.textContent) ?? "";
 }
 
+function fieldValues(element: FormFieldLike): string[] {
+  const kind = stringValue(element.tagName)?.toLowerCase();
+
+  if (kind === "select") {
+    return selectFieldValues(element);
+  }
+
+  if (kind === "textarea") {
+    return [textareaFieldValue(element)];
+  }
+
+  const value = inputFieldValue(element);
+
+  return value === null ? [] : [value];
+}
+
 function readFormFields(
   doc: Document,
   selector: string,
-): Record<string, string> | undefined {
+): BridgeField[] | undefined {
   const form = doc.querySelector(selector);
 
   if (!form) {
     return undefined;
   }
 
-  const data: Record<string, string> = {};
+  const fields: BridgeField[] = [];
 
-  for (const tag of ["input", "select", "textarea"]) {
-    for (const node of Array.from(form.querySelectorAll(tag))) {
-      const element = node as unknown as FormFieldLike;
+  for (const node of Array.from(
+    form.querySelectorAll("input,select,textarea"),
+  )) {
+    const element = node as unknown as FormFieldLike;
 
-      if (typeof element.getAttribute !== "function") {
-        continue;
-      }
+    if (typeof element.getAttribute !== "function") {
+      continue;
+    }
 
-      const name = fieldName(element);
+    const name = fieldName(element);
 
-      if (!name || fieldDisabled(element)) {
-        continue;
-      }
+    if (!name || fieldDisabled(element)) {
+      continue;
+    }
 
-      const value =
-        tag === "input"
-          ? inputFieldValue(element)
-          : tag === "select"
-            ? selectFieldValue(element)
-            : textareaFieldValue(element);
-
-      if (value !== null) {
-        data[name] = value;
-      }
+    for (const value of fieldValues(element)) {
+      fields.push([name, value]);
     }
   }
 
-  return data;
+  return fields;
 }
 
 function storageArea(doc: Document, area: "local" | "session"): Storage | null {
@@ -905,6 +932,15 @@ function storageArea(doc: Document, area: "local" | "session"): Storage | null {
   } | null;
 
   return view?.[area === "local" ? "localStorage" : "sessionStorage"] ?? null;
+}
+
+function scheduleFollowUp<Msg>(
+  runtime: EventRuntime<Msg>,
+  msg: Msg,
+  ms: number,
+): void {
+  const id = setTimeout(() => runtime.send(msg), ms);
+  runtime.onCleanup(() => clearTimeout(id));
 }
 
 /**
@@ -975,19 +1011,17 @@ export function runIslandEvent<Msg>(
     }
 
     case "after": {
-      if (prefersReducedMotion(runtime.doc)) {
-        runtime.send(event.msg);
-        break;
-      }
-
-      const id = setTimeout(() => runtime.send(event.msg), event.ms);
-      runtime.onCleanup(() => clearTimeout(id));
+      scheduleFollowUp(
+        runtime,
+        event.msg,
+        prefersReducedMotion(runtime.doc) ? 0 : event.ms,
+      );
       break;
     }
 
     case "animationend": {
       if (prefersReducedMotion(runtime.doc)) {
-        runtime.send(event.msg);
+        scheduleFollowUp(runtime, event.msg, 0);
         break;
       }
 
@@ -1010,7 +1044,7 @@ export function runIslandEvent<Msg>(
     }
 
     case "request": {
-      const data = event.form
+      const fields = event.form
         ? readFormFields(runtime.doc, event.form)
         : undefined;
       const command: BridgeCommand = {
@@ -1023,7 +1057,7 @@ export function runIslandEvent<Msg>(
         doc: runtime.doc,
         history: event.history,
         ...(event.method ? { method: event.method } : {}),
-        ...(data ? { data } : {}),
+        ...(fields ? { fields } : {}),
       };
 
       void submitBridge(command, options).then((ok) => {
