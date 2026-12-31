@@ -1,7 +1,9 @@
 +++
 id = "insular-0183"
 title = "Close motion component SSR and diagnostics gaps"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-31T19:34:22Z"
 +++
 
@@ -13,3 +15,7 @@ Follow-ups from the GLM review of insular-0169 (non-blocking notes):
 - Check the motion budget paragraph in `docs/components.md` against current `check-size.sh`/PLAN budgets and fix any stale numbers.
 
 Acceptance: tests for forwarding parity/diagnostic, slot spans, pipeline error propagation, alias validation; docs accurate; `./scripts/check.sh` green.
+
+## Done evidence
+
+Motion SSR whitelist parity + located attribute diagnostics, slot invocation spans, TSX analysis error propagation (with shared test_runner conversion), alias tag validation, docs/PLAN updated; check.sh green (100% lines/functions coverage, e2e green).
