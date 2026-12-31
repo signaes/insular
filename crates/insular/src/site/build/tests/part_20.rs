@@ -349,6 +349,208 @@ fn emits_islands_declared_behind_false_template_conditions() {
 }
 
 #[test]
+fn emits_islands_declared_behind_dynamic_state_and_empty_each() {
+    let cases: [(&str, &str, &str); 2] = [
+        (
+            "false-prop",
+            "<link rel=\"insular-import\" href=\"../components/counter/counter.html\">\n\
+             <div :if=\"show\"><counter :island=\"counter\" count=\"1\"></counter></div>",
+            r#"{"show":false}"#,
+        ),
+        (
+            "empty-each",
+            "<link rel=\"insular-import\" href=\"../components/counter/counter.html\">\n\
+             <div :each=\"item in items\"><counter :island=\"counter\" count=\"{{ item }}\"></counter></div>",
+            r#"{"items":[]}"#,
+        ),
+    ];
+
+    for (name, page_source, sidecar) in cases {
+        let dir = make_temp();
+        write_component_site(&dir);
+        write_file(&dir, "pages/index.html", page_source);
+        write_file(&dir, "pages/index.json", sidecar);
+
+        let site = Site::load(&dir).unwrap();
+        assert!(site.check().is_empty(), "{name}: {:?}", site.check());
+        let report = site.build(&BuildOptions::default()).unwrap();
+
+        assert_eq!(report.islands, 1, "{name}");
+        assert!(
+            report.out.join("islands/counter.view.js").exists(),
+            "{name}: missing view module"
+        );
+        assert!(
+            report.out.join("islands/counter.js").exists(),
+            "{name}: missing island module"
+        );
+        let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+        assert!(
+            !html.contains("data-insular-island"),
+            "{name}: island should not render at build time: {html}"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn emits_islands_declared_in_nested_component_templates() {
+    let dir = make_temp();
+    write_component_site(&dir);
+    write_file(
+        &dir,
+        "components/wrapper/wrapper.html",
+        "<link rel=\"insular-import\" href=\"../counter/counter.html\">\n\
+         <section :if=\"false\"><counter :island=\"counter\" count=\"2\"></counter></section>",
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<link rel=\"insular-import\" href=\"../components/wrapper/wrapper.html\">\n\
+         <wrapper></wrapper>",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+
+    assert_eq!(report.islands, 1);
+    assert!(report.out.join("islands/counter.view.js").exists());
+    assert!(report.out.join("islands/counter.js").exists());
+    let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(!html.contains("data-insular-island"), "{html}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn emits_islands_declared_in_layouts_and_markdown_content() {
+    let dir = make_temp();
+    write_component_site(&dir);
+    write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+    write_file(
+        &dir,
+        "layouts/base.html",
+        "<link rel=\"insular-import\" href=\"../components/counter/counter.html\">\n\
+         <!DOCTYPE html><html><body><main>\n\
+         <div :if=\"false\"><counter :island=\"counter\" count=\"2\"></counter></div>\n\
+         <slot></slot></main></body></html>",
+    );
+    write_file(&dir, "pages/index.html", "<p>Home</p>");
+    write_file(
+        &dir,
+        "content/post.md",
+        "---\nshow: false\n---\n\n\
+         <link rel=\"insular-import\" href=\"../components/counter/counter.html\">\n\
+         <div :if=\"show\"><counter :island=\"counter\" count=\"3\"></counter></div>\n",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+
+    assert_eq!(report.pages, 2);
+    assert_eq!(report.islands, 1);
+    assert!(report.out.join("islands/counter.view.js").exists());
+    assert!(report.out.join("islands/counter.js").exists());
+    for relative in ["index.html", "post/index.html"] {
+        let html = std::fs::read_to_string(report.out.join(relative)).unwrap();
+        assert!(!html.contains("data-insular-island"), "{relative}: {html}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn emits_declared_tsx_fragment_island_behind_false_condition() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/fragments.tsx",
+        r##"type Props = { label: string };
+const render = ({ props }: { props: Props }) => (
+  <>
+    <p>{props.label}</p>
+    <span>{props.label}</span>
+  </>
+);
+export const Fragments = defineComponent({ name: "fragments", transitions: {}, render });
+"##,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<link rel=\"insular-import\" href=\"../components/fragments.tsx\">\n\
+         <div :if=\"false\"><fragments :island=\"fragments\" label=\"Hi\"></fragments></div>",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+
+    assert_eq!(report.islands, 1);
+    assert!(!report.out.join("islands/fragments.view.js").exists());
+    assert!(report.out.join("tsx/fragments.js").is_file());
+    let island = std::fs::read_to_string(report.out.join("islands/fragments.js")).unwrap();
+    assert!(island.contains("h(h.fragment, null"), "{island}");
+    let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(!html.contains("insular-island"), "{html}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn build_reports_distinct_declared_and_rendered_island_count() {
+    let dir = make_temp();
+    write_component_site(&dir);
+    write_file(&dir, "components/panel.html", "<aside>{{ label }}</aside>");
+    write_file(
+        &dir,
+        "pages/index.html",
+        "<link rel=\"insular-import\" href=\"../components/counter/counter.html\">\n\
+         <div :if=\"false\"><counter :island=\"counter\" count=\"1\"></counter></div>",
+    );
+    write_file(
+        &dir,
+        "pages/about.html",
+        "<link rel=\"insular-import\" href=\"../components/counter/counter.html\">\n\
+         <counter :island=\"counter\" count=\"2\"></counter>",
+    );
+    write_file(
+        &dir,
+        "pages/panel.html",
+        "<link rel=\"insular-import\" href=\"../components/panel.html\">\n\
+         <div :if=\"false\"><panel :island=\"panel\" label=\"P\"></panel></div>",
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let dry_run = BuildOptions {
+        dry_run: true,
+        ..BuildOptions::default()
+    };
+    let report = site.build(&dry_run).unwrap();
+    assert_eq!(report.islands, 2);
+    assert!(!dir.join("dist").exists());
+
+    let report = site.build(&BuildOptions::default()).unwrap();
+    assert_eq!(report.islands, 2);
+    assert!(report.out.join("islands/counter.view.js").exists());
+    assert!(report.out.join("islands/counter.js").exists());
+    assert!(report.out.join("islands/panel.view.js").exists());
+    assert!(!report.out.join("islands/panel.js").exists());
+    let about = std::fs::read_to_string(report.out.join("about/index.html")).unwrap();
+    assert!(about.contains("data-insular-island=\"counter\""), "{about}");
+    for relative in ["index.html", "panel/index.html"] {
+        let html = std::fs::read_to_string(report.out.join(relative)).unwrap();
+        assert!(!html.contains("data-insular-island"), "{relative}: {html}");
+        assert!(!html.contains("/islands/counter"), "{relative}: {html}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn markdown_and_html_pages_sharing_component_assets_emit_them_once() {
     let dir = make_temp();
     write_component_site(&dir);

@@ -1,7 +1,7 @@
 //! Site build orchestration.
 
 use super::component_outputs::plan_component_assets;
-use super::islands::plan_islands;
+use super::islands::{island_names_for_plan, plan_islands};
 use super::motion_bundles::{plan_motion_bundles, write_motion_bundles as write_motion};
 use super::page_write::{PageBundles, PageOutputs, write_pages};
 use super::prepare::prepare_build;
@@ -24,8 +24,7 @@ impl Site {
         let mut plan = prepare_build(self, options)?;
         let client_imports = ClientImports::discover(&plan.components_root);
         let usage = collect_page_usage(&plan.rendered_pages);
-        let mut island_names = usage.all_islands.clone();
-        island_names.extend(plan.island_defs.keys().cloned());
+        let island_names = island_names_for_plan(&usage.all_islands, &plan.island_defs);
         let island_plan = plan_islands(
             self,
             &plan.out,

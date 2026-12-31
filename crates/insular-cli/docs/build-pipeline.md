@@ -61,7 +61,7 @@ For every page, layout, and component, the analyzer:
 3. Checks for unknown directives.
 4. Validates `:if` / `:else-if` / `:else` chains.
 5. Collects `:each` bindings and slot usage.
-6. Records island names and salt usage.
+6. Records island names and salt usage; declared island definitions also feed the build's island asset graph.
 
 Markdown content pages under `content/` go through the same analysis after the
 markdown renderer turns the body into HTML: the analyzer sees that HTML, and

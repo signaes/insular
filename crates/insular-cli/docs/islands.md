@@ -70,6 +70,13 @@ The page links:
 <script type="module" src="/islands/page-counter.view.js"></script>
 ```
 
+Island modules are planned from the union of islands rendered into the static
+pages and islands declared anywhere in the analyzed page, layout, and component
+template graph. An invocation behind `:if="false"` or a state that only becomes
+true at runtime therefore still emits its module; only pages that render the
+island at build time link its tags, and later client-side swaps can hydrate it.
+`BuildReport.islands` reports the distinct emitted island count.
+
 ## Runtime modules and loading
 
 The build transpiles and minifies the TypeScript runtime at Rust build time
