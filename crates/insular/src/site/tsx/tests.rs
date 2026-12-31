@@ -571,7 +571,7 @@ fn template_lowering_reports_unsupported_constructs() {
             ".map() must return JSX",
         ),
         (
-            "const render = ({ props }) => <p>{props.ok ? null : \"x\"}</p>;\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
+            "const render = ({ props }) => <p>{props.ok ? <b>x</b> : \"x\"}</p>;\nexport const A = defineComponent({ name: \"a\", render, transitions: {} });",
             "conditional branch must be a JSX element or null",
         ),
         (
@@ -1083,8 +1083,17 @@ export const A = defineComponent({ name: "a", transitions: {}, render });
     let extra = lower_template(extra_source, Path::new("components/a.tsx")).expect("extra salts");
     assert!(extra.contains("data-insular-salt-click"), "{extra}");
 
+    let dynamic_class = component("const render = ({ props }) => <p class={[props.kind]} />;");
+    let template = lower_template(&dynamic_class, Path::new("components/a.tsx"))
+        .expect("dynamic class array should lower");
+    assert!(template.contains("class=\"{{ [kind] }}\""), "{template}");
+
+    let dynamic_class = component("const render = ({ props }) => <p class={[props.kind]} />;");
+    let template = lower_template(&dynamic_class, Path::new("components/a.tsx"))
+        .expect("dynamic class array should lower");
+    assert!(template.contains("class=\"{{ [kind] }}\""), "{template}");
+
     let fallbacks = [
-        "<p class={[props.kind]} />",
         "<p bridge={{ ...props.bridge }} />",
         "<p bridge={{ [key]: \"#a\" }} />",
         "<p bridge={{ target: props.target, swap: \"innerHTML\", history: \"push\" }} />",

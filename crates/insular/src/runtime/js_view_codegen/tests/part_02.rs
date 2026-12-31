@@ -7,7 +7,7 @@ fn each_local_in_attribute_and_text() {
     );
     let js = generate_view(&template).unwrap();
 
-    assert!(js.contains("toList(get(model, \"items\")).map((item, _i) => h(\"li\", { class: attrValue(get(item, \"type\")) }, concat(get(item, \"name\"))))"));
+    assert!(js.contains("toList(get(model, \"items\")).map((item, _i) => h(\"li\", { class: normalizeClass(get(item, \"type\")) }, concat(get(item, \"name\"))))"));
 }
 
 #[test]

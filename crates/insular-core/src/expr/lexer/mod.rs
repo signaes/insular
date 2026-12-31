@@ -81,8 +81,25 @@ impl<'a> Lexer<'a> {
                 }
                 '?' => {
                     self.advance();
-                    self.expect('?')?;
-                    self.push(Token::Coalesce);
+
+                    if self.peek() == Some('?') {
+                        self.advance();
+                        self.push(Token::Coalesce);
+                    } else {
+                        self.push(Token::Question);
+                    }
+                }
+                ':' => {
+                    self.advance();
+                    self.push(Token::Colon);
+                }
+                '{' => {
+                    self.advance();
+                    self.push(Token::LBrace);
+                }
+                '}' => {
+                    self.advance();
+                    self.push(Token::RBrace);
                 }
                 '.' => {
                     self.advance();

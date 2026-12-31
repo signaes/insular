@@ -661,7 +661,9 @@ fn check_assets_walks_every_expression_position() {
 <div :if="true"></div>
 <card :else-if="static('n13.png')"></card>
 <p :if="(static('n14.png') == static('n15.png')) || (static('n16.png') != static('n17.png')) || (static('n18.png') &lt; static('n19.png')) || (static('n20.png') &lt;= static('n21.png')) || (static('n22.png') &gt; static('n23.png')) || (static('n24.png') &gt;= static('n25.png')) || (static('n26.png') && static('n27.png')) || (static('n28.png') ?? static('n29.png'))">ops</p>
-<p>{{ static('missing-a.png') }} {{ components('missing.css') }} {{ static('one.png', 'two') }} {{ static(name) }} {{ root('/about') }}</p>"#,
+<p>{{ static('missing-a.png') }} {{ components('missing.css') }} {{ static('one.png', 'two') }} {{ static(name) }} {{ root('/about') }}</p>
+<p>{{ static('n32.png') ? static('n33.png') : static('n34.png') }}</p>
+<p class="{{ [static('n35.png'), { 'a': static('n36.png') }] }}"></p>"#,
     );
     let site = Site::load(&dir).unwrap();
     let diagnostics = site.check();
@@ -680,6 +682,9 @@ fn check_assets_walks_every_expression_position() {
     );
     assert!(text.contains("missing asset `static('n1.png')`"), "{text}");
     assert!(text.contains("missing asset `static('n12.png')`"), "{text}");
+    assert!(text.contains("missing asset `static('n33.png')`"), "{text}");
+    assert!(text.contains("missing asset `static('n35.png')`"), "{text}");
+    assert!(text.contains("missing asset `static('n36.png')`"), "{text}");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

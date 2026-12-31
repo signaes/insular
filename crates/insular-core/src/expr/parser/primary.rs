@@ -1,4 +1,6 @@
-//! Primary expressions: literals, calls, and paths.
+//! Primary expressions: literals, arrays, objects, calls, and paths.
+
+use std::collections::BTreeMap;
 
 use crate::expr::ast::{Expr, PathSegment};
 use crate::expr::token::Token;
@@ -46,9 +48,89 @@ impl Parser<'_> {
                 self.expect(Token::RParen)?;
                 Ok(expr)
             }
+            Token::LBracket => self.parse_array(),
+            Token::LBrace => self.parse_object(),
             token => Err(ParseError::UnexpectedToken {
                 token: token.clone(),
                 expected: "a value or path".to_string(),
+            }),
+        }
+    }
+
+    fn parse_array(&mut self) -> Result<Expr, ParseError> {
+        self.expect(Token::LBracket)?;
+        let mut items = Vec::new();
+
+        if self.peek() == &Token::RBracket {
+            self.advance();
+            return Ok(Expr::Array(items));
+        }
+
+        loop {
+            items.push(self.parse_expr()?);
+
+            if self.peek() != &Token::Comma {
+                break;
+            }
+
+            self.advance();
+        }
+
+        self.expect(Token::RBracket)?;
+        Ok(Expr::Array(items))
+    }
+
+    fn parse_object(&mut self) -> Result<Expr, ParseError> {
+        self.expect(Token::LBrace)?;
+        let mut entries = BTreeMap::new();
+
+        if self.peek() == &Token::RBrace {
+            self.advance();
+            return Ok(Expr::Object(entries));
+        }
+
+        loop {
+            let key = self.parse_object_key()?;
+            self.expect(Token::Colon)?;
+            let value = self.parse_expr()?;
+            entries.insert(key, value);
+
+            if self.peek() != &Token::Comma {
+                break;
+            }
+
+            self.advance();
+        }
+
+        self.expect(Token::RBrace)?;
+        Ok(Expr::Object(entries))
+    }
+
+    fn parse_object_key(&mut self) -> Result<String, ParseError> {
+        match self.peek() {
+            Token::Ident(name) => {
+                let key = name.clone();
+                self.advance();
+                Ok(key)
+            }
+            Token::String(value) => {
+                let key = value.clone();
+                self.advance();
+                Ok(key)
+            }
+            Token::Number(crate::Value::Int(number)) => {
+                let key = number.to_string();
+                self.advance();
+                Ok(key)
+            }
+            Token::Number(crate::Value::Float(number)) => {
+                let key = number.to_string();
+                self.advance();
+                Ok(key)
+            }
+            token => Err(ParseError::UnexpectedToken {
+                token: token.clone(),
+                expected: "an object key".to_string(),
             }),
         }
     }

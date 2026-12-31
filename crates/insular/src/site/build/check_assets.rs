@@ -140,6 +140,25 @@ impl Site {
                 }
             }
             Expr::Not(inner) => Self::check_expr_assets(inner, path, manifest, diagnostics),
+            Expr::Conditional {
+                test,
+                consequent,
+                alternate,
+            } => {
+                Self::check_expr_assets(test, path, manifest, diagnostics);
+                Self::check_expr_assets(consequent, path, manifest, diagnostics);
+                Self::check_expr_assets(alternate, path, manifest, diagnostics);
+            }
+            Expr::Array(items) => {
+                for item in items {
+                    Self::check_expr_assets(item, path, manifest, diagnostics);
+                }
+            }
+            Expr::Object(entries) => {
+                for value in entries.values() {
+                    Self::check_expr_assets(value, path, manifest, diagnostics);
+                }
+            }
             Expr::Or(left, right)
             | Expr::And(left, right)
             | Expr::Eq(left, right)

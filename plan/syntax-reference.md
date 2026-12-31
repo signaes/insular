@@ -18,9 +18,17 @@
 <li :each="item in items">{{ item }}</li>
 <li :each="(item, i) in items">{{ i }}: {{ item }}</li>
 
-<!-- text interpolation and raw html -->
+<!-- text interpolation, ternaries, and raw html -->
 <span>{{ user.name }}</span>
+<p>{{ user.active ? 'Active' : 'Inactive' }}</p>
 <div :html="trusted_fragment"></div>
+
+<!-- expression literals and class normalization -->
+<div
+  class="{{ ['panel', user.closing && 'panel--closing', { 'is-open': user.open }] }}"
+  aria-expanded="{{ user.open ? 'true' : 'false' }}"
+  hidden="{{ user.closed }}"
+></div>
 
 <!-- component invocation -->
 <card user="{{ user }}" id="main" class="wide">
@@ -42,3 +50,13 @@
 <slot name="footer">Fallback</slot>
 ```
 
+
+Expressions support paths, literals, calls, `!`, `&&`, `||`, `??`, comparisons,
+the right-associative conditional `?:`, and array/object literals. `class`
+arrays and object maps normalize to space-separated names; other object/array
+attribute values render as compact JSON. Empty lists and maps are falsy.
+
+TSX components lower `class` arrays/maps, `hidden`, `aria-*` string ternaries
+and text ternaries to the same expressions. `style={{ … }}` objects are
+rejected with a `file:line:col` diagnostic; use design tokens, classes, or
+motion instead.

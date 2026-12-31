@@ -54,6 +54,40 @@ fn rejects_unterminated_string() {
 }
 
 #[test]
+fn lexes_conditional_and_literal_punctuation() {
+    assert_eq!(
+        lex("a ? b : c").unwrap(),
+        vec![
+            Token::Ident("a".to_string()),
+            Token::Question,
+            Token::Ident("b".to_string()),
+            Token::Colon,
+            Token::Ident("c".to_string()),
+            Token::Eof,
+        ]
+    );
+    assert_eq!(
+        lex("a ?? b").unwrap(),
+        vec![
+            Token::Ident("a".to_string()),
+            Token::Coalesce,
+            Token::Ident("b".to_string()),
+            Token::Eof,
+        ]
+    );
+    assert_eq!(
+        lex("[]{}").unwrap(),
+        vec![
+            Token::LBracket,
+            Token::RBracket,
+            Token::LBrace,
+            Token::RBrace,
+            Token::Eof,
+        ]
+    );
+}
+
+#[test]
 fn lexes_brackets() {
     let tokens = lex("items[0]").unwrap();
     assert_eq!(tokens[0], Token::Ident("items".to_string()));
@@ -119,13 +153,7 @@ fn rejects_unexpected_character() {
 
 #[test]
 fn rejects_dangling_operator() {
-    let cases = [
-        ("|", '\0'),
-        ("&", '\0'),
-        ("=", '\0'),
-        ("?", '\0'),
-        ("|a", 'a'),
-    ];
+    let cases = [("|", '\0'), ("&", '\0'), ("=", '\0'), ("|a", 'a')];
 
     for (input, character) in cases {
         let err = lex(input).unwrap_err();

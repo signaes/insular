@@ -121,6 +121,34 @@ pub fn eval_with_functions(
                 left_value
             }
         }
+        Expr::Conditional {
+            test,
+            consequent,
+            alternate,
+        } => {
+            if eval_with_functions(test, props, locals, functions).is_truthy() {
+                eval_with_functions(consequent, props, locals, functions)
+            } else {
+                eval_with_functions(alternate, props, locals, functions)
+            }
+        }
+        Expr::Array(items) => Value::List(
+            items
+                .iter()
+                .map(|item| eval_with_functions(item, props, locals, functions))
+                .collect(),
+        ),
+        Expr::Object(entries) => Value::Map(
+            entries
+                .iter()
+                .map(|(key, value)| {
+                    (
+                        key.clone(),
+                        eval_with_functions(value, props, locals, functions),
+                    )
+                })
+                .collect(),
+        ),
         Expr::Call { name, args } => {
             let values: Vec<Value> = args
                 .iter()

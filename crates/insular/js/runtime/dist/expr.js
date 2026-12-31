@@ -96,6 +96,19 @@ export function and(left, right) {
   return truthy(left) ? right : left;
 }
 /**
+* Insular conditional selection.
+*
+* Returns `consequent` when `condition` is truthy under Insular truthiness and
+* `alternate` otherwise.
+*
+* @param condition - Value to test.
+* @param consequent - Value when truthy.
+* @param alternate - Value when falsy.
+*/
+export function conditional(condition, consequent, alternate) {
+  return truthy(condition) ? consequent : alternate;
+}
+/**
 * Insular logical NOT.
 *
 * @param value - Value to negate.
