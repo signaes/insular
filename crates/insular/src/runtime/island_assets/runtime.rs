@@ -12,6 +12,7 @@ const FOCUS_JS: &str = include_str!("../../../js/runtime/dist/focus.js");
 const DRAG_JS: &str = include_str!("../../../js/runtime/dist/drag.js");
 const COMPONENT_JS: &str = include_str!("../../../js/runtime/dist/component.js");
 const BRIDGE_JS: &str = include_str!("../../../js/runtime/dist/bridge.js");
+const EFFECTS_JS: &str = include_str!("../../../js/runtime/dist/effects.js");
 
 /// All runtime modules as `(filename, content)` pairs.
 pub const RUNTIME_MODULES: &[(&str, &[u8])] = &[
@@ -25,4 +26,5 @@ pub const RUNTIME_MODULES: &[(&str, &[u8])] = &[
     ("drag.js", DRAG_JS.as_bytes()),
     ("component.js", COMPONENT_JS.as_bytes()),
     ("bridge.js", BRIDGE_JS.as_bytes()),
+    ("effects.js", EFFECTS_JS.as_bytes()),
 ];

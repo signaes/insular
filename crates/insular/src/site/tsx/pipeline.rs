@@ -226,7 +226,7 @@ pub fn island_module(js: &str, export: &str) -> String {
     };
     format!(
         r#"{prelude}import {{ parseSaltBinding as __parseSalt }} from "./events.js";
-import {{ seedIslandState as __seedIslandState }} from "./component.js";
+import {{ seedIslandState as __seedIslandState, transitionOutcome as __transitionOutcome, transitionEvent as __transitionEvent }} from "./component.js";
 {js}
 const __component = {export};
 export default {{
@@ -243,10 +243,11 @@ export default {{
       event: msg.event,
       arg: msg.arg,
     }});
-    if (result && typeof result === "object" && "bridge" in result) {{
-      return [model, {{ tag: "emit", name: "insular:bridge", detail: result.bridge }}];
-    }}
-    return [{{ ...model, state: result }}, {{ tag: "none" }}];
+    const outcome = __transitionOutcome(result);
+    return [
+      outcome.kind === "state" ? {{ ...model, state: outcome.state }} : model,
+      __transitionEvent(outcome),
+    ];
   }},
   view: (model) => __component.render({{ props: model.props, state: model.state }}),
   listen: () =>

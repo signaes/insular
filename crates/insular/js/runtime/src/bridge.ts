@@ -100,12 +100,16 @@ export function swapBridgeHtml(
   }
 }
 
-function updateHistory(
+/** History update mode for {@link updateHistoryUrl}. */
+export type HistoryMode = "push" | "replace" | "none";
+
+/** Push or replace a URL in the window history; missing windows are a no-op. */
+export function updateHistoryUrl(
   doc: Document,
-  command: BridgeCommand,
-  history: "push" | "replace" | "none",
+  url: string,
+  mode: HistoryMode,
 ): void {
-  if (!command.url || history === "none") {
+  if (!url || mode === "none") {
     return;
   }
 
@@ -115,10 +119,10 @@ function updateHistory(
     return;
   }
 
-  if (history === "replace" || command.history === "replace") {
-    view.history.replaceState(null, "", command.url);
+  if (mode === "replace") {
+    view.history.replaceState(null, "", url);
   } else {
-    view.history.pushState(null, "", command.url);
+    view.history.pushState(null, "", url);
   }
 }
 
@@ -144,15 +148,23 @@ export async function submitBridge(
   const hasBody = params.toString().length > 0;
   const method = options.method ?? (hasBody ? "POST" : "GET");
   const headers: Record<string, string> = { "X-Insular-Bridge": "1" };
+  const query = params.toString();
+  const isGet = method.toUpperCase() === "GET";
+  const baseUrl = command.url ?? "";
+  const url =
+    hasBody && isGet
+      ? `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}${query}`
+      : baseUrl;
+  const body = hasBody && !isGet ? query : undefined;
 
-  if (hasBody) {
+  if (body !== undefined) {
     headers["Content-Type"] = "application/x-www-form-urlencoded";
   }
 
   try {
-    const response = await fetchImpl(command.url ?? "", {
+    const response = await fetchImpl(url, {
       method,
-      ...(hasBody ? { body: params.toString() } : {}),
+      ...(body !== undefined ? { body } : {}),
       headers,
     });
 
@@ -161,7 +173,14 @@ export async function submitBridge(
     }
 
     swapBridgeHtml(target, await response.text(), command.swap);
-    updateHistory(doc, command, options.history ?? "none");
+    const requested = options.history ?? "none";
+    const historyMode: HistoryMode =
+      requested === "none"
+        ? "none"
+        : requested === "replace" || command.history === "replace"
+          ? "replace"
+          : "push";
+    updateHistoryUrl(doc, command.url ?? "", historyMode);
     target.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
 
     return true;

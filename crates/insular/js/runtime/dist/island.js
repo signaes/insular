@@ -3,7 +3,9 @@
 *
 * @module
 */
+import { submitBridge, updateHistoryUrl } from "./bridge.js";
 import { patch, patchChildren } from "./diffpatch.js";
+import { prefersReducedMotion } from "./focus.js";
 /** No effect. */
 export function none() {
   return { tag: "none" };
@@ -84,6 +86,8 @@ function viewList(view, componentRoot) {
 * @param root - DOM element with `data-insular-island`.
 * @param props - Props deserialized from `data-insular-props`.
 * @param doc - Document to use for DOM creation.
+* @returns Cleanup function detaching listeners and pending effect
+*   timers/listeners.
 */
 export function createIsland(module, root, props, doc = document) {
   const [model, initEvent] = module.init(props, root);
@@ -93,12 +97,32 @@ export function createIsland(module, root, props, doc = document) {
     listeners: [],
     handles: []
   };
+  const pendingCleanups = [];
+  let destroyed = false;
+  let runtime;
+  const clearPending = () => {
+    for (const cleanup of pendingCleanups.splice(0)) {
+      cleanup();
+    }
+  };
   const send = (msg) => {
+    if (destroyed) {
+      return;
+    }
+    clearPending();
     const [newModel, event] = module.update(msg, state.model, { root });
     state.model = newModel;
     render();
-    runIslandEvent(event, send, root);
+    runIslandEvent(event, runtime);
     refreshListeners();
+  };
+  runtime = {
+    root,
+    doc,
+    send,
+    onCleanup: (cleanup) => {
+      pendingCleanups.push(cleanup);
+    }
   };
   const isComponentRoot = root.hasAttribute("data-insular-component");
   const fillComponentRootIfEmpty = (view) => {
@@ -123,7 +147,7 @@ export function createIsland(module, root, props, doc = document) {
     state.prevView = view;
     root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
   };
-  const refreshListeners = () => {
+  const clearHandles = () => {
     for (const handle of state.handles) {
       if (handle.tag === "interval") {
         clearInterval(handle.id);
@@ -132,6 +156,9 @@ export function createIsland(module, root, props, doc = document) {
       }
     }
     state.handles = [];
+  };
+  const refreshListeners = () => {
+    clearHandles();
     state.listeners = module.listen?.(state.model) ?? [];
     for (const listen of state.listeners) {
       if (listen.tag === "on") {
@@ -179,30 +206,165 @@ export function createIsland(module, root, props, doc = document) {
     }
   };
   render();
-  runIslandEvent(initEvent, send, root);
+  runIslandEvent(initEvent, runtime);
   refreshListeners();
+  return () => {
+    destroyed = true;
+    clearPending();
+    clearHandles();
+    state.listeners = [];
+  };
 }
-function runIslandEvent(event, send, root) {
+function selectTarget(target) {
+  const field = target;
+  if (typeof field.select === "function") {
+    field.select();
+    return;
+  }
+  if (typeof field.setSelectionRange === "function") {
+    field.setSelectionRange(0, field.value?.length ?? 0);
+  }
+}
+function readFormFields(doc, selector) {
+  const form = doc.querySelector(selector);
+  if (!form) {
+    return undefined;
+  }
+  const data = {};
+  for (const tag of [
+    "input",
+    "select",
+    "textarea"
+  ]) {
+    for (const node of Array.from(form.querySelectorAll(tag))) {
+      const element = node;
+      if (typeof element.getAttribute !== "function") {
+        continue;
+      }
+      const name = element.getAttribute("name");
+      const disabled = element.hasAttribute?.("disabled") ?? false;
+      if (!name || disabled) {
+        continue;
+      }
+      const fallback = tag === "textarea" ? node.textContent ?? "" : "";
+      data[name] = element.getAttribute("value") ?? fallback;
+    }
+  }
+  return data;
+}
+function storageArea(doc, area) {
+  const view = doc.defaultView;
+  return view?.[area === "local" ? "localStorage" : "sessionStorage"] ?? null;
+}
+/**
+* Execute an island effect against the island root.
+*
+* One executor serves both mount paths: `createIsland` (static island modules)
+* and `mountTsxComponent` (host-rendered TSX components).
+*/
+export function runIslandEvent(event, runtime) {
   switch (event.tag) {
     case "none": break;
     case "batch":
       for (const child of event.events) {
-        runIslandEvent(child, send, root);
+        runIslandEvent(child, runtime);
       }
       break;
     case "task":
-      event.run(send).catch((error) => {
+      event.run(runtime.send).catch((error) => {
         console.error("island task failed:", error);
       });
       break;
-    case "emit": {
-      root.dispatchEvent(new CustomEvent(event.name, { detail: event.detail }));
+    case "emit":
+      runtime.root.dispatchEvent(new CustomEvent(event.name, { detail: event.detail }));
+      break;
+    case "focus": {
+      const target = runtime.root.querySelector(event.selector);
+      if (!(target instanceof HTMLElement)) {
+        break;
+      }
+      target.focus();
+      if (event.select) {
+        selectTarget(target);
+      }
       break;
     }
-    case "focus": {
-      const target = root.querySelector(event.selector);
-      if (target instanceof HTMLElement) {
-        target.focus();
+    case "scrollIntoView": {
+      const target = runtime.root.querySelector(event.selector);
+      if (!target || typeof target.scrollIntoView !== "function") {
+        break;
+      }
+      const behavior = prefersReducedMotion(runtime.doc) ? "auto" : "smooth";
+      target.scrollIntoView({
+        block: event.block ?? "center",
+        behavior
+      });
+      break;
+    }
+    case "after": {
+      if (prefersReducedMotion(runtime.doc)) {
+        runtime.send(event.msg);
+        break;
+      }
+      const id = setTimeout(() => runtime.send(event.msg), event.ms);
+      runtime.onCleanup(() => clearTimeout(id));
+      break;
+    }
+    case "animationend": {
+      if (prefersReducedMotion(runtime.doc)) {
+        runtime.send(event.msg);
+        break;
+      }
+      const target = runtime.root.querySelector(event.selector);
+      if (!target) {
+        break;
+      }
+      const listener = () => {
+        target.removeEventListener("animationend", listener);
+        runtime.send(event.msg);
+      };
+      target.addEventListener("animationend", listener);
+      runtime.onCleanup(() => target.removeEventListener("animationend", listener));
+      break;
+    }
+    case "request": {
+      const data = event.form ? readFormFields(runtime.doc, event.form) : undefined;
+      const command = {
+        target: event.target,
+        swap: event.swap,
+        history: event.history,
+        url: event.url
+      };
+      const options = {
+        doc: runtime.doc,
+        history: event.history,
+        ...event.method ? { method: event.method } : {},
+        ...data ? { data } : {}
+      };
+      void submitBridge(command, options).then((ok) => {
+        const follow = ok ? event.done : event.fail;
+        if (follow !== undefined) {
+          runtime.send(follow);
+        }
+      });
+      break;
+    }
+    case "history":
+      updateHistoryUrl(runtime.doc, event.url, event.mode);
+      break;
+    case "storage": {
+      const store = storageArea(runtime.doc, event.area);
+      if (!store) {
+        break;
+      }
+      try {
+        if (event.op === "set") {
+          store.setItem(event.key, event.value ?? "");
+        } else {
+          store.removeItem(event.key);
+        }
+      } catch (error) {
+        console.error("island storage failed:", error);
       }
       break;
     }
