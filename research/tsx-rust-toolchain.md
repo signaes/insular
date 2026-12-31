@@ -100,8 +100,8 @@ Evaluation determinism and sandboxing rules:
   the existing `site` feature; `insular --no-default-features` keeps building
   without oxc or any evaluator dependency.
 - No new Cargo dependency is introduced: oxc crates are already allowed for
-  `insular` behind `site` (PLAN §14); the type checker and evaluator use only
-  those crates and the standard library.
+  `insular` behind `site` (dependency allowlist in `plan/architecture.md`);
+  the type checker and evaluator use only those crates and the standard library.
 - Lowered JS, templates, manifests, `tsx/components.json`, and snapshots stay
   byte-identical; the evaluator extends build-time state extraction without
   changing previously accepted output.
@@ -114,10 +114,11 @@ Evaluation determinism and sandboxing rules:
   `insular check` and the LSP, and a deterministic Rust evaluator for
   build-time state/transition evaluation; no embedded JS engine and no
   `tsrs_cli` dependency.
-- PLAN §14: no engine/type-checker dependency added; note that
-  `oxc_ast`/`oxc_syntax` (already present in `crates/insular`) are part of the
-  allowed `site`-gated oxc set, and that the upcoming engine/type-checker
-  entries are not needed because both are implemented in-crate over oxc.
+- Dependency allowlist (`plan/architecture.md`): no engine/type-checker
+  dependency added; note that `oxc_ast`/`oxc_syntax` (already present in
+  `crates/insular`) are part of the allowed `site`-gated oxc set, and that the
+  upcoming engine/type-checker entries are not needed because both are
+  implemented in-crate over oxc.
 
 ## Implementation outcome
 

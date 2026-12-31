@@ -28,6 +28,15 @@ stamps the rendered root with:
 </div>
 ```
 
+An island component must render at least one element root. A template whose
+roots are only text, comments, or empty (for example a TSX `render` returning a
+text-only or empty fragment) fails `insular check` and `insular build` with a
+located diagnostic on the `:island` invocation. When an islanded component
+renders multiple sibling roots, the server wraps them in
+`<!--insular-island-->` / `<!--/insular-island-->` range markers and the client
+runtime mounts the range as one island; see
+[components](./components.md) for the range-root contract.
+
 ## Island module contract
 
 A component can ship behavior as `components/counter/counter.js` or
@@ -78,6 +87,13 @@ The page links:
 <script type="module" src="/islands/page-counter.view.js"></script>
 ```
 
+Island modules are planned from the union of islands rendered into the static
+pages and islands declared anywhere in the analyzed page, layout, and component
+template graph. An invocation behind `:if="false"` or a state that only becomes
+true at runtime therefore still emits its module; only pages that render the
+island at build time link its tags, and later client-side swaps can hydrate it.
+`BuildReport.islands` reports the distinct emitted island count.
+
 ## Runtime modules and loading
 
 The build transpiles and minifies the TypeScript runtime at Rust build time
@@ -95,6 +111,15 @@ fall back to every runtime module (37,970 B raw / 15,149 B gzip). All module
 files remain served from `/islands/`; only the import specifiers inside
 generated modules change, and `scripts/usage-report.mjs` reports and budgets the
 per-usage footprints.
+
+## Browser baseline
+
+The client runtime ships as native ES modules and requires ES2022
+`Object.hasOwn` for prototype-safe lookups (state seeding, transition wrappers,
+forwarded props and salt registries). Supported browsers are those with native
+`Object.hasOwn` support (Chrome/Edge 93+, Firefox 92+, Safari 15.4+); no
+polyfill is bundled. The runtime also relies on modern DOM APIs such as
+`CustomEvent` and `Element.closest`.
 
 ## Hydration flow
 
