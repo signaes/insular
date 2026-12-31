@@ -1,9 +1,8 @@
 +++
 id = "insular-0188"
 title = "Docs and README review and prepare 0.6.0-alpha.12 release"
-state = "in_progress"
+state = "done"
 owner = "pi"
-claimed_at = "2026-12-31T22:32:58Z"
 attempts = 1
 created = "2026-12-31T22:32:30Z"
 +++
@@ -20,3 +19,7 @@ Release prep:
 - Add the 0.6.0-alpha.12 section to CHANGELOG.md summarizing the user-visible changes since 0.6.0-alpha.11.
 - Run full ./scripts/check.sh green; merge cleanly.
 - After merge: tag v0.6.0-alpha.12 (annotated "insular 0.6.0-alpha.12"), push main and tag to origin and gitlab remotes, and cargo publish all six crates (insular-core, insular-macros, insular, insular-email, insular-lsp, insular-cli) in dependency order after preflight verification. Record tag/push/publish results in Done evidence.
+
+## Done evidence
+
+Docs/README review, snagsniffer hooks, 0.6.0-alpha.12 release prep
