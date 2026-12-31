@@ -1,15 +1,1 @@
-/**
-* Salt action: set the `hidden` attribute on one or more targets.
-*
-* @module
-*/
-import { resolveTargets } from "../targets.js";
-/**
-* Set the `hidden` attribute on every matching target.
-*
-* Arguments: `[target]`.
-*/
-export function hide(event, args) {
-  const [target] = args;
-  for (const el of resolveTargets(target, event)) el.setAttribute("hidden", "");
-}
+import{resolveTargets}from"../targets.js";export function hide(t,n){let[r]=n;for(let n of resolveTargets(r,t))n.setAttribute(`hidden`,``)}

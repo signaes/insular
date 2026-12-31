@@ -231,13 +231,7 @@ export function lifecycleHook<Props, State>(
     return undefined;
   }
 
-  const dispatchEvent = {
-    type: "insular:dispatch",
-    target: root,
-    currentTarget: root,
-    preventDefault: () => {},
-    stopPropagation: () => {},
-  } as unknown as Event;
+  const dispatchEvent = dispatchEventFor(root);
   const dispatch = (action: string, arg?: unknown) => {
     send(
       arg === undefined
@@ -539,6 +533,16 @@ function nodeHtml(vnode: VNode, doc: Document): string {
     .join("");
 }
 
+function dispatchEventFor(root: Element): Event {
+  return {
+    type: "insular:dispatch",
+    target: root,
+    currentTarget: root,
+    preventDefault: () => {},
+    stopPropagation: () => {},
+  } as unknown as Event;
+}
+
 /** Compare client markup against server-rendered HTML markup. */
 export function hydrationMismatch(
   serverHtml: string,
@@ -603,15 +607,6 @@ function mountTsxWithRange<Props, State>(
     }
   };
 
-  const syntheticEvent = (): Event =>
-    ({
-      type: "insular:dispatch",
-      target: root,
-      currentTarget: root,
-      preventDefault: () => {},
-      stopPropagation: () => {},
-    }) as unknown as Event;
-
   const dispatch = (message: ActionMessage) => {
     if (destroyed) {
       return;
@@ -625,7 +620,7 @@ function mountTsxWithRange<Props, State>(
 
     clearPending();
     const previousState = state;
-    const event = message.event ?? syntheticEvent();
+    const event = message.event ?? dispatchEventFor(root);
     const result = transition({
       state,
       props: userProps,

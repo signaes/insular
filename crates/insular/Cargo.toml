@@ -25,6 +25,7 @@ site = [
     "dep:oxc_allocator",
     "dep:oxc_ast",
     "dep:oxc_codegen",
+    "dep:oxc_minifier",
     "dep:oxc_parser",
     "dep:oxc_semantic",
     "dep:oxc_span",
@@ -64,6 +65,7 @@ serde_json = { workspace = true }
 [build-dependencies]
 oxc_allocator = { workspace = true, optional = true }
 oxc_codegen = { workspace = true, optional = true }
+oxc_minifier = { workspace = true, optional = true }
 oxc_parser = { workspace = true, optional = true }
 oxc_semantic = { workspace = true, optional = true }
 oxc_span = { workspace = true, optional = true }

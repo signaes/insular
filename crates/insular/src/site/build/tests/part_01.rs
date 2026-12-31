@@ -172,7 +172,7 @@ export const CounterCard = defineComponent({ name: "counter-card", transitions: 
     let report = site.build(&BuildOptions::default()).unwrap();
     let js = std::fs::read_to_string(report.out.join("tsx/counter-card.js")).unwrap();
     assert!(
-        js.contains("import { h } from \"../islands/runtime.js\";"),
+        js.contains("import { h } from \"../islands/vdom.js\";"),
         "{js}"
     );
     assert!(js.contains("h(\"div\""), "{js}");
@@ -225,7 +225,7 @@ export const Fragments = defineComponent({ name: "fragments", transitions: {}, r
     );
     let js = std::fs::read_to_string(report.out.join("tsx/fragments.js")).unwrap();
     assert!(
-        js.contains("import { h } from \"../islands/runtime.js\";"),
+        js.contains("import { h } from \"../islands/vdom.js\";"),
         "{js}"
     );
     assert!(js.contains("h(h.fragment, null"), "{js}");

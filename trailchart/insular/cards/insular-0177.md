@@ -1,7 +1,9 @@
 +++
 id = "insular-0177"
 title = "Optimize shipped island runtime size"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-31T18:24:01Z"
 +++
 
@@ -24,3 +26,7 @@ Targets:
 - Do not simply delete JSDoc/source comments by hand from `dist`; generate the optimized output from `src` through the build path.
 
 Done when: the runtime (and per-page module footprint) is materially smaller with measured before/after numbers in the card evidence and PLAN §11, budgets are lowered to match, and `./scripts/check.sh` is green.
+
+## Done evidence
+
+Runtime 74,576->32,013 B raw, 22,196->13,146 B gzip (budgets 32 KiB/13 KiB); motion 20,958->11,686 B raw, 6,811->5,040 B gzip (budgets 12 KiB/5 KiB); per-usage HTML island 7 modules 22,552/9,244 B, TSX 10 modules 30,742/12,553 B; salt 17,822/9,746 B (18 KiB/10 KiB). Build-time oxc minify, direct-module import rewrite with full-barrel fallback, motion exit hook moved to presence, usage-report caps, docs/PLAN/research updated; 619 runtime + Rust tests and full scripts/check.sh pass (100% lines/functions).

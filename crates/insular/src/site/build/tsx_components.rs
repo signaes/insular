@@ -7,6 +7,7 @@ use insular_core::Diagnostic;
 
 use super::SiteError;
 use super::output::{has_output_path, insert_output_path};
+use crate::site::runtime_imports::rewrite_runtime_imports;
 use crate::site::tsx::{CompiledComponent, TsxError, compile_components};
 
 /// Compile `<root>/components/**/*.tsx` and register artifact outputs.
@@ -107,6 +108,8 @@ pub(super) fn write_tsx_components(
             imports,
         );
         let js = format!("import {{ h }} from \"../islands/runtime.js\";\n{rewritten}");
+        let importer = format!("tsx/{}.js", component.manifest.name);
+        let js = rewrite_runtime_imports(&js, &importer);
         std::fs::write(&js_path, js).map_err(|error| {
             SiteError::Io(format!("cannot write `{}`: {error}", js_path.display()))
         })?;
@@ -122,6 +125,10 @@ pub(super) fn write_tsx_components(
             component.manifest.name,
             component.manifest.export
         );
+        let adapter = rewrite_runtime_imports(
+            &adapter,
+            &format!("tsx/{}.island.js", component.manifest.name),
+        );
         std::fs::write(&adapter_path, adapter).map_err(|error| {
             SiteError::Io(format!(
                 "cannot write `{}`: {error}",
@@ -135,6 +142,7 @@ pub(super) fn write_tsx_components(
         std::fs::create_dir_all(parent).map_err(|error| {
             SiteError::Io(format!("cannot create `{}`: {error}", parent.display()))
         })?;
+        let content = rewrite_runtime_imports(content, relative);
         std::fs::write(&path, content).map_err(|error| {
             SiteError::Io(format!("cannot write `{}`: {error}", path.display()))
         })?;

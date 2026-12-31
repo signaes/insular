@@ -48,10 +48,20 @@ export function exitMotionElement(el: Element): boolean {
   return true;
 }
 
+function exitHook(el: Element): boolean {
+  if (!exitMotionElement(el)) {
+    return false;
+  }
+
+  el.setAttribute("data-insular-motion-exiting", "");
+
+  return true;
+}
+
 export function installMotionExitHook(): void {
   const host = globalThis as unknown as {
     __insularMotionExit?: MotionExitHook;
   };
 
-  host.__insularMotionExit = exitMotionElement;
+  host.__insularMotionExit = exitHook;
 }

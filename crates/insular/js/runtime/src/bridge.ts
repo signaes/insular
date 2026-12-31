@@ -145,10 +145,10 @@ export async function submitBridge(
 
   const token = options.csrfToken ?? findCsrfToken(doc);
   const params = encodeBridgeForm(options.data, token);
-  const hasBody = params.toString().length > 0;
+  const query = params.toString();
+  const hasBody = query.length > 0;
   const method = options.method ?? (hasBody ? "POST" : "GET");
   const headers: Record<string, string> = { "X-Insular-Bridge": "1" };
-  const query = params.toString();
   const isGet = method.toUpperCase() === "GET";
   const baseUrl = command.url ?? "";
   const url =

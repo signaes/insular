@@ -1,18 +1,1 @@
-export function bindMotionGestures(el, config, setGesture) {
-  if ("whileHover" in config) {
-    el.addEventListener("pointerenter", () => setGesture("hover", true));
-    el.addEventListener("pointerleave", () => {
-      setGesture("hover", false);
-      setGesture("tap", false);
-    });
-  }
-  if ("whileTap" in config) {
-    el.addEventListener("pointerdown", () => setGesture("tap", true));
-    el.addEventListener("pointerup", () => setGesture("tap", false));
-    el.addEventListener("pointercancel", () => setGesture("tap", false));
-  }
-  if ("whileFocus" in config) {
-    el.addEventListener("focus", () => setGesture("focus", true));
-    el.addEventListener("blur", () => setGesture("focus", false));
-  }
-}
+export function bindMotionGestures(e,t,n){`whileHover`in t&&(e.addEventListener(`pointerenter`,()=>n(`hover`,!0)),e.addEventListener(`pointerleave`,()=>{n(`hover`,!1),n(`tap`,!1)})),`whileTap`in t&&(e.addEventListener(`pointerdown`,()=>n(`tap`,!0)),e.addEventListener(`pointerup`,()=>n(`tap`,!1)),e.addEventListener(`pointercancel`,()=>n(`tap`,!1))),`whileFocus`in t&&(e.addEventListener(`focus`,()=>n(`focus`,!0)),e.addEventListener(`blur`,()=>n(`focus`,!1)))}

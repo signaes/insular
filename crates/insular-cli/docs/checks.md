@@ -125,9 +125,11 @@ in Chromium and WebKit.
 
 Each JavaScript package's `check` script is the TypeScript gate: `tsc --noEmit`,
 `oxlint`, `oxfmt --check`, `vitest run` (or Playwright for `e2e`), and the bundle
-size budget where the package has one. `oxlint` and `oxfmt` are pinned to exact
-versions in `package.json` and configured by `.oxlintrc.json` and
-`.oxfmtrc.json`.
+size budget where the package has one. The runtime's `check-size.sh` also runs
+`scripts/usage-report.mjs`, which prints the per-module breakdown plus the
+per-usage and motion-feature footprints and enforces the per-usage caps.
+`oxlint` and `oxfmt` are pinned to exact versions in `package.json` and
+configured by `.oxlintrc.json` and `.oxfmtrc.json`.
 
 ## Dependency audit
 

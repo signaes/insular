@@ -70,6 +70,24 @@ The page links:
 <script type="module" src="/islands/page-counter.view.js"></script>
 ```
 
+## Runtime modules and loading
+
+The build transpiles and minifies the TypeScript runtime at Rust build time
+(`crates/insular/build.rs`, using `oxc`; no Node build dependency). Generated
+island views, TSX modules and island scripts import runtime symbols from direct
+module files (`islands/vdom.js`, `islands/expr.js`, `islands/component.js`, …)
+instead of the full barrel, and the page bootstrap imports `mountAll` from
+`/islands/island.js`. A page fetches only the dependency closure of the modules
+its islands use: a plain HTML island loads 7 runtime modules (26,584 B raw /
+10,519 B gzip), and a TSX island with lifecycle, events and effects loads 10
+(35,619 B raw / 14,118 B gzip). The complete `islands/runtime.js` barrel is
+still emitted and mapped to `@insular/runtime` in the import map so hand-written
+modules, host-rendered pages, gallery previews, and namespace/default imports
+fall back to every runtime module (36,890 B raw / 14,711 B gzip). All module
+files remain served from `/islands/`; only the import specifiers inside
+generated modules change, and `scripts/usage-report.mjs` reports and budgets the
+per-usage footprints.
+
 ## Hydration flow
 
 ```mermaid

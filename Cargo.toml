@@ -34,6 +34,7 @@ regex = { version = "1.11" }
 oxc_allocator = "=0.96.0"
 oxc_ast = "=0.96.0"
 oxc_codegen = "=0.96.0"
+oxc_minifier = "=0.96.0"
 oxc_parser = "=0.96.0"
 oxc_semantic = "=0.96.0"
 oxc_span = "=0.96.0"

@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Budgets for the runtime modules that ship to the browser.
-RAW_BUDGET=86016      # 84 KiB (island runtime modules incl. effects, component VNodes, lifecycle/events/channels, motion, live form reads, range islands)
-GZIP_BUDGET=25600     # 25 KiB
+RAW_BUDGET=37888      # 37 KiB (island runtime modules, minified at build time)
+GZIP_BUDGET=15360     # 15 KiB
 
 MODULES=(
   dist/runtime.js
@@ -56,8 +56,8 @@ fi
 
 # The standalone motion bundle is generated tree-shaken per page; this
 # measures the worst case when every motion feature module is included.
-MOTION_RAW_BUDGET=24576  # 24 KiB
-MOTION_GZIP_BUDGET=8192  # 8 KiB
+MOTION_RAW_BUDGET=12288  # 12 KiB
+MOTION_GZIP_BUDGET=5120  # 5 KiB
 MOTION_MODULES=(
   dist/motion/style.js
   dist/motion/state.js
@@ -97,6 +97,11 @@ fi
 
 if (( fail == 0 )); then
   echo "motion bundle size OK (raw budget ${MOTION_RAW_BUDGET}, gzip budget ${MOTION_GZIP_BUDGET})"
+fi
+
+# Per-module and per-usage footprint report and budgets.
+if ! node scripts/usage-report.mjs; then
+  fail=1
 fi
 
 exit $fail

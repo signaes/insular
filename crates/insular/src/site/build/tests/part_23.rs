@@ -72,7 +72,11 @@ fn build_emits_client_child_modules_for_a_tsx_island() {
     assert!(!report.out.join("islands/parent.view.js").exists());
     let island = std::fs::read_to_string(report.out.join("islands/parent.js")).unwrap();
     assert!(
-        island.contains("import { h } from \"./runtime.js\";"),
+        island.contains("import { h } from \"./vdom.js\";"),
+        "{island}"
+    );
+    assert!(
+        island.contains("import { defineComponent, state } from \"./component.js\";"),
         "{island}"
     );
     assert!(
@@ -96,7 +100,7 @@ fn build_emits_client_child_modules_for_a_tsx_island() {
     assert!(report.out.join("tsx/child.js").is_file());
     let rule = std::fs::read_to_string(report.out.join("tsx/nested/rule.html.js")).unwrap();
     assert!(rule.contains("name: \"rule\""), "{rule}");
-    assert!(rule.contains("from \"../../islands/runtime.js\""), "{rule}");
+    assert!(rule.contains("from \"../../islands/vdom.js\""), "{rule}");
     assert!(rule.contains("function view(model, send)"), "{rule}");
 
     // Explicit server state affects the nested HTML child props too.

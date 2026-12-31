@@ -886,6 +886,38 @@ test("exit hook animates out and removes, honoring reduced motion and missing ex
   }
 });
 
+test("motion exit hook marks handled exits and ignores plain elements", () => {
+  const { el } = motionDoc({
+    "data-insular-motion": configAttr({
+      initial: { opacity: 0 },
+      animate: { opacity: 1 },
+      exit: { opacity: 0 },
+      transition: { duration: 0 },
+    }),
+  });
+  installMotionExitHook();
+  vi.useFakeTimers();
+  try {
+    const hook = (
+      globalThis as unknown as {
+        __insularMotionExit?: (el: Element) => boolean;
+      }
+    ).__insularMotionExit;
+    assertEquals(typeof hook, "function");
+    assertEquals(hook?.(asElement(el)), true);
+    assertEquals(el.getAttribute("data-insular-motion-exiting"), "");
+
+    const plain = motionDoc({}).doc.createElement("span");
+    assertEquals(hook?.(asElement(plain)), false);
+    assertEquals(plain.getAttribute("data-insular-motion-exiting"), null);
+    vi.advanceTimersByTime(100);
+  } finally {
+    vi.useRealTimers();
+    delete (globalThis as unknown as { __insularMotionExit?: unknown })
+      .__insularMotionExit;
+  }
+});
+
 test("diffpatch defers removal of motion exits and ignores exiting nodes", () => {
   const doc = new MockDocument();
   setView(doc, false);

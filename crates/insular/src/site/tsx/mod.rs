@@ -9,7 +9,7 @@ mod template;
 
 pub use self::authoring::write_authoring_types;
 pub(crate) use self::client_imports::{
-    ClientImports, compile_html_client_module, rewrite_client_imports,
+    ClientImports, compile_html_client_module, relative_url, rewrite_client_imports,
 };
 pub use self::lower::{TsxError, json_import_types, lower_tsx};
 pub use self::manifest::{
