@@ -1,0 +1,14 @@
+# Planted fixture paths containing synthetic absolute home-directory component paths.
+# These are test/example/spec data, not real home directories.
+crates/insular-core/src/template/analyze/tests/import_duplicates.rs
+crates/insular/src/site/build/tests/part_09.rs
+crates/insular/tests/gallery_parity/nested.rs
+examples/gallery/components/team-demo/team-demo.html
+examples/gallery/components/home/team.html
+plan/contract.md
+
+# Historical trailchart cards recorded a local gate-script path; the live
+# content was sanitized to $HOME in insular-0188. Excluding the paths keeps the
+# sanitizing diff from tripping history scans against existing paths.
+trailchart/insular/cards/insular-0140.md
+trailchart/insular/cards/insular-0141.md

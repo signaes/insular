@@ -58,7 +58,9 @@ runtime.
   decision ledger and deferred-ideas list, with trailchart owning tasks/evidence
   and the dependency allowlist moved to `plan/architecture.md`; user docs
   restored and updated for TSX, MDX, motion and runtime behavior;
-  `plan/milestones.md` kept as a historical archive.
+  `plan/milestones.md` kept as a historical archive; Git hooks run
+  `snagsniffer check` before commits and `snagsniffer history` on pushed commit
+  ranges before publishing.
 
 ## 0.6.0-alpha.11 (2026-12-30)
 
