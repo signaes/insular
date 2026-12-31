@@ -1,7 +1,9 @@
 +++
 id = "insular-0180"
 title = "Close TSX binding expression edge cases"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-31T19:34:22Z"
 +++
 
@@ -14,3 +16,7 @@ Follow-ups from the GLM review of insular-0175 (non-blocking notes):
 - Remove the duplicate `dynamic_class` assertion in `crates/insular/src/site/tsx/tests.rs`.
 
 Acceptance: server/client parity tables cover every changed shape; docs/syntax reference updated; `./scripts/check.sh` green.
+
+## Done evidence
+
+Recursive style collection guard; brace-aware interpolation scanner; client sorted JSON attr serialization and false-child dropping; computed __proto__ view keys; server/client parity tests updated; ./scripts/check.sh green (runtime 37178 B raw/14843 B gzip, usage caps 27/36 KiB raw)
