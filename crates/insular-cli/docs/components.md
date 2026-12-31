@@ -213,7 +213,11 @@ state interpolation, conditionals, `.map()` lists, fragments (`<>…</>`),
 imported child components, `<slot>`, and `salt` / `bridge` attributes are
 supported; arbitrary JavaScript in render position is rejected with a
 diagnostic. Fragments render their children as siblings without a wrapper
-element on the server and in the browser. Import a `.tsx` child with a normal
+element on the server and in the browser. An islanded component still needs one
+island root: when an islanded component's `render` returns multiple roots (a
+multi-root fragment), the server wraps the rendered roots in a single `<div
+data-insular-component … data-insular-island … data-insular-props …>` root so
+the client island hydrates and patches its children in place. Import a `.tsx` child with a normal
 default import and use it as a PascalCase JSX component; import an `.html` or
 `.svg` child the same way.
 

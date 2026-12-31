@@ -263,14 +263,17 @@ export const Fragments = defineComponent({ name: "fragments", transitions: {}, r
     let report = site.build(&BuildOptions::default()).unwrap();
     let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
     assert!(
-        output
-            .contains("<p data-insular-component=\"fragments\" data-insular-island=\"fragments\""),
+        output.contains(
+            "<div data-insular-component=\"fragments\" data-insular-island=\"fragments\" data-insular-props="
+        ),
         "{output}"
     );
     assert!(
-        output.contains(
-            "<span data-insular-component=\"fragments\" data-insular-island=\"fragments\""
-        ),
+        output.contains("<p>Hi</p><span>Hi</span></div>"),
+        "{output}"
+    );
+    assert!(
+        !output.contains("<p data-insular-component=\"fragments\" data-insular-island"),
         "{output}"
     );
     assert!(!report.out.join("islands/fragments.view.js").exists());

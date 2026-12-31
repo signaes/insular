@@ -64,6 +64,10 @@ pub(super) fn render_component(
         ctx,
     );
 
+    if call.island.is_some() && needs_island_root(&rendered) {
+        rendered = wrap_island_root(rendered);
+    }
+
     apply_forwarded(&mut rendered, &call.forwarded, props, locals, ctx);
 
     apply_component_stamp(
@@ -158,6 +162,23 @@ pub(super) fn apply_forwarded_value(
             }
         },
     }
+}
+
+fn needs_island_root(nodes: &[mrk::Node]) -> bool {
+    let elements = nodes
+        .iter()
+        .filter(|node| matches!(node, mrk::Node::Element(_)))
+        .count();
+
+    elements != 1
+}
+
+fn wrap_island_root(nodes: Vec<mrk::Node>) -> Vec<mrk::Node> {
+    vec![mrk::Node::Element(mrk::Element {
+        name: "div".into(),
+        attributes: Vec::new(),
+        children: nodes,
+    })]
 }
 
 fn apply_island(nodes: &mut [mrk::Node], name: &str, props: &BTreeMap<String, Value>) {

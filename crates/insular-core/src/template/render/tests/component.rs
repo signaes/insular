@@ -330,3 +330,50 @@ fn svg_component_renders_inside_svg() {
         r#"<svg viewBox="0 0 24 24" fill="none" data-insular-component="icon"><circle cx="12" cy="12" r="10"></circle></svg>"#
     );
 }
+
+#[test]
+fn island_wraps_multi_root_fragment_component_in_one_root() {
+    let dir = make_temp();
+    let source =
+        r#"<link rel="insular-import" href="./card.tsx"><card :island="frag" label="Hi"></card>"#;
+    write_file(&dir, "page.html", source);
+    let aliases = crate::template::Aliases::new().with_precompiled(
+        dir.join("card.tsx"),
+        "<p>{{ label }}</p><span>{{ label }}</span>",
+    );
+    let template =
+        crate::template::analyze::analyze_with_aliases(source, &dir.join("page.html"), &aliases)
+            .unwrap();
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(
+        output.contains(
+            "<div data-insular-component=\"card\" data-insular-island=\"frag\" data-insular-props="
+        ),
+        "{output}"
+    );
+    assert!(
+        output.ends_with("<p>Hi</p><span>Hi</span></div>"),
+        "{output}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn non_island_fragment_component_roots_stay_siblings() {
+    let dir = make_temp();
+    let source = r#"<link rel="insular-import" href="./card.tsx"><card label="Hi"></card>"#;
+    write_file(&dir, "page.html", source);
+    let aliases = crate::template::Aliases::new().with_precompiled(
+        dir.join("card.tsx"),
+        "<p>{{ label }}</p><span>{{ label }}</span>",
+    );
+    let template =
+        crate::template::analyze::analyze_with_aliases(source, &dir.join("page.html"), &aliases)
+            .unwrap();
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert_eq!(
+        output,
+        "<p data-insular-component=\"card\">Hi</p><span data-insular-component=\"card\">Hi</span>"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
