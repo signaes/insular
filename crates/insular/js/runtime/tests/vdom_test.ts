@@ -5,7 +5,15 @@
  */
 
 import { AssertionError, assert, assertEquals, assertSame } from "./assert.ts";
-import { attrValue, concat, h, raw, text } from "../src/vdom.ts";
+import {
+  attrValue,
+  concat,
+  flatten,
+  fragment,
+  h,
+  raw,
+  text,
+} from "../src/vdom.ts";
 import type { Child, VNode } from "../src/vdom.ts";
 
 function assertTextChildren(children: VNode[], expected: string[]): void {
@@ -139,6 +147,97 @@ test.each<HChildrenCase>([
   },
 ])("h $name", ({ children, expected }) => {
   assertTextChildren(h("div", {}, children).children, expected);
+});
+
+interface HNullPropsCase {
+  readonly name: string;
+  readonly props: Record<string, unknown> | null | undefined;
+  readonly expected: Record<string, unknown>;
+}
+
+test.each<HNullPropsCase>([
+  {
+    name: "treats null props as an empty object",
+    props: null,
+    expected: {},
+  },
+  {
+    name: "treats undefined props as an empty object",
+    props: undefined,
+    expected: {},
+  },
+  {
+    name: "keeps explicit props",
+    props: { id: "main" },
+    expected: { id: "main" },
+  },
+])("h $name", ({ props, expected }) => {
+  const node = h("div", props);
+
+  assertEquals(node.kind, "element");
+  assertEquals(node.props, expected);
+  assertEquals(node.children, []);
+  assertEquals(node.key, undefined);
+});
+
+test("fragment normalizes children and keeps nested fragment nodes", () => {
+  const inner = fragment("x");
+  const node = fragment("a", null, [h("span", {}, "b"), "c"], inner);
+  const [first, second, third, fourth] = node.children;
+
+  assertEquals(node.kind, "fragment");
+  assertEquals(node.children.length, 4);
+
+  if (first?.kind !== "text" || third?.kind !== "text") {
+    throw new AssertionError("expected text children");
+  }
+
+  if (second?.kind !== "element") {
+    throw new AssertionError("expected an element child");
+  }
+
+  assertSame(fourth, inner);
+});
+
+test("h treats the fragment sentinel as a fragment with null-safe props", () => {
+  for (const make of [
+    () => h(fragment, null, "a", h("b", null, "b")),
+    () => h(h.fragment, null, "a", h("b", null, "b")),
+  ]) {
+    const node = make();
+    const [first, second] = node.children;
+
+    assertEquals(node.kind, "fragment");
+    assertEquals(node.children.length, 2);
+
+    if (first?.kind !== "text") {
+      throw new AssertionError("expected a text child");
+    }
+
+    if (second?.kind !== "element") {
+      throw new AssertionError("expected an element child");
+    }
+
+    assertEquals(second.props, {});
+    assertEquals(second.children.length, 1);
+  }
+});
+
+test("flatten expands nested fragments and drops nulls", () => {
+  const span = h("span");
+  const nested = [
+    null,
+    text("a"),
+    fragment(span, fragment(null, text("b"))),
+    text("c"),
+  ];
+  const flat = flatten(nested);
+
+  assertEquals(
+    flat.map((node) => node?.kind),
+    ["text", "element", "text", "text"],
+  );
+  assertSame(flat[1], span);
 });
 
 test("h preserves element, text, and raw child references", () => {

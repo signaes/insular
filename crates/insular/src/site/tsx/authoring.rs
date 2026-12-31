@@ -56,11 +56,16 @@ export function defineComponent<Props, State>(options: {
   readonly render: (ctx: { readonly props: Props; readonly state: State }) => VNode;
 }): TsxComponent<Props, State>;
 
-export function h(
-  tag: string,
-  props?: Record<string, unknown> | null,
-  ...children: unknown[]
-): VNode;
+export const h: {
+  (
+    tag: string | typeof fragment,
+    props?: Record<string, unknown> | null,
+    ...children: unknown[]
+  ): VNode;
+  readonly fragment: typeof fragment;
+};
+
+export function fragment(...children: unknown[]): VNode;
 
 declare global {
   namespace JSX {
@@ -75,11 +80,15 @@ declare global {
       [element: string]: any;
     }
   }
-  const h: (
-    tag: string,
-    props?: Record<string, unknown> | null,
-    ...children: unknown[]
-  ) => VNode;
+  const h: {
+    (
+      tag: string | typeof fragment,
+      props?: Record<string, unknown> | null,
+      ...children: unknown[]
+    ): VNode;
+    readonly fragment: typeof fragment;
+  };
+  const fragment: (...children: unknown[]) => VNode;
 }
 "#;
 
@@ -99,7 +108,7 @@ const TSCONFIG_JSON: &str = r#"{
     "moduleResolution": "Bundler",
     "jsx": "react",
     "jsxFactory": "h",
-    "jsxFragmentFactory": "h",
+    "jsxFragmentFactory": "h.fragment",
     "allowArbitraryExtensions": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,

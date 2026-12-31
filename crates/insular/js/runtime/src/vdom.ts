@@ -4,8 +4,8 @@
  * @module
  */
 
-/** A virtual node: an element, a text node, raw HTML, or nothing. */
-export type VNode = ElementNode | TextNode | RawNode | null;
+/** A virtual node: an element, a text node, raw HTML, a fragment, or nothing. */
+export type VNode = ElementNode | TextNode | RawNode | FragmentNode | null;
 
 /** Virtual element node. */
 export interface ElementNode {
@@ -28,6 +28,12 @@ export interface RawNode {
   readonly html: string;
 }
 
+/** Virtual fragment node whose children mount as siblings without a wrapper. */
+export interface FragmentNode {
+  readonly kind: "fragment";
+  readonly children: VNode[];
+}
+
 /**
  * Create an element virtual node.
  *
@@ -45,23 +51,59 @@ export type Child =
   | undefined
   | Child[];
 
+type FragmentFactory = (...children: Child[]) => FragmentNode;
+
+/** Create a fragment virtual node. */
+export function fragment(...children: Child[]): FragmentNode {
+  return { kind: "fragment", children: normalizeChildren(children) };
+}
+
+/**
+ * Create an element virtual node.
+ *
+ * @param tag - HTML tag name.
+ * @param props - Attributes and event listeners.
+ * @param children - Child virtual nodes.
+ */
 export function h(
   tag: string,
-  props: Record<string, unknown> = {},
+  props?: Record<string, unknown> | null,
+  children?: Child | Child[],
+  ...rest: Child[]
+): ElementNode;
+export function h(
+  tag: FragmentFactory,
+  props?: Record<string, unknown> | null,
+  children?: Child | Child[],
+  ...rest: Child[]
+): FragmentNode;
+export function h(
+  tag: string | FragmentFactory,
+  props: Record<string, unknown> | null = {},
   children: Child | Child[] = [],
   ...rest: Child[]
-): ElementNode {
-  const normalizedProps = normalizeProps(props);
+): ElementNode | FragmentNode {
+  props ??= {};
   const merged = rest.length > 0 ? [children, ...rest] : children;
+
+  if (typeof tag !== "string") {
+    return fragment(merged);
+  }
 
   return {
     kind: "element",
     tag,
-    props: normalizedProps,
+    props: normalizeProps(props),
     children: normalizeChildren(merged),
     key: props.key as string | number | undefined,
   };
 }
+
+export declare namespace h {
+  export const fragment: FragmentFactory;
+}
+
+Object.assign(h, { fragment });
 
 function normalizeProps(
   props: Record<string, unknown>,
@@ -128,6 +170,17 @@ export function text(value: unknown): TextNode {
  */
 export function raw(html: unknown): RawNode {
   return { kind: "raw", html: String(html ?? "") };
+}
+
+/** Expand nested fragments into concrete virtual nodes. */
+export function flatten(nodes: VNode[]): VNode[] {
+  return nodes.flatMap((node) =>
+    node == null
+      ? []
+      : node.kind === "fragment"
+        ? flatten(node.children)
+        : [node],
+  );
 }
 
 function normalizeChildren(children: Child | Child[]): VNode[] {

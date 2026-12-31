@@ -194,6 +194,49 @@ export const CounterCard = defineComponent({ name: "counter-card", transitions: 
 }
 
 #[test]
+fn build_renders_a_tsx_fragment_component_with_client_fragment_calls() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/fragments.tsx",
+        r##"type Props = { label: string };
+const render = ({ props }: { props: Props }) => (
+  <>
+    <p>{props.label}</p>
+    <span>{props.label}</span>
+  </>
+);
+export const Fragments = defineComponent({ name: "fragments", transitions: {}, render });
+"##,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/fragments.tsx"><fragments label="Hi"></fragments>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(
+        output.contains("<p data-insular-component=\"fragments\">Hi</p><span data-insular-component=\"fragments\">Hi</span>"),
+        "{output}"
+    );
+    let js = std::fs::read_to_string(report.out.join("tsx/fragments.js")).unwrap();
+    assert!(
+        js.contains("import { h } from \"../islands/runtime.js\";"),
+        "{js}"
+    );
+    assert!(js.contains("h(h.fragment, null"), "{js}");
+    let template = std::fs::read_to_string(report.out.join("tsx/fragments.html")).unwrap();
+    assert!(
+        template.contains("<p>{{ label }}</p><span>{{ label }}</span>"),
+        "{template}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn build_and_check_report_invalid_tsx_components() {
     let dir = make_temp();
     write_file(&dir, "pages/index.html", "<p>Home</p>");

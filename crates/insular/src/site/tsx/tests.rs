@@ -61,6 +61,28 @@ fn lowers_static_jsx_to_h_calls() {
 }
 
 #[test]
+fn lowers_fragments_with_the_fragment_sentinel() {
+    let source = r#"
+import { defineComponent } from "@insular/runtime";
+const render = ({ props }: { props: { label: string } }) => (
+  <>
+    <p>{props.label}</p>
+    <><b>nested</b></>
+  </>
+);
+export const A = defineComponent({ name: "a", render, transitions: {} });
+"#;
+    let js = lower_tsx(source, Path::new("components/a.tsx")).expect("lowering should succeed");
+    assert!(js.contains("h(h.fragment, null"), "{js}");
+    assert!(!js.contains("h(h, null"), "{js}");
+    assert!(!js.contains("<>"), "{js}");
+    let module = island_module(&js, "A");
+    assert!(module.contains("import { h"), "{module}");
+    assert!(module.contains("\"./runtime.js\""), "{module}");
+    assert!(module.contains("h(h.fragment, null"), "{module}");
+}
+
+#[test]
 fn strips_typescript_annotations() {
     let source = "export type Props = { label: string };\nexport const answer: number = 1;\n";
     let js = lower_tsx(source, Path::new("components/tag.tsx")).expect("lowering should succeed");
@@ -1771,6 +1793,14 @@ fn writes_authoring_types_and_preserves_existing_tsconfig() {
         runtime.contains("export function defineComponent<Props, State>"),
         "{runtime}"
     );
+    assert!(
+        runtime.contains("export function fragment(...children: unknown[]): VNode;"),
+        "{runtime}"
+    );
+    assert!(
+        runtime.contains("readonly fragment: typeof fragment"),
+        "{runtime}"
+    );
     let components =
         std::fs::read_to_string(dir.join(".insular/components.d.ts")).expect("components dts");
     assert!(
@@ -1779,6 +1809,10 @@ fn writes_authoring_types_and_preserves_existing_tsconfig() {
     );
     let tsconfig = std::fs::read_to_string(dir.join("tsconfig.json")).expect("tsconfig");
     assert!(tsconfig.contains("\"@insular/runtime\""), "{tsconfig}");
+    assert!(
+        tsconfig.contains("\"jsxFragmentFactory\": \"h.fragment\""),
+        "{tsconfig}"
+    );
     assert!(tsconfig.contains("components/**/*.tsx"), "{tsconfig}");
 
     std::fs::write(dir.join("tsconfig.json"), "{}\n").expect("custom tsconfig");

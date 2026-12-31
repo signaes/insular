@@ -6,10 +6,11 @@
  * @module
  */
 
-import { create, patch } from "./diffpatch.ts";
+import { create, patchChildren } from "./diffpatch.ts";
 import { delegateSalt } from "./events.ts";
 import type { BridgeCommand, SaltBinding } from "./events.ts";
 import { installFocusTrap } from "./focus.ts";
+import { flatten } from "./vdom.ts";
 import type { VNode } from "./vdom.ts";
 
 /** Context passed to TSX component transitions. */
@@ -94,17 +95,21 @@ function normalizeMarkup(html: string): string {
 }
 
 function nodeHtml(vnode: VNode, doc: Document): string {
-  const node = create(vnode, doc);
+  return flatten(vnode ? [vnode] : [])
+    .map((item) => {
+      const node = create(item, doc);
 
-  if (!node) {
-    return "";
-  }
+      if (!node) {
+        return "";
+      }
 
-  const element = node as Partial<Element>;
+      const element = node as Partial<Element>;
 
-  return typeof element.outerHTML === "string"
-    ? element.outerHTML
-    : (node.textContent ?? "");
+      return typeof element.outerHTML === "string"
+        ? element.outerHTML
+        : (node.textContent ?? "");
+    })
+    .join("");
 }
 
 /** Compare client markup against server-rendered HTML markup. */
@@ -152,17 +157,7 @@ export function mountTsxComponent<Props, State>(
       }
     }
 
-    const node = root.firstChild;
-
-    if (node) {
-      patch(node, view, prevView, doc);
-    } else {
-      const created = create(view, doc);
-
-      if (created) {
-        root.appendChild(created);
-      }
-    }
+    patchChildren(root, view ? [view] : [], prevView ? [prevView] : [], doc);
 
     prevView = view;
     syncFocusTrap();

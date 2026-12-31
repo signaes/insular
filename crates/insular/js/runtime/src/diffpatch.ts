@@ -5,6 +5,7 @@
  */
 
 import type { ElementNode, VNode } from "./vdom.ts";
+import { flatten } from "./vdom.ts";
 
 /** Snapshot of the focused element and text selection before a patch. */
 export interface FocusSnapshot {
@@ -23,6 +24,20 @@ export interface FocusSnapshot {
 export function create(vnode: VNode, doc: Document = document): Node | null {
   if (vnode == null) {
     return null;
+  }
+
+  if (vnode.kind === "fragment") {
+    const fragment = doc.createDocumentFragment();
+
+    for (const child of vnode.children) {
+      const node = create(child, doc);
+
+      if (node) {
+        fragment.appendChild(node);
+      }
+    }
+
+    return fragment;
   }
 
   if (vnode.kind === "text") {
@@ -232,7 +247,7 @@ function replaceNode(oldNode: Node, newNode: Node): void {
 }
 
 function sameVNode(a: VNode, b: VNode): boolean {
-  if (a === b) {
+  if (a === b && a?.kind !== "fragment") {
     return true;
   }
 
@@ -397,12 +412,14 @@ interface OldEntry {
   node: Node;
 }
 
-function patchChildren(
+export function patchChildren(
   parent: Element,
   newChildren: VNode[],
   oldChildren: VNode[],
   doc: Document,
 ): void {
+  newChildren = flatten(newChildren);
+  oldChildren = flatten(oldChildren);
   const oldNodes = Array.from(parent.childNodes);
   const keyed = new Map<string | number, OldEntry>();
   const unkeyed: OldEntry[] = [];

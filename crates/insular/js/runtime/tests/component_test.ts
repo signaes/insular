@@ -4,7 +4,7 @@
  * @module
  */
 
-import { assertEquals } from "./assert.ts";
+import { assertSame, assertEquals } from "./assert.ts";
 import {
   autoMountTsxIslands,
   hydrationMismatch,
@@ -12,7 +12,7 @@ import {
 } from "../src/component.ts";
 import type { TsxComponent } from "../src/component.ts";
 import { MockDocument, MockElement, MockEvent } from "./dom-mock.ts";
-import { h } from "../src/vdom.ts";
+import { fragment, h } from "../src/vdom.ts";
 
 type Props = { label: string };
 type State = { kind: "idle"; count: number };
@@ -302,4 +302,158 @@ test("mountTsxComponent forwards keydown salt transitions with the key", () => {
   assertEquals(keys, ["Escape"]);
   assertEquals(root.textContent, "closed");
   mounted.destroy();
+});
+
+test("mountTsxComponent mounts, patches and destroys fragment views", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  type Item = { readonly id: string; readonly label: string };
+  type FragmentState = { readonly items: readonly Item[] };
+
+  const component: TsxComponent<Record<string, never>, FragmentState> = {
+    name: "fragment-list",
+    state: {
+      initial: {
+        items: [
+          { id: "a", label: "A" },
+          { id: "b", label: "B" },
+        ],
+      },
+      variants: [
+        {
+          items: [
+            { id: "a", label: "A" },
+            { id: "b", label: "B" },
+          ],
+        },
+      ],
+    },
+    transitions: {
+      reverse: () => ({
+        items: [
+          { id: "b", label: "B2" },
+          { id: "a", label: "A2" },
+        ],
+      }),
+    },
+    render: ({ state }) =>
+      fragment(
+        ...state.items.map((item) =>
+          h("li", { key: item.id, class: item.id }, item.label),
+        ),
+        h("button", { type: "button", salt: { click: "reverse" } }, "go"),
+      ),
+  };
+  const mounted = mountTsxComponent(
+    component,
+    asElement(root),
+    {},
+    { doc: asDoc(doc) },
+  );
+
+  assertEquals(root.childNodes.length, 3);
+  assertEquals(root.childNodes[0].textContent, "A");
+  assertEquals(root.childNodes[1].textContent, "B");
+  const first = root.childNodes[0];
+  const second = root.childNodes[1];
+  const button = root.querySelectorAll("button")[0];
+
+  button.dispatchEvent(new MockEvent("click", { bubbles: true }));
+  assertEquals(root.childNodes.length, 3);
+  assertSame(root.childNodes[0], second);
+  assertSame(root.childNodes[1], first);
+  assertEquals(root.childNodes[0].textContent, "B2");
+  assertEquals(root.childNodes[1].textContent, "A2");
+  assert(root.childNodes[2] === button);
+
+  mounted.destroy();
+  assertEquals(root.childNodes.length, 0);
+});
+
+test("autoMountTsxIslands mounts a component with a fragment view", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  root.setAttribute("data-insular-component", "pairs");
+  root.setAttribute("data-props", '{"label":"Hi"}');
+  doc.body.appendChild(root);
+  const component: TsxComponent<Props, State> = {
+    ...makeComponent(),
+    name: "pairs",
+    render: ({ props }) =>
+      fragment(
+        h("p", null, props.label),
+        h("span", { class: "extra" }, "extra"),
+      ),
+  };
+
+  const result = autoMountTsxIslands({ pairs: component }, { doc: asDoc(doc) });
+
+  assertEquals(root.childNodes.length, 2);
+  assertEquals(root.childNodes[0].nodeName, "P");
+  assertEquals(root.childNodes[0].textContent, "Hi");
+  assertEquals(root.childNodes[1].nodeName, "SPAN");
+  assertEquals(root.childNodes[1].textContent, "extra");
+  result.destroy();
+  assertEquals(root.childNodes.length, 0);
+});
+
+test("hydration comparison concatenates markup from fragment views", () => {
+  const doc = new MockDocument();
+  const component: TsxComponent<
+    Record<string, never>,
+    Record<string, never>
+  > = {
+    name: "fragment-card",
+    state: { initial: {}, variants: [{}] },
+    transitions: {},
+    render: () =>
+      fragment(h("p", {}, "a"), h("span", { class: "extra" }, "b"), "tail"),
+  };
+
+  const matching = doc.createElement("div");
+  doc.body.appendChild(matching);
+  const serverP = doc.createElement("p");
+  serverP.textContent = "a";
+  const serverSpan = doc.createElement("span");
+  serverSpan.setAttribute("class", "extra");
+  serverSpan.textContent = "b";
+  matching.appendChild(serverP);
+  matching.appendChild(serverSpan);
+  matching.appendChild(doc.createTextNode("tail"));
+  const matchingMismatches: unknown[] = [];
+  matching.addEventListener("insular:hydration-mismatch", (event) => {
+    matchingMismatches.push(event);
+  });
+  const mounted = mountTsxComponent(
+    component,
+    asElement(matching),
+    {},
+    { doc: asDoc(doc), hydrate: true },
+  );
+  assertEquals(matchingMismatches.length, 0);
+  mounted.destroy();
+
+  const differing = doc.createElement("div");
+  doc.body.appendChild(differing);
+  const wrong = doc.createElement("p");
+  wrong.textContent = "wrong";
+  differing.appendChild(wrong);
+  const mismatches: unknown[] = [];
+  differing.addEventListener("insular:hydration-mismatch", (event) => {
+    mismatches.push((event as CustomEvent).detail);
+  });
+  const mismatched = mountTsxComponent(
+    component,
+    asElement(differing),
+    {},
+    { doc: asDoc(doc), hydrate: true },
+  );
+  assertEquals(mismatches, [
+    {
+      expected: '<p>a</p><span class="extra">b</span>tail',
+      actual: "<p>wrong</p>",
+    },
+  ]);
+  mismatched.destroy();
 });

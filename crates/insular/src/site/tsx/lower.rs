@@ -67,7 +67,7 @@ pub fn lower_tsx(source: &str, path: &Path) -> Result<String, TsxError> {
         jsx: JsxOptions {
             runtime: JsxRuntime::Classic,
             pragma: Some("h".to_string()),
-            pragma_frag: Some("h".to_string()),
+            pragma_frag: Some("h.fragment".to_string()),
             ..JsxOptions::default()
         },
         typescript: TypeScriptOptions {

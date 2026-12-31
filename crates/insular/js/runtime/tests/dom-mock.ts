@@ -9,6 +9,7 @@
 
 export const ELEMENT_NODE = 1;
 export const TEXT_NODE = 3;
+export const DOCUMENT_FRAGMENT_NODE = 11;
 
 /** Minimal event implementation for the mock. */
 export class MockEvent {
@@ -98,6 +99,14 @@ export abstract class MockNode {
   abstract cloneNode(deep?: boolean): MockNode;
 
   appendChild<T extends MockNode>(child: T): T {
+    if (child instanceof MockDocumentFragment) {
+      while (child.firstChild) {
+        this.appendChild(child.firstChild);
+      }
+
+      return child;
+    }
+
     if (child.parentNode) {
       child.parentNode.removeChild(child);
     }
@@ -149,6 +158,16 @@ export abstract class MockNode {
   }
 
   replaceChild<T extends MockNode>(newChild: T, oldChild: MockNode): T {
+    if (newChild instanceof MockDocumentFragment) {
+      while (newChild.firstChild) {
+        this.insertBefore(newChild.firstChild, oldChild);
+      }
+
+      this.removeChild(oldChild);
+
+      return newChild;
+    }
+
     const index = this.childNodes.indexOf(oldChild);
 
     if (index < 0) {
@@ -184,6 +203,14 @@ export abstract class MockNode {
   insertBefore<T extends MockNode>(newChild: T, refChild: MockNode | null): T {
     if (refChild == null) {
       return this.appendChild(newChild);
+    }
+
+    if (newChild instanceof MockDocumentFragment) {
+      while (newChild.firstChild) {
+        this.insertBefore(newChild.firstChild, refChild);
+      }
+
+      return newChild;
     }
 
     const index = this.childNodes.indexOf(refChild);
@@ -275,6 +302,35 @@ export class MockTextNode extends MockNode {
 
   cloneNode(): MockTextNode {
     return new MockTextNode(this._data);
+  }
+}
+
+/** Mock document fragment. */
+export class MockDocumentFragment extends MockNode {
+  readonly nodeType = DOCUMENT_FRAGMENT_NODE;
+  readonly nodeName = "#document-fragment";
+
+  get textContent(): string {
+    return this.childNodes.map((child) => child.textContent).join("");
+  }
+
+  set textContent(value: string) {
+    this.childNodes.length = 0;
+    this.firstChild = null;
+    this.lastChild = null;
+    this.appendChild(new MockTextNode(value));
+  }
+
+  cloneNode(deep = false): MockDocumentFragment {
+    const copy = new MockDocumentFragment();
+
+    if (deep) {
+      for (const child of this.childNodes) {
+        copy.appendChild(child.cloneNode(true));
+      }
+    }
+
+    return copy;
   }
 }
 
@@ -671,6 +727,12 @@ export class MockDocument {
     const node = new MockTextNode(data);
     node.ownerDocument = this;
     return node;
+  }
+
+  createDocumentFragment(): MockDocumentFragment {
+    const fragment = new MockDocumentFragment();
+    fragment.ownerDocument = this;
+    return fragment;
   }
 
   createEvent(type: string): MockEvent {
