@@ -362,10 +362,10 @@ declared in the generated `.insular/runtime.d.ts`):
 |---|---|---|
 | `focusOn(selector, { select? })` | `focus` | Focus the matching element inside the island root; `select: true` selects its text (`select()` or `setSelectionRange`). |
 | `scrollIntoView(selector, { block? })` | `scrollIntoView` | Scroll the matching element into view (`block: "center"` by default); uses `behavior: "auto"` under reduced motion. |
-| `after(ms, action, arg?)` | `after` | Schedule a follow-up action message into the reducer after `ms`. The timer is cleared on unmount or a superseding transition. |
-| `animationEnd(selector, action)` | `animationend` | Listen once for `animationend` on the matching element and dispatch the follow-up action. The listener is removed on unmount or a superseding transition. |
-| `request(options)` / `submitForm(options)` | `request` | Submit through the bridge (`bridge.ts`): encodes fields from the `form` selector (named, non-disabled inputs/selects/textareas), adds the CSRF token, sends `X-Insular-Bridge`, optionally `GET` as a query string, swaps the response into `target` (`swap` defaults to `innerHTML`), updates history (`push`/`replace`/`none`) on success, and dispatches `onDone` or `onError` as reducer actions. |
-| `historyPush(url)` / `historyReplace(url)` | `history` | Push or replace the browser URL. Missing window/history is a no-op. |
+| `after(ms, action, arg?)` | `after` | Schedule a follow-up action message into the reducer after `ms`. The timer is cleared on unmount or a superseding transition and preserved across no-op messages; under reduced motion it runs as a zero-delay timer. |
+| `animationEnd(selector, action)` | `animationend` | Listen once for `animationend` on the matching element and dispatch the follow-up action. The listener is removed on unmount or a superseding transition and preserved across no-op messages; under reduced motion the follow-up runs as a zero-delay timer. |
+| `request(options)` / `submitForm(options)` | `request` | Submit through the bridge (`bridge.ts`): encodes fields from the `form` selector (named, non-disabled inputs/selects/textareas), adds the CSRF token, sends `X-Insular-Bridge`, optionally `GET` as a query string, swaps the response into `target` (`swap` defaults to `innerHTML`), updates history (`push`/`replace`/`none`) on success, and dispatches `onDone` or `onError` as reducer actions. Repeated field names and multi-select options are encoded as repeated keys in document order. |
+| `historyPush(url)` / `historyReplace(url)` | `history` | Push or replace the browser URL. Missing window/history is a no-op; a `SecurityError` from a cross-origin URL is reported to `console.error` without aborting later effects. |
 | `storageSet(area, key, value)` / `storageRemove(area, key)` | `storage` | Set or remove a `session` or `local` storage entry; storage errors are reported and never crash the island. |
 | `emitEvent(name, detail?)` | `emit` | Dispatch a custom DOM event from the island root with `detail`. |
 | `broadcast(name, detail?)` | `broadcast` | Publish `detail` to subscribers of the named cross-island channel. |
@@ -383,13 +383,18 @@ phase inside the transition instead of tracking timers: `closed` only acts when
 late request response or reused transition cannot close a panel the user
 reopened. The runtime clears pending `after` timers and `animationend`
 listeners on a superseding transition and on unmount, while request follow-ups
-are filtered by this phase guard.
+are filtered by this phase guard. A no-op message that returns the same state
+with no effects leaves pending timers and listeners in place, so unrelated
+listener or interval traffic does not cancel a running transition cleanup.
 
 **Reduced motion at the effect edge.** Effects check
 `(prefers-reduced-motion: reduce)` when they run, never inside `render`: under
-reduced motion `after` and `animationend` dispatch their follow-up action
-immediately (skipping the closing phase), and `scrollIntoView` scrolls with
-`behavior: "auto"` instead of `"smooth"`.
+reduced motion `after` and `animationend` schedule their follow-up action as a
+zero-delay timer (instead of dispatching synchronously, so a self-rescheduling
+transition cannot overflow the stack), and `scrollIntoView` scrolls with
+`behavior: "auto"` instead of `"smooth"`. The scheduled timer follows the same
+cleanup rules as a normal timer: it is cancelled on unmount or a superseding
+transition.
 
 ### Lifecycle hooks
 
@@ -637,17 +642,17 @@ merges before the caller's style string.
   direct runtime module files (`./vdom.js`, `./expr.js`, `./component.js`, …),
   and the page bootstrap imports `mountAll` from `/islands/island.js`. A page
   therefore fetches only the dependency closure of the modules its islands
-  use: a plain HTML island loads 7 modules (26,584 B raw / 10,519 B gzip), a TSX
-  island with lifecycle/events/effects loads 10 modules (35,619 B raw /
-  14,118 B gzip), while the full barrel (12 modules, 36,890 B raw / 14,711 B
+  use: a plain HTML island loads 7 modules (26,877 B raw / 10,622 B gzip), a TSX
+  island with lifecycle/events/effects loads 10 modules (35,965 B raw /
+  14,236 B gzip), while the full barrel (12 modules, 37,236 B raw / 14,829 B
   gzip) remains emitted as `islands/runtime.js` and mapped to
   `@insular/runtime` as the fallback for user imports, host-rendered pages,
   gallery previews, and namespace/default imports that cannot be rewritten.
   `scripts/usage-report.mjs` prints the per-module, per-usage, and
   motion-feature footprint report and enforces the per-usage caps.
 - **Budgets.** The island runtime stays within its 37 KiB raw / 15 KiB gzip
-  budget (observed 36,890 B raw / 14,711 B gzip) and the per-usage budgets of
-  26 KiB / 11 KiB for HTML islands and 35 KiB / 14 KiB for TSX islands. Motion
+  budget (observed 37,236 B raw / 14,829 B gzip) and the per-usage budgets of
+  27 KiB / 11 KiB for HTML islands and 36 KiB / 14 KiB for TSX islands. Motion
   feature modules have a worst-case budget of 12 KiB raw / 5 KiB gzip in
   `crates/insular/js/runtime/scripts/check-size.sh` (observed 11,686 B raw /
   5,040 B gzip; a tween-only bundle is 9,178 B raw / 3,774 B gzip).

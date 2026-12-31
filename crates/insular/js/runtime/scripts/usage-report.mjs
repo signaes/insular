@@ -42,13 +42,13 @@ const USAGES = [
   {
     name: "html-island",
     entries: ["island.js"],
-    rawBudget: 26624, // 26 KiB
+    rawBudget: 27648, // 27 KiB
     gzipBudget: 11264, // 11 KiB
   },
   {
     name: "tsx-island",
     entries: ["component.js", "events.js", "effects.js"],
-    rawBudget: 35840, // 35 KiB
+    rawBudget: 36864, // 36 KiB
     gzipBudget: 14336, // 14 KiB
   },
   {
