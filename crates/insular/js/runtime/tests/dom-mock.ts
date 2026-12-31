@@ -73,6 +73,10 @@ export class MockEvent {
 export class MockCustomEvent extends MockEvent {
   readonly detail: unknown;
 
+  get [Symbol.toStringTag](): string {
+    return "CustomEvent";
+  }
+
   constructor(type: string, init: CustomEventInit = {}) {
     super(type, init);
     this.detail = init.detail;
@@ -879,14 +883,17 @@ function wrapEvent(event: Event): MockEvent {
     return event;
   }
 
-  const mockEvent = new MockEvent(event.type, {
+  const init = {
     bubbles: event.bubbles,
     cancelable: event.cancelable,
-  });
+  };
 
-  if ("detail" in event) {
-    Object.assign(mockEvent, { detail: (event as CustomEvent).detail });
+  if (Object.prototype.toString.call(event) === "[object CustomEvent]") {
+    return new MockCustomEvent(event.type, {
+      ...init,
+      detail: (event as CustomEvent).detail,
+    });
   }
 
-  return mockEvent;
+  return new MockEvent(event.type, init);
 }

@@ -589,6 +589,193 @@ test.each<{ readonly name: string; readonly path: MountPath }>([
   assertEquals(log.length, 6);
 });
 
+test.each<{ readonly name: string; readonly path: MountPath }>([
+  { name: "mountTsxComponent path", path: "component" },
+  { name: "generated island module path", path: "island module" },
+])("$name passes arg only for declared custom events", ({ path }) => {
+  const seen: Array<{ action: string; arg: unknown; hasDetail: boolean }> = [];
+  const component: TsxComponent<Record<string, never>, { count: number }> = {
+    name: "detail-events",
+    state: { initial: { count: 0 }, variants: [{ count: 0 }] },
+    events: { activate: "activate", "selection:change": "changed" },
+    transitions: {
+      activate: ({ state, event, arg }) => {
+        seen.push({ action: "activate", arg, hasDetail: "detail" in event });
+        return { count: state.count + 1 };
+      },
+      changed: ({ state, event, arg }) => {
+        seen.push({ action: "changed", arg, hasDetail: "detail" in event });
+        return { count: state.count + 1 };
+      },
+    },
+    render: ({ state }) =>
+      h("button", { class: "target" }, String(state.count)),
+  };
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const mounted = mountPath(path, component, doc, root, {});
+  const target = root.querySelector(".target") as unknown as MockElement;
+  const nativeLike = new MockEvent("activate", { bubbles: true });
+  Object.assign(nativeLike, { detail: 0 });
+  target.dispatchEvent(nativeLike);
+  target.dispatchEvent(
+    new MockCustomEvent("selection:change", { bubbles: true, detail: 0 }),
+  );
+  target.dispatchEvent(
+    new MockCustomEvent("selection:change", {
+      bubbles: true,
+      detail: { id: 7 },
+    }),
+  );
+  target.dispatchEvent(
+    new CustomEvent("selection:change", {
+      bubbles: true,
+      detail: "native",
+    }),
+  );
+
+  assertEquals(seen, [
+    { action: "activate", arg: undefined, hasDetail: true },
+    { action: "changed", arg: 0, hasDetail: true },
+    { action: "changed", arg: { id: 7 }, hasDetail: true },
+    { action: "changed", arg: "native", hasDetail: true },
+  ]);
+  assertEquals(mounted.getState().count, 4);
+  mounted.destroy();
+});
+
+test.each<{ readonly name: string; readonly path: MountPath }>([
+  { name: "mountTsxComponent path", path: "component" },
+  { name: "generated island module path", path: "island module" },
+])("$name keeps cleanups from re-entrant updated hooks", ({ path }) => {
+  const cleanups: string[] = [];
+  const dispatchers: Array<(action: string, arg?: unknown) => void> = [];
+  const component: TsxComponent<Record<string, never>, { count: number }> = {
+    name: "reentrant-cleanup",
+    state: { initial: { count: 0 }, variants: [{ count: 0 }] },
+    transitions: {
+      outer: ({ state }) => ({ count: state.count + 1 }),
+      inner: ({ state }) => ({ count: state.count + 10 }),
+    },
+    lifecycle: {
+      mount: ({ dispatch }) => {
+        dispatchers.push(dispatch);
+      },
+      updated: ({ state, previousState, dispatch }) => {
+        if (previousState.count === 0) {
+          dispatch("inner");
+          return () => cleanups.push(`outer:${state.count}`);
+        }
+
+        return () => cleanups.push(`inner:${state.count}`);
+      },
+    },
+    render: ({ state }) => h("p", {}, String(state.count)),
+  };
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const mounted = mountPath(path, component, doc, root, {});
+  const dispatch = dispatchers[0];
+
+  if (!dispatch) {
+    throw new Error("mount hook did not receive dispatch");
+  }
+
+  dispatch("outer");
+  assertEquals(mounted.getState().count, 11);
+  assertEquals(cleanups, []);
+
+  dispatch("inner");
+  assertEquals(mounted.getState().count, 21);
+  assertEquals(cleanups.slice().sort(), ["inner:11", "outer:1"]);
+
+  mounted.destroy();
+  assertEquals(cleanups.slice().sort(), ["inner:11", "inner:21", "outer:1"]);
+});
+
+test("generated island module path does not double-dispatch salt-reserved declared events", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const component: TsxComponent<Record<string, never>, { count: number }> = {
+    name: "salt-overlap",
+    state: { initial: { count: 0 }, variants: [{ count: 0 }] },
+    events: { click: "bump" },
+    transitions: {
+      bump: ({ state }) => ({ count: state.count + 1 }),
+    },
+    render: ({ state }) =>
+      h(
+        "button",
+        { class: "target", salt: { click: "bump" } },
+        String(state.count),
+      ),
+  };
+  const listeners = componentEventListeners(component);
+
+  assertEquals(
+    (listeners as Array<Extract<Listen<ActionMessage>, { tag: "on" }>>).map(
+      (listener) => listener.event,
+    ),
+    [],
+  );
+  const mounted = mountPath("island module", component, doc, root, {});
+  const target = root.querySelector(".target") as unknown as MockElement;
+  target.dispatchEvent(new MockEvent("click", { bubbles: true }));
+
+  assertEquals(mounted.getState().count, 0);
+  mounted.destroy();
+});
+
+test("mountTsxComponent path does not double-dispatch salt-reserved declared events", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  doc.body.appendChild(root);
+  const component: TsxComponent<Record<string, never>, { count: number }> = {
+    name: "salt-overlap",
+    state: { initial: { count: 0 }, variants: [{ count: 0 }] },
+    events: { click: "bump" },
+    transitions: {
+      bump: ({ state }) => ({ count: state.count + 1 }),
+    },
+    render: ({ state }) =>
+      h(
+        "button",
+        { class: "target", salt: { click: "bump" } },
+        String(state.count),
+      ),
+  };
+  const mounted = mountPath("component", component, doc, root, {});
+  const target = root.querySelector(".target") as unknown as MockElement;
+  target.dispatchEvent(new MockEvent("click", { bubbles: true }));
+
+  assertEquals(mounted.getState().count, 1);
+  mounted.destroy();
+});
+
+test("componentEventListeners ignores salt-reserved event names", () => {
+  const listeners = componentEventListeners({
+    events: {
+      click: "clicked",
+      input: "input",
+      change: "change",
+      keydown: "keydown",
+      submit: "submit",
+      dragstart: "start",
+    },
+  } as unknown as Partial<
+    Pick<TsxComponent<Record<string, never>, Record<string, never>>, "events">
+  >);
+  type OnListener = Extract<Listen<ActionMessage>, { tag: "on" }>;
+
+  assertEquals(
+    listeners.map((listener) => (listener as OnListener).event),
+    ["dragstart"],
+  );
+});
+
 test("componentEventListeners normalizes valid declarations and ignores bad ones", () => {
   const listeners = componentEventListeners({
     events: {

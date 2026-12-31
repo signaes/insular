@@ -308,6 +308,17 @@ when it is absent, so hydration uses the same state that produced the server
 markup. `state` is reserved: stateful components receive the other prop entries
 as user props.
 
+Host-mounted TSX roots are discovered by `autoMountTsxIslands` through
+`data-insular-component="<name>"` (where `<name>` selects the component
+descriptor), and wrapper-free range islands are grouped by their runtime
+markers. Props are read from `data-insular-props`, falling back to `data-props`
+only when `data-insular-props` is absent or empty (an empty
+`data-insular-props` does not shadow a populated `data-props`). Malformed props
+are logged as `insular: invalid props for island "<name>": …` and that root is
+skipped, matching HTML island mounting. The client runtime requires native ES
+modules and ES2022 `Object.hasOwn`; see the browser baseline in the islands
+guide.
+
 ### Transition effects
 
 A transition normally returns the next state. To ask the runtime to do
@@ -430,7 +441,10 @@ export const Rows = defineComponent<Props, State>({
   present.
 - `mount` and `updated` may return a cleanup function. An `updated` cleanup
   runs before the next `updated` and again on unmount, after the `unmount` hook;
-  the `mount` cleanup runs last. The runtime clears stored hooks on destroy.
+  the `mount` cleanup runs last. Updated cleanups are kept as a stack, so a
+  transition dispatched synchronously from inside an `updated` hook does not
+  clobber the nested hook's cleanup; every queued cleanup runs on the next
+  update or unmount. The runtime clears stored hooks on destroy.
 - The generated island module wires only the hooks you declare (`mounted`,
   `updated`, `unmounted` on the runtime module contract). `mountTsxComponent`
   runs the same hooks for host-mounted components.
@@ -477,10 +491,18 @@ export const Rows = defineComponent<Props, State>({
 Events route through the same transition table, state update and effects
 execution as salt bindings. Native events arrive as `event`; a custom event's
 `detail` is passed as `arg` when present (including `null`, omitted when
-`undefined`). An empty entry or a malformed declaration is ignored at runtime,
-and invalid static declarations are reported by `insular check`/`build` as
-manifest errors. Only declared event names add listeners; undeclared events
-never reach a transition.
+`undefined`). Only `CustomEvent`s supply `detail`: native events never populate
+`arg`, even though UIEvent-derived events carry a default `detail` of `0`. An
+empty entry or a malformed declaration is ignored at runtime, and invalid
+static declarations are reported by `insular check`/`build` as manifest errors.
+Only declared event names add listeners; undeclared events never reach a
+transition.
+
+The built-in salt event names (`click`, `input`, `change`, `keydown`, `submit`)
+are reserved: declaring one in `events` is rejected by `insular check`/`build`
+with a located manifest diagnostic, and the runtime ignores it so a salt
+binding cannot double-dispatch the same transition. Use a salt binding for
+those events or a custom event name such as `selection:change`.
 
 ### Cross-island channels
 
@@ -637,16 +659,16 @@ merges before the caller's style string.
   direct runtime module files (`./vdom.js`, `./expr.js`, `./component.js`, …),
   and the page bootstrap imports `mountAll` from `/islands/island.js`. A page
   therefore fetches only the dependency closure of the modules its islands
-  use: a plain HTML island loads 7 modules (26,584 B raw / 10,519 B gzip), a TSX
-  island with lifecycle/events/effects loads 10 modules (35,619 B raw /
-  14,118 B gzip), while the full barrel (12 modules, 36,890 B raw / 14,711 B
+  use: a plain HTML island loads 7 modules (26,615 B raw / 10,527 B gzip), a TSX
+  island with lifecycle/events/effects loads 10 modules (35,832 B raw /
+  14,228 B gzip), while the full barrel (12 modules, 37,103 B raw / 14,821 B
   gzip) remains emitted as `islands/runtime.js` and mapped to
   `@insular/runtime` as the fallback for user imports, host-rendered pages,
   gallery previews, and namespace/default imports that cannot be rewritten.
   `scripts/usage-report.mjs` prints the per-module, per-usage, and
   motion-feature footprint report and enforces the per-usage caps.
 - **Budgets.** The island runtime stays within its 37 KiB raw / 15 KiB gzip
-  budget (observed 36,890 B raw / 14,711 B gzip) and the per-usage budgets of
+  budget (observed 37,103 B raw / 14,821 B gzip) and the per-usage budgets of
   26 KiB / 11 KiB for HTML islands and 35 KiB / 14 KiB for TSX islands. Motion
   feature modules have a worst-case budget of 12 KiB raw / 5 KiB gzip in
   `crates/insular/js/runtime/scripts/check-size.sh` (observed 11,686 B raw /

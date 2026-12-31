@@ -305,6 +305,38 @@ fn build_and_check_report_invalid_tsx_components() {
 }
 
 #[test]
+fn check_and_build_report_tsx_salt_reserved_events_with_locations() {
+    let dir = make_temp();
+    write_file(&dir, "pages/index.html", "<p>Home</p>");
+    write_file(
+        &dir,
+        "components/clicker.tsx",
+        r#"const render = () => <p>x</p>;
+export const Clicker = defineComponent({
+  name: "clicker",
+  transitions: {},
+  render,
+  events: { click: "go" },
+});
+"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    let located = diagnostics.iter().any(|diagnostic| {
+        diagnostic.message.contains("clicker.tsx:6:13")
+            && diagnostic.message.contains("event `click`")
+            && diagnostic.message.contains("salt")
+    });
+    assert!(located, "{diagnostics:?}");
+    let error = site.build(&BuildOptions::default()).unwrap_err();
+    let message = error.to_string();
+    assert!(message.contains("clicker.tsx:6:13"), "{message}");
+    assert!(message.contains("event `click`"), "{message}");
+    assert!(message.contains("salt"), "{message}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn build_imports_tsx_component_from_page_and_emits_island_module() {
     let dir = make_temp();
     write_file(

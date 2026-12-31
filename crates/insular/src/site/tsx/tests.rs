@@ -2122,6 +2122,56 @@ fn manifest_rejects_invalid_lifecycle_and_events_declarations() {
 }
 
 #[test]
+fn manifest_rejects_salt_reserved_event_names_with_locations() {
+    for event in ["click", "input", "change", "keydown", "submit"] {
+        let source = format!(
+            r#"const render = () => <p>x</p>;
+export const A = defineComponent({{
+  name: "a",
+  transitions: {{}},
+  render,
+  events: {{ {event}: "go" }},
+}});
+"#
+        );
+        let error = extract_manifest(&source, Path::new("components/a.tsx"))
+            .expect_err("salt-reserved event should be rejected");
+        match error {
+            TsxError::Manifest(message) => {
+                assert!(
+                    message.contains("components/a.tsx:6:13"),
+                    "{event}: expected located diagnostic, got `{message}`"
+                );
+                assert!(
+                    message.contains(&format!("event `{event}`")),
+                    "{event}: `{message}`"
+                );
+                assert!(message.contains("salt"), "{event}: `{message}`");
+            }
+            other => panic!("{event}: expected manifest error, got {other}"),
+        }
+    }
+    let quoted = concat!(
+        "const render = () => <p>x</p>;\n",
+        "export const A = defineComponent({\n",
+        "  name: \"a\",\n",
+        "  transitions: {},\n",
+        "  render,\n",
+        "  events: { \"input\": \"go\" },\n",
+        "});\n",
+    );
+    let error = extract_manifest(quoted, Path::new("components/a.tsx"))
+        .expect_err("quoted salt-reserved event should be rejected");
+    match error {
+        TsxError::Manifest(message) => {
+            assert!(message.contains("components/a.tsx:6:13"), "{message}");
+            assert!(message.contains("event `input`"), "{message}");
+        }
+        other => panic!("expected manifest error, got {other}"),
+    }
+}
+
+#[test]
 fn island_module_features_are_tree_shaken_and_keep_default_output() {
     let source = r#"
 const render = () => <p>x</p>;

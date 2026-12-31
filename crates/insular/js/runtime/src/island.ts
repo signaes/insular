@@ -492,7 +492,7 @@ function createIslandWithHost<Props, Model, Msg>(
   let destroyed = false;
   let runtime: EventRuntime<Msg>;
   let mountCleanup: (() => void) | null = null;
-  let updateCleanup: (() => void) | null = null;
+  const updateCleanups: (() => void)[] = [];
 
   const clearPending = () => {
     for (const cleanup of pendingCleanups.splice(0)) {
@@ -502,6 +502,14 @@ function createIslandWithHost<Props, Model, Msg>(
 
   const runCleanup = (cleanup: (() => void) | null) => {
     if (cleanup) {
+      cleanup();
+    }
+  };
+
+  // Splice first so a cleanup that triggers another update cannot drop the
+  // cleanups queued by that nested update.
+  const clearUpdateCleanups = () => {
+    for (const cleanup of updateCleanups.splice(0)) {
       cleanup();
     }
   };
@@ -519,8 +527,7 @@ function createIslandWithHost<Props, Model, Msg>(
     render();
 
     if (newModel !== previousModel) {
-      runCleanup(updateCleanup);
-      updateCleanup = null;
+      clearUpdateCleanups();
       const lifecycleCleanup = module.updated?.(
         newModel,
         previousModel,
@@ -528,7 +535,9 @@ function createIslandWithHost<Props, Model, Msg>(
         send,
       );
 
-      updateCleanup = lifecycleCleanup ?? null;
+      if (lifecycleCleanup) {
+        updateCleanups.push(lifecycleCleanup);
+      }
     }
 
     runIslandEvent(event, runtime);
@@ -635,8 +644,7 @@ function createIslandWithHost<Props, Model, Msg>(
 
     destroyed = true;
     module.unmounted?.(state.model, root, send);
-    runCleanup(updateCleanup);
-    updateCleanup = null;
+    clearUpdateCleanups();
     runCleanup(mountCleanup);
     mountCleanup = null;
     clearPending();

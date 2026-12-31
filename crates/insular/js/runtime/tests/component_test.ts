@@ -15,6 +15,7 @@ import type { TsxComponent } from "../src/component.ts";
 import { create } from "../src/diffpatch.ts";
 import { MockDocument, MockElement, MockEvent } from "./dom-mock.ts";
 import { emitEvent } from "../src/effects.ts";
+import { parseIslandProps } from "../src/island.ts";
 import { fragment, h } from "../src/vdom.ts";
 
 type Props = { label: string };
@@ -373,6 +374,31 @@ test("focus trap selector installs modal keyboard handling and restores on destr
   assertEquals(doc.activeElement === outside, true);
 });
 
+function captureErrors<T>(run: () => T): { errors: string[]; value: T } {
+  const errors: string[] = [];
+  const original = console.error;
+
+  console.error = (...args: unknown[]) => {
+    errors.push(args.map(String).join(" "));
+  };
+
+  try {
+    return { errors, value: run() };
+  } finally {
+    console.error = original;
+  }
+}
+
+function invalidPropsMessage(raw: string): string {
+  const parsed = parseIslandProps(raw);
+
+  if (parsed.ok) {
+    throw new Error(`expected invalid props for ${raw}`);
+  }
+
+  return parsed.error.message;
+}
+
 test("autoMountTsxIslands mounts roots by component name with JSON props", () => {
   const doc = new MockDocument();
   const first = doc.createElement("div");
@@ -389,14 +415,20 @@ test("autoMountTsxIslands mounts roots by component name with JSON props", () =>
   doc.body.appendChild(second);
   doc.body.appendChild(missing);
   doc.body.appendChild(unnamed);
-  const result = autoMountTsxIslands(
-    { "counter-card": makeComponent() },
-    { doc: asDoc(doc) },
+  const { errors, value: result } = captureErrors(() =>
+    autoMountTsxIslands(
+      { "counter-card": makeComponent() },
+      { doc: asDoc(doc) },
+    ),
   );
-  assertEquals(result.mounted.length, 2);
+
+  assertEquals(result.mounted.length, 1);
   assertEquals(first.textContent, "A0Open");
-  assertEquals(second.textContent, "0Open");
+  assertEquals(second.textContent, "");
   assertEquals(missing.textContent, "");
+  assertEquals(errors, [
+    `insular: invalid props for island "counter-card": ${invalidPropsMessage("not json")}`,
+  ]);
   result.destroy();
   assertEquals(first.childNodes.length, 0);
 });
@@ -427,18 +459,16 @@ test("autoMountTsxIslands seeds state from data-insular-props and data-props", (
       expected: "B1Open",
     },
     {
-      name: "null server props",
-      attributes: { "data-insular-props": "null" },
-      expected: "0Open",
+      name: "empty server props fall back to data-props",
+      attributes: {
+        "data-insular-props": "",
+        "data-props": '{"label":"E","state":{"kind":"idle","count":5}}',
+      },
+      expected: "E5Open",
     },
     {
-      name: "array server props",
-      attributes: { "data-insular-props": "[]" },
-      expected: "0Open",
-    },
-    {
-      name: "malformed server props",
-      attributes: { "data-insular-props": "{" },
+      name: "empty server props without data-props",
+      attributes: { "data-insular-props": "" },
       expected: "0Open",
     },
   ];
@@ -455,11 +485,14 @@ test("autoMountTsxIslands seeds state from data-insular-props and data-props", (
 
     return root;
   });
-  const result = autoMountTsxIslands(
-    { "counter-card": makeComponent() },
-    { doc: asDoc(doc) },
+  const { errors, value: result } = captureErrors(() =>
+    autoMountTsxIslands(
+      { "counter-card": makeComponent() },
+      { doc: asDoc(doc) },
+    ),
   );
 
+  assertEquals(errors, []);
   assertEquals(result.mounted.length, cases.length);
 
   cases.forEach((testCase, index) => {
@@ -468,6 +501,67 @@ test("autoMountTsxIslands seeds state from data-insular-props and data-props", (
 
   result.destroy();
 });
+
+test.each<{
+  readonly name: string;
+  readonly attributes: Readonly<Record<string, string>>;
+  readonly raw: string;
+}>([
+  {
+    name: "null server props",
+    attributes: { "data-insular-props": "null" },
+    raw: "null",
+  },
+  {
+    name: "array server props",
+    attributes: { "data-insular-props": "[]" },
+    raw: "[]",
+  },
+  {
+    name: "malformed server props",
+    attributes: { "data-insular-props": "{" },
+    raw: "{",
+  },
+  {
+    name: "malformed data-props",
+    attributes: { "data-props": "not json" },
+    raw: "not json",
+  },
+  {
+    name: "malformed server props do not fall back to data-props",
+    attributes: {
+      "data-insular-props": "{",
+      "data-props": '{"label":"F","state":{"kind":"idle","count":5}}',
+    },
+    raw: "{",
+  },
+])(
+  "autoMountTsxIslands logs malformed props and skips $name",
+  ({ attributes, raw }) => {
+    const doc = new MockDocument();
+    const root = doc.createElement("div");
+    root.setAttribute("data-insular-component", "counter-card");
+
+    for (const [name, value] of Object.entries(attributes)) {
+      root.setAttribute(name, value);
+    }
+
+    doc.body.appendChild(root);
+    const { errors, value: result } = captureErrors(() =>
+      autoMountTsxIslands(
+        { "counter-card": makeComponent() },
+        { doc: asDoc(doc) },
+      ),
+    );
+
+    assertEquals(errors, [
+      `insular: invalid props for island "counter-card": ${invalidPropsMessage(raw)}`,
+    ]);
+    assertEquals(result.mounted.length, 0);
+    assertEquals(root.textContent, "");
+    result.destroy();
+  },
+);
 
 test("mountTsxComponent forwards keydown salt transitions with the key", () => {
   const doc = new MockDocument();
