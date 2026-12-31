@@ -1317,6 +1317,20 @@ fn covers_rewrite_imports_and_island_module_edge_cases() {
         1,
         "{module}"
     );
+    let child_import = island_module(
+        "import Child from \"../tsx/child.js\";\nconst render = () => h(Child, null);\nexport const A = defineComponent({ name: \"a\", transitions: {}, render });",
+        "A",
+    );
+    assert!(
+        child_import.starts_with("import { h, defineComponent, state } from \"./runtime.js\";"),
+        "{child_import}"
+    );
+    assert!(
+        child_import.contains("from \"../tsx/child.js\""),
+        "{child_import}"
+    );
+    let malformed = island_module("import {\nexport const A = 1;", "A");
+    assert!(malformed.contains("export const A = 1;"), "{malformed}");
     let module = island_module("export const A = 1;", "A");
     assert!(
         module.starts_with("import { h, defineComponent, state }"),

@@ -1,4 +1,5 @@
-import { flatten } from "./vdom.js";
+import { flatten, normalizeClass } from "./vdom.js";
+const componentInstances = new WeakMap();
 /**
 * Create a real DOM node from a virtual node.
 *
@@ -18,6 +19,9 @@ export function create(vnode, doc = document) {
       }
     }
     return fragment;
+  }
+  if (vnode.kind === "component") {
+    return createComponent(vnode, doc);
   }
   if (vnode.kind === "text") {
     return doc.createTextNode(vnode.value);
@@ -125,10 +129,12 @@ export function patch(node, newVNode, oldVNode, doc = document) {
 }
 function patchNode(node, newVNode, oldVNode, doc) {
   if (newVNode == null) {
+    destroyVNode(oldVNode);
     removeNode(node);
     return null;
   }
   if (oldVNode == null || !sameVNode(oldVNode, newVNode)) {
+    destroyVNode(oldVNode);
     const newNode = create(newVNode, doc);
     if (newNode) {
       replaceNode(node, newNode);
@@ -140,8 +146,176 @@ function patchNode(node, newVNode, oldVNode, doc) {
   if (newVNode.kind === "text" || newVNode.kind === "raw") {
     return node;
   }
+  if (newVNode.kind === "component" && oldVNode.kind === "component") {
+    return patchComponent(node, newVNode, oldVNode, doc);
+  }
   patchElement(node, newVNode, oldVNode, doc);
   return node;
+}
+function isForwardedName(name) {
+  return name === "class" || name === "id" || name === "style" || name.startsWith("data-") || name.startsWith("aria-");
+}
+function splitComponentProps(props) {
+  const forwarded = {};
+  const own = {};
+  for (const key of Object.keys(props)) {
+    if (key === "key") {
+      continue;
+    }
+    if (isForwardedName(key)) {
+      forwarded[key] = props[key];
+    } else {
+      own[key] = props[key];
+    }
+  }
+  return {
+    forwarded,
+    own
+  };
+}
+function seedComponentState(component, props) {
+  const spec = component.state;
+  if (!spec) {
+    return {
+      props,
+      state: null
+    };
+  }
+  if (!Object.hasOwn(props, "state")) {
+    return {
+      props,
+      state: spec.initial
+    };
+  }
+  const { state: seeded,...rest } = props;
+  return {
+    props: rest,
+    state: seeded === undefined ? spec.initial : seeded
+  };
+}
+function mergeForwardedProps(base, name, forwarded) {
+  const next = { ...base };
+  for (const [key, raw] of Object.entries(forwarded)) {
+    if (key === "class") {
+      mergeForwardedClass(next, raw);
+      continue;
+    }
+    if (key === "style") {
+      mergeForwardedStyle(next, raw);
+      continue;
+    }
+    if (raw === false || raw == null) {
+      delete next[key];
+      continue;
+    }
+    next[key] = raw;
+  }
+  if (name) {
+    next["data-insular-component"] = name;
+  }
+  return next;
+}
+function mergeForwardedClass(target, raw) {
+  const incoming = normalizeClass(raw);
+  if (incoming === null) {
+    delete target.class;
+    return;
+  }
+  if (incoming === true) {
+    target.class = true;
+    return;
+  }
+  const existing = target.class;
+  target.class = typeof existing === "string" && existing.length > 0 ? `${existing} ${incoming}` : incoming;
+}
+function mergeForwardedStyle(target, raw) {
+  if (raw === false || raw == null) {
+    delete target.style;
+    return;
+  }
+  if (raw === true || typeof raw !== "string") {
+    target.style = raw;
+    return;
+  }
+  const existing = target.style;
+  target.style = typeof existing === "string" && existing.length > 0 ? `${existing}; ${raw}` : raw;
+}
+function applyComponentRoot(view, component, forwarded) {
+  if (view == null) {
+    return view;
+  }
+  if (view.kind === "fragment") {
+    const next = {
+      kind: "fragment",
+      children: view.children.map((child) => applyComponentRoot(child, component, forwarded))
+    };
+    return next;
+  }
+  if (view.kind !== "element") {
+    return view;
+  }
+  return {
+    ...view,
+    props: mergeForwardedProps(view.props, component.name, forwarded)
+  };
+}
+function createInstance(vnode) {
+  const { forwarded, own } = splitComponentProps(vnode.props);
+  const seeded = seedComponentState(vnode.component, own);
+  const rendered = vnode.component.render({
+    props: seeded.props,
+    state: seeded.state
+  });
+  return {
+    component: vnode.component,
+    state: seeded.state,
+    view: applyComponentRoot(rendered, vnode.component, forwarded)
+  };
+}
+function createComponent(vnode, doc) {
+  const instance = createInstance(vnode);
+  componentInstances.set(vnode, instance);
+  return create(instance.view, doc);
+}
+function patchComponent(node, newVNode, oldVNode, doc) {
+  let instance = componentInstances.get(oldVNode);
+  if (!instance) {
+    instance = createInstance(oldVNode);
+  } else {
+    componentInstances.delete(oldVNode);
+  }
+  const oldView = instance.view;
+  const { forwarded, own } = splitComponentProps(newVNode.props);
+  const seeded = seedComponentState(newVNode.component, own);
+  const rendered = newVNode.component.render({
+    props: seeded.props,
+    state: instance.state
+  });
+  const newView = applyComponentRoot(rendered, newVNode.component, forwarded);
+  const result = patchNode(node, newView, oldView, doc);
+  instance.component = newVNode.component;
+  instance.view = newView;
+  componentInstances.set(newVNode, instance);
+  return result;
+}
+function destroyVNode(vnode) {
+  if (vnode == null) {
+    return;
+  }
+  if (vnode.kind === "component") {
+    const instance = componentInstances.get(vnode);
+    if (!instance) {
+      return;
+    }
+    componentInstances.delete(vnode);
+    destroyVNode(instance.view);
+    return;
+  }
+  if (vnode.kind === "fragment" || vnode.kind === "element") {
+    for (const child of vnode.children) {
+      destroyVNode(child);
+    }
+  }
 }
 function removeNode(node) {
   if (node.parentNode) {
@@ -165,6 +339,10 @@ function sameVNode(a, b) {
   }
   if (a.kind === "element" && b.kind === "element") {
     return a.tag === b.tag && a.key === b.key;
+  }
+  if (a.kind === "component" && b.kind === "component") {
+    const sameComponent = a.component === b.component || a.component.name !== undefined && a.component.name === b.component.name;
+    return sameComponent && a.key === b.key;
   }
   if (a.kind === "text" && b.kind === "text") {
     return a.value === b.value;
@@ -267,27 +445,34 @@ export function patchChildren(parent, newChildren, oldChildren, doc) {
   const oldNodes = Array.from(parent.childNodes);
   const keyed = new Map();
   const unkeyed = [];
-  oldChildren.forEach((vnode, index) => {
-    const node = oldNodes[index];
+  const nodeVNodes = new Map();
+  let oldIndex = 0;
+  for (const vnode of oldChildren) {
+    while (oldNodes[oldIndex] && isServerWhitespaceTrivia(oldNodes[oldIndex], vnode)) {
+      oldIndex += 1;
+    }
+    const node = oldNodes[oldIndex];
+    oldIndex += 1;
     if (!node || !vnode) {
-      return;
+      continue;
     }
     const entry = {
       vnode,
       node
     };
-    if (vnode.kind === "element" && vnode.key != null) {
+    nodeVNodes.set(node, vnode);
+    if (isKeyedVNode(vnode)) {
       keyed.set(vnode.key, entry);
     } else {
       unkeyed.push(entry);
     }
-  });
+  }
   const matched = new Set();
   let unkeyedIndex = 0;
   let cursor = 0;
   for (const newVNode of newChildren) {
     let entry;
-    if (newVNode && newVNode.kind === "element" && newVNode.key != null) {
+    if (isKeyedVNode(newVNode)) {
       entry = keyed.get(newVNode.key);
       keyed.delete(newVNode.key);
     } else {
@@ -321,6 +506,20 @@ export function patchChildren(parent, newChildren, oldChildren, doc) {
   for (const node of oldNodes) {
     if (!matched.has(node) && node.parentNode === parent) {
       removeNode(node);
+      destroyVNode(nodeVNodes.get(node) ?? null);
     }
   }
+}
+function isServerWhitespaceTrivia(node, vnode) {
+  if (vnode == null || vnode.kind === "text" || vnode.kind === "raw") {
+    return false;
+  }
+  const text = node.textContent;
+  return node.nodeType === 3 && text !== null && text.trim().length === 0;
+}
+function isKeyedVNode(vnode) {
+  if (!vnode || vnode.kind === "text" || vnode.kind === "raw") {
+    return false;
+  }
+  return (vnode.kind === "element" || vnode.kind === "component") && vnode.key != null;
 }

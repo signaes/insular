@@ -399,12 +399,18 @@ export async function mountAll(
   base: string = "/islands/",
 ): Promise<void> {
   for (const root of scope.querySelectorAll("[data-insular-island]")) {
-    if (mounted.has(root)) {
+    if (mounted.has(root) || hasIslandAncestor(root)) {
       continue;
     }
 
     await mountOne(root, doc, base);
   }
+}
+
+function hasIslandAncestor(root: Element): boolean {
+  const parent = root.parentElement;
+
+  return Boolean(parent?.closest?.("[data-insular-island]"));
 }
 
 /**

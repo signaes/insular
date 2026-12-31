@@ -550,9 +550,14 @@ fn tsx_component_plan_and_writer_cover_collisions_and_io_errors() {
         &out.join("islands/runtime.js")
     ));
     let mut diagnostics = Vec::new();
-    let components =
-        super::tsx_components::plan_tsx_components(&dir, &out, &mut paths, &mut diagnostics);
-    assert_eq!(components.len(), 1);
+    let plan = super::tsx_components::plan_tsx_components(
+        &dir,
+        &out,
+        &mut paths,
+        &mut diagnostics,
+        &crate::site::tsx::ClientImports::default(),
+    );
+    assert_eq!(plan.components.len(), 1);
     assert!(
         diagnostics
             .iter()
@@ -563,11 +568,16 @@ fn tsx_component_plan_and_writer_cover_collisions_and_io_errors() {
     );
 
     let component = compiled_card();
+    let single_plan = super::tsx_components::TsxPlan {
+        components: vec![component.clone()],
+        html_modules: vec![],
+    };
     let blocked_out = make_temp();
     std::fs::write(blocked_out.join("file"), "x").unwrap();
     let error = super::tsx_components::write_tsx_components(
         &blocked_out.join("file"),
-        std::slice::from_ref(&component),
+        &single_plan,
+        &crate::site::tsx::ClientImports::default(),
     )
     .expect_err("out file should fail");
     assert!(error.to_string().contains("cannot create"), "{error}");
@@ -578,7 +588,8 @@ fn tsx_component_plan_and_writer_cover_collisions_and_io_errors() {
     std::fs::write(blocked_islands.join("out/islands"), "x").unwrap();
     let error = super::tsx_components::write_tsx_components(
         &blocked_islands.join("out"),
-        std::slice::from_ref(&component),
+        &single_plan,
+        &crate::site::tsx::ClientImports::default(),
     )
     .expect_err("islands file should fail");
     assert!(error.to_string().contains("cannot create"), "{error}");
@@ -597,7 +608,8 @@ fn tsx_component_plan_and_writer_cover_collisions_and_io_errors() {
         std::fs::create_dir_all(&blocked_path).unwrap();
         let error = super::tsx_components::write_tsx_components(
             &target_out,
-            std::slice::from_ref(&component),
+            &single_plan,
+            &crate::site::tsx::ClientImports::default(),
         )
         .expect_err("blocked write should fail");
         assert!(error.to_string().contains("cannot write"), "{error}");
@@ -635,8 +647,15 @@ fn tsx_island_planning_reports_collisions_compile_and_read_errors() {
     let mut paths = BTreeSet::new();
     super::output::insert_output_path(&mut paths, &out.join("islands/badge.js"));
     let mut diagnostics = Vec::new();
-    let _plan =
-        super::islands::plan_islands(&site, &out, &names, &defs, &mut paths, &mut diagnostics);
+    let _plan = super::islands::plan_islands(
+        &site,
+        &out,
+        &names,
+        &defs,
+        &mut paths,
+        &mut diagnostics,
+        &crate::site::tsx::ClientImports::default(),
+    );
     assert!(
         diagnostics
             .iter()
@@ -647,8 +666,15 @@ fn tsx_island_planning_reports_collisions_compile_and_read_errors() {
     write_file(&dir, "components/badge.tsx", "const =");
     let mut paths = BTreeSet::new();
     let mut diagnostics = Vec::new();
-    let _plan =
-        super::islands::plan_islands(&site, &out, &names, &defs, &mut paths, &mut diagnostics);
+    let _plan = super::islands::plan_islands(
+        &site,
+        &out,
+        &names,
+        &defs,
+        &mut paths,
+        &mut diagnostics,
+        &crate::site::tsx::ClientImports::default(),
+    );
     assert!(
         diagnostics
             .iter()
@@ -659,8 +685,15 @@ fn tsx_island_planning_reports_collisions_compile_and_read_errors() {
     std::fs::remove_file(dir.join("components/badge.tsx")).unwrap();
     let mut paths = BTreeSet::new();
     let mut diagnostics = Vec::new();
-    let _plan =
-        super::islands::plan_islands(&site, &out, &names, &defs, &mut paths, &mut diagnostics);
+    let _plan = super::islands::plan_islands(
+        &site,
+        &out,
+        &names,
+        &defs,
+        &mut paths,
+        &mut diagnostics,
+        &crate::site::tsx::ClientImports::default(),
+    );
     assert!(
         diagnostics
             .iter()

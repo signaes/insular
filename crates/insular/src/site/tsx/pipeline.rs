@@ -202,17 +202,44 @@ fn strip_default_export(js: &str) -> String {
     output
 }
 
+fn imports_name(js: &str, name: &str) -> bool {
+    for line in js.lines() {
+        let Some(rest) = line.trim_start().strip_prefix("import ") else {
+            continue;
+        };
+        let clause = rest.split(" from ").next().unwrap_or(rest);
+        let names = match clause.find('{') {
+            Some(open) => {
+                let after = &clause[open + 1..];
+                let Some(close) = after.find('}') else {
+                    continue;
+                };
+                &after[..close]
+            }
+            None => clause.split(',').next().unwrap_or(clause),
+        };
+        for part in names.split(',') {
+            let identifier = part
+                .trim()
+                .trim_start_matches("type ")
+                .split_whitespace()
+                .next()
+                .unwrap_or("");
+            if identifier == name {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Wrap lowered component JavaScript in an insular island module that exports
 /// the runtime `init`/`update`/`view`/`listen` contract.
 pub fn island_module(js: &str, export: &str) -> String {
     let js = strip_default_export(js);
-    let has_import = |name: &str| {
-        js.lines()
-            .any(|line| line.trim_start().starts_with("import") && line.contains(name))
-    };
     let mut imports = Vec::new();
     for name in ["h", "defineComponent", "state"] {
-        if !has_import(name) {
+        if !imports_name(&js, name) {
             imports.push(name);
         }
     }

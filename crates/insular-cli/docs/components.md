@@ -214,7 +214,23 @@ imported child components, `<slot>`, and `salt` / `bridge` attributes are
 supported; arbitrary JavaScript in render position is rejected with a
 diagnostic. Fragments render their children as siblings without a wrapper
 element on the server and in the browser. Import a `.tsx` child with a normal
-default import and use it as a PascalCase JSX component.
+default import and use it as a PascalCase JSX component; import an `.html` or
+`.svg` child the same way.
+
+An islanded TSX component composes imported children on the client as well as
+on the server. The build emits compiled TSX child modules and client component
+modules for HTML/SVG children under `tsx/` (import paths are rewritten relative
+to each emitted module), so an island under `islands/<name>.js` can load its
+children. Child components render through client component VNodes: props flow
+down, a parent state change patches the child view in place, and `key` orders
+keyed child lists. Forwarded `class`, `id`, `style`, `data-*`, and `aria-*`
+attributes merge onto the child roots the same way as server-side template
+lowering (`class` and `style` append after the child's own values), and every
+child root carries `data-insular-component="<tag>"`. Salt events inside children
+bubble to the owning island's transition table, and nested component roots are
+not mounted as separate islands. HTML/SVG children are compiled from their
+template with the client view codegen subset, so a child using components,
+slots, or multiple roots reports a build diagnostic.
 
 ### Binding expressions
 
