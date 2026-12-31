@@ -1119,7 +1119,7 @@ fn reject_unsupported_special_attribute(
     Ok(())
 }
 
-fn source_position(source: &str, offset: usize) -> (usize, usize) {
+pub(super) fn source_position(source: &str, offset: usize) -> (usize, usize) {
     let mut line = 1;
     let mut column = 1;
     let mut position = 0;

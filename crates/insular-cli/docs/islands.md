@@ -78,15 +78,24 @@ island views, TSX modules and island scripts import runtime symbols from direct
 module files (`islands/vdom.js`, `islands/expr.js`, `islands/component.js`, …)
 instead of the full barrel, and the page bootstrap imports `mountAll` from
 `/islands/island.js`. A page fetches only the dependency closure of the modules
-its islands use: a plain HTML island loads 7 runtime modules (26,584 B raw /
-10,519 B gzip), and a TSX island with lifecycle, events and effects loads 10
-(35,619 B raw / 14,118 B gzip). The complete `islands/runtime.js` barrel is
+its islands use: a plain HTML island loads 7 runtime modules (26,615 B raw /
+10,527 B gzip), and a TSX island with lifecycle, events and effects loads 10
+(35,832 B raw / 14,228 B gzip). The complete `islands/runtime.js` barrel is
 still emitted and mapped to `@insular/runtime` in the import map so hand-written
 modules, host-rendered pages, gallery previews, and namespace/default imports
-fall back to every runtime module (36,890 B raw / 14,711 B gzip). All module
+fall back to every runtime module (37,103 B raw / 14,821 B gzip). All module
 files remain served from `/islands/`; only the import specifiers inside
 generated modules change, and `scripts/usage-report.mjs` reports and budgets the
 per-usage footprints.
+
+## Browser baseline
+
+The client runtime ships as native ES modules and requires ES2022
+`Object.hasOwn` for prototype-safe lookups (state seeding, transition wrappers,
+forwarded props and salt registries). Supported browsers are those with native
+`Object.hasOwn` support (Chrome/Edge 93+, Firefox 92+, Safari 15.4+); no
+polyfill is bundled. The runtime also relies on modern DOM APIs such as
+`CustomEvent` and `Element.closest`.
 
 ## Hydration flow
 

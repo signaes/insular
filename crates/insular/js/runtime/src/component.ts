@@ -141,6 +141,14 @@ interface NormalizedComponentEvent {
   readonly selector?: string;
 }
 
+const SALT_EVENTS: readonly string[] = [
+  "click",
+  "input",
+  "change",
+  "keydown",
+  "submit",
+];
+
 function normalizeComponentEvents(events: unknown): NormalizedComponentEvent[] {
   if (!isRecord(events)) {
     return [];
@@ -167,7 +175,7 @@ function normalizeComponentEvents(events: unknown): NormalizedComponentEvent[] {
       selector = record.selector;
     }
 
-    if (!event || !action) {
+    if (!event || !action || SALT_EVENTS.includes(event)) {
       continue;
     }
 
@@ -181,7 +189,10 @@ function componentEventMessage(
   spec: NormalizedComponentEvent,
   event: Event,
 ): ActionMessage {
-  const detail = "detail" in event ? (event as CustomEvent).detail : undefined;
+  const detail =
+    Object.prototype.toString.call(event) === "[object CustomEvent]"
+      ? (event as CustomEvent).detail
+      : undefined;
 
   return detail === undefined
     ? { action: spec.action, event }
@@ -588,7 +599,7 @@ function mountTsxWithRange<Props, State>(
   let destroyed = false;
   let runtime: EventRuntime<ActionMessage>;
   let mountCleanup: (() => void) | null = null;
-  let updateCleanup: (() => void) | null = null;
+  const updateCleanups: (() => void)[] = [];
   const bounds = range ? { start: range.start, end: range.end } : undefined;
   const hasServerContent = () =>
     range
@@ -603,6 +614,14 @@ function mountTsxWithRange<Props, State>(
 
   const runCleanup = (cleanup: (() => void) | null) => {
     if (cleanup) {
+      cleanup();
+    }
+  };
+
+  // Splice first so a cleanup that triggers another update cannot drop the
+  // cleanups queued by that nested update.
+  const clearUpdateCleanups = () => {
+    for (const cleanup of updateCleanups.splice(0)) {
       cleanup();
     }
   };
@@ -643,18 +662,20 @@ function mountTsxWithRange<Props, State>(
     } else {
       state = outcome.state;
       render();
-      runCleanup(updateCleanup);
-      updateCleanup = null;
-      updateCleanup =
-        lifecycleHook(
-          component,
-          "updated",
-          userProps,
-          state,
-          previousState,
-          root,
-          dispatch,
-        ) ?? null;
+      clearUpdateCleanups();
+      const cleanup = lifecycleHook(
+        component,
+        "updated",
+        userProps,
+        state,
+        previousState,
+        root,
+        dispatch,
+      );
+
+      if (cleanup) {
+        updateCleanups.push(cleanup);
+      }
     }
 
     runIslandEvent(effectEvents(outcome.effects), runtime);
@@ -747,11 +768,7 @@ function mountTsxWithRange<Props, State>(
     });
   };
 
-  const cleanupSalt = delegateSalt(
-    root,
-    ["click", "input", "change", "keydown", "submit"],
-    handleSalt,
-  );
+  const cleanupSalt = delegateSalt(root, SALT_EVENTS, handleSalt);
   const cleanupEvents = bindComponentEvents(component, root, dispatch);
 
   render();
@@ -784,8 +801,7 @@ function mountTsxWithRange<Props, State>(
         root,
         dispatch,
       );
-      runCleanup(updateCleanup);
-      updateCleanup = null;
+      clearUpdateCleanups();
       runCleanup(mountCleanup);
       mountCleanup = null;
       clearPending();
@@ -822,7 +838,29 @@ function hasComponentAncestor(root: Element): boolean {
   );
 }
 
-/** Auto-mount TSX components using `data-insular-props` or `data-props`. */
+function readAutoMountProps<Props>(root: Element, name: string): Props | null {
+  const parsed = parseIslandProps(
+    root.getAttribute("data-insular-props") || root.getAttribute("data-props"),
+  );
+
+  if (!parsed.ok) {
+    console.error(
+      `insular: invalid props for island "${name}": ${parsed.error.message}`,
+    );
+    return null;
+  }
+
+  return parsed.value as Props;
+}
+
+/**
+ * Auto-mount TSX components whose roots carry
+ * `data-insular-component="<name>"`, where `<name>` selects an entry in
+ * `components`. Wrapper-free island ranges marked by the runtime comments are
+ * grouped and mounted as one component. Props come from `data-insular-props`,
+ * falling back to `data-props` when the former is absent or empty; malformed
+ * props are logged and the root is skipped, matching `mountOne`.
+ */
 export function autoMountTsxIslands<Props, State>(
   components: Readonly<Record<string, TsxComponent<Props, State>>>,
   options: MountOptions = {},
@@ -832,8 +870,11 @@ export function autoMountTsxIslands<Props, State>(
   // Snapshot the mountable roots before any mount patches the DOM: mounting a
   // parent component removes nested component roots, which would otherwise
   // clear their parent link and make hasComponentAncestor miss them.
-  const roots: Array<{ root: Element; component: TsxComponent<Props, State> }> =
-    [];
+  const roots: Array<{
+    root: Element;
+    name: string;
+    component: TsxComponent<Props, State>;
+  }> = [];
   const rangeRoots = new Set<Element>();
   const rangeGroups: IslandRangeGroup[] = collectIslandRanges(
     doc as unknown as ParentNode,
@@ -856,15 +897,16 @@ export function autoMountTsxIslands<Props, State>(
     const component = name ? components[name] : undefined;
     const parent = group.start.parentNode;
 
-    if (!component || !parent || parent.nodeType !== 1) {
+    if (!name || !component || !parent || parent.nodeType !== 1) {
       continue;
     }
 
-    const parsed = parseIslandProps(
-      first.getAttribute("data-insular-props") ||
-        first.getAttribute("data-props"),
-    );
-    const props = (parsed.ok ? parsed.value : {}) as Props;
+    const props = readAutoMountProps<Props>(first, name);
+
+    if (!props) {
+      continue;
+    }
+
     const adapter = createRangeRoot(group.start, group.end, parent as Element);
 
     mounted.push(
@@ -892,15 +934,15 @@ export function autoMountTsxIslands<Props, State>(
       continue;
     }
 
-    roots.push({ root, component });
+    roots.push({ root, name, component });
   }
 
-  for (const { root, component } of roots) {
-    const parsed = parseIslandProps(
-      root.getAttribute("data-insular-props") ||
-        root.getAttribute("data-props"),
-    );
-    const props = (parsed.ok ? parsed.value : {}) as Props;
+  for (const { root, name, component } of roots) {
+    const props = readAutoMountProps<Props>(root, name);
+
+    if (!props) {
+      continue;
+    }
 
     mounted.push(mountTsxComponent(component, root, props, options));
   }

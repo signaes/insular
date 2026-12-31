@@ -13,6 +13,7 @@ use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 
 use super::TsxError;
+use super::template::source_position;
 
 /// JSON-compatible value with deterministic numbers preserved as source text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,7 +150,7 @@ pub fn extract_manifest(source: &str, path: &Path) -> Result<TsxComponentManifes
     });
     let transitions = transitions_property(options, &parsed.program)?;
     let lifecycle = lifecycle_property(options, &parsed.program, path)?;
-    let events = events_property(options, &parsed.program, path)?;
+    let events = events_property(options, &parsed.program, path, source)?;
     Ok(TsxComponentManifest {
         name,
         export,
@@ -608,6 +609,7 @@ fn events_property<'a>(
     options: &'a ObjectExpression<'a>,
     program: &'a Program<'a>,
     path: &Path,
+    source: &str,
 ) -> Result<Vec<TsxEventSpec>, TsxError> {
     let Some(value) = property_value(options, "events") else {
         return Ok(Vec::new());
@@ -633,10 +635,21 @@ fn events_property<'a>(
                 path.display()
             )));
         }
+        if is_salt_reserved_event(&event) {
+            let (line, column) = source_position(source, property.key.span().start as usize);
+            return Err(TsxError::Manifest(format!(
+                "{}:{line}:{column}: event `{event}` is reserved for salt bindings; use a salt binding or a custom event name",
+                path.display()
+            )));
+        }
         let spec = parse_event_spec(&event, &property.value, path)?;
         events.insert(event, spec);
     }
     Ok(events.into_values().collect())
+}
+
+fn is_salt_reserved_event(event: &str) -> bool {
+    matches!(event, "click" | "input" | "change" | "keydown" | "submit")
 }
 
 fn parse_event_spec(

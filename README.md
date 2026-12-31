@@ -343,7 +343,10 @@ transitions in the browser:
 
 The build emits an island module for the component, hydrates the component root
 in place, and delegates `click`, `input`, `change`, `keydown`, and `submit` salt
-bindings to its transitions.
+bindings to its transitions. Those salt-owned event names are reserved and are
+rejected in `events`; use a salt binding or a custom event name for delegated
+listeners. Native events never populate `arg`; only a `CustomEvent`'s `detail`
+is passed.
 
 An islanded component can receive explicit server state from the page (for
 example `state="{{ state }}"`). The server renders with the explicit `state`
@@ -352,7 +355,11 @@ effective state under the reserved `state` entry in `data-insular-props`. The
 client seeds the island model from that entry and falls back to `state.initial`
 when it is absent, so hydration uses the same state that produced the server
 markup. `state` is reserved: stateful components receive the other prop entries
-as user props.
+as user props. Host-mounted TSX roots are discovered by `autoMountTsxIslands`
+from `data-insular-component="<name>"`; props come from `data-insular-props`
+with `data-props` only as the fallback for an absent or empty attribute, and
+malformed props are logged and skipped. The browser runtime requires ES2022
+`Object.hasOwn` and native ES modules (no polyfill).
 
 #### Authoring types
 
@@ -732,7 +739,9 @@ If `components/card/card.js` or `components/card/card.ts` exists, the build
 emits `out/islands/user-card.js` (compiling TypeScript on the fly),
 `out/islands/user-card.view.js` (generated from the template), and links the
 runtime. The JS module exports an Elm-style `init`, `update`, `view`, and
-optional `listen`/`subscriptions`.
+optional `listen`/`subscriptions`. The browser runtime requires native ES modules
+and ES2022 `Object.hasOwn` (Chrome/Edge 93+, Firefox 92+, Safari 15.4+); no
+polyfill is bundled.
 
 ### Salt
 

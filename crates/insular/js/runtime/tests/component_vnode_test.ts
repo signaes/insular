@@ -575,3 +575,57 @@ test("autoMountTsxIslands mounts a wrapper-free marker range as one component", 
   assertSame(container.childNodes[2], end);
   assertSame(container.childNodes[3], after);
 });
+
+test("autoMountTsxIslands logs malformed props for a marker range and skips it", () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  const start = doc.createComment("insular-island");
+  const first = doc.createElement("p");
+  first.setAttribute("data-insular-component", "pairs");
+  first.setAttribute("data-insular-island", "pairs");
+  first.setAttribute("data-insular-props", "{");
+  first.textContent = "A";
+  const end = doc.createComment("/insular-island");
+
+  for (const node of [start, first, end]) {
+    container.appendChild(node);
+  }
+
+  doc.body.appendChild(container);
+  const component: TsxComponent<{ readonly label: string }, null> = {
+    name: "pairs",
+    state: { initial: null, variants: [null] },
+    transitions: {},
+    render: ({ props }) => h("p", {}, props.label),
+  };
+  const errors: string[] = [];
+  const original = console.error;
+
+  console.error = (...args: unknown[]) => {
+    errors.push(args.map(String).join(" "));
+  };
+
+  let result: ReturnType<typeof autoMountTsxIslands> | null = null;
+
+  try {
+    result = autoMountTsxIslands(
+      { pairs: component },
+      { doc: asDoc(doc), hydrate: true },
+    );
+  } finally {
+    console.error = original;
+  }
+
+  if (!result) {
+    throw new AssertionError("autoMountTsxIslands did not run");
+  }
+
+  assertEquals(result.mounted.length, 0);
+  assertEquals(errors.length, 1);
+  assert(
+    errors[0].startsWith('insular: invalid props for island "pairs": '),
+    errors[0],
+  );
+  assertEquals(container.childNodes.length, 3);
+  assertEquals(first.textContent, "A");
+});

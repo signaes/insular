@@ -1,7 +1,9 @@
 +++
 id = "insular-0182"
 title = "Fix lifecycle/event runtime notes and TSX state-seeding docs"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2026-12-31T19:34:22Z"
 +++
 
@@ -13,3 +15,7 @@ Follow-ups from the GLM reviews of insular-0170 and insular-0173 (non-blocking n
 - Document the `Object.hasOwn` (ES2022) browser baseline requirement and verify an empty `data-insular-props` attribute does not shadow a populated `data-props` (test).
 
 Acceptance: behavior covered by tests, docs/PLAN accurate, `./scripts/check.sh` green.
+
+## Done evidence
+
+Fixed CustomEvent-only detail arg, updated cleanup stack in island/component, manifest salt-event rejection with located diagnostics, autoMount JSDoc/data-props fallback and logged malformed props, ES2022 Object.hasOwn docs; runtime tests 639, full ./scripts/check.sh green with 100% lines/functions coverage.
