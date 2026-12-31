@@ -8,7 +8,7 @@ use insular_core::Diagnostic;
 use super::SiteError;
 use super::output::{has_output_path, insert_output_path};
 use crate::site::runtime_imports::rewrite_runtime_imports;
-use crate::site::tsx::{CompiledComponent, TsxError, compile_components};
+use crate::site::tsx::{CompiledComponent, TsxError, compile_components_in_site};
 
 /// Compile `<root>/components/**/*.tsx` and register artifact outputs.
 pub(super) fn plan_tsx_components(
@@ -22,18 +22,19 @@ pub(super) fn plan_tsx_components(
     if !components_root.is_dir() {
         return TsxPlan::default();
     }
-    let components: Vec<CompiledComponent> = match compile_components(&components_root) {
-        Ok(components) => components
-            .into_iter()
-            .filter(|component| {
-                !crate::site::tsx::is_versioned_tsx_source(&components_root, &component.source)
-            })
-            .collect(),
-        Err(error) => {
-            diagnostics.push(tsx_diagnostic(root, &error));
-            return TsxPlan::default();
-        }
-    };
+    let components: Vec<CompiledComponent> =
+        match compile_components_in_site(&components_root, root) {
+            Ok(components) => components
+                .into_iter()
+                .filter(|component| {
+                    !crate::site::tsx::is_versioned_tsx_source(&components_root, &component.source)
+                })
+                .collect(),
+            Err(error) => {
+                diagnostics.push(tsx_diagnostic(root, &error));
+                return TsxPlan::default();
+            }
+        };
     let mut outputs = Vec::with_capacity(components.len() * 3 + 1);
     for component in &components {
         outputs.push(format!("tsx/{}.js", component.manifest.name));

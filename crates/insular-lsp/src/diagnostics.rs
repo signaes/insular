@@ -64,6 +64,9 @@ pub fn load_aliases(root: &Path) -> Aliases {
 /// layouts, or components and partials.
 pub fn analyze_document(source: &str, origin: &Path) -> Vec<Diagnostic> {
     let root = find_project_root(origin);
+    if is_tsx(origin) {
+        return insular::site::tsx::typecheck_source(source, origin, Some(&root));
+    }
     let aliases = load_aliases(&root);
 
     match analyze_source(source, origin, &aliases) {
@@ -75,6 +78,9 @@ pub fn analyze_document(source: &str, origin: &Path) -> Vec<Diagnostic> {
 /// Analyze a document with the project's aliases, returning the analyzed
 /// template or `None` when it has diagnostics.
 pub fn parse_document(source: &str, origin: &Path) -> Option<Template> {
+    if is_tsx(origin) {
+        return None;
+    }
     let root = find_project_root(origin);
     let aliases = load_aliases(&root);
 
@@ -100,6 +106,11 @@ fn analyze_source(
 fn is_markdown(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+}
+
+fn is_tsx(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("tsx"))
 }
 
 /// Determine whether a file should be analyzed as a page/layout.
@@ -279,6 +290,38 @@ mod tests {
         assert!(parse_document(clean, &path).is_some());
         assert!(parse_document("# Hi\n\n<div :foo></div>\n", &path).is_none());
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn analyze_document_typechecks_tsx_components() {
+        let dir = temp_dir_with("tsx");
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        std::fs::write(dir.join("insular.json"), "{}").unwrap();
+        let path = dir.join("components/card.tsx");
+        let clean = r#"import { defineComponent, state } from "@insular/runtime";
+type State = { kind: "idle" | "open" };
+const spec = state<State>()({ initial: { kind: "idle" }, variants: [{ kind: "idle" }, { kind: "open" }] });
+const render = () => <p>ok</p>;
+export const Card = defineComponent({ name: "card", state: spec, transitions: {}, render });
+"#;
+        assert!(analyze_document(clean, &path).is_empty());
+        assert!(parse_document(clean, &path).is_none());
+
+        let bad = r#"import { defineComponent } from "@insular/runtime";
+import pkg from "lodash";
+const render = () => <p>bad</p>;
+export const Card = defineComponent({ name: "card", transitions: {}, render });
+"#;
+        let diagnostics = analyze_document(bad, &path);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|item| item.message.contains("must be a relative path")),
+            "{diagnostics:?}"
+        );
+        assert_eq!(diagnostics[0].path, path);
+        assert_eq!(diagnostics[0].line, 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

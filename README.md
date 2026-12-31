@@ -307,8 +307,10 @@ export default Counter;
 ```
 
 `state<State>()` declares the initial value and the state variants used by
-`insular test` snapshots. `defineComponent` receives the component name, state,
-transition table, and render function. Transition handlers receive
+`insular test` snapshots; both may reference top-level constants, relative
+`.json` imports, and declarative expressions, evaluated deterministically in
+Rust at build and test time. `defineComponent` receives the component name,
+state, transition table, and render function. Transition handlers receive
 `{ state, props, event, arg }` and return the next state, `{ state, effects }`
 to run declarative effects after render, or `{ bridge: … }` / `{ bridge, effects }`
 to emit a bridge navigation request. Effects cover focus/select, scroll into
@@ -333,6 +335,16 @@ element on the server and in the browser. Arbitrary JavaScript
 in render position is rejected with a diagnostic; keep data shaping in the
 component module and markup in JSX. Other project files import a `.tsx` child
 with a normal default import and use it as a PascalCase JSX component.
+
+The TSX toolchain is Rust-only: `insular check`, `insular build`, `insular test`,
+and the LSP run the bundled `oxc` lowering, a semantic type-check pass, and a
+deterministic evaluator without Node.js, Deno, `npm`, `tsc`, or `node_modules`
+on `PATH`. Imports must be `@insular/runtime` or relative files inside the site
+(`.ts`, `.tsx`, `.json`, `.html`, `.svg`, `.js`); bare package specifiers,
+`node_modules`, URLs, absolute paths, and unsupported extensions fail with a
+located diagnostic. The semantic pass checks module resolution, runtime export
+names, `Props`, state initial/variants and discriminant coverage, transition
+return types, and render component tags/child props (see the components guide).
 
 Add `island="name"` to a component invocation when a TSX component needs its
 transitions in the browser:
@@ -363,8 +375,9 @@ the `@insular/runtime` path mapping when the site has none (an existing
 `state`, `defineComponent`, transition effects and their constructors,
 lifecycle hooks, event declarations, channels (`subscribe`, `publish`,
 `broadcast`), JSX elements, fragments (`h.fragment`), and `.html` component
-imports. The browser resolves the same `@insular/runtime` specifier through the
-page import map.
+imports. `insular check` and the LSP also enforce the Insular TSX contract with
+the Rust semantic pass, so no `tsc` or `npm` is needed for checking. The browser
+resolves the same `@insular/runtime` specifier through the page import map.
 
 ### Component config and CSS scoping
 

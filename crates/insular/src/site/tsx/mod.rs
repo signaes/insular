@@ -2,26 +2,32 @@
 
 mod authoring;
 mod client_imports;
+mod eval;
 mod lower;
 mod manifest;
 mod pipeline;
+mod resolution;
 mod template;
+mod typecheck;
 
 pub use self::authoring::write_authoring_types;
 pub(crate) use self::client_imports::{
     ClientImports, compile_html_client_module, relative_url, rewrite_client_imports,
 };
+pub use self::eval::{TransitionOutcome, evaluate_state_spec, evaluate_transition};
 pub use self::lower::{TsxError, json_import_types, lower_tsx};
 pub use self::manifest::{
     DiscoveredComponent, PropSpec, StateSpec, TsxComponentManifest, TsxEventSpec, TsxValue,
     discover_tsx_components, extract_manifest, manifest_json,
 };
+pub(crate) use self::pipeline::compile_components_in_site;
 pub(crate) use self::pipeline::is_versioned_tsx_source;
 pub use self::pipeline::{
     CompiledComponent, compile_components, compile_to_dir, components_json, island_module,
     island_module_with_features,
 };
 pub use self::template::lower_template;
+pub use self::typecheck::{typecheck_components, typecheck_source};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

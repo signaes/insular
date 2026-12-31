@@ -53,7 +53,14 @@ impl Site {
         if !components_root.is_dir() {
             return;
         }
-        if let Err(error) = crate::site::tsx::compile_components(&components_root) {
+        let findings = crate::site::tsx::typecheck_components(&components_root, &self.root);
+        if !findings.is_empty() {
+            diagnostics.extend(findings);
+            return;
+        }
+        if let Err(error) =
+            crate::site::tsx::compile_components_in_site(&components_root, &self.root)
+        {
             diagnostics.push(Diagnostic::new(&components_root, 1, 1, error.to_string()));
         }
     }

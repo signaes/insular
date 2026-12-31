@@ -33,6 +33,15 @@ fn run(cwd: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+fn run_with_path(cwd: &Path, args: &[&str], path: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_insular"))
+        .args(args)
+        .current_dir(cwd)
+        .env("PATH", path)
+        .output()
+        .unwrap()
+}
+
 fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
@@ -693,4 +702,144 @@ fn server_commands_cover_bind_and_dispatch_errors() {
     assert!(!gallery.status.success());
     assert!(stderr(&gallery).contains("cannot bind"));
     drop(listener);
+}
+
+#[test]
+fn rust_only_tsx_toolchain_runs_check_build_and_test_without_node_tools() {
+    let base = temp_dir("rust-only-tsx");
+    let empty_path = base.join("empty-path");
+    std::fs::create_dir_all(&empty_path).unwrap();
+    let site = base.join("site");
+    std::fs::create_dir_all(&site).unwrap();
+    write_file(&site.join("insular.json"), "{}");
+    write_file(
+        &site.join("components/data.json"),
+        r#"{"initial":{"kind":"active","count":2},"variants":[{"kind":"idle"},{"kind":"active","count":2}]}"#,
+    );
+    write_file(
+        &site.join("components/child.tsx"),
+        r#"import { defineComponent } from "@insular/runtime";
+export type Props = { label: string };
+const render = ({ props }: { props: Props }) => <p>{props.label}</p>;
+export const Child = defineComponent({ name: "child", transitions: {}, render });
+export default Child;
+"#,
+    );
+    write_file(
+        &site.join("components/counter.tsx"),
+        r#"import { defineComponent, state } from "@insular/runtime";
+import Child from "./child.tsx";
+import data from "./data.json";
+export type Props = { label: string };
+type State = { kind: "idle" } | { kind: "active"; count: number };
+const counterState = state<State>()({ initial: data.initial, variants: data.variants });
+const transitions = {
+  increment: ({ state }: { state: State }) =>
+    state.kind === "active"
+      ? { kind: "active" as const, count: state.count + 1 }
+      : { kind: "active" as const, count: 1 },
+};
+const render = ({ props, state }: { props: Props; state: State }) => (
+  <section class="counter">
+    <Child label={props.label} />
+    <button salt={{ click: "increment" }}>{state.kind === "active" ? state.count : 0}</button>
+  </section>
+);
+export const Counter = defineComponent({ name: "counter", state: counterState, transitions, render });
+export default Counter;
+"#,
+    );
+    write_file(
+        &site.join("components/tests/counter/default.test.json"),
+        r#"{"props":{"label":"Oi"},"js":false}"#,
+    );
+    write_file(
+        &site.join("components/card/manifest.json"),
+        r#"{"name":"card","version":"1.0.0"}"#,
+    );
+    write_file(
+        &site.join("components/card/dist/v1.0.0/manifest.json"),
+        r#"{"name":"card","version":"1.0.0","hash":"h","files":{"card.tsx":"h"}}"#,
+    );
+    write_file(
+        &site.join("components/card/dist/v1.0.0/card.tsx"),
+        r#"import { defineComponent, state } from "@insular/runtime";
+export type Props = { title: string };
+type CardState = { kind: "idle" };
+const cardState = state<CardState>()({ initial: { kind: "idle" }, variants: [{ kind: "idle" }] });
+const render = ({ props }: { props: Props }) => <article class="card"><h2>{props.title}</h2></article>;
+export const Card = defineComponent<Props, CardState>({ name: "card", state: cardState, transitions: {}, render });
+export default Card;
+"#,
+    );
+    write_file(
+        &site.join("pages/index.html"),
+        "<link rel=\"insular-import\" href=\"../components/counter.tsx\">\n<counter :island=\"counter\" label=\"Oi\"></counter>\n<link rel=\"insular-import\" href=\"{{ components('card') }}\" />\n<card title=\"Hello\"></card>\n",
+    );
+
+    let site_str = site.to_str().unwrap();
+    let checked = run_with_path(&base, &["check", site_str], &empty_path);
+    assert!(checked.status.success(), "{}", stderr(&checked));
+
+    let built = run_with_path(&base, &["build", site_str, "--out", "built"], &empty_path);
+    assert!(built.status.success(), "{}", stderr(&built));
+    let html = std::fs::read_to_string(site.join("built/index.html")).unwrap();
+    assert!(html.contains("<h2>Hello</h2>"), "{html}");
+    assert!(
+        html.contains("<p data-insular-component=\"child\">Oi</p>"),
+        "{html}"
+    );
+    assert!(html.contains("data-insular-island=\"counter\""), "{html}");
+    assert!(site.join("built/tsx/counter.js").is_file());
+    assert!(!site.join("built/tsx/card.js").exists());
+
+    let components = site.join("components");
+    let components_str = components.to_str().unwrap();
+    let tested = run_with_path(&base, &["test", components_str], &empty_path);
+    assert!(tested.status.success(), "{}", stderr(&tested));
+    let snapshot =
+        std::fs::read_to_string(components.join("tests/counter/default.snapshot.html")).unwrap();
+    assert!(snapshot.contains(">2</button>"), "{snapshot}");
+    let variant =
+        std::fs::read_to_string(components.join("tests/counter/default.state-1.snapshot.html"))
+            .unwrap();
+    assert!(variant.contains(">0</button>"), "{variant}");
+    let verified = run_with_path(&base, &["test", components_str, "--verify"], &empty_path);
+    assert!(verified.status.success(), "{}", stderr(&verified));
+
+    let bad = base.join("bad-import");
+    std::fs::create_dir_all(&bad).unwrap();
+    write_file(&bad.join("insular.json"), "{}");
+    write_file(
+        &bad.join("components/bad.tsx"),
+        r#"import { defineComponent } from "@insular/runtime";
+import lodash from "lodash";
+const render = () => <p>{lodash}</p>;
+export const Bad = defineComponent({ name: "bad", transitions: {}, render });
+"#,
+    );
+    let failed = run_with_path(&base, &["check", bad.to_str().unwrap()], &empty_path);
+    assert!(!failed.status.success());
+    assert!(
+        stderr(&failed).contains("bare package specifiers"),
+        "{}",
+        stderr(&failed)
+    );
+
+    write_file(
+        &bad.join("components/bad.tsx"),
+        r#"import { defineComponent } from "@insular/runtime";
+import x from "./node_modules/pkg.ts";
+const render = () => <p>{x}</p>;
+export const Bad = defineComponent({ name: "bad", transitions: {}, render });
+"#,
+    );
+    let failed = run_with_path(&base, &["check", bad.to_str().unwrap()], &empty_path);
+    assert!(!failed.status.success());
+    assert!(
+        stderr(&failed).contains("node_modules"),
+        "{}",
+        stderr(&failed)
+    );
+    let _ = std::fs::remove_dir_all(&base);
 }

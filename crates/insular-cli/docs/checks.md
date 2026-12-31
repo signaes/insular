@@ -25,6 +25,17 @@ crates.io; run the full gate by hand before handing off work.
 - `insular check examples/site` and a scaffolded `new`/`check`/`build` smoke
   test
 
+## Rust-only TSX checks
+
+`insular check`, `insular build`, `insular test`, and the LSP analyze, evaluate,
+and type-check TSX components with Rust crates only (`oxc` plus the in-crate
+semantic pass and deterministic evaluator). They do not spawn Node.js, Deno,
+`npm`, or `tsc`, and TSX imports are limited to `@insular/runtime` and relative
+files inside the site; bare package specifiers, `node_modules`, URLs, and
+absolute paths fail with a located diagnostic. The JavaScript packages below
+still use `npm` for developing the browser runtime itself, not for using
+Insular components in a site.
+
 ## Git hooks
 
 `scripts/install-hooks.sh` points Git at the tracked `.githooks/` directory

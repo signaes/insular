@@ -29,17 +29,9 @@ struct ComponentImport {
 
 /// Lower the `render` function of a TSX component into an Insular HTML template.
 pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
+    super::resolution::validate_source_imports(source, path, None)?;
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
-    if !parsed.errors.is_empty() {
-        let message = parsed
-            .errors
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("; ");
-        return Err(TsxError::Parse(message));
-    }
     let options = find_component_options(&parsed.program, path)?;
     let Some(render_value) = property_value(options, "render") else {
         return Err(TsxError::Template(format!(
