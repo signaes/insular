@@ -254,7 +254,17 @@ the server keeps the roots as siblings and marks their range with
 `<!--insular-island-->` / `<!--/insular-island-->` comments around the stamped
 roots; the client runtime groups the range as one island, hydrates and patches
 the siblings in place, and scopes selectors, listeners and effects to the range.
-Single-root island output has no range markers. Import a `.tsx` child with a normal
+Single-root island output has no range markers. An island component must render
+at least one element root: a template whose roots are only text, comments, or
+empty (for example a TSX `render` returning a text-only or empty fragment)
+reports a located diagnostic at the `:island` invocation in `insular check` and
+`insular build` instead of emitting markers that cannot mount. Marker scanning
+is per parent: a stray or unbalanced end marker is ignored, a start marker
+replaces any unclosed start in the same parent, and only elements with a
+non-empty `data-insular-island` attribute become range roots. The range root
+adapter searches every range element for queries and attribute reads, while
+`setAttribute` targets the primary range root (the first stamped island element,
+or the first element in a hand-built range). Import a `.tsx` child with a normal
 default import and use it as a PascalCase JSX component; import an `.html` or
 `.svg` child the same way.
 
@@ -318,15 +328,27 @@ const render = ({ props, state }: { props: Props; state: State }) => {
   rules on both the server and the client runtime. Non-empty strings are kept,
   falsy entries (`false`, `null`, `0`, `""`, `[]`, `{}`) are dropped, nested
   arrays are flattened, and object maps keep keys whose value is truthy in
-  sorted key order. `class` strings keep their existing behavior.
+  sorted key order. `class` strings keep their existing behavior. Object keys
+  are own properties on both sides, including `"__proto__"` in generated views.
 - **Boolean attributes:** `hidden={condition}` renders a bare `hidden` when
   true and omits it when false. Boolean attribute interpolation follows HTML
   boolean semantics, so bind `aria-*` values as strings with a ternary (as
   above), not booleans.
-- **`style` objects:** `style={{ width: "10px" }}` is rejected at lowering with a
-  `file:line:col` diagnostic. Use design tokens, token classes, CSS custom
-  properties, or motion components instead; a `style` string or a dynamic
-  `style={props.style}` string prop still lowers.
+- **`style` objects:** `style={{ width: "10px" }}` and any `style` expression
+  whose lowered value may be an object or array (ternary branches, `&&`, `||`,
+  `??`, nested literals, or a local bound to an object) are rejected at
+  lowering with a `file:line:col` diagnostic. Use design tokens, token classes,
+  CSS custom properties, or motion components instead; a `style` string or a
+  dynamic `style={props.style}` string prop still lowers.
+- **Object and array attributes:** non-`class` attributes serialize as compact
+  JSON with recursively sorted keys on both the server and the client runtime,
+  so source key order never changes the output.
+- **Braces in strings:** quoted strings inside expressions may contain `{{` or
+  `}}`; the interpolation scanner ignores braces inside string literals.
+- **False children:** `false` child values, including `{cond && false}`, render
+  nothing on both the server and the client runtime, while `null` is omitted.
+  `{cond && "text"}` renders nothing when the condition is falsy; conditions
+  still follow the truthiness caveat below.
 - **Truthiness caveat:** the server evaluator treats empty lists and maps as
   falsy, while TSX render functions execute as native JavaScript on the client
   where empty arrays and objects are truthy. Keep `&&`, `||`, and `?:` conditions
@@ -359,6 +381,17 @@ stateful components receive the other prop entries as user props, and later
 `state` prop changes do not replace the mounted instance state. Stateless
 components, including compiled HTML/SVG children, keep `state` as a normal
 template prop matching the server renderer.
+
+Host-mounted TSX roots are discovered by `autoMountTsxIslands` through
+`data-insular-component="<name>"` (where `<name>` selects the component
+descriptor), and wrapper-free range islands are grouped by their runtime
+markers. Props are read from `data-insular-props`, falling back to `data-props`
+only when `data-insular-props` is absent or empty (an empty
+`data-insular-props` does not shadow a populated `data-props`). Malformed props
+are logged as `insular: invalid props for island "<name>": …` and that root is
+skipped, matching HTML island mounting. The client runtime requires native ES
+modules and ES2022 `Object.hasOwn`; see the browser baseline in the islands
+guide.
 
 ### Transition effects
 
@@ -487,7 +520,10 @@ export const Rows = defineComponent<Props, State>({
   present.
 - `mount` and `updated` may return a cleanup function. An `updated` cleanup
   runs before the next `updated` and again on unmount, after the `unmount` hook;
-  the `mount` cleanup runs last. The runtime clears stored hooks on destroy.
+  the `mount` cleanup runs last. Updated cleanups are kept as a stack, so a
+  transition dispatched synchronously from inside an `updated` hook does not
+  clobber the nested hook's cleanup; every queued cleanup runs on the next
+  update or unmount. The runtime clears stored hooks on destroy.
 - The generated island module wires only the hooks you declare (`mounted`,
   `updated`, `unmounted` on the runtime module contract). `mountTsxComponent`
   runs the same hooks for host-mounted components.
@@ -534,10 +570,18 @@ export const Rows = defineComponent<Props, State>({
 Events route through the same transition table, state update and effects
 execution as salt bindings. Native events arrive as `event`; a custom event's
 `detail` is passed as `arg` when present (including `null`, omitted when
-`undefined`). An empty entry or a malformed declaration is ignored at runtime,
-and invalid static declarations are reported by `insular check`/`build` as
-manifest errors. Only declared event names add listeners; undeclared events
-never reach a transition.
+`undefined`). Only `CustomEvent`s supply `detail`: native events never populate
+`arg`, even though UIEvent-derived events carry a default `detail` of `0`. An
+empty entry or a malformed declaration is ignored at runtime, and invalid
+static declarations are reported by `insular check`/`build` as manifest errors.
+Only declared event names add listeners; undeclared events never reach a
+transition.
+
+The built-in salt event names (`click`, `input`, `change`, `keydown`, `submit`)
+are reserved: declaring one in `events` is rejected by `insular check`/`build`
+with a located manifest diagnostic, and the runtime ignores it so a salt
+binding cannot double-dispatch the same transition. Use a salt binding for
+those events or a custom event name such as `selection:change`.
 
 ### Cross-island channels
 
