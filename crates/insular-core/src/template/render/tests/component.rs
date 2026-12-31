@@ -332,7 +332,7 @@ fn svg_component_renders_inside_svg() {
 }
 
 #[test]
-fn island_wraps_multi_root_fragment_component_in_one_root() {
+fn island_marks_multi_root_fragment_roots_with_range_comments() {
     let dir = make_temp();
     let source =
         r#"<link rel="insular-import" href="./card.tsx"><card :island="frag" label="Hi"></card>"#;
@@ -346,15 +346,18 @@ fn island_wraps_multi_root_fragment_component_in_one_root() {
             .unwrap();
     let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
     assert!(
-        output.contains(
-            "<div data-insular-component=\"card\" data-insular-island=\"frag\" data-insular-props="
-        ),
+        output.starts_with("<!--insular-island--><p data-insular-component=\"card\" data-insular-island=\"frag\" data-insular-props="),
         "{output}"
     );
     assert!(
-        output.ends_with("<p>Hi</p><span>Hi</span></div>"),
+        output.contains("<span data-insular-component=\"card\" data-insular-island=\"frag\""),
         "{output}"
     );
+    assert!(
+        output.ends_with(">Hi</span><!--/insular-island-->"),
+        "{output}"
+    );
+    assert!(!output.contains("<div"), "{output}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -375,5 +378,24 @@ fn non_island_fragment_component_roots_stay_siblings() {
         output,
         "<p data-insular-component=\"card\">Hi</p><span data-insular-component=\"card\">Hi</span>"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn island_single_root_with_surrounding_whitespace_has_no_range_markers() {
+    let dir = make_temp();
+    let source = r#"<link rel="insular-import" href="./card.tsx"><card :island="one"></card>"#;
+    write_file(&dir, "page.html", source);
+    let aliases = crate::template::Aliases::new()
+        .with_precompiled(dir.join("card.tsx"), "\n  <article>Hi</article>\n");
+    let template =
+        crate::template::analyze::analyze_with_aliases(source, &dir.join("page.html"), &aliases)
+            .unwrap();
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert!(
+        output.contains("<article data-insular-component=\"card\" data-insular-island=\"one\""),
+        "{output}"
+    );
+    assert!(!output.contains("insular-island-->"), "{output}");
     let _ = std::fs::remove_dir_all(&dir);
 }

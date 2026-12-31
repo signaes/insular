@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Budgets for the runtime modules that ship to the browser.
-RAW_BUDGET=76800      # 75 KiB (island runtime modules incl. effects, component VNodes, lifecycle/events/channels, motion, live form reads)
-GZIP_BUDGET=23552     # 23 KiB
+RAW_BUDGET=86016      # 84 KiB (island runtime modules incl. effects, component VNodes, lifecycle/events/channels, motion, live form reads, range islands)
+GZIP_BUDGET=25600     # 25 KiB
 
 MODULES=(
   dist/runtime.js

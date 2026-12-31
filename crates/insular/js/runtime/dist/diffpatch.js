@@ -356,9 +356,9 @@ function removeImmediately(node) {
     node.parentNode.removeChild(node);
   }
 }
-function liveChildAt(parent, index) {
+function liveChildAt(parent, index, bounds) {
   let seen = 0;
-  for (const child of Array.from(parent.childNodes)) {
+  for (const child of siblingNodes(parent, bounds)) {
     if (isExitingNode(child)) {
       continue;
     }
@@ -367,7 +367,7 @@ function liveChildAt(parent, index) {
     }
     seen += 1;
   }
-  return null;
+  return bounds?.end ?? null;
 }
 function replaceNode(oldNode, newNode) {
   if (oldNode.parentNode) {
@@ -486,10 +486,22 @@ function unsetProp(el, key, value) {
   }
   el.removeAttribute(key);
 }
-export function patchChildren(parent, newChildren, oldChildren, doc) {
+function siblingNodes(parent, bounds) {
+  const nodes = Array.from(parent.childNodes);
+  if (!bounds) {
+    return nodes;
+  }
+  const startIndex = bounds.start ? nodes.indexOf(bounds.start) : -1;
+  const endIndex = bounds.end ? nodes.indexOf(bounds.end) : nodes.length;
+  if (endIndex < 0) {
+    return [];
+  }
+  return nodes.slice(startIndex + 1, endIndex);
+}
+export function patchChildren(parent, newChildren, oldChildren, doc, bounds) {
   newChildren = flatten(newChildren);
   oldChildren = flatten(oldChildren);
-  const oldNodes = Array.from(parent.childNodes).filter((node) => !isExitingNode(node));
+  const oldNodes = siblingNodes(parent, bounds).filter((node) => !isExitingNode(node));
   const keyed = new Map();
   const unkeyed = [];
   const nodeVNodes = new Map();
@@ -544,7 +556,7 @@ export function patchChildren(parent, newChildren, oldChildren, doc) {
     if (!node) {
       continue;
     }
-    const reference = liveChildAt(parent, cursor);
+    const reference = liveChildAt(parent, cursor, bounds);
     if (reference !== node) {
       parent.insertBefore(node, reference);
     }

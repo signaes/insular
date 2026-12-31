@@ -758,6 +758,28 @@ class MockRawContainer extends MockNode {
   }
 }
 
+/** Minimal comment node for range markers. */
+export class MockComment extends MockNode {
+  readonly nodeType = 8;
+  readonly nodeName = "#comment";
+
+  constructor(public data: string) {
+    super();
+  }
+
+  get textContent(): string {
+    return this.data;
+  }
+
+  set textContent(value: string) {
+    this.data = value;
+  }
+
+  cloneNode(): MockComment {
+    return new MockComment(this.data);
+  }
+}
+
 /** Minimal document implementation for the mock. */
 export class MockDocument {
   body = new MockElement("body");
@@ -776,6 +798,12 @@ export class MockDocument {
 
   createTextNode(data: string): MockTextNode {
     const node = new MockTextNode(data);
+    node.ownerDocument = this;
+    return node;
+  }
+
+  createComment(data: string): MockComment {
+    const node = new MockComment(data);
     node.ownerDocument = this;
     return node;
   }

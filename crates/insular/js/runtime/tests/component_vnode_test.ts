@@ -517,3 +517,61 @@ test("createIsland skips server whitespace trivia while patching children", () =
   assertSame(root.childNodes[1], serverTail);
   assertEquals(root.textContent, "A!tail!");
 });
+
+test("autoMountTsxIslands mounts a wrapper-free marker range as one component", () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  const before = doc.createElement("em");
+  before.textContent = "before";
+  const start = doc.createComment("insular-island");
+  const first = doc.createElement("p");
+  first.setAttribute("data-insular-component", "pairs");
+  first.setAttribute("data-insular-island", "pairs");
+  first.setAttribute("data-insular-props", '{"label":"A"}');
+  first.textContent = "A";
+  const second = doc.createElement("span");
+  second.setAttribute("data-insular-component", "pairs");
+  second.setAttribute("data-insular-island", "pairs");
+  second.setAttribute("data-insular-props", '{"label":"A"}');
+  second.textContent = "A";
+  const end = doc.createComment("/insular-island");
+  const after = doc.createElement("strong");
+  after.textContent = "after";
+
+  for (const node of [before, start, first, second, end, after]) {
+    container.appendChild(node);
+  }
+
+  doc.body.appendChild(container);
+
+  const component: TsxComponent<{ readonly label: string }, null> = {
+    name: "pairs",
+    state: { initial: null, variants: [null] },
+    transitions: {},
+    render: ({ props }) =>
+      fragment(h("p", {}, props.label), h("span", {}, props.label)),
+  };
+
+  const result = autoMountTsxIslands(
+    { pairs: component },
+    { doc: asDoc(doc), hydrate: true },
+  );
+
+  assertEquals(result.mounted.length, 1);
+  assertEquals(container.childNodes.length, 6);
+  assertSame(container.childNodes[2], first);
+  assertSame(container.childNodes[3], second);
+
+  result.mounted[0].render();
+  assertEquals(container.childNodes.length, 6);
+  assertSame(container.childNodes[2], first);
+  assertEquals(first.textContent, "A");
+  assertEquals(second.textContent, "A");
+
+  result.destroy();
+  assertEquals(container.childNodes.length, 4);
+  assertSame(container.childNodes[0], before);
+  assertSame(container.childNodes[1], start);
+  assertSame(container.childNodes[2], end);
+  assertSame(container.childNodes[3], after);
+});

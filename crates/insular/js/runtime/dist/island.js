@@ -6,6 +6,7 @@
 import { submitBridge, updateHistoryUrl } from "./bridge.js";
 import { publish } from "./channel.js";
 import { patch, patchChildren } from "./diffpatch.js";
+import { flatten } from "./vdom.js";
 import { prefersReducedMotion } from "./focus.js";
 /** No effect. */
 export function none() {
@@ -80,17 +81,188 @@ function viewList(view, componentRoot) {
   const composite = view.kind === "element" || view.kind === "fragment";
   return componentRoot && composite ? view.children : [view];
 }
-/**
-* Mount an island onto a DOM root.
-*
-* @param module - Island module to mount.
-* @param root - DOM element with `data-insular-island`.
-* @param props - Props deserialized from `data-insular-props`.
-* @param doc - Document to use for DOM creation.
-* @returns Cleanup function detaching listeners and pending effect
-*   timers/listeners.
-*/
-export function createIsland(module, root, props, doc = document) {
+function elementHost(root, doc) {
+  const isComponentRoot = root.hasAttribute("data-insular-component");
+  return {
+    apiRoot: root,
+    initial(view) {
+      if (isComponentRoot) {
+        if (!root.firstChild) {
+          patchChildren(root, viewList(view, true), [], doc);
+        }
+        return;
+      }
+      patchChildren(root, viewList(view, false), [], doc);
+    },
+    update(view, previous) {
+      if (isComponentRoot && view?.kind === "element" && previous?.kind === "element") {
+        patch(root, view, previous, doc);
+        return;
+      }
+      patchChildren(root, viewList(view, isComponentRoot), viewList(previous, isComponentRoot), doc);
+    },
+    dispatchRender() {
+      root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
+    }
+  };
+}
+const ISLAND_RANGE_START = "insular-island";
+const ISLAND_RANGE_END = "/insular-island";
+export function rangeNodes(start, end) {
+  const parent = start.parentNode;
+  if (!parent) {
+    return [];
+  }
+  const children = Array.from(parent.childNodes);
+  const startIndex = children.indexOf(start);
+  const endIndex = children.indexOf(end);
+  if (startIndex < 0 || endIndex <= startIndex) {
+    return [];
+  }
+  return children.slice(startIndex + 1, endIndex);
+}
+function rangeElements(start, end) {
+  return rangeNodes(start, end).filter((node) => node.nodeType === 1);
+}
+function rangeContains(start, end, target) {
+  if (!target) {
+    return false;
+  }
+  const nodes = rangeNodes(start, end);
+  let node = target;
+  while (node) {
+    if (nodes.includes(node)) {
+      return true;
+    }
+    node = node.parentNode ?? null;
+  }
+  return false;
+}
+function rangeFirstElement(start, end) {
+  return rangeElements(start, end)[0] ?? null;
+}
+function normalizeCapture(options) {
+  if (typeof options === "boolean") {
+    return options;
+  }
+  return Boolean(options?.capture);
+}
+export function createRangeRoot(start, end, parent) {
+  const listeners = [];
+  const adapter = {
+    get firstChild() {
+      return rangeNodes(start, end)[0] ?? null;
+    },
+    querySelector(selector) {
+      for (const element of rangeElements(start, end)) {
+        if (element.matches?.(selector)) {
+          return element;
+        }
+        const found = element.querySelector?.(selector);
+        if (found) {
+          return found;
+        }
+      }
+      return null;
+    },
+    querySelectorAll(selector) {
+      const found = [];
+      for (const element of rangeElements(start, end)) {
+        if (element.matches?.(selector)) {
+          found.push(element);
+        }
+        found.push(...Array.from(element.querySelectorAll?.(selector) ?? []));
+      }
+      return found;
+    },
+    getAttribute(name) {
+      for (const element of rangeElements(start, end)) {
+        const value = element.getAttribute(name);
+        if (value !== null) {
+          return value;
+        }
+      }
+      return null;
+    },
+    hasAttribute(name) {
+      return rangeElements(start, end).some((element) => element.hasAttribute(name));
+    },
+    setAttribute(name, value) {
+      rangeElements(start, end)[0]?.setAttribute(name, value);
+    },
+    contains(node) {
+      return rangeContains(start, end, node);
+    },
+    addEventListener(type, handler, options) {
+      const capture = normalizeCapture(options);
+      const wrapper = (event) => {
+        if (!rangeContains(start, end, event.target)) {
+          return;
+        }
+        if (typeof handler === "function") {
+          handler(event);
+          return;
+        }
+        const object = handler;
+        if (object && typeof object.handleEvent === "function") {
+          object.handleEvent(event);
+        }
+      };
+      parent.addEventListener(type, wrapper, capture);
+      listeners.push({
+        type,
+        handler,
+        capture,
+        wrapper
+      });
+    },
+    removeEventListener(type, handler, options) {
+      const capture = normalizeCapture(options);
+      const index = listeners.findIndex((entry) => entry.type === type && entry.handler === handler && entry.capture === capture);
+      if (index < 0) {
+        return;
+      }
+      const [entry] = listeners.splice(index, 1);
+      parent.removeEventListener(entry.type, entry.wrapper, entry.capture);
+    },
+    dispatchEvent(event) {
+      const target = event.bubbles ? rangeFirstElement(start, end) ?? parent : parent;
+      return target.dispatchEvent(event);
+    }
+  };
+  return adapter;
+}
+function rangeHost(start, end, doc) {
+  const parent = start.parentNode;
+  if (!parent || parent.nodeType !== 1) {
+    return null;
+  }
+  const parentElement = parent;
+  const apiRoot = createRangeRoot(start, end, parentElement);
+  return {
+    apiRoot,
+    initial(view) {
+      if (rangeNodes(start, end).length > 0) {
+        return;
+      }
+      patchChildren(parentElement, flatten(view ? [view] : []), [], doc, {
+        start,
+        end
+      });
+    },
+    update(view, previous) {
+      patchChildren(parentElement, flatten(view ? [view] : []), flatten(previous ? [previous] : []), doc, {
+        start,
+        end
+      });
+    },
+    dispatchRender() {
+      apiRoot.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
+    }
+  };
+}
+function createIslandWithHost(module, props, doc, host) {
+  const root = host.apiRoot;
   const [model, initEvent] = module.init(props, root);
   const state = {
     model,
@@ -139,28 +311,15 @@ export function createIsland(module, root, props, doc = document) {
       pendingCleanups.push(cleanup);
     }
   };
-  const isComponentRoot = root.hasAttribute("data-insular-component");
-  const fillComponentRootIfEmpty = (view) => {
-    if (root.firstChild) {
-      return;
-    }
-    patchChildren(root, viewList(view, true), [], doc);
-  };
   const render = () => {
     const view = module.view(state.model, send);
-    if (isComponentRoot && state.prevView === null) {
-      fillComponentRootIfEmpty(view);
-      state.prevView = view;
-      root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
-      return;
-    }
-    if (isComponentRoot && view?.kind === "element" && state.prevView?.kind === "element") {
-      patch(root, view, state.prevView, doc);
+    if (state.prevView === null) {
+      host.initial(view);
     } else {
-      patchChildren(root, viewList(view, isComponentRoot), viewList(state.prevView, isComponentRoot), doc);
+      host.update(view, state.prevView);
     }
     state.prevView = view;
-    root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
+    host.dispatchRender();
   };
   const clearHandles = () => {
     for (const handle of state.handles) {
@@ -237,6 +396,30 @@ export function createIsland(module, root, props, doc = document) {
     clearHandles();
     state.listeners = [];
   };
+}
+/**
+* Mount an island onto a DOM root.
+*
+* @param module - Island module to mount.
+* @param root - DOM element with `data-insular-island`.
+* @param props - Props deserialized from `data-insular-props`.
+* @param doc - Document to use for DOM creation.
+* @returns Cleanup function detaching listeners and pending effect
+*   timers/listeners.
+*/
+export function createIsland(module, root, props, doc = document) {
+  return createIslandWithHost(module, props, doc, elementHost(root, doc));
+}
+/**
+* Mount a wrapper-free multi-root island over the sibling range between two
+* `<!--insular-island-->` / `<!--/insular-island-->` comment markers.
+*/
+export function createIslandRange(module, start, end, props, doc = document) {
+  const host = rangeHost(start, end, doc);
+  if (!host) {
+    return () => {};
+  }
+  return createIslandWithHost(module, props, doc, host);
 }
 function matchesListener(target, listen) {
   if (!listen.selector) {
@@ -512,6 +695,72 @@ export function parseIslandProps(raw) {
 }
 /** Set of island roots that have already been mounted. */
 const mounted = new WeakSet();
+export function collectIslandRanges(scope) {
+  const groups = [];
+  const stack = [];
+  const candidates = scope;
+  const rootNode = candidates.body ?? scope;
+  const visit = (node) => {
+    const children = Array.from(node.childNodes ?? []);
+    for (const child of children) {
+      if (child.nodeType === 8) {
+        const data = child.data ?? "";
+        if (data === ISLAND_RANGE_START) {
+          stack.push(child);
+          continue;
+        }
+        if (data === ISLAND_RANGE_END && stack.length > 0) {
+          const start = stack.pop();
+          if (start.parentNode !== child.parentNode) {
+            continue;
+          }
+          const roots = rangeNodes(start, child).filter((item) => item.nodeType === 1 && item.getAttribute("data-insular-island") !== "");
+          const first = roots[0];
+          if (!first) {
+            continue;
+          }
+          const name = first.getAttribute("data-insular-island");
+          if (!name) {
+            continue;
+          }
+          groups.push({
+            start,
+            end: child,
+            roots,
+            name,
+            props: first.getAttribute("data-insular-props")
+          });
+        }
+        continue;
+      }
+      if (child.nodeType === 1) {
+        visit(child);
+      }
+    }
+  };
+  visit(rootNode);
+  return groups;
+}
+const mountedRanges = new WeakSet();
+async function mountRangeOne(group, doc, base) {
+  if (mountedRanges.has(group.start)) {
+    return;
+  }
+  mountedRanges.add(group.start);
+  for (const root of group.roots) {
+    mounted.add(root);
+  }
+  const props = parseIslandProps(group.props);
+  if (!props.ok) {
+    console.error(`insular: invalid props for island "${group.name}": ${props.error.message}`);
+    return;
+  }
+  const mod = await import(
+    /* @vite-ignore */
+    `${base}${group.name}.js`
+);
+  createIslandRange(mod.default, group.start, group.end, props.value, doc);
+}
 async function mountOne(root, doc, base) {
   const name = root.getAttribute("data-insular-island");
   if (!name) {
@@ -537,6 +786,9 @@ async function mountOne(root, doc, base) {
 * @param base - URL prefix for island module assets, ending with `/`.
 */
 export async function mountAll(scope = document, doc = document, base = "/islands/") {
+  for (const group of collectIslandRanges(scope)) {
+    await mountRangeOne(group, doc, base);
+  }
   for (const root of scope.querySelectorAll("[data-insular-island]")) {
     if (mounted.has(root) || hasIslandAncestor(root)) {
       continue;

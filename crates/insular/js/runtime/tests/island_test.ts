@@ -14,6 +14,7 @@ import {
   animationFrame,
   batch,
   createIsland,
+  createIslandRange,
   emit,
   focus,
   interval,
@@ -1717,4 +1718,226 @@ test("createIsland removes stamped component root children when a fragment view 
   root.dispatchEvent(new MockEvent("click", { bubbles: true }));
   assertEquals(root.childNodes.length, 0);
   assertEquals(serverP.parentNode, null);
+});
+
+test("createIslandRange hydrates sibling roots between markers and patches in place", () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  const before = doc.createElement("em");
+  before.textContent = "before";
+  const start = doc.createComment("insular-island");
+  const first = doc.createElement("p");
+  first.textContent = "A";
+  first.setAttribute("id", "first");
+  first.setAttribute("data-insular-component", "pairs");
+  first.setAttribute("data-insular-island", "pairs");
+  const second = doc.createElement("span");
+  second.textContent = "B";
+  second.setAttribute("id", "second");
+  second.setAttribute("data-insular-component", "pairs");
+  second.setAttribute("data-insular-island", "pairs");
+  const end = doc.createComment("/insular-island");
+  const after = doc.createElement("strong");
+  after.textContent = "after";
+
+  for (const node of [before, start, first, second, end, after]) {
+    container.appendChild(node);
+  }
+
+  doc.body.appendChild(container);
+
+  type Model = { readonly labels: [string, string]; readonly count: number };
+  type Msg = { readonly type: "swap" };
+  const module: IslandModule<Record<string, never>, Model, Msg> = {
+    init: () => [{ labels: ["A", "B"], count: 0 }, none()],
+    update: (_msg, model) => [
+      {
+        labels: [`${model.labels[1]}!`, `${model.labels[0]}!`],
+        count: model.count + 1,
+      },
+      none(),
+    ],
+    view: (model) =>
+      fragment(
+        h("p", { key: "first", id: "first" }, model.labels[0]),
+        h("span", { key: "second", id: "second" }, model.labels[1]),
+      ),
+    listen: () => [on("click", () => ({ type: "swap" }))],
+    mounted: (_model, root) => {
+      root.setAttribute("data-mounted", "yes");
+      assertSame(root.querySelector("#second"), asElement(second));
+      assertSame(root.querySelector("#first"), asElement(first));
+      assertEquals(root.querySelector("#outside"), null);
+      assertEquals(root.contains(first as unknown as Node), true);
+      assertEquals(root.contains(before as unknown as Node), false);
+    },
+  };
+
+  const outside = doc.createElement("div");
+  outside.setAttribute("id", "outside");
+  doc.body.appendChild(outside);
+
+  const destroy = createIslandRange(
+    module,
+    start as unknown as Node,
+    end as unknown as Node,
+    {},
+    asDoc(doc),
+  );
+
+  assertEquals(container.childNodes.length, 6);
+  assertSame(container.childNodes[0], before);
+  assertSame(container.childNodes[4], end);
+  assertSame(container.childNodes[5], after);
+  assertEquals(first.getAttribute("data-mounted"), "yes");
+  assertEquals(first.textContent, "A");
+  assertEquals(second.textContent, "B");
+
+  first.dispatchEvent(new MockEvent("click", { bubbles: true }));
+
+  assertEquals(first.textContent, "B!");
+  assertEquals(second.textContent, "A!");
+  assertSame(container.childNodes[2], first);
+  assertSame(container.childNodes[3], second);
+  assertSame(container.childNodes[0], before);
+  assertSame(container.childNodes[5], after);
+
+  before.dispatchEvent(new MockEvent("click", { bubbles: true }));
+  assertEquals(first.textContent, "B!");
+  destroy();
+});
+
+test("createIslandRange fills an empty marker range and clears it when the view empties", () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  const start = doc.createComment("insular-island");
+  const end = doc.createComment("/insular-island");
+  container.appendChild(start);
+  container.appendChild(end);
+  doc.body.appendChild(container);
+
+  type Msg = { readonly type: "clear" };
+  const module: IslandModule<
+    Record<string, never>,
+    { readonly label: string | null },
+    Msg
+  > = {
+    init: () => [{ label: "new" }, none()],
+    update: () => [{ label: null }, none()],
+    view: (model) =>
+      model.label === null
+        ? fragment()
+        : fragment(
+            h("p", { class: "a" }, model.label),
+            h("span", null, model.label),
+          ),
+    listen: () => [on("click", () => ({ type: "clear" }))],
+  };
+
+  createIslandRange(
+    module,
+    start as unknown as Node,
+    end as unknown as Node,
+    {},
+    asDoc(doc),
+  );
+
+  assertEquals(container.childNodes.length, 4);
+  assertEquals(container.childNodes[1].textContent, "new");
+  assertEquals(container.childNodes[2].nodeName, "SPAN");
+
+  (container.childNodes[1] as unknown as MockElement).dispatchEvent(
+    new MockEvent("click", { bubbles: true }),
+  );
+  assertEquals(container.childNodes.length, 2);
+  assertSame(container.childNodes[0], start);
+  assertSame(container.childNodes[1], end);
+});
+
+test("createIslandRange rejects detached markers without mounting", () => {
+  const doc = new MockDocument();
+  const start = doc.createComment("insular-island");
+  const end = doc.createComment("/insular-island");
+  let mounted = false;
+  const module: IslandModule<
+    Record<string, never>,
+    Record<string, never>,
+    never
+  > = {
+    init: () => {
+      mounted = true;
+      return [{}, none()];
+    },
+    update: (_msg, model) => [model, none()],
+    view: () => fragment(),
+  };
+
+  const destroy = createIslandRange(
+    module,
+    start as unknown as Node,
+    end as unknown as Node,
+    {},
+    asDoc(doc),
+  );
+
+  destroy();
+  assertEquals(mounted, false);
+});
+
+test("mountAll mounts a wrapper-free marker range once and skips continuation roots", async () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  const start = doc.createComment("insular-island");
+  const first = doc.createElement("p");
+  first.setAttribute("data-insular-island", "mount-island");
+  first.setAttribute("data-insular-props", '{"label":"hi"}');
+  first.setAttribute("data-insular-component", "mount-island");
+  first.textContent = "hi";
+  const second = doc.createElement("span");
+  second.setAttribute("data-insular-island", "mount-island");
+  second.setAttribute("data-insular-props", '{"label":"hi"}');
+  second.setAttribute("data-insular-component", "mount-island");
+  second.textContent = "hi";
+  const end = doc.createComment("/insular-island");
+
+  for (const node of [start, first, second, end]) {
+    container.appendChild(node);
+  }
+
+  doc.body.appendChild(container);
+
+  const errors = await captureAsyncErrors(async () => {
+    await mountAll(asParent(doc), asDoc(doc), fixtureBase);
+    await mountAll(asParent(doc), asDoc(doc), fixtureBase);
+  });
+
+  assertEquals(errors, []);
+  assertEquals(first.getAttribute("data-init-count"), "1");
+  assertEquals(second.getAttribute("data-init-count"), null);
+  assertEquals(container.childNodes.length, 4);
+});
+
+test("mountAll reports malformed props for marker ranges once and skips them", async () => {
+  const doc = new MockDocument();
+  const container = doc.createElement("div");
+  const start = doc.createComment("insular-island");
+  const first = doc.createElement("p");
+  first.setAttribute("data-insular-island", "mount-island");
+  first.setAttribute("data-insular-props", "{");
+  const end = doc.createComment("/insular-island");
+
+  for (const node of [start, first, end]) {
+    container.appendChild(node);
+  }
+
+  doc.body.appendChild(container);
+
+  const errors = await captureAsyncErrors(async () => {
+    await mountAll(asParent(doc), asDoc(doc), fixtureBase);
+    await mountAll(asParent(doc), asDoc(doc), fixtureBase);
+  });
+
+  assertEquals(errors.length, 1);
+  assert(errors[0].includes("invalid props"), errors[0]);
+  assertEquals(first.getAttribute("data-init-count"), null);
 });

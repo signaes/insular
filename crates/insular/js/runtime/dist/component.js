@@ -8,7 +8,7 @@
 import { create, patchChildren } from "./diffpatch.js";
 import { delegateSalt } from "./events.js";
 import { installFocusTrap } from "./focus.js";
-import { batch, parseIslandProps, runIslandEvent } from "./island.js";
+import { batch, collectIslandRanges, createRangeRoot, parseIslandProps, rangeNodes, runIslandEvent } from "./island.js";
 import { flatten } from "./vdom.js";
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 export function seedIslandState(component, props) {
@@ -319,6 +319,9 @@ export function hydrationMismatch(serverHtml, expectedHtml) {
 * Mount a TSX component descriptor onto a DOM root.
 */
 export function mountTsxComponent(component, root, props, options = {}) {
+  return mountTsxWithRange(component, root, props, options, null);
+}
+function mountTsxWithRange(component, root, props, options, range) {
   const doc = options.doc ?? document;
   let { props: userProps, state } = seedIslandState(component, props);
   let prevView = null;
@@ -328,6 +331,11 @@ export function mountTsxComponent(component, root, props, options = {}) {
   let runtime;
   let mountCleanup = null;
   let updateCleanup = null;
+  const bounds = range ? {
+    start: range.start,
+    end: range.end
+  } : undefined;
+  const hasServerContent = () => range ? rangeNodes(range.start, range.end).length > 0 : Boolean(root.firstChild);
   const clearPending = () => {
     for (const cleanup of pendingCleanups.splice(0)) {
       cleanup();
@@ -394,7 +402,7 @@ export function mountTsxComponent(component, root, props, options = {}) {
       props: userProps,
       state
     });
-    if (options.hydrate && prevView === null) {
+    if (options.hydrate && prevView === null && !range) {
       const mismatch = hydrationMismatch(root.innerHTML ?? "", nodeHtml(view, doc));
       if (mismatch) {
         root.dispatchEvent(new CustomEvent("insular:hydration-mismatch", {
@@ -407,8 +415,13 @@ export function mountTsxComponent(component, root, props, options = {}) {
         root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
         return;
       }
+    } else if (options.hydrate && prevView === null && hasServerContent()) {
+      prevView = view;
+      syncFocusTrap();
+      root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
+      return;
     }
-    patchChildren(root, view ? [view] : [], prevView ? [prevView] : [], doc);
+    patchChildren(range ? range.parent : root, view ? [view] : [], prevView ? [prevView] : [], doc, bounds);
     prevView = view;
     syncFocusTrap();
     root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
@@ -472,8 +485,16 @@ export function mountTsxComponent(component, root, props, options = {}) {
         trapCleanup();
         trapCleanup = null;
       }
-      while (root.firstChild) {
-        root.removeChild(root.firstChild);
+      if (range) {
+        for (const node of rangeNodes(range.start, range.end)) {
+          if (node.parentNode === range.parent) {
+            range.parent.removeChild(node);
+          }
+        }
+      } else {
+        while (root.firstChild) {
+          root.removeChild(root.firstChild);
+        }
       }
       prevView = null;
     }
@@ -491,10 +512,35 @@ export function autoMountTsxIslands(components, options = {}) {
   // parent component removes nested component roots, which would otherwise
   // clear their parent link and make hasComponentAncestor miss them.
   const roots = [];
+  const rangeRoots = new Set();
+  const rangeGroups = collectIslandRanges(doc);
+  for (const group of rangeGroups) {
+    for (const item of group.roots) {
+      rangeRoots.add(item);
+    }
+    const first = group.roots[0];
+    if (!first) {
+      continue;
+    }
+    const name = first.getAttribute("data-insular-component") ?? first.getAttribute("data-insular-island");
+    const component = name ? components[name] : undefined;
+    const parent = group.start.parentNode;
+    if (!component || !parent || parent.nodeType !== 1) {
+      continue;
+    }
+    const parsed = parseIslandProps(first.getAttribute("data-insular-props") || first.getAttribute("data-props"));
+    const props = parsed.ok ? parsed.value : {};
+    const adapter = createRangeRoot(group.start, group.end, parent);
+    mounted.push(mountTsxWithRange(component, adapter, props, options, {
+      start: group.start,
+      end: group.end,
+      parent
+    }));
+  }
   for (const node of Array.from(doc.querySelectorAll("[data-insular-component]"))) {
     const root = node;
     const name = root.getAttribute("data-insular-component");
-    if (!name || hasComponentAncestor(root)) {
+    if (!name || hasComponentAncestor(root) || rangeRoots.has(root)) {
       continue;
     }
     const component = components[name];

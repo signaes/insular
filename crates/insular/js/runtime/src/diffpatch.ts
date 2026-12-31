@@ -563,10 +563,14 @@ function removeImmediately(node: Node): void {
   }
 }
 
-function liveChildAt(parent: Element, index: number): Node | null {
+function liveChildAt(
+  parent: Element,
+  index: number,
+  bounds?: PatchBounds,
+): Node | null {
   let seen = 0;
 
-  for (const child of Array.from(parent.childNodes)) {
+  for (const child of siblingNodes(parent, bounds)) {
     if (isExitingNode(child)) {
       continue;
     }
@@ -578,7 +582,7 @@ function liveChildAt(parent: Element, index: number): Node | null {
     seen += 1;
   }
 
-  return null;
+  return bounds?.end ?? null;
 }
 
 function replaceNode(oldNode: Node, newNode: Node): void {
@@ -761,15 +765,39 @@ interface OldEntry {
   node: Node;
 }
 
+/** Optional sibling range bounds for range islands (comment markers). */
+export interface PatchBounds {
+  readonly start: Node | null;
+  readonly end: Node | null;
+}
+
+function siblingNodes(parent: Element, bounds?: PatchBounds): Node[] {
+  const nodes = Array.from(parent.childNodes) as Node[];
+
+  if (!bounds) {
+    return nodes;
+  }
+
+  const startIndex = bounds.start ? nodes.indexOf(bounds.start) : -1;
+  const endIndex = bounds.end ? nodes.indexOf(bounds.end) : nodes.length;
+
+  if (endIndex < 0) {
+    return [];
+  }
+
+  return nodes.slice(startIndex + 1, endIndex);
+}
+
 export function patchChildren(
   parent: Element,
   newChildren: VNode[],
   oldChildren: VNode[],
   doc: Document,
+  bounds?: PatchBounds,
 ): void {
   newChildren = flatten(newChildren);
   oldChildren = flatten(oldChildren);
-  const oldNodes = Array.from(parent.childNodes).filter(
+  const oldNodes = siblingNodes(parent, bounds).filter(
     (node) => !isExitingNode(node),
   );
   const keyed = new Map<string | number, OldEntry>();
@@ -844,7 +872,7 @@ export function patchChildren(
       continue;
     }
 
-    const reference = liveChildAt(parent, cursor);
+    const reference = liveChildAt(parent, cursor, bounds);
 
     if (reference !== node) {
       parent.insertBefore(node, reference);
