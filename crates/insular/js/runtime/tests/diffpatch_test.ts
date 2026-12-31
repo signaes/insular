@@ -6,9 +6,13 @@
 
 import { AssertionError, assert, assertEquals, assertSame } from "./assert.ts";
 import { captureFocus, create, patch, restoreFocus } from "../src/diffpatch.ts";
-import { h, raw, text } from "../src/vdom.ts";
+import { fragment, h, raw, text } from "../src/vdom.ts";
 import type { Child, VNode } from "../src/vdom.ts";
-import { MockDocument, MockElement } from "./dom-mock.ts";
+import {
+  DOCUMENT_FRAGMENT_NODE,
+  MockDocument,
+  MockElement,
+} from "./dom-mock.ts";
 import type { MockNode } from "./dom-mock.ts";
 
 function asDoc(doc: MockDocument): Document {
@@ -633,6 +637,111 @@ test.each<ListenerCase>([
   node.dispatchEvent(new Event(testCase.event));
   assertEquals(oldCalls, testCase.after.old, "old after patch");
   assertEquals(newCalls, testCase.after.new, "new after patch");
+});
+
+test("create materializes a fragment as a document fragment with flattened children", () => {
+  const doc = new MockDocument();
+  const node = required(
+    create(fragment(h("span", {}, "a"), "b", fragment("c")), asDoc(doc)),
+    "expected document fragment",
+  );
+  const mock = asMockNode(node);
+
+  assertEquals(mock.nodeType, DOCUMENT_FRAGMENT_NODE);
+  assertEquals(mock.childNodes.length, 3);
+  assertEquals(asMockElement(mock.childNodes[0]).tagName, "SPAN");
+  assertEquals(mock.childNodes[1].textContent, "b");
+  assertEquals(mock.childNodes[2].textContent, "c");
+});
+
+test("create flattens fragments nested inside element children", () => {
+  const doc = new MockDocument();
+  const node = asMockElement(
+    required(
+      create(
+        h("div", {}, [fragment("a", h("span", {}, "b")), fragment("c")]),
+        asDoc(doc),
+      ),
+      "expected element",
+    ),
+  );
+
+  assertEquals(node.childNodes.length, 3);
+  assertEquals(node.childNodes[0].textContent, "a");
+  assertEquals(asMockElement(node.childNodes[1]).tagName, "SPAN");
+  assertEquals(node.childNodes[2].textContent, "c");
+});
+
+test("patch updates, adds and destroys children inside fragments", () => {
+  const doc = new MockDocument();
+  const oldView = h("div", {}, [
+    fragment(h("p", {}, "a"), h("span", {}, "b")),
+    fragment("tail"),
+  ]);
+  const node = asMockElement(
+    required(create(oldView, asDoc(doc)), "expected element"),
+  );
+  const first = node.childNodes[0];
+  const second = node.childNodes[1];
+  const third = node.childNodes[2];
+
+  const updated = h("div", {}, [
+    fragment(h("p", {}, "A"), fragment("tail")),
+    h("span", {}, "B"),
+  ]);
+
+  patch(asNode(node), updated, oldView, asDoc(doc));
+  assertEquals(node.childNodes.length, 3);
+  assertSame(node.childNodes[0], first);
+  assertEquals(node.childNodes[0].textContent, "A");
+  assertSame(node.childNodes[1], third);
+  assertEquals(node.childNodes[1].textContent, "tail");
+  assertSame(node.childNodes[2], second);
+  assertEquals(node.childNodes[2].textContent, "B");
+
+  const empty = h("div", {}, fragment());
+  patch(asNode(node), empty, updated, asDoc(doc));
+  assertEquals(node.childNodes.length, 0);
+
+  const refilled = h("div", {}, [
+    fragment(h("em", {}, "x"), "y"),
+    fragment(h("i", {}, "z")),
+  ]);
+  patch(asNode(node), refilled, empty, asDoc(doc));
+  assertEquals(node.childNodes.length, 3);
+  assertEquals(asMockElement(node.childNodes[0]).tagName, "EM");
+  assertEquals(node.childNodes[1].textContent, "y");
+  assertEquals(asMockElement(node.childNodes[2]).tagName, "I");
+});
+
+test("keyed children inside nested fragments keep nodes when reordered", () => {
+  const doc = new MockDocument();
+  const oldView = h("ul", {}, [
+    fragment(
+      h("li", { key: "a" }, "A"),
+      fragment(h("li", { key: "b" }, "B"), h("li", { key: "c" }, "C")),
+    ),
+  ]);
+  const node = asMockElement(
+    required(create(oldView, asDoc(doc)), "expected list"),
+  );
+  const [first, second, third] = node.childNodes;
+  const next = h("ul", {}, [
+    fragment(
+      h("li", { key: "c" }, "C2"),
+      h("li", { key: "d" }, "D"),
+      h("li", { key: "a" }, "A2"),
+    ),
+  ]);
+
+  patch(asNode(node), next, oldView, asDoc(doc));
+  assertEquals(node.childNodes.length, 3);
+  assertSame(node.childNodes[0], third);
+  assertSame(node.childNodes[2], first);
+  assertEquals(node.childNodes[0].textContent, "C2");
+  assertEquals(node.childNodes[1].textContent, "D");
+  assertEquals(node.childNodes[2].textContent, "A2");
+  assertEquals(second.parentNode, null);
 });
 
 interface ChildrenPatchCase {

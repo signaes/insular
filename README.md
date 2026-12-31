@@ -309,9 +309,11 @@ transition table, and render function. Transition handlers receive
 emit a bridge navigation request.
 
 The `render` function is lowered to an Insular template at build time: props and
-state interpolation, conditionals, `.map()` lists, imported child components,
-`<slot>`, and `salt` / `bridge` attributes are supported. Arbitrary JavaScript in
-render position is rejected with a diagnostic; keep data shaping in the
+state interpolation, conditionals, `.map()` lists, fragments (`<>…</>`),
+imported child components, `<slot>`, and `salt` / `bridge` attributes are
+supported. Fragments render their children as siblings without a wrapper
+element on the server and in the browser. Arbitrary JavaScript
+in render position is rejected with a diagnostic; keep data shaping in the
 component module and markup in JSX. Other project files import a `.tsx` child
 with a normal default import and use it as a PascalCase JSX component.
 
@@ -341,9 +343,9 @@ as user props.
 and `.insular/components.d.ts` in the site root and create a `tsconfig.json` with
 the `@insular/runtime` path mapping when the site has none (an existing
 `tsconfig.json` is left untouched). Editors use that config to type-check
-`state`, `defineComponent`, JSX elements, and `.html` component imports. The
-browser resolves the same `@insular/runtime` specifier through the page import
-map.
+`state`, `defineComponent`, JSX elements, fragments (`h.fragment`), and `.html`
+component imports. The browser resolves the same `@insular/runtime` specifier
+through the page import map.
 
 ### Component config and CSS scoping
 

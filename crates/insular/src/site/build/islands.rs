@@ -65,6 +65,12 @@ pub(super) fn plan_islands(
 
         match island_assets::generate_view(&def.template) {
             Ok(js) => island_queue.push((view_path, IslandAsset::Content(js))),
+            Err(island_assets::JsCodegenError::MultipleRoots)
+                if def.path.extension().and_then(|ext| ext.to_str()) == Some("tsx") =>
+            {
+                // A TSX island renders its fragment view from lowered JS, so the
+                // template static-shell view is not needed for multiple roots.
+            }
             Err(err) => {
                 diagnostics.push(Diagnostic::new(
                     site.strip_root(&def.path),

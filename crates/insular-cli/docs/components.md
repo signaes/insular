@@ -209,10 +209,12 @@ transition table, and render function. Transition handlers receive
 emit a bridge navigation request.
 
 The `render` function is lowered to an Insular template at build time. Props and
-state interpolation, conditionals, `.map()` lists, imported child components,
-`<slot>`, and `salt` / `bridge` attributes are supported; arbitrary JavaScript in
-render position is rejected with a diagnostic. Import a `.tsx` child with a
-normal default import and use it as a PascalCase JSX component.
+state interpolation, conditionals, `.map()` lists, fragments (`<>…</>`),
+imported child components, `<slot>`, and `salt` / `bridge` attributes are
+supported; arbitrary JavaScript in render position is rejected with a
+diagnostic. Fragments render their children as siblings without a wrapper
+element on the server and in the browser. Import a `.tsx` child with a normal
+default import and use it as a PascalCase JSX component.
 
 Add `island="name"` to a component invocation when a TSX component needs its
 transitions in the browser:
@@ -240,8 +242,8 @@ as user props.
 `.insular/components.d.ts` next to the site config and create a `tsconfig.json`
 with the `@insular/runtime` path mapping when the site has none (an existing
 `tsconfig.json` is left untouched). Text editors use that config to resolve the
-helpers, JSX elements, and `.html` component imports; the browser resolves the
-same specifier through the page import map.
+helpers, JSX elements, fragments (`h.fragment`), and `.html` component imports;
+the browser resolves the same specifier through the page import map.
 
 ### Distributing TSX components
 

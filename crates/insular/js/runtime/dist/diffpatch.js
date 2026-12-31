@@ -1,3 +1,4 @@
+import { flatten } from "./vdom.js";
 /**
 * Create a real DOM node from a virtual node.
 *
@@ -7,6 +8,16 @@
 export function create(vnode, doc = document) {
   if (vnode == null) {
     return null;
+  }
+  if (vnode.kind === "fragment") {
+    const fragment = doc.createDocumentFragment();
+    for (const child of vnode.children) {
+      const node = create(child, doc);
+      if (node) {
+        fragment.appendChild(node);
+      }
+    }
+    return fragment;
   }
   if (vnode.kind === "text") {
     return doc.createTextNode(vnode.value);
@@ -143,7 +154,7 @@ function replaceNode(oldNode, newNode) {
   }
 }
 function sameVNode(a, b) {
-  if (a === b) {
+  if (a === b && a?.kind !== "fragment") {
     return true;
   }
   if (!a || !b) {
@@ -250,7 +261,9 @@ function unsetProp(el, key, value) {
   }
   el.removeAttribute(key);
 }
-function patchChildren(parent, newChildren, oldChildren, doc) {
+export function patchChildren(parent, newChildren, oldChildren, doc) {
+  newChildren = flatten(newChildren);
+  oldChildren = flatten(oldChildren);
   const oldNodes = Array.from(parent.childNodes);
   const keyed = new Map();
   const unkeyed = [];

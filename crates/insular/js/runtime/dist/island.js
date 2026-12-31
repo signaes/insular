@@ -3,7 +3,7 @@
 *
 * @module
 */
-import { create, patch } from "./diffpatch.js";
+import { patch, patchChildren } from "./diffpatch.js";
 /** No effect. */
 export function none() {
   return { tag: "none" };
@@ -70,6 +70,13 @@ export function animationFrame(msg) {
     msg
   };
 }
+function viewList(view, componentRoot) {
+  if (view == null) {
+    return [];
+  }
+  const composite = view.kind === "element" || view.kind === "fragment";
+  return componentRoot && composite ? view.children : [view];
+}
 /**
 * Mount an island onto a DOM root.
 *
@@ -94,29 +101,24 @@ export function createIsland(module, root, props, doc = document) {
     refreshListeners();
   };
   const isComponentRoot = root.hasAttribute("data-insular-component");
+  const fillComponentRootIfEmpty = (view) => {
+    if (root.firstChild) {
+      return;
+    }
+    patchChildren(root, viewList(view, true), [], doc);
+  };
   const render = () => {
     const view = module.view(state.model, send);
     if (isComponentRoot && state.prevView === null) {
-      if (!root.firstChild && view && view.kind === "element") {
-        for (const child of view.children) {
-          const created = create(child, doc);
-          if (created) {
-            root.appendChild(created);
-          }
-        }
-      }
+      fillComponentRootIfEmpty(view);
       state.prevView = view;
       root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));
       return;
     }
-    const node = isComponentRoot ? root : root.firstChild;
-    if (node) {
-      patch(node, view, state.prevView, doc);
+    if (isComponentRoot && view?.kind === "element" && state.prevView?.kind === "element") {
+      patch(root, view, state.prevView, doc);
     } else {
-      const newNode = create(view, doc);
-      if (newNode) {
-        root.appendChild(newNode);
-      }
+      patchChildren(root, viewList(view, isComponentRoot), viewList(state.prevView, isComponentRoot), doc);
     }
     state.prevView = view;
     root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));

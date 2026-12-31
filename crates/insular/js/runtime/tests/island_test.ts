@@ -8,7 +8,7 @@ import { vi } from "vitest";
 import { AssertionError, assert, assertEquals, assertSame } from "./assert.ts";
 import { create } from "../src/diffpatch.ts";
 import { seedIslandState } from "../src/component.ts";
-import { h } from "../src/vdom.ts";
+import { fragment, h } from "../src/vdom.ts";
 import type { VNode } from "../src/vdom.ts";
 import {
   animationFrame,
@@ -1547,4 +1547,174 @@ test("createIsland fills an empty stamped component root from the view", () => {
 
   createIsland(module, asElement(root), {}, asDoc(doc));
   assertEquals(root.textContent, "empty");
+});
+
+test("createIsland mounts and patches a fragment view at the root", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  const module: IslandModule<
+    Record<string, never>,
+    { items: string[] },
+    { type: "reverse" }
+  > = {
+    init: () => [{ items: ["a", "b"] }, none()],
+    update: (_msg, model) => [{ items: [...model.items].reverse() }, none()],
+    view: (model) =>
+      fragment(
+        ...model.items.map((id) => h("li", { key: id }, id)),
+        h("button", {}, "reverse"),
+      ),
+    listen: () => [on("click", () => ({ type: "reverse" }))],
+  };
+
+  createIsland(module, asElement(root), {}, asDoc(doc));
+  assertEquals(root.childNodes.length, 3);
+  const first = root.childNodes[0];
+  const second = root.childNodes[1];
+  const button = root.childNodes[2];
+
+  assertEquals(first.textContent, "a");
+  assertEquals(second.textContent, "b");
+  assertEquals(button.textContent, "reverse");
+
+  root.dispatchEvent(new MockEvent("click", { bubbles: true }));
+  assertEquals(root.childNodes.length, 3);
+  assertSame(root.childNodes[0], second);
+  assertSame(root.childNodes[1], first);
+  assertSame(root.childNodes[2], button);
+  assertEquals(root.childNodes[0].textContent, "b");
+  assertEquals(root.childNodes[1].textContent, "a");
+});
+
+test("createIsland replaces prefilled root markup with fragment children", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  const oldChild = doc.createElement("p");
+  oldChild.textContent = "old";
+  root.appendChild(oldChild);
+
+  const module: IslandModule<
+    Record<string, never>,
+    Record<string, never>,
+    never
+  > = {
+    init: () => [{}, none()],
+    update: (_msg, model) => [model, none()],
+    view: () => fragment(h("p", {}, "new"), h("span", {}, "more")),
+  };
+
+  createIsland(module, asElement(root), {}, asDoc(doc));
+  assertEquals(root.childNodes.length, 2);
+  assertEquals(root.childNodes[0].textContent, "new");
+  assertEquals(root.childNodes[1].textContent, "more");
+  assertEquals(oldChild.parentNode, null);
+});
+
+test("createIsland fills an empty stamped component root with fragment children", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  root.setAttribute("data-insular-component", "host");
+
+  const module: IslandModule<
+    Record<string, never>,
+    Record<string, never>,
+    never
+  > = {
+    init: () => [{}, none()],
+    update: (_msg, model) => [model, none()],
+    view: () => fragment(h("p", {}, "a"), fragment(h("span", {}, "b"))),
+  };
+
+  createIsland(module, asElement(root), {}, asDoc(doc));
+  assertEquals(root.childNodes.length, 2);
+  assertEquals(root.childNodes[0].nodeName, "P");
+  assertEquals(root.childNodes[0].textContent, "a");
+  assertEquals(root.childNodes[1].nodeName, "SPAN");
+  assertEquals(root.childNodes[1].textContent, "b");
+});
+
+test("createIsland hydrates a stamped component root with a fragment view and patches it", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  root.setAttribute("data-insular-component", "host");
+  const serverA = doc.createElement("li");
+  serverA.textContent = "A";
+  const serverB = doc.createElement("li");
+  serverB.textContent = "B";
+  root.appendChild(serverA);
+  root.appendChild(serverB);
+
+  const module: IslandModule<
+    Record<string, never>,
+    { items: Array<[string, string]> },
+    { type: "swap" }
+  > = {
+    init: () => [
+      {
+        items: [
+          ["a", "A"],
+          ["b", "B"],
+        ],
+      },
+      none(),
+    ],
+    update: (_msg, _model) => [
+      {
+        items: [
+          ["b", "B2"],
+          ["a", "A2"],
+        ],
+      },
+      none(),
+    ],
+    view: (model) =>
+      fragment(
+        ...model.items.map(([id, label]) => h("li", { key: id }, label)),
+      ),
+    listen: () => [on("click", () => ({ type: "swap" }))],
+  };
+
+  createIsland(module, asElement(root), {}, asDoc(doc));
+  assertEquals(root.childNodes.length, 2);
+  assertSame(root.childNodes[0], serverA);
+  assertSame(root.childNodes[1], serverB);
+  assertEquals(root.textContent, "AB");
+
+  root.dispatchEvent(new MockEvent("click", { bubbles: true }));
+  assertEquals(root.childNodes.length, 2);
+  assertSame(root.childNodes[0], serverB);
+  assertSame(root.childNodes[1], serverA);
+  assertEquals(root.childNodes[0].textContent, "B2");
+  assertEquals(root.childNodes[1].textContent, "A2");
+});
+
+test("createIsland removes stamped component root children when a fragment view empties", () => {
+  const doc = new MockDocument();
+  const root = doc.createElement("div");
+  root.setAttribute("data-insular-component", "host");
+  const serverP = doc.createElement("p");
+  serverP.textContent = "server";
+  root.appendChild(serverP);
+
+  const module: IslandModule<
+    Record<string, never>,
+    { open: boolean },
+    { type: "close" }
+  > = {
+    init: () => [{ open: true }, none()],
+    update: (_msg, _model) => [{ open: false }, none()],
+    view: (model) =>
+      model.open
+        ? fragment(h("p", {}, "open"), h("span", {}, "more"))
+        : fragment(),
+    listen: () => [on("click", () => ({ type: "close" }))],
+  };
+
+  createIsland(module, asElement(root), {}, asDoc(doc));
+  assertEquals(root.childNodes.length, 1);
+  assertSame(root.childNodes[0], serverP);
+
+  root.dispatchEvent(new MockEvent("click", { bubbles: true }));
+  assertEquals(root.childNodes.length, 0);
+  assertEquals(serverP.parentNode, null);
 });

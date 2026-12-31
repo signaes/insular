@@ -5,10 +5,11 @@
 *
 * @module
 */
-import { create, patch } from "./diffpatch.js";
+import { create, patchChildren } from "./diffpatch.js";
 import { delegateSalt } from "./events.js";
 import { installFocusTrap } from "./focus.js";
 import { parseIslandProps } from "./island.js";
+import { flatten } from "./vdom.js";
 const isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 export function seedIslandState(component, props) {
   const spec = component.state;
@@ -37,12 +38,14 @@ function normalizeMarkup(html) {
   return html.replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
 }
 function nodeHtml(vnode, doc) {
-  const node = create(vnode, doc);
-  if (!node) {
-    return "";
-  }
-  const element = node;
-  return typeof element.outerHTML === "string" ? element.outerHTML : node.textContent ?? "";
+  return flatten(vnode ? [vnode] : []).map((item) => {
+    const node = create(item, doc);
+    if (!node) {
+      return "";
+    }
+    const element = node;
+    return typeof element.outerHTML === "string" ? element.outerHTML : node.textContent ?? "";
+  }).join("");
 }
 /** Compare client markup against server-rendered HTML markup. */
 export function hydrationMismatch(serverHtml, expectedHtml) {
@@ -76,15 +79,7 @@ export function mountTsxComponent(component, root, props, options = {}) {
         }));
       }
     }
-    const node = root.firstChild;
-    if (node) {
-      patch(node, view, prevView, doc);
-    } else {
-      const created = create(view, doc);
-      if (created) {
-        root.appendChild(created);
-      }
-    }
+    patchChildren(root, view ? [view] : [], prevView ? [prevView] : [], doc);
     prevView = view;
     syncFocusTrap();
     root.dispatchEvent(new CustomEvent("insular:render", { bubbles: true }));

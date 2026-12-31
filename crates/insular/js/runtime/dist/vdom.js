@@ -1,14 +1,25 @@
+/** Create a fragment virtual node. */
+export function fragment(...children) {
+  return {
+    kind: "fragment",
+    children: normalizeChildren(children)
+  };
+}
 export function h(tag, props = {}, children = [], ...rest) {
-  const normalizedProps = normalizeProps(props);
+  props ??= {};
   const merged = rest.length > 0 ? [children, ...rest] : children;
+  if (typeof tag !== "string") {
+    return fragment(merged);
+  }
   return {
     kind: "element",
     tag,
-    props: normalizedProps,
+    props: normalizeProps(props),
     children: normalizeChildren(merged),
     key: props.key
   };
 }
+Object.assign(h, { fragment });
 function normalizeProps(props) {
   const hasClassArray = Array.isArray(props.class);
   const hasSalt = Boolean(props.salt && typeof props.salt === "object");
@@ -57,6 +68,10 @@ export function raw(html) {
     kind: "raw",
     html: String(html ?? "")
   };
+}
+/** Expand nested fragments into concrete virtual nodes. */
+export function flatten(nodes) {
+  return nodes.flatMap((node) => node == null ? [] : node.kind === "fragment" ? flatten(node.children) : [node]);
 }
 function normalizeChildren(children) {
   if (children == null) {
