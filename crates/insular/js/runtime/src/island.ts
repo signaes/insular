@@ -441,6 +441,116 @@ function selectTarget(target: HTMLElement): void {
   }
 }
 
+interface FormFieldLike {
+  readonly name?: unknown;
+  readonly type?: unknown;
+  readonly value?: unknown;
+  readonly checked?: unknown;
+  readonly disabled?: unknown;
+  readonly selectedOptions?: unknown;
+  readonly textContent?: unknown;
+  getAttribute?(name: string): string | null;
+  hasAttribute?(name: string): boolean;
+}
+
+const SKIPPED_INPUT_TYPES = new Set([
+  "button",
+  "submit",
+  "reset",
+  "image",
+  "file",
+]);
+
+function stringValue(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+function fieldName(element: FormFieldLike): string | null {
+  const property = stringValue(element.name);
+
+  if (property !== null && property.length > 0) {
+    return property;
+  }
+
+  return element.getAttribute?.("name") ?? null;
+}
+
+function fieldDisabled(element: FormFieldLike): boolean {
+  return (
+    element.disabled === true || element.hasAttribute?.("disabled") === true
+  );
+}
+
+function inputFieldValue(element: FormFieldLike): string | null {
+  const type = (
+    stringValue(element.type) ??
+    element.getAttribute?.("type") ??
+    "text"
+  ).toLowerCase();
+
+  if (SKIPPED_INPUT_TYPES.has(type)) {
+    return null;
+  }
+
+  if (type === "checkbox" || type === "radio") {
+    const checked =
+      typeof element.checked === "boolean"
+        ? element.checked
+        : element.hasAttribute?.("checked") === true;
+
+    if (!checked) {
+      return null;
+    }
+
+    return (
+      stringValue(element.value) ?? element.getAttribute?.("value") ?? "on"
+    );
+  }
+
+  return stringValue(element.value) ?? element.getAttribute?.("value") ?? "";
+}
+
+function selectFieldValue(element: FormFieldLike): string {
+  const property = stringValue(element.value);
+
+  if (property !== null) {
+    return property;
+  }
+
+  const selected = element.selectedOptions;
+
+  if (
+    selected &&
+    typeof selected === "object" &&
+    "length" in selected &&
+    (selected as ArrayLike<unknown>).length > 0
+  ) {
+    const first = (
+      selected as ArrayLike<{
+        readonly value?: unknown;
+        readonly textContent?: unknown;
+      }>
+    )[0];
+    const value = stringValue(first.value);
+
+    if (value !== null) {
+      return value;
+    }
+
+    const text = stringValue(first.textContent);
+
+    if (text !== null) {
+      return text;
+    }
+  }
+
+  return element.getAttribute?.("value") ?? "";
+}
+
+function textareaFieldValue(element: FormFieldLike): string {
+  return stringValue(element.value) ?? stringValue(element.textContent) ?? "";
+}
+
 function readFormFields(
   doc: Document,
   selector: string,
@@ -455,24 +565,28 @@ function readFormFields(
 
   for (const tag of ["input", "select", "textarea"]) {
     for (const node of Array.from(form.querySelectorAll(tag))) {
-      const element = node as unknown as {
-        getAttribute?: (name: string) => string | null;
-        hasAttribute?: (name: string) => boolean;
-      };
+      const element = node as unknown as FormFieldLike;
 
       if (typeof element.getAttribute !== "function") {
         continue;
       }
 
-      const name = element.getAttribute("name");
-      const disabled = element.hasAttribute?.("disabled") ?? false;
+      const name = fieldName(element);
 
-      if (!name || disabled) {
+      if (!name || fieldDisabled(element)) {
         continue;
       }
 
-      const fallback = tag === "textarea" ? (node.textContent ?? "") : "";
-      data[name] = element.getAttribute("value") ?? fallback;
+      const value =
+        tag === "input"
+          ? inputFieldValue(element)
+          : tag === "select"
+            ? selectFieldValue(element)
+            : textareaFieldValue(element);
+
+      if (value !== null) {
+        data[name] = value;
+      }
     }
   }
 

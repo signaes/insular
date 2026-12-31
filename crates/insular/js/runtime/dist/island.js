@@ -264,6 +264,62 @@ function selectTarget(target) {
     field.setSelectionRange(0, field.value?.length ?? 0);
   }
 }
+const SKIPPED_INPUT_TYPES = new Set([
+  "button",
+  "submit",
+  "reset",
+  "image",
+  "file"
+]);
+function stringValue(value) {
+  return typeof value === "string" ? value : null;
+}
+function fieldName(element) {
+  const property = stringValue(element.name);
+  if (property !== null && property.length > 0) {
+    return property;
+  }
+  return element.getAttribute?.("name") ?? null;
+}
+function fieldDisabled(element) {
+  return element.disabled === true || element.hasAttribute?.("disabled") === true;
+}
+function inputFieldValue(element) {
+  const type = (stringValue(element.type) ?? element.getAttribute?.("type") ?? "text").toLowerCase();
+  if (SKIPPED_INPUT_TYPES.has(type)) {
+    return null;
+  }
+  if (type === "checkbox" || type === "radio") {
+    const checked = typeof element.checked === "boolean" ? element.checked : element.hasAttribute?.("checked") === true;
+    if (!checked) {
+      return null;
+    }
+    return stringValue(element.value) ?? element.getAttribute?.("value") ?? "on";
+  }
+  return stringValue(element.value) ?? element.getAttribute?.("value") ?? "";
+}
+function selectFieldValue(element) {
+  const property = stringValue(element.value);
+  if (property !== null) {
+    return property;
+  }
+  const selected = element.selectedOptions;
+  if (selected && typeof selected === "object" && "length" in selected && selected.length > 0) {
+    const first = selected[0];
+    const value = stringValue(first.value);
+    if (value !== null) {
+      return value;
+    }
+    const text = stringValue(first.textContent);
+    if (text !== null) {
+      return text;
+    }
+  }
+  return element.getAttribute?.("value") ?? "";
+}
+function textareaFieldValue(element) {
+  return stringValue(element.value) ?? stringValue(element.textContent) ?? "";
+}
 function readFormFields(doc, selector) {
   const form = doc.querySelector(selector);
   if (!form) {
@@ -280,13 +336,14 @@ function readFormFields(doc, selector) {
       if (typeof element.getAttribute !== "function") {
         continue;
       }
-      const name = element.getAttribute("name");
-      const disabled = element.hasAttribute?.("disabled") ?? false;
-      if (!name || disabled) {
+      const name = fieldName(element);
+      if (!name || fieldDisabled(element)) {
         continue;
       }
-      const fallback = tag === "textarea" ? node.textContent ?? "" : "";
-      data[name] = element.getAttribute("value") ?? fallback;
+      const value = tag === "input" ? inputFieldValue(element) : tag === "select" ? selectFieldValue(element) : textareaFieldValue(element);
+      if (value !== null) {
+        data[name] = value;
+      }
     }
   }
   return data;

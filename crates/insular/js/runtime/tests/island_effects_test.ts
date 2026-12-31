@@ -608,6 +608,135 @@ test("request effect submits a form, swaps the fragment and dispatches onDone", 
   }
 });
 
+test("request effect reads live form control values and skips non-submitting controls", async () => {
+  const module = moduleFrom({
+    start: () => ({
+      phase: "busy",
+      effects: [
+        request({
+          url: "/save",
+          method: "POST",
+          form: "#edit",
+          target: "#panel",
+          onDone: "saved",
+        }),
+      ],
+    }),
+    saved: () => ({ phase: "saved" }),
+  });
+  const { doc, root } = mount(module);
+  const panel = doc.createElement("div");
+  panel.setAttribute("id", "panel");
+  doc.body.appendChild(panel);
+  const form = doc.createElement("form");
+  form.setAttribute("id", "edit");
+  const typed = doc.createElement("input");
+  typed.setAttribute("name", "typed");
+  typed.setAttribute("value", "old");
+  (typed as unknown as { value: string }).value = "new";
+  const onlyProperty = doc.createElement("input");
+  onlyProperty.setAttribute("name", "live");
+  (onlyProperty as unknown as { value: string }).value = "live";
+  const agree = doc.createElement("input");
+  agree.setAttribute("name", "agree");
+  agree.setAttribute("type", "checkbox");
+  agree.setAttribute("value", "yes");
+  (agree as unknown as { checked: boolean }).checked = true;
+  const unchecked = doc.createElement("input");
+  unchecked.setAttribute("name", "unchecked");
+  unchecked.setAttribute("type", "checkbox");
+  const defaultChecked = doc.createElement("input");
+  defaultChecked.setAttribute("name", "flag");
+  defaultChecked.setAttribute("type", "checkbox");
+  defaultChecked.setAttribute("checked", "");
+  const radioSkipped = doc.createElement("input");
+  radioSkipped.setAttribute("name", "choice");
+  radioSkipped.setAttribute("type", "radio");
+  radioSkipped.setAttribute("value", "a");
+  (radioSkipped as unknown as { checked: boolean }).checked = false;
+  const radioPicked = doc.createElement("input");
+  radioPicked.setAttribute("name", "choice");
+  radioPicked.setAttribute("type", "radio");
+  radioPicked.setAttribute("value", "b");
+  (radioPicked as unknown as { checked: boolean }).checked = true;
+  const skippedType = doc.createElement("input");
+  skippedType.setAttribute("name", "ignored");
+  skippedType.setAttribute("type", "submit");
+  (skippedType as unknown as { value: string }).value = "go";
+  const disabledProperty = doc.createElement("input");
+  disabledProperty.setAttribute("name", "locked");
+  disabledProperty.setAttribute("value", "nope");
+  (disabledProperty as unknown as { disabled: boolean }).disabled = true;
+  const noName = doc.createElement("input");
+  noName.setAttribute("value", "nameless");
+  const select = doc.createElement("select");
+  select.setAttribute("name", "picked");
+  (
+    select as unknown as { selectedOptions: Array<{ value: string }> }
+  ).selectedOptions = [{ value: "x" }];
+  const selectText = doc.createElement("select");
+  selectText.setAttribute("name", "text");
+  (
+    selectText as unknown as { selectedOptions: Array<{ textContent: string }> }
+  ).selectedOptions = [{ textContent: "Plain" }];
+  const selectValue = doc.createElement("select");
+  selectValue.setAttribute("name", "valued");
+  (selectValue as unknown as { value: string }).value = "v";
+  const note = doc.createElement("textarea");
+  note.setAttribute("name", "note");
+  note.textContent = "old note";
+  (note as unknown as { value: string }).value = "typed note";
+  const rawNote = doc.createElement("textarea");
+  rawNote.setAttribute("name", "raw");
+  rawNote.textContent = "raw note";
+
+  for (const child of [
+    typed,
+    onlyProperty,
+    agree,
+    unchecked,
+    defaultChecked,
+    radioSkipped,
+    radioPicked,
+    skippedType,
+    disabledProperty,
+    noName,
+    select,
+    selectText,
+    selectValue,
+    note,
+    rawNote,
+  ]) {
+    form.appendChild(child);
+  }
+
+  doc.body.appendChild(form);
+  let capturedBody = "";
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = ((_url: RequestInfo | URL, init?: RequestInit) => {
+    capturedBody = String(init?.body ?? "");
+
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      text: () => Promise.resolve("<p>saved</p>"),
+    } as Response);
+  }) as typeof fetch;
+
+  try {
+    click(root);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    assertEquals(
+      capturedBody,
+      "typed=new&live=live&agree=yes&flag=on&choice=b&picked=x&text=Plain&valued=v&note=typed+note&raw=raw+note",
+    );
+    assertEquals(phaseOf(root), "saved");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("request effect reports failure through onError and bridge-error", async () => {
   const module = moduleFrom({
     start: () => ({
