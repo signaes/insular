@@ -9,8 +9,9 @@
 //! Built-in components (`email-container`, `email-section`, `email-row`,
 //! `email-column`, `email-text`, `email-button`, `email-image`, `email-link`,
 //! `email-divider`) are available without explicit imports and use inline-only
-//! styles for broad email-client compatibility. In TSX they are available as
-//! direct `email-*` tags or as `Email*` named imports from `@insular/email`.
+//! styles rendered from a named color/spacing/type token table for broad
+//! email-client compatibility. In TSX they are available as direct `email-*`
+//! tags or as `Email*` named imports from `@insular/email`.
 //!
 //! # Example
 //!
@@ -46,6 +47,7 @@ mod components;
 mod functions;
 mod sanitize;
 mod template;
+mod tokens;
 
 pub use crate::authoring::authoring_types;
 pub use crate::error::EmailError;
