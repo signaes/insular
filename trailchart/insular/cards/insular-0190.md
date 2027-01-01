@@ -1,6 +1,6 @@
 +++
 id = "insular-0190"
-title = "Fix component tag naming docs for TSX components"
+title = "Docs update: TSX tag naming, distribution layouts, bridge guide, and README mentions"
 state = "idle"
 created = "2027-01-01T01:03:03Z"
 +++
@@ -18,3 +18,10 @@ Scope:
 - No code behavior change; docs only.
 
 Acceptance: docs accurately describe HTML/SVG vs TSX tag naming and validation; ./scripts/check.sh green.
+
+Additions beyond the TSX naming correction:
+- Update crates/insular-cli/docs/distribution.md "Layout of a versioned component" to include an HTML component layout with an optional type-only types.ts Props sidecar example (button.types.ts beside button.html, or types.ts inside a directory component, export type Props = {...}; note that the convention was validated in spike 013 / card insular-0155 and full enforcement/packaging is tracked in insular-0194) and a full TSX component directory layout (counter/manifest.json, counter.tsx, counter.css, dist/v<version>/manifest.json + counter.tsx + counter.css; TSX manifest name is the tag and versioned TSX compiles in the consumer site).
+- Add a dedicated guide crates/insular-cli/docs/bridge.md covering the full bridge surface: :bridge links/forms and config table, popstate history replay, salt bridge actions (get/post/put/delete/patch/request, get/post/put.component), :bridge-stream/SSE, TSX { bridge: ... } transition outcomes, request/submitForm effects with CSRF/form encoding/repeated fields, headers X-Insular-Bridge / X-Insular-Component, swap modes, insular:render and insular:bridge-error events, target resolution/view transitions, and Rust backend/ViewEngine metadata + salt bundle integration; add it to crates/insular-cli/docs/README.md and cross-link from salt.md/components.md.
+- Mention bridge in README.md (top feature bullets + dedicated Bridge subsection/link to the guide) with a concise example and pointer to docs/bridge.md.
+
+Acceptance: README/docs accurate for current behavior, link check, ./scripts/check.sh green.
