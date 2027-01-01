@@ -32,7 +32,7 @@ use handlers::{
     raw_handler, sse_handler,
 };
 use insular::site::{motion_assets, salt_assets};
-use watch::{make_watcher, watch_loop_with};
+use watch::{WatcherFactory, make_watcher, start_watcher};
 
 use crate::output::Output;
 
@@ -119,11 +119,27 @@ fn run_with_runtime(
 }
 
 async fn run_async(dir: &Path, port: u16, open: bool, output: Output) -> ExitCode {
+    run_async_with(dir, port, open, output, make_watcher).await
+}
+
+async fn run_async_with(
+    dir: &Path,
+    port: u16,
+    open: bool,
+    output: Output,
+    create_watcher: WatcherFactory,
+) -> ExitCode {
     let (event_tx, _event_rx) = broadcast::channel::<GalleryEvent>(16);
 
-    let watcher_dir = dir.to_path_buf();
+    let watcher = match start_watcher(dir, create_watcher) {
+        Ok(watcher) => watcher,
+        Err(err) => {
+            output.error(&err.to_string());
+            return ExitCode::FAILURE;
+        }
+    };
     let watcher_tx = event_tx.clone();
-    tokio::spawn(watch_loop_with(watcher_dir, watcher_tx, make_watcher));
+    tokio::spawn(watcher.run(watcher_tx));
 
     let state = GalleryState::new(dir);
 

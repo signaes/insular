@@ -32,8 +32,20 @@ pub(super) const DEFAULT_DEBOUNCE: Duration = Duration::from_millis(200);
 const NOTIFY_CHANNEL_CAPACITY: usize = 32;
 const EVENT_CHANNEL_CAPACITY: usize = 16;
 
+pub(super) trait PathWatcher: Send {
+    fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()>;
+}
+
 type WatcherFactory =
-    fn(mpsc::Sender<notify::Result<notify::Event>>) -> notify::Result<RecommendedWatcher>;
+    fn(mpsc::Sender<notify::Result<notify::Event>>) -> notify::Result<Box<dyn PathWatcher>>;
+
+struct NotifyWatcher(RecommendedWatcher);
+
+impl PathWatcher for NotifyWatcher {
+    fn watch(&mut self, path: &Path, mode: RecursiveMode) -> notify::Result<()> {
+        self.0.watch(path, mode)
+    }
+}
 
 /// Handle to a running build-and-watch loop.
 ///
@@ -90,10 +102,13 @@ impl Drop for DevWatch {
 /// Build the site once, start watching it, and return the watch handle.
 ///
 /// The initial build runs before the watcher starts; a failed initial build
-/// returns [`DevError::Build`] without starting a watcher. Later changes to a
-/// page, layout, component, style, data, content, `insular.json`, or
-/// `DESIGN.md` rebuild the site and yield [`BuildEvent`] outcomes. Changes
-/// under the output directory and editor swap files are ignored.
+/// returns [`DevError::Build`] without starting a watcher. A watcher that cannot
+/// be created, or a watched path that cannot be registered, returns
+/// [`DevError::Watcher`] naming the failure instead of continuing without live
+/// reload. Later changes to a page, layout, component, style, data, content,
+/// `insular.json`, or `DESIGN.md` rebuild the site and yield [`BuildEvent`]
+/// outcomes. Changes under the output directory and editor swap files are
+/// ignored.
 pub async fn watch(root: &Path, options: DevOptions) -> Result<DevWatch, DevError> {
     watch_with(root, options, make_watcher).await
 }
@@ -107,7 +122,7 @@ pub(super) async fn watch_with(
         build_site(root, &options.out, options.home.as_deref()).map_err(DevError::Build)?;
     let (notify_tx, notify_rx) = mpsc::channel(NOTIFY_CHANNEL_CAPACITY);
     let mut watcher = create_watcher(notify_tx).map_err(watcher_error)?;
-    watch_paths(&mut watcher, root);
+    watch_paths(watcher.as_mut(), root)?;
     let (events_tx, events_rx) = mpsc::channel(EVENT_CHANNEL_CAPACITY);
     let (shutdown_tx, shutdown_rx) = oneshot::channel();
     let state = LoopState {
@@ -135,13 +150,14 @@ fn watcher_error(err: notify::Error) -> DevError {
 
 fn make_watcher(
     notify_tx: mpsc::Sender<notify::Result<notify::Event>>,
-) -> notify::Result<RecommendedWatcher> {
+) -> notify::Result<Box<dyn PathWatcher>> {
     notify::recommended_watcher(move |res| {
         let _ = notify_tx.blocking_send(res);
     })
+    .map(|watcher| Box::new(NotifyWatcher(watcher)) as Box<dyn PathWatcher>)
 }
 
-fn watch_paths(watcher: &mut RecommendedWatcher, root: &Path) {
+fn watch_paths(watcher: &mut dyn PathWatcher, root: &Path) -> Result<(), DevError> {
     for name in WATCHED_PATHS {
         let path = root.join(name);
 
@@ -154,8 +170,15 @@ fn watch_paths(watcher: &mut RecommendedWatcher, root: &Path) {
         } else {
             RecursiveMode::NonRecursive
         };
-        let _ = watcher.watch(&path, mode);
+        watcher
+            .watch(&path, mode)
+            .map_err(|err| watch_path_error(&path, err))?;
     }
+    Ok(())
+}
+
+fn watch_path_error(path: &Path, err: notify::Error) -> DevError {
+    DevError::Watcher(format!("failed to watch {}: {err}", path.display()))
 }
 
 struct LoopState {
@@ -163,7 +186,7 @@ struct LoopState {
     out: PathBuf,
     home: Option<PathBuf>,
     debounce: Duration,
-    _watcher: RecommendedWatcher,
+    _watcher: Box<dyn PathWatcher>,
     notify_rx: mpsc::Receiver<notify::Result<notify::Event>>,
     events: mpsc::Sender<BuildEvent>,
 }

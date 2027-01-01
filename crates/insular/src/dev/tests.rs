@@ -9,7 +9,7 @@ use tokio::time::{Instant, timeout};
 
 use super::build::{BuildEvent, BuildFailure, build_site};
 use super::decision::{ChangeKind, change_kind, should_rebuild};
-use super::watch::{DEFAULT_DEBOUNCE, DevWatch, handle_notify, watch_with};
+use super::watch::{DEFAULT_DEBOUNCE, DevWatch, PathWatcher, handle_notify, watch_with};
 use super::{DevError, DevOptions};
 
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -294,14 +294,36 @@ async fn watch_shutdown_stops_the_task_and_drop_aborts_it() {
 
 fn fail_watcher(
     _tx: mpsc::Sender<notify::Result<notify::Event>>,
-) -> notify::Result<notify::RecommendedWatcher> {
+) -> notify::Result<Box<dyn PathWatcher>> {
     Err(notify::Error::generic("boom"))
+}
+
+struct AcceptingWatcher;
+
+impl PathWatcher for AcceptingWatcher {
+    fn watch(&mut self, _path: &Path, _mode: notify::RecursiveMode) -> notify::Result<()> {
+        Ok(())
+    }
 }
 
 fn closed_channel_watcher(
     _tx: mpsc::Sender<notify::Result<notify::Event>>,
-) -> notify::Result<notify::RecommendedWatcher> {
-    notify::recommended_watcher(|_res| {})
+) -> notify::Result<Box<dyn PathWatcher>> {
+    Ok(Box::new(AcceptingWatcher))
+}
+
+struct FailingWatchWatcher;
+
+impl PathWatcher for FailingWatchWatcher {
+    fn watch(&mut self, _path: &Path, _mode: notify::RecursiveMode) -> notify::Result<()> {
+        Err(notify::Error::generic("watch boom"))
+    }
+}
+
+fn failing_watch_watcher(
+    _tx: mpsc::Sender<notify::Result<notify::Event>>,
+) -> notify::Result<Box<dyn PathWatcher>> {
+    Ok(Box::new(FailingWatchWatcher))
 }
 
 #[tokio::test]
@@ -323,6 +345,20 @@ async fn watch_reports_initial_build_and_watcher_errors() {
         Ok(_) => panic!("expected a watcher error"),
     };
     assert_eq!(err.to_string(), "cannot start file watcher: boom");
+
+    let result = watch_with(&dir, options(), failing_watch_watcher).await;
+    let err: DevError = match result {
+        Err(err) => err,
+        Ok(_) => panic!("expected a watch registration error"),
+    };
+    let watched = dir.join("pages");
+    assert_eq!(
+        err.to_string(),
+        format!(
+            "cannot start file watcher: failed to watch {}: watch boom",
+            watched.display()
+        )
+    );
 
     let mut closed = watch_with(&dir, options(), closed_channel_watcher)
         .await

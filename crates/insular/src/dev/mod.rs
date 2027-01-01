@@ -78,7 +78,7 @@ pub enum DevError {
     /// The initial build failed.
     Build(BuildFailure),
 
-    /// The filesystem watcher could not be started.
+    /// The filesystem watcher could not be started or could not watch a path.
     Watcher(String),
 }
 

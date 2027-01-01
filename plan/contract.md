@@ -131,6 +131,8 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `insular new demo` | the scaffold is built | `dist/index.html` exists; no Rust involved |
 | `insular check` on a clean site | run | exit 0 |
 | `insular check` on a site with one bad page | run | exit 1, one diagnostic |
+| a watched source path cannot be registered by the filesystem watcher | `insular dev` runs | exits non-zero with an error naming the path |
+| the components directory cannot be registered by the filesystem watcher | `insular gallery` runs | exits non-zero with an error naming the path |
 
 ### 9.9 JS companion runtime (M8.1)
 
