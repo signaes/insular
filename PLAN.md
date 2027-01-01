@@ -1,7 +1,7 @@
 # insular — Plan
 
-**Status:** alpha / active development — current public release `0.6.0-alpha.12`; APIs and formats may change before 1.0.
-**Date:** 2026-12-31 (revision 57 — slim charter).
+**Status:** alpha / active development — current public release `0.6.0-alpha.13`; APIs and formats may change before 1.0.
+**Date:** 2027-01-01 (revision 58 — release 0.6.0-alpha.13).
 **Work tracking:** trailchart board `trailchart/insular/` owns tasks, milestones, acceptance criteria, state, ownership and done evidence. This file is the architecture/spec charter, decision ledger and deferred-ideas list; detailed specifications live in `plan/`.
 
 Read this file end to end, then follow the links into `plan/` before writing code. Durable architectural decisions are recorded in section 11 and section 12; active work lives on the trailchart board.

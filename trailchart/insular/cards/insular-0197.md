@@ -1,7 +1,10 @@
 +++
 id = "insular-0197"
 title = "Docs/README review and prepare 0.6.0-alpha.13 release"
-state = "idle"
+state = "in_progress"
+owner = "pi"
+claimed_at = "2027-01-01T03:23:42Z"
+attempts = 1
 created = "2027-01-01T03:23:22Z"
 +++
 

@@ -12,8 +12,8 @@ insular-lsp
 insular lsp
 ```
 
-Install from crates.io with `cargo install insular-lsp --version 0.6.0-alpha.12`
-(or `cargo install insular-cli --version 0.6.0-alpha.12 --features lsp`).
+Install from crates.io with `cargo install insular-lsp --version 0.6.0-alpha.13`
+(or `cargo install insular-cli --version 0.6.0-alpha.13 --features lsp`).
 
 ## Supported features
 

@@ -31,19 +31,24 @@ An HTML and TSX component library for Rust.
 - **TSX pages and layouts**: author `pages/**/*.tsx` with `definePage` and
   `layouts/*.tsx` with `defineLayout`, alongside `.html`, `.md`, and `.mdx`;
   see [TSX pages and layouts](#tsx-pages-and-layouts).
+- **TSX email**: static `.tsx` email templates and components with `defineEmail`
+  and the `@insular/email` built-ins, rendered by `insular-email` or
+  `insular email render`; `insular email types` generates authoring
+  declarations; see [Email composition](./crates/insular-cli/docs/email.md).
 
 ## Documentation
 
 For architecture diagrams, build-pipeline walkthroughs, and deep-dives into
-islands, salt, ViewEngine, components in markdown, the LSP, and component
-distribution, see the [`docs/`](./crates/insular-cli/docs) directory.
+islands, salt, bridge requests, ViewEngine, components in markdown/MDX, TSX
+pages/layouts and email, the LSP, and component distribution, see the
+[`docs/`](./crates/insular-cli/docs) directory.
 
 ## Quick start
 
 Install the CLI from crates.io:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.12
+cargo install insular-cli --version 0.6.0-alpha.13
 ```
 
 For a local checkout of this repository, use
@@ -95,10 +100,10 @@ page will reload automatically.
   `.html` or static `.tsx` email template to email-client-safe HTML.
   `insular email types [--out <file>]` prints ambient TypeScript declarations
   for `@insular/email` TSX authoring. Requires the `email` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.12 --features email`.
+  `cargo install insular-cli --version 0.6.0-alpha.13 --features email`.
 - `insular lsp` — start the Language Server Protocol server over stdio
   (requires the `lsp` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.12 --features lsp`, or
+  `cargo install insular-cli --version 0.6.0-alpha.13 --features lsp`, or
   install `insular-lsp` directly).
 - `insular version` — show the installed insular version.
 - `insular component <subcommand>` — component lifecycle commands:
@@ -148,9 +153,9 @@ insular completions fish > ~/.config/fish/completions/insular.fish
 Install the optional Language Server Protocol binary:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.12 --features lsp
+cargo install insular-cli --version 0.6.0-alpha.13 --features lsp
 # or install the standalone server:
-cargo install insular-lsp --version 0.6.0-alpha.12
+cargo install insular-lsp --version 0.6.0-alpha.13
 ```
 
 Then configure your editor to run `insular lsp` for `html`, `markdown`/`mdx`,
@@ -1127,7 +1132,7 @@ projects.
 
 ```toml
 [dependencies]
-insular = "0.6.0-alpha.12"
+insular = "0.6.0-alpha.13"
 ```
 
 For a local checkout of this repository, use
@@ -1229,7 +1234,7 @@ With the `macros` feature you can compile templates into typed builders:
 
 ```toml
 [dependencies]
-insular = { version = "0.6.0-alpha.12", features = ["macros"] }
+insular = { version = "0.6.0-alpha.13", features = ["macros"] }
 ```
 
 ```rust

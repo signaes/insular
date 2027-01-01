@@ -11,7 +11,7 @@ Rust-only TSX semantic checks and MDX source mapping.
 ## Installation
 
 ```sh
-cargo install insular-lsp --version 0.6.0-alpha.12
+cargo install insular-lsp --version 0.6.0-alpha.13
 ```
 
 The installed binary is named `insular-lsp`.
