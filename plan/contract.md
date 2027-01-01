@@ -106,6 +106,7 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `:each` binding used in a page expression | checked | never reported as a missing page prop |
 | component invoked in a page with an unknown prop | checked | no diagnostic (components are lenient) |
 | `insular.json` with an unknown key | loaded | an error naming the key |
+| `insular.json` with several unknown keys, invalid aliases, theme entries, or fields | loaded | one error reporting every finding in deterministic key order, naming each key |
 | `out` set to `.` or `..` or an absolute path outside the root | built | refuses before deleting anything |
 | `out` containing `.git` | built | refuses before deleting anything |
 | `layout: "base"` in config, page sidecar without `layout` | built | page renders through `base` |

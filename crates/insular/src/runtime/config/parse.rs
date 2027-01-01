@@ -1,186 +1,215 @@
+use super::error::invalid;
+use super::load::resolve_alias_path;
 use super::sections::{parse_css, parse_design, parse_images, parse_theme};
 use super::*;
 
+#[cfg(test)]
 pub(super) fn parse(source: &str) -> Result<SiteConfig, ConfigError> {
+    parse_with(source, None)
+}
+
+pub(super) fn parse_with_root(source: &str, root: &Path) -> Result<SiteConfig, ConfigError> {
+    parse_with(source, Some(root))
+}
+
+fn parse_with(source: &str, root: Option<&Path>) -> Result<SiteConfig, ConfigError> {
     let value = insular_core::json::decode(source)?;
-    let Value::Map(mut map) = value else {
+    let Value::Map(map) = value else {
         return Err(ConfigError::NotAnObject);
     };
 
     let mut config = SiteConfig::default();
+    let mut findings = Vec::new();
 
-    if let Some(value) = map.remove("site") {
-        let Value::Map(map) = value else {
-            return Err(ConfigError::InvalidValue {
-                field: "site".to_string(),
-                message: "must be an object".to_string(),
-            });
-        };
-        config.site = Value::Map(map);
+    for (key, value) in map {
+        match key.as_str() {
+            "aliases" => assign(
+                &mut config.aliases,
+                parse_aliases(&value, root, &mut findings),
+            ),
+            "css" => assign(&mut config.css, parse_css(&value, &mut findings)),
+            "design" => assign(
+                &mut config.design,
+                parse_design(&value, root, &mut findings),
+            ),
+            "images" => assign(&mut config.images, parse_images(&value, &mut findings)),
+            "layout" => assign(&mut config.layout, parse_layout(&value, &mut findings)),
+            "markdown_output" => assign(
+                &mut config.markdown_output,
+                parse_bool(&value, "markdown_output", &mut findings),
+            ),
+            "out" => assign(&mut config.out, parse_out(&value, &mut findings)),
+            "prop_check" => assign(
+                &mut config.prop_check,
+                parse_prop_check(&value, &mut findings),
+            ),
+            "site" => assign(&mut config.site, parse_site(&value, &mut findings)),
+            "theme" => assign(&mut config.theme, parse_theme(&value, root, &mut findings)),
+            "url_style" => assign(
+                &mut config.url_style,
+                parse_url_style(&value, &mut findings),
+            ),
+            _ => findings.push(ConfigError::UnknownKey(key)),
+        }
     }
 
-    if let Some(value) = map.remove("out") {
-        config.out = parse_out(&value)?;
+    if !findings.is_empty() {
+        return Err(ConfigError::from_findings(findings));
     }
 
-    if let Some(value) = map.remove("layout") {
-        config.layout = parse_layout(&value)?;
-    }
-
-    if let Some(value) = map.remove("url_style") {
-        config.url_style = parse_url_style(&value)?;
-    }
-
-    if let Some(value) = map.remove("prop_check") {
-        config.prop_check = parse_prop_check(&value)?;
-    }
-
-    if let Some(value) = map.remove("aliases") {
-        config.aliases = parse_aliases(&value)?;
-    }
-
-    if let Some(value) = map.remove("theme") {
-        config.theme = parse_theme(&value)?;
-    }
-
-    if let Some(value) = map.remove("markdown_output") {
-        config.markdown_output = parse_bool(&value, "markdown_output")?;
-    }
-
-    if let Some(value) = map.remove("images") {
-        config.images = parse_images(&value)?;
-    }
-
-    if let Some(value) = map.remove("css") {
-        config.css = parse_css(&value)?;
-    }
-
-    if let Some(value) = map.remove("design") {
-        config.design = parse_design(&value)?;
-    }
-
-    if let Some((key, _)) = map.iter().next() {
-        return Err(ConfigError::UnknownKey(key.clone()));
+    if let Some(root) = root {
+        config.aliases = config
+            .aliases
+            .with_components_root(root.join("components"))
+            .with_content_root(root.join("content"));
     }
 
     Ok(config)
 }
 
-fn parse_out(value: &Value) -> Result<PathBuf, ConfigError> {
+pub(super) fn assign<T>(target: &mut T, parsed: Option<T>) {
+    if let Some(value) = parsed {
+        *target = value;
+    }
+}
+
+fn parse_site(value: &Value, findings: &mut Vec<ConfigError>) -> Option<Value> {
+    let Value::Map(map) = value else {
+        findings.push(invalid("site", "must be an object"));
+        return None;
+    };
+
+    Some(Value::Map(map.clone()))
+}
+
+fn parse_out(value: &Value, findings: &mut Vec<ConfigError>) -> Option<PathBuf> {
     let Value::Str(path) = value else {
-        return Err(ConfigError::InvalidValue {
-            field: "out".to_string(),
-            message: "must be a string".to_string(),
-        });
+        findings.push(invalid("out", "must be a string"));
+        return None;
     };
 
     if path.is_empty() {
-        return Err(ConfigError::InvalidValue {
-            field: "out".to_string(),
-            message: "must not be empty".to_string(),
-        });
+        findings.push(invalid("out", "must not be empty"));
+        return None;
     }
 
     let path = PathBuf::from(path.as_ref());
 
     if path.is_absolute() {
-        return Err(ConfigError::InvalidValue {
-            field: "out".to_string(),
-            message: "must be a relative path".to_string(),
-        });
+        findings.push(invalid("out", "must be a relative path"));
+        return None;
     }
 
     if path.components().any(|c| c.as_os_str() == "..") {
-        return Err(ConfigError::InvalidValue {
-            field: "out".to_string(),
-            message: "must not contain `..`".to_string(),
-        });
+        findings.push(invalid("out", "must not contain `..`"));
+        return None;
     }
 
-    Ok(path)
+    Some(path)
 }
 
-fn parse_layout(value: &Value) -> Result<Option<String>, ConfigError> {
+fn parse_layout(value: &Value, findings: &mut Vec<ConfigError>) -> Option<Option<String>> {
     match value {
-        Value::Null => Ok(None),
-        Value::Str(name) => Ok(Some(name.to_string())),
-        _ => Err(ConfigError::InvalidValue {
-            field: "layout".to_string(),
-            message: "must be a string or null".to_string(),
-        }),
+        Value::Null => Some(None),
+        Value::Str(name) => Some(Some(name.to_string())),
+        _ => {
+            findings.push(invalid("layout", "must be a string or null"));
+            None
+        }
     }
 }
 
-fn parse_url_style(value: &Value) -> Result<UrlStyle, ConfigError> {
+fn parse_url_style(value: &Value, findings: &mut Vec<ConfigError>) -> Option<UrlStyle> {
     let Value::Str(style) = value else {
-        return Err(ConfigError::InvalidValue {
-            field: "url_style".to_string(),
-            message: "must be a string".to_string(),
-        });
+        findings.push(invalid("url_style", "must be a string"));
+        return None;
     };
 
     match style.as_ref() {
-        "pretty" => Ok(UrlStyle::Pretty),
-        "file" => Ok(UrlStyle::File),
-        _ => Err(ConfigError::InvalidValue {
-            field: "url_style".to_string(),
-            message: "must be `pretty` or `file`".to_string(),
-        }),
+        "pretty" => Some(UrlStyle::Pretty),
+        "file" => Some(UrlStyle::File),
+        _ => {
+            findings.push(invalid("url_style", "must be `pretty` or `file`"));
+            None
+        }
     }
 }
 
-fn parse_prop_check(value: &Value) -> Result<PropCheck, ConfigError> {
+fn parse_prop_check(value: &Value, findings: &mut Vec<ConfigError>) -> Option<PropCheck> {
     let Value::Str(mode) = value else {
-        return Err(ConfigError::InvalidValue {
-            field: "prop_check".to_string(),
-            message: "must be a string".to_string(),
-        });
+        findings.push(invalid("prop_check", "must be a string"));
+        return None;
     };
 
     match mode.as_ref() {
-        "strict" => Ok(PropCheck::Strict),
-        "lenient" => Ok(PropCheck::Lenient),
-        _ => Err(ConfigError::InvalidValue {
-            field: "prop_check".to_string(),
-            message: "must be `strict` or `lenient`".to_string(),
-        }),
+        "strict" => Some(PropCheck::Strict),
+        "lenient" => Some(PropCheck::Lenient),
+        _ => {
+            findings.push(invalid("prop_check", "must be `strict` or `lenient`"));
+            None
+        }
     }
 }
 
-fn parse_aliases(value: &Value) -> Result<Aliases, ConfigError> {
+fn parse_aliases(
+    value: &Value,
+    root: Option<&Path>,
+    findings: &mut Vec<ConfigError>,
+) -> Option<Aliases> {
     let Value::Map(map) = value else {
-        return Err(ConfigError::InvalidValue {
-            field: "aliases".to_string(),
-            message: "must be an object".to_string(),
-        });
+        findings.push(invalid("aliases", "must be an object"));
+        return None;
     };
 
     let mut out = Aliases::new();
 
     for (key, val) in map {
-        if let Err(message) = validate_tag_name(key) {
-            return Err(ConfigError::InvalidValue {
-                field: "aliases".to_string(),
-                message: format!("invalid alias key `{key}`: {message}"),
-            });
-        }
+        let key_valid = check_alias_key(key, findings);
+
         let Value::Str(path) = val else {
-            return Err(ConfigError::InvalidValue {
-                field: "aliases".to_string(),
-                message: format!("alias `{key}` must map to a string path"),
-            });
+            findings.push(invalid(
+                "aliases",
+                format!("alias `{key}` must map to a string path"),
+            ));
+            continue;
         };
-        out.insert(key.clone(), PathBuf::from(path.as_ref()));
+
+        if !key_valid {
+            continue;
+        }
+
+        match resolve_alias_path(root, key, Path::new(path.as_ref())) {
+            Ok(resolved) => out.insert(key.clone(), resolved),
+            Err(error) => findings.push(error),
+        }
     }
-    Ok(out)
+
+    Some(out)
 }
 
-pub(super) fn parse_bool(value: &Value, field: &str) -> Result<bool, ConfigError> {
+fn check_alias_key(key: &str, findings: &mut Vec<ConfigError>) -> bool {
+    match validate_tag_name(key) {
+        Ok(()) => true,
+        Err(message) => {
+            findings.push(invalid(
+                "aliases",
+                format!("invalid alias key `{key}`: {message}"),
+            ));
+            false
+        }
+    }
+}
+
+pub(super) fn parse_bool(
+    value: &Value,
+    field: &str,
+    findings: &mut Vec<ConfigError>,
+) -> Option<bool> {
     match value {
-        Value::Bool(b) => Ok(*b),
-        _ => Err(ConfigError::InvalidValue {
-            field: field.to_string(),
-            message: "must be a boolean".to_string(),
-        }),
+        Value::Bool(b) => Some(*b),
+        _ => {
+            findings.push(invalid(field, "must be a boolean"));
+            None
+        }
     }
 }
