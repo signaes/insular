@@ -21,3 +21,5 @@ Scope:
 ## Done evidence
 
 mrk-css 0.3.1 bump, CSS parser regression tests, 0.6.0-alpha.15 version/CHANGELOG/PLAN prep, full gate green
+
+Release completed: annotated tag v0.6.0-alpha.15 created on d4842d8 (merged main after full ./scripts/check.sh exit 0) and pushed to origin and gitlab remotes; six crates published at 0.6.0-alpha.15 on crates.io in dependency order (insular-core, insular-macros, insular, insular-email, insular-lsp, insular-cli) with cargo publish verification green.
