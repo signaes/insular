@@ -55,6 +55,11 @@ pub struct DevOptions {
 
     /// Minimum interval between rebuilds triggered by filesystem events.
     pub debounce: Duration,
+
+    /// The user's home directory, passed through to output validation so the
+    /// build stays free of environment lookups. `None` disables the
+    /// home-directory guard.
+    pub home: Option<PathBuf>,
 }
 
 impl Default for DevOptions {
@@ -62,6 +67,7 @@ impl Default for DevOptions {
         Self {
             out: PathBuf::from("dist"),
             debounce: watch::DEFAULT_DEBOUNCE,
+            home: None,
         }
     }
 }

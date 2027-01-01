@@ -50,6 +50,7 @@ fn examples_site_builds_to_expected_tree() {
         out: Some(PathBuf::from("test-out")),
         clean: true,
         dry_run: false,
+        home: None,
     };
 
     let report = site.build(&options).expect("failed to build examples/site");

@@ -44,6 +44,7 @@ fn options() -> DevOptions {
     DevOptions {
         out: PathBuf::from("dist"),
         debounce: Duration::from_millis(50),
+        home: None,
     }
 }
 
@@ -65,6 +66,7 @@ fn dev_options_default_uses_dist_and_default_debounce() {
     let options = DevOptions::default();
     assert_eq!(options.out, PathBuf::from("dist"));
     assert_eq!(options.debounce, DEFAULT_DEBOUNCE);
+    assert_eq!(options.home, None);
 }
 
 #[test]
@@ -184,16 +186,20 @@ fn build_failure_formats_diagnostics_and_other_errors() {
 #[tokio::test]
 async fn build_site_handles_relative_absolute_and_outside_out_dirs() {
     let dir = temp_site("build");
-    let report = build_site(&dir, Path::new("dist")).unwrap();
+    let report = build_site(&dir, Path::new("dist"), None).unwrap();
     assert_eq!(report.pages, 1);
     assert!(dir.join("dist/index.html").is_file());
 
     let absolute_out = dir.join("dist");
-    let report = build_site(&dir, &absolute_out).unwrap();
+    let report = build_site(&dir, &absolute_out, None).unwrap();
     assert_eq!(report.pages, 1);
 
+    let home = dir.canonicalize().unwrap().join("home");
+    let err = build_site(&dir, Path::new("home"), Some(&home)).unwrap_err();
+    assert!(err.to_string().contains("home directory"), "{err}");
+
     let other = temp_site("other");
-    let err = build_site(&dir, &other.join("dist")).unwrap_err();
+    let err = build_site(&dir, &other.join("dist"), None).unwrap_err();
     assert!(err.to_string().contains("outside the site root"));
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -342,6 +348,7 @@ async fn handle_notify_covers_errors_ignores_debounce_and_outcomes() {
         Err(notify::Error::generic("bad")),
         &root,
         &out,
+        None,
         Duration::from_millis(50),
         &mut last_build,
         &tx,
@@ -353,6 +360,7 @@ async fn handle_notify_covers_errors_ignores_debounce_and_outcomes() {
         Ok(modify_event(vec![dir.join("pages/index.html")])),
         &root,
         &out,
+        None,
         Duration::from_millis(50),
         &mut last_build,
         &tx,
@@ -365,6 +373,7 @@ async fn handle_notify_covers_errors_ignores_debounce_and_outcomes() {
         Ok(modify_event(vec![dir.join("pages/index.html")])),
         &root,
         &out,
+        None,
         Duration::from_millis(50),
         &mut throttled,
         &tx,
@@ -377,6 +386,7 @@ async fn handle_notify_covers_errors_ignores_debounce_and_outcomes() {
         Ok(modify_event(vec![dir.join("dist/assets.json")])),
         &root,
         &out,
+        None,
         Duration::from_millis(50),
         &mut fresh,
         &tx,
@@ -389,6 +399,7 @@ async fn handle_notify_covers_errors_ignores_debounce_and_outcomes() {
         Ok(modify_event(vec![dir.join("pages/index.html")])),
         &root,
         &out,
+        None,
         Duration::from_millis(50),
         &mut old,
         &tx,
@@ -402,6 +413,7 @@ async fn handle_notify_covers_errors_ignores_debounce_and_outcomes() {
         Ok(modify_event(vec![dir.join("pages/index.html")])),
         &root,
         &out,
+        None,
         Duration::from_millis(50),
         &mut fresh,
         &tx,

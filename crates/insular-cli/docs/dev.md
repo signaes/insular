@@ -58,6 +58,9 @@ returns. The returned `DevWatch` carries the initial `BuildReport`, yields
 `BuildEvent::Built(BuildReport)` or `BuildEvent::Failed(BuildFailure)` for each
 rebuild, and never opens a port, serves HTTP, or prints to stdout. Watched
 paths, ignore rules, and the debounce window live in the library, so the CLI
-and embedders share one definition. `DevWatch::shutdown().await` stops the
+and embedders share one definition. `DevOptions::home` carries the home
+directory into output validation; the CLI reads `HOME` once, and embedders
+leave it `None` or supply their own path so the library never reads the
+environment during a build. `DevWatch::shutdown().await` stops the
 watcher and waits for its task; dropping the handle stops it as well. The
 `watch` feature lives next to `site`, so enabling either brings the loop in.

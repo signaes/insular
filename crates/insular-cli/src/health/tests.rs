@@ -28,7 +28,7 @@ fn health_reports_ok_for_minimal_site() {
     write_file(&dir.join("pages/index.html"), "<h1>Hi</h1>");
     write_file(&dir.join("layouts/base.html"), "<main><slot></slot></main>");
 
-    let result = check_health(&dir).unwrap();
+    let result = check_health(&dir, None).unwrap();
     assert!(result.ok);
     assert!(
         result
@@ -49,7 +49,7 @@ fn health_reports_error_for_broken_config() {
     let dir = temp_dir();
     write_file(&dir.join("insular.json"), "not json");
 
-    let result = check_health(&dir).unwrap();
+    let result = check_health(&dir, None).unwrap();
     assert!(!result.ok);
     assert!(
         result
@@ -66,7 +66,7 @@ fn health_reports_error_for_unparseable_component() {
     write_file(&dir.join("pages/index.html"), "<h1>Hi</h1>");
     write_file(&dir.join("components/bad/bad.html"), "<button :else>");
 
-    let result = check_health(&dir).unwrap();
+    let result = check_health(&dir, None).unwrap();
     assert!(!result.ok);
     let parse_check = result
         .checks
@@ -91,7 +91,7 @@ fn health_reports_warning_for_pending_snapshots() {
         r#"{"props":{},"js":false}"#,
     );
 
-    let result = check_health(&dir).unwrap();
+    let result = check_health(&dir, None).unwrap();
     let snapshot_check = result
         .checks
         .iter()
@@ -113,7 +113,7 @@ fn health_reports_error_for_broken_lock() {
     write_file(&dir.join("pages/index.html"), "<h1>Hi</h1>");
     write_file(&dir.join("components/insular.lock.json"), "not json");
 
-    let result = check_health(&dir).unwrap();
+    let result = check_health(&dir, None).unwrap();
     assert!(!result.ok);
     let lock_check = result
         .checks
@@ -149,7 +149,7 @@ fn health_reports_installed_lock_entries() {
         }"#,
     );
 
-    let result = check_health(&dir).unwrap();
+    let result = check_health(&dir, None).unwrap();
     let lock_check = result
         .checks
         .iter()
@@ -172,7 +172,7 @@ fn health_reports_pending_js_and_salt_and_bad_fixtures() {
         &dir.join("components/button/tests/default.test.json"),
         r#"{"props":{},"js":true}"#,
     );
-    let result = check_health(&dir).unwrap();
+    let result = check_health(&dir, None).unwrap();
     let snapshot_check = result
         .checks
         .iter()
@@ -192,7 +192,7 @@ fn health_reports_pending_js_and_salt_and_bad_fixtures() {
         &bad.join("components/button/tests/default.test.json"),
         "{not json",
     );
-    let result = check_health(&bad).unwrap();
+    let result = check_health(&bad, None).unwrap();
     assert!(result.checks.iter().any(|c| c.name == "snapshot status"));
 }
 
@@ -206,7 +206,7 @@ fn health_reports_unparseable_component_with_fixture() {
         &dir.join("components/bad/tests/default.test.json"),
         r#"{"props":{}}"#,
     );
-    let result = check_health(&dir).unwrap();
+    let result = check_health(&dir, None).unwrap();
     assert!(!result.ok);
 }
 
@@ -217,7 +217,7 @@ fn health_reports_site_load_and_build_failures() {
     write_file(&dir.join("pages/index.html"), "<h1>Hi</h1>");
     write_file(&dir.join("pages/bad.html"), "<div :else></div>");
 
-    let result = check_health(&dir).unwrap();
+    let result = check_health(&dir, None).unwrap();
     assert!(!result.ok);
     let build = result
         .checks
@@ -229,7 +229,7 @@ fn health_reports_site_load_and_build_failures() {
     let load_fail = temp_dir();
     write_file(&load_fail.join("insular.json"), "{}");
     write_file(&load_fail.join("pages/orphan.json"), "{}");
-    let result = check_health(&load_fail).unwrap();
+    let result = check_health(&load_fail, None).unwrap();
     let build = result
         .checks
         .iter()
@@ -237,6 +237,32 @@ fn health_reports_site_load_and_build_failures() {
         .unwrap();
     assert_eq!(build.status, CheckStatus::Error);
     assert!(build.message.contains("cannot load site"));
+}
+
+#[test]
+fn health_passes_injected_home_to_build_validation() {
+    let dir = temp_dir();
+    write_file(&dir.join("insular.json"), r#"{"out":"home"}"#);
+    write_file(&dir.join("pages/index.html"), "<h1>Hi</h1>");
+    let root = dir.canonicalize().unwrap();
+    let home = root.join("home");
+
+    let result = check_health(&dir, Some(&home)).unwrap();
+    assert!(!result.ok);
+    let build = result
+        .checks
+        .iter()
+        .find(|c| c.name == "build readiness")
+        .unwrap();
+    assert_eq!(build.status, CheckStatus::Error);
+    assert!(
+        build.message.contains("home directory"),
+        "{}",
+        build.message
+    );
+
+    let result = check_health(&dir, None).unwrap();
+    assert!(result.ok);
 }
 
 #[test]
