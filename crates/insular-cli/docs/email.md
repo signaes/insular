@@ -294,7 +294,9 @@ wraps it in a minimal email boilerplate:
 
 The `<title>` is taken from a `<title>` element in the template, the `title`
 prop, or the `subject` prop, in that order. If none are present the title is
-empty.
+empty. The resolved title is escaped as text before insertion into `<title>`,
+so a title containing markup cannot inject raw HTML; the rendered body remains
+the only raw HTML path.
 
 ## What is removed
 

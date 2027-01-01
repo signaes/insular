@@ -232,6 +232,22 @@ mod tests {
     }
 
     #[test]
+    fn escapes_title_prop_text() {
+        let dir = temp_dir();
+        let path = dir.join("welcome.html");
+        write(&path, "<p>Hello</p>");
+
+        let template = EmailTemplate::load(&path).unwrap();
+        let props = EmailProps::from_json(r#"{"title":"</title><script>x</script>"}"#).unwrap();
+        let html = template.render(&props).unwrap();
+
+        assert!(html.contains("<title>&lt;/title&gt;&lt;script&gt;x&lt;/script&gt;</title>"));
+        assert!(!html.contains("</title><script>"));
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("<p>Hello</p>"));
+    }
+
+    #[test]
     fn full_document_is_not_wrapped() {
         let dir = temp_dir();
         let path = dir.join("welcome.html");

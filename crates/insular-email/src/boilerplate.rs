@@ -10,6 +10,7 @@ use crate::sanitize::extract_title;
 /// unchanged.
 pub fn wrap(body_html: &str, title: Option<&str>) -> String {
     let title = title.unwrap_or("");
+    let title = insular::render_nodes(&[Node::Text(title.to_string().into())]);
 
     format!(
         r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
@@ -64,6 +65,15 @@ mod tests {
 
         let without_title = wrap("<p>Hi</p>", None);
         assert!(without_title.contains("<title></title>"));
+    }
+
+    #[test]
+    fn wrap_escapes_title_as_text() {
+        let html = wrap("<p>Hi</p>", Some(r#"</title><script>x</script> & "raw""#));
+        assert!(html.contains(
+            "<title>&lt;/title&gt;&lt;script&gt;x&lt;/script&gt; &amp; &quot;raw&quot;</title>"
+        ));
+        assert!(!html.contains("</title><script>"));
     }
 
     #[test]
