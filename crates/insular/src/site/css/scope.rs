@@ -30,7 +30,8 @@ impl std::error::Error for CssScopeError {}
 pub fn scope_css(source: &str, scope_class: &str) -> Result<String, CssScopeError> {
     use mrk_css::Renderable;
 
-    let sheet = mrk_css::css::parse_stylesheet_fallible(source).map_err(CssScopeError::Parse)?;
+    let sheet = mrk_css::css::parse_stylesheet_fallible(source)
+        .map_err(|error| CssScopeError::Parse(error.to_string()))?;
     let mut items = sheet.items().to_vec();
     scope_items(&mut items, scope_class, false);
     Ok(mrk_css::css::StyleSheet::from_items(items).render())
