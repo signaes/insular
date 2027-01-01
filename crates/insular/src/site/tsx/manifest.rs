@@ -124,6 +124,15 @@ pub struct DiscoveredComponent {
 
 /// Extract the component manifest from TSX source without executing it.
 pub fn extract_manifest(source: &str, path: &Path) -> Result<TsxComponentManifest, TsxError> {
+    extract_manifest_for(source, path, "defineComponent")
+}
+
+/// Extract a manifest from TSX source using a specific descriptor call name.
+pub(super) fn extract_manifest_for(
+    source: &str,
+    path: &Path,
+    descriptor: &str,
+) -> Result<TsxComponentManifest, TsxError> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
     if !parsed.errors.is_empty() {
@@ -136,15 +145,16 @@ pub fn extract_manifest(source: &str, path: &Path) -> Result<TsxComponentManifes
         return Err(TsxError::Parse(message));
     }
     let props = extract_props(source, &parsed.program, path)?;
-    let (export, options) = find_descriptor(&parsed.program)?;
+    let (export, options) = find_descriptor_for(&parsed.program, descriptor)?;
     let name = string_property(options, "name").ok_or_else(|| {
         TsxError::Manifest(format!(
-            "{}: defineComponent requires a static name",
+            "{}: {descriptor} requires a static name",
             path.display()
         ))
     })?;
     validate_component_name(&name, path)?;
-    let state = super::eval::evaluate_state_spec_in_program(&parsed.program, source, path)?;
+    let state =
+        super::eval::evaluate_state_spec_in_program_for(&parsed.program, source, path, descriptor)?;
     let transitions = transitions_property(options, &parsed.program)?;
     let lifecycle = lifecycle_property(options, &parsed.program, path)?;
     let events = events_property(options, &parsed.program, path, source)?;
@@ -159,7 +169,7 @@ pub fn extract_manifest(source: &str, path: &Path) -> Result<TsxComponentManifes
     })
 }
 
-fn validate_component_name(name: &str, path: &Path) -> Result<(), TsxError> {
+pub(super) fn validate_component_name(name: &str, path: &Path) -> Result<(), TsxError> {
     let valid = !name.is_empty()
         && !name.starts_with('-')
         && !name.ends_with('-')
@@ -398,6 +408,13 @@ fn extract_props(
 pub(super) fn find_descriptor<'a>(
     program: &'a Program<'a>,
 ) -> Result<(String, &'a ObjectExpression<'a>), TsxError> {
+    find_descriptor_for(program, "defineComponent")
+}
+
+pub(super) fn find_descriptor_for<'a>(
+    program: &'a Program<'a>,
+    descriptor: &str,
+) -> Result<(String, &'a ObjectExpression<'a>), TsxError> {
     for statement in &program.body {
         let Statement::ExportNamedDeclaration(export) = statement else {
             continue;
@@ -419,20 +436,20 @@ pub(super) fn find_descriptor<'a>(
             let Expression::Identifier(callee) = &call.callee else {
                 continue;
             };
-            if callee.name != "defineComponent" {
+            if callee.name != descriptor {
                 continue;
             }
             let Some(Argument::ObjectExpression(options)) = call.arguments.first() else {
-                return Err(TsxError::Manifest(
-                    "defineComponent options must be an object literal".to_string(),
-                ));
+                return Err(TsxError::Manifest(format!(
+                    "{descriptor} options must be an object literal"
+                )));
             };
             return Ok((ident.name.to_string(), options));
         }
     }
-    Err(TsxError::Manifest(
-        "no exported defineComponent component found".to_string(),
-    ))
+    Err(TsxError::Manifest(format!(
+        "no exported {descriptor} component found"
+    )))
 }
 
 fn transitions_property<'a>(

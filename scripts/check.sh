@@ -8,9 +8,13 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 # Also exercise the server feature so dev/gallery stay compilable.
 cargo clippy -p insular-cli --features server --all-targets -- -D warnings
+# Exercise the email feature surface (`insular email render` / `types`).
+cargo clippy -p insular-cli --features email --all-targets -- -D warnings
 cargo test --workspace
 # Exercise server-only tests (gallery, dev handlers).
 cargo test -p insular-cli --features server
+# Exercise email CLI tests.
+cargo test -p insular-cli --features email
 
 cargo doc --workspace --no-deps
 cargo machete

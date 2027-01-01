@@ -99,6 +99,34 @@ fn named_slot_without_matching_component_slot_is_an_error() {
 }
 
 #[test]
+fn slots_inside_component_invocations_are_collected() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "box.html",
+        r#"<div><slot></slot><slot name="other"></slot></div>"#,
+    );
+    write_file(
+        &dir,
+        "panel.html",
+        r#"<link rel="insular-import" href="./box.html"><box><slot></slot><template slot="other"><slot name="footer"></slot></template></box>"#,
+    );
+    write_file(
+        &dir,
+        "page.html",
+        r#"<link rel="insular-import" href="./panel.html"><panel><template slot="footer">F</template>Body</panel>"#,
+    );
+
+    let template = analyze(
+        &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+        &dir.join("page.html"),
+    )
+    .unwrap();
+    assert!(matches!(template.roots.first(), Some(Node::Component(_))));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn whitespace_and_comments_in_a_named_slot_only_component_are_not_default_content() {
     let dir = make_temp();
     write_file(

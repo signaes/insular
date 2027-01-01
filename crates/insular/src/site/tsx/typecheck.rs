@@ -86,9 +86,34 @@ fn source_type(path: &Path) -> SourceType {
     }
 }
 
+/// Semantic check mode: web component authoring or the email-safe TSX subset.
+#[derive(Clone, Copy)]
+pub(super) enum Mode<'a> {
+    Component,
+    Email { builtins: &'a [&'a str] },
+}
+
 /// Type-check one TSX component source, returning every finding in stable
 /// source order.
 pub fn typecheck_source(source: &str, path: &Path, site_root: Option<&Path>) -> Vec<Diagnostic> {
+    typecheck_with_mode(source, path, site_root, Mode::Component)
+}
+
+/// Type-check one email TSX source in the email-safe subset.
+pub(super) fn typecheck_email_source(
+    source: &str,
+    path: &Path,
+    builtins: &[&str],
+) -> Vec<Diagnostic> {
+    typecheck_with_mode(source, path, None, Mode::Email { builtins })
+}
+
+fn typecheck_with_mode(
+    source: &str,
+    path: &Path,
+    site_root: Option<&Path>,
+    mode: Mode<'_>,
+) -> Vec<Diagnostic> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type(path)).parse();
     if !parsed.errors.is_empty() {
@@ -107,28 +132,35 @@ pub fn typecheck_source(source: &str, path: &Path, site_root: Option<&Path>) -> 
     }
     let program = &parsed.program;
     let mut diagnostics = Vec::new();
-    for finding in super::resolution::check_program_imports(program, source, path, site_root) {
-        diagnostics.push(Diagnostic::new(
-            path,
-            finding.line,
-            finding.column,
-            finding.message,
-        ));
+    if matches!(mode, Mode::Component) {
+        for finding in super::resolution::check_program_imports(program, source, path, site_root) {
+            diagnostics.push(Diagnostic::new(
+                path,
+                finding.line,
+                finding.column,
+                finding.message,
+            ));
+        }
+        diagnostics.extend(check_runtime_exports(program, source, path));
     }
-    diagnostics.extend(check_runtime_exports(program, source, path));
     diagnostics.extend(check_props(program, source, path));
-    match super::manifest::find_descriptor(program) {
+    let descriptor = match mode {
+        Mode::Component => super::manifest::find_descriptor(program),
+        Mode::Email { .. } => super::manifest::find_descriptor_for(program, "defineEmail"),
+    };
+    match descriptor {
         Ok((_export, options)) => {
             let aliases = types::collect_aliases(program);
-            checks::check_component(
+            checks::ComponentCheck {
                 program,
                 source,
                 path,
                 options,
-                &aliases,
+                aliases: &aliases,
                 site_root,
-                &mut diagnostics,
-            );
+                mode,
+            }
+            .run(&mut diagnostics);
         }
         Err(error) => {
             push_unique(
@@ -137,13 +169,20 @@ pub fn typecheck_source(source: &str, path: &Path, site_root: Option<&Path>) -> 
             );
         }
     }
-    if let Err(error) = super::template::lower_template(source, path) {
+    let lowered = match mode {
+        Mode::Component => super::template::lower_template(source, path),
+        Mode::Email { .. } => Ok(String::new()),
+    };
+    if let Err(error) = lowered {
         push_unique(
             &mut diagnostics,
             Diagnostic::new(path, 1, 1, error.to_string()),
         );
     }
-    if let Err(error) = super::manifest::extract_manifest(source, path) {
+
+    if matches!(mode, Mode::Component)
+        && let Err(error) = super::manifest::extract_manifest(source, path)
+    {
         push_unique(
             &mut diagnostics,
             Diagnostic::new(path, 1, 1, error.to_string()),

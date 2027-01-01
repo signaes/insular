@@ -14,8 +14,10 @@ crates.io; run the full gate by hand before handing off work.
 - `cargo fmt --all --check`
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo clippy -p insular-cli --features server --all-targets -- -D warnings`
+- `cargo clippy -p insular-cli --features email --all-targets -- -D warnings`
 - `cargo test --workspace`
 - `cargo test -p insular-cli --features server`
+- `cargo test -p insular-cli --features email`
 - `cargo doc --workspace --no-deps`
 - `cargo machete`
 - `cargo audit`
@@ -33,7 +35,11 @@ and type-check TSX components with Rust crates only (`oxc` plus the in-crate
 semantic pass and deterministic evaluator). They do not spawn Node.js, Deno,
 `npm`, or `tsc`, and TSX imports are limited to `@insular/runtime` and relative
 files inside the site; bare package specifiers, `node_modules`, URLs, and
-absolute paths fail with a located diagnostic. The JavaScript packages below
+absolute paths fail with a located diagnostic. `insular email render` loads
+`.tsx` email templates through the same Rust-only pipeline under the static
+email-safe subset (`defineEmail`, `@insular/email`, local `.tsx`/`.html`/`.json`
+imports), rejecting controls, scripts, islands, salt/bridge and other web-only
+features with `path:line:column` diagnostics. The JavaScript packages below
 still use `npm` for developing the browser runtime itself, not for using
 Insular components in a site.
 

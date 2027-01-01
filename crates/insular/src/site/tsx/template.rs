@@ -24,15 +24,37 @@ const COMPONENT_PREFIX: &str = "\u{1e}component:";
 #[derive(Debug, Clone)]
 struct ComponentImport {
     tag: String,
-    href: String,
+    href: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LowerMode<'a> {
+    pub(super) descriptor: &'a str,
+    pub(super) email_builtins: Option<&'a [&'a str]>,
+}
+
+impl LowerMode<'_> {
+    pub(super) const COMPONENT: LowerMode<'static> = LowerMode {
+        descriptor: "defineComponent",
+        email_builtins: None,
+    };
 }
 
 /// Lower the `render` function of a TSX component into an Insular HTML template.
 pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
-    super::resolution::validate_source_imports(source, path, None)?;
+    lower_template_with(source, path, LowerMode::COMPONENT)
+}
+
+pub(super) fn lower_template_with(
+    source: &str,
+    path: &Path,
+    mode: LowerMode<'_>,
+) -> Result<String, TsxError> {
+    super::resolution::validate_source_imports(source, path, None)
+        .or_else(ignore_email_specifier(mode))?;
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
-    let options = find_component_options(&parsed.program, path)?;
+    let options = find_component_options(&parsed.program, path, mode.descriptor)?;
     let Some(render_value) = property_value(options, "render") else {
         return Err(TsxError::Template(format!(
             "{}: defineComponent requires render",
@@ -61,7 +83,7 @@ pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
         }
     };
     let mut locals = collect_json_locals(source, &parsed.program, path)?;
-    let imports = collect_component_imports(&parsed.program, path, source)?;
+    let imports = collect_component_imports(&parsed.program, path, source, mode)?;
     for (local, component) in &imports {
         locals.insert(format!("{COMPONENT_PREFIX}{local}"), component.tag.clone());
     }
@@ -81,7 +103,12 @@ pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
     let mut links = String::new();
     let link_entries = imports
         .values()
-        .map(|component| (component.href.clone(), component.tag.clone()))
+        .filter_map(|component| {
+            component
+                .href
+                .as_ref()
+                .map(|href| (href.clone(), component.tag.clone()))
+        })
         .collect::<BTreeSet<_>>();
     for (href, tag) in link_entries {
         let _ = writeln!(
@@ -94,10 +121,23 @@ pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
     Ok(format!("{links}{rendered}"))
 }
 
+fn ignore_email_specifier(mode: LowerMode<'_>) -> impl FnOnce(TsxError) -> Result<(), TsxError> {
+    move |error| match error {
+        TsxError::Import(message)
+            if mode.email_builtins.is_some()
+                && message.contains("`@insular/email` is not supported") =>
+        {
+            Ok(())
+        }
+        other => Err(other),
+    }
+}
+
 fn collect_component_imports(
     program: &oxc_ast::ast::Program<'_>,
     path: &Path,
     source: &str,
+    mode: LowerMode<'_>,
 ) -> Result<BTreeMap<String, ComponentImport>, TsxError> {
     let mut imports = BTreeMap::new();
     for statement in &program.body {
@@ -109,6 +149,16 @@ fn collect_component_imports(
             collect_runtime_motion_imports(import, source, &mut imports);
             continue;
         }
+        if specifier == "@insular/email" {
+            collect_email_imports(
+                import,
+                source,
+                path,
+                mode.email_builtins.unwrap_or(&[]),
+                &mut imports,
+            )?;
+            continue;
+        }
         if !(specifier.starts_with("./") || specifier.starts_with("../"))
             || specifier.ends_with(".json")
         {
@@ -117,7 +167,7 @@ fn collect_component_imports(
         let Some(specifiers) = &import.specifiers else {
             continue;
         };
-        let Some(component) = resolve_component_import(path, specifier)? else {
+        let Some(component) = resolve_component_import(path, specifier, mode.descriptor)? else {
             continue;
         };
         for item in specifiers {
@@ -131,6 +181,50 @@ fn collect_component_imports(
         }
     }
     Ok(imports)
+}
+
+fn collect_email_imports(
+    import: &oxc_ast::ast::ImportDeclaration<'_>,
+    source: &str,
+    path: &Path,
+    builtins: &[&str],
+    imports: &mut BTreeMap<String, ComponentImport>,
+) -> Result<(), TsxError> {
+    let Some(specifiers) = &import.specifiers else {
+        return Ok(());
+    };
+    for item in specifiers {
+        let ImportDeclarationSpecifier::ImportSpecifier(named) = item else {
+            continue;
+        };
+        let imported = match &named.imported {
+            ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+            _ => source[named.imported.span().start as usize..named.imported.span().end as usize]
+                .trim()
+                .to_string(),
+        };
+        if imported == "defineEmail" {
+            continue;
+        }
+        let Some(tag) = builtins
+            .iter()
+            .copied()
+            .find(|tag| super::email::builtin_export_name(tag) == imported)
+        else {
+            return Err(TsxError::Template(format!(
+                "{}: `{imported}` is not exported from `@insular/email`",
+                path.display()
+            )));
+        };
+        imports.insert(
+            named.local.name.to_string(),
+            ComponentImport {
+                tag: tag.to_string(),
+                href: None,
+            },
+        );
+    }
+    Ok(())
 }
 
 fn collect_runtime_motion_imports(
@@ -156,7 +250,7 @@ fn collect_runtime_motion_imports(
                 named.local.name.to_string(),
                 ComponentImport {
                     tag: "motion".to_string(),
-                    href: "insular:motion".to_string(),
+                    href: Some("insular:motion".to_string()),
                 },
             );
         }
@@ -166,6 +260,7 @@ fn collect_runtime_motion_imports(
 fn resolve_component_import(
     path: &Path,
     specifier: &str,
+    descriptor: &str,
 ) -> Result<Option<ComponentImport>, TsxError> {
     let parent = path.parent().unwrap_or(Path::new(""));
     if is_markup_component_specifier(specifier) {
@@ -180,7 +275,7 @@ fn resolve_component_import(
             .unwrap_or_default();
         return Ok(Some(ComponentImport {
             tag,
-            href: specifier.to_string(),
+            href: Some(specifier.to_string()),
         }));
     }
     let is_explicit = specifier.ends_with(".tsx");
@@ -195,10 +290,10 @@ fn resolve_component_import(
                 candidate.display()
             ))
         })?;
-        let manifest = super::extract_manifest(&source, &candidate)?;
+        let manifest = super::manifest::extract_manifest_for(&source, &candidate, descriptor)?;
         return Ok(Some(ComponentImport {
             tag: manifest.name,
-            href: format!("{specifier}.tsx"),
+            href: Some(format!("{specifier}.tsx")),
         }));
     }
     let resolved = parent.join(specifier);
@@ -211,10 +306,10 @@ fn resolve_component_import(
             resolved.display()
         ))
     })?;
-    let manifest = super::extract_manifest(&source, &resolved)?;
+    let manifest = super::manifest::extract_manifest_for(&source, &resolved, descriptor)?;
     Ok(Some(ComponentImport {
         tag: manifest.name,
-        href: specifier.to_string(),
+        href: Some(specifier.to_string()),
     }))
 }
 
@@ -238,6 +333,7 @@ fn lower_fragment(
 fn find_component_options<'a>(
     program: &'a oxc_ast::ast::Program<'a>,
     path: &Path,
+    descriptor: &str,
 ) -> Result<&'a ObjectExpression<'a>, TsxError> {
     for statement in &program.body {
         let Statement::ExportNamedDeclaration(export) = statement else {
@@ -256,12 +352,12 @@ fn find_component_options<'a>(
             let Expression::Identifier(callee) = &call.callee else {
                 continue;
             };
-            if callee.name != "defineComponent" {
+            if callee.name != descriptor {
                 continue;
             }
             let Some(Argument::ObjectExpression(options)) = call.arguments.first() else {
                 return Err(TsxError::Template(format!(
-                    "{}: defineComponent options must be an object literal",
+                    "{}: {descriptor} options must be an object literal",
                     path.display()
                 )));
             };
@@ -269,7 +365,7 @@ fn find_component_options<'a>(
         }
     }
     Err(TsxError::Template(format!(
-        "{}: no exported defineComponent component found",
+        "{}: no exported {descriptor} component found",
         path.display()
     )))
 }

@@ -94,24 +94,31 @@ fn collect_slot_names(nodes: &[Node]) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
 
     for node in nodes {
-        let Node::Element(el) = node else {
-            continue;
-        };
+        match node {
+            Node::Element(el) => {
+                if el.name == "slot" {
+                    let name = el
+                        .attributes
+                        .iter()
+                        .find(|attr| attr.name == "name")
+                        .and_then(|attr| attr.value.first())
+                        .and_then(|chunk| match chunk {
+                            AttrChunk::Static(s) => Some(s.clone()),
+                            AttrChunk::Expr(_) => None,
+                        });
+                    names.insert(name.unwrap_or_else(|| "default".to_string()));
+                }
 
-        if el.name == "slot" {
-            let name = el
-                .attributes
-                .iter()
-                .find(|attr| attr.name == "name")
-                .and_then(|attr| attr.value.first())
-                .and_then(|chunk| match chunk {
-                    AttrChunk::Static(s) => Some(s.clone()),
-                    AttrChunk::Expr(_) => None,
-                });
-            names.insert(name.unwrap_or_else(|| "default".to_string()));
+                names.extend(collect_slot_names(&el.children));
+            }
+            Node::Component(call) => {
+                names.extend(collect_slot_names(&call.default_slot));
+                for content in call.named_slots.values() {
+                    names.extend(collect_slot_names(content));
+                }
+            }
+            Node::Raw(_) | Node::Doctype(_) | Node::Text(_) | Node::Comment(_) => {}
         }
-
-        names.extend(collect_slot_names(&el.children));
     }
 
     names

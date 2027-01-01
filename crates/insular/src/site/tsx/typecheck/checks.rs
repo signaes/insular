@@ -77,18 +77,46 @@ fn state_semantic_type(
     }
 }
 
-pub(super) fn check_component(
-    program: &Program<'_>,
-    source: &str,
-    path: &Path,
-    options: &ObjectExpression<'_>,
-    aliases: &Aliases<'_>,
-    site_root: Option<&Path>,
-    diagnostics: &mut Vec<Diagnostic>,
-) {
-    check_state(program, source, path, options, aliases, diagnostics);
-    check_transitions(program, source, path, options, aliases, diagnostics);
-    check_render(program, source, path, options, site_root, diagnostics);
+pub(super) struct ComponentCheck<'a> {
+    pub(super) program: &'a Program<'a>,
+    pub(super) source: &'a str,
+    pub(super) path: &'a Path,
+    pub(super) options: &'a ObjectExpression<'a>,
+    pub(super) aliases: &'a Aliases<'a>,
+    pub(super) site_root: Option<&'a Path>,
+    pub(super) mode: super::Mode<'a>,
+}
+
+impl ComponentCheck<'_> {
+    pub(super) fn run(&self, diagnostics: &mut Vec<Diagnostic>) {
+        if matches!(self.mode, super::Mode::Component) {
+            check_state(
+                self.program,
+                self.source,
+                self.path,
+                self.options,
+                self.aliases,
+                diagnostics,
+            );
+            check_transitions(
+                self.program,
+                self.source,
+                self.path,
+                self.options,
+                self.aliases,
+                diagnostics,
+            );
+        }
+        check_render(
+            self.program,
+            self.source,
+            self.path,
+            self.options,
+            self.site_root,
+            self.mode,
+            diagnostics,
+        );
+    }
 }
 
 fn check_state(
@@ -346,6 +374,7 @@ fn check_render(
     path: &Path,
     options: &ObjectExpression<'_>,
     site_root: Option<&Path>,
+    mode: super::Mode<'_>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let Some(render_value) = manifest::property_value(options, "render") else {
@@ -366,7 +395,7 @@ fn check_render(
     else {
         return;
     };
-    let bindings = component_bindings(program, path, site_root);
+    let bindings = component_bindings(program, path, site_root, mode);
     walk_body(&arrow.body, &bindings, source, path, diagnostics);
 }
 
@@ -374,6 +403,7 @@ fn component_bindings(
     program: &Program<'_>,
     path: &Path,
     site_root: Option<&Path>,
+    mode: super::Mode<'_>,
 ) -> BTreeMap<String, ComponentBinding> {
     let mut bindings = BTreeMap::new();
     for statement in &program.body {
@@ -385,11 +415,28 @@ fn component_bindings(
             continue;
         };
         if specifier == resolution::RUNTIME_SPECIFIER {
-            for item in specifiers {
-                if let oxc_ast::ast::ImportDeclarationSpecifier::ImportSpecifier(named) = item
-                    && named.imported.name() == "Motion"
-                {
-                    bindings.insert(named.local.name.to_string(), ComponentBinding::Any);
+            if matches!(mode, super::Mode::Component) {
+                for item in specifiers {
+                    if let oxc_ast::ast::ImportDeclarationSpecifier::ImportSpecifier(named) = item
+                        && named.imported.name() == "Motion"
+                    {
+                        bindings.insert(named.local.name.to_string(), ComponentBinding::Any);
+                    }
+                }
+            }
+            continue;
+        }
+        if specifier == super::super::email::EMAIL_SPECIFIER {
+            if let super::Mode::Email { builtins } = mode {
+                for item in specifiers {
+                    let oxc_ast::ast::ImportDeclarationSpecifier::ImportSpecifier(named) = item
+                    else {
+                        continue;
+                    };
+                    let imported = named.imported.name().to_string();
+                    if super::super::email::is_builtin_export(&imported, builtins) {
+                        bindings.insert(named.local.name.to_string(), ComponentBinding::Any);
+                    }
                 }
             }
             continue;
@@ -407,7 +454,13 @@ fn component_bindings(
         let binding = match resolved.extension().and_then(|ext| ext.to_str()) {
             Some("tsx") => {
                 let source = std::fs::read_to_string(&resolved).unwrap_or_default();
-                match manifest::extract_manifest(&source, &resolved) {
+                let manifest = match mode {
+                    super::Mode::Component => manifest::extract_manifest(&source, &resolved),
+                    super::Mode::Email { .. } => {
+                        manifest::extract_manifest_for(&source, &resolved, "defineEmail")
+                    }
+                };
+                match manifest {
                     Ok(manifest) if !manifest.props.is_empty() => {
                         ComponentBinding::Props(manifest.props)
                     }
