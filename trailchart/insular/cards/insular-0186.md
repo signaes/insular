@@ -43,3 +43,5 @@ Implemented SVG motion targets/attributes plus pathDraw/pathFollow presets with 
 ### Deferred
 
 `pathMorph` remains a documented deferred slice with a located diagnostic (needs a normalized SVG path parser/interpolator and arc/command compatibility rules); camelCase motion target `as` tags, `pathFollow` rotation/offset options, and existing drag/scroll/layout slices remain deferred in `PLAN.md` §18.
+
+GLM review: PASS (no blocking defects). Merge resolutions: PLAN §11 row renumbered 218 -> 221 (ureq/deps rows occupy 218-220) with card/research references updated; TS path validators aligned with Rust ASCII whitespace (no vertical tab) in vdom.ts and motion/path.ts plus a parity test case; dist/ regenerated with oxc 0.164; observed sizes re-measured and docs/card/research numbers updated. Merged at f2c0936; full ./scripts/check.sh green (128 e2e passed, coverage 100%); worktree removed.
