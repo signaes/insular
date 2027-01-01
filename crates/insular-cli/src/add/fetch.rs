@@ -103,8 +103,11 @@ impl ResolvedSource {
                 let url = format!("{base}/{file_name}");
 
                 match ureq::get(&url).call() {
-                    Ok(response) => Ok(Some(read_limited(&url, response.into_reader())?)),
-                    Err(ureq::Error::Status(404, _)) => Ok(None),
+                    Ok(response) => Ok(Some(read_limited(
+                        &url,
+                        response.into_body().into_reader(),
+                    )?)),
+                    Err(ureq::Error::StatusCode(404)) => Ok(None),
                     Err(err) => Err(CliError::with_source(format!("cannot fetch `{url}`"), err)),
                 }
             }
@@ -167,7 +170,7 @@ fn fetch_url(url: &str) -> Result<Vec<u8>, CliError> {
     let response = ureq::get(url)
         .call()
         .map_err(|err| CliError::with_source(format!("cannot fetch `{url}`"), err))?;
-    read_limited(url, response.into_reader())
+    read_limited(url, response.into_body().into_reader())
 }
 
 fn read_limited(url: &str, reader: impl Read) -> Result<Vec<u8>, CliError> {
