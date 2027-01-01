@@ -1,4 +1,5 @@
-use super::parse::parse;
+use super::error::invalid;
+use super::parse::parse_with_root;
 use super::*;
 
 /// Load `insular.json` from `root`, applying defaults for missing keys.
@@ -15,100 +16,99 @@ pub fn load(root: &Path) -> Result<SiteConfig, ConfigError> {
     }
 
     let source = std::fs::read_to_string(&path).map_err(|err| ConfigError::Io(format!("{err}")))?;
-    let mut config = parse(&source)?;
-    config.aliases = resolve_aliases(root, &config.aliases)?;
-    config.theme = resolve_theme_paths(root, &config.theme)?;
-    config.design.system = config
-        .design
-        .system
-        .as_ref()
-        .map(|path| resolve_design_path(root, path))
-        .transpose()?;
-    Ok(config)
+    parse_with_root(&source, root)
 }
 
-fn resolve_aliases(root: &Path, aliases: &Aliases) -> Result<Aliases, ConfigError> {
-    let mut out = Aliases::new();
+pub(super) fn resolve_alias_path(
+    root: Option<&Path>,
+    key: &str,
+    path: &Path,
+) -> Result<PathBuf, ConfigError> {
+    let Some(root) = root else {
+        return Ok(path.to_path_buf());
+    };
 
-    for (key, path) in aliases.iter() {
-        if path.is_absolute() {
-            return Err(ConfigError::InvalidValue {
-                field: "aliases".to_string(),
-                message: format!("alias `{key}` must be a relative path"),
-            });
-        }
-        let resolved = normalize_path(&root.join(path));
-
-        if !resolved.starts_with(root) {
-            return Err(ConfigError::InvalidValue {
-                field: "aliases".to_string(),
-                message: format!("alias `{key}` resolves outside the site root"),
-            });
-        }
-        out.insert(key.clone(), resolved);
+    if path.is_absolute() {
+        return Err(invalid(
+            "aliases",
+            format!("alias `{key}` must be a relative path"),
+        ));
     }
-    Ok(out
-        .with_components_root(root.join("components"))
-        .with_content_root(root.join("content")))
+
+    let resolved = normalize_path(&root.join(path));
+
+    if !resolved.starts_with(root) {
+        return Err(invalid(
+            "aliases",
+            format!("alias `{key}` resolves outside the site root"),
+        ));
+    }
+
+    Ok(resolved)
+}
+
+pub(super) fn resolve_theme_path(
+    root: Option<&Path>,
+    index: usize,
+    path: &Path,
+) -> Result<PathBuf, ConfigError> {
+    let Some(root) = root else {
+        return Ok(path.to_path_buf());
+    };
+
+    if path.is_absolute() {
+        return Err(invalid(
+            format!("theme[{index}]"),
+            "must be a relative path",
+        ));
+    }
+
+    if path.components().any(|c| c.as_os_str() == "..") {
+        return Err(invalid(format!("theme[{index}]"), "must not contain `..`"));
+    }
+
+    let resolved = normalize_path(&root.join(path));
+
+    if !resolved.starts_with(root) {
+        return Err(invalid(
+            format!("theme[{index}]"),
+            format!("`{}` resolves outside the site root", path.display()),
+        ));
+    }
+
+    Ok(resolved)
+}
+
+pub(super) fn resolve_design_path(
+    root: Option<&Path>,
+    path: &Path,
+) -> Result<PathBuf, ConfigError> {
+    let Some(root) = root else {
+        return Ok(path.to_path_buf());
+    };
+
+    if path.is_absolute() {
+        return Err(invalid("design.system", "must be a relative path"));
+    }
+
+    if path.components().any(|c| c.as_os_str() == "..") {
+        return Err(invalid("design.system", "must not contain `..`"));
+    }
+
+    let resolved = normalize_path(&root.join(path));
+
+    if !resolved.starts_with(root) {
+        return Err(invalid(
+            "design.system",
+            format!("`{}` resolves outside the site root", path.display()),
+        ));
+    }
+
+    Ok(resolved)
 }
 
 /// Normalize a path by resolving `.` and `..` segments without touching the
 /// filesystem.
-fn resolve_theme_paths(root: &Path, theme: &[PathBuf]) -> Result<Vec<PathBuf>, ConfigError> {
-    let mut out = Vec::with_capacity(theme.len());
-
-    for (index, path) in theme.iter().enumerate() {
-        if path.is_absolute() {
-            return Err(ConfigError::InvalidValue {
-                field: format!("theme[{index}]"),
-                message: "must be a relative path".to_string(),
-            });
-        }
-
-        if path.components().any(|c| c.as_os_str() == "..") {
-            return Err(ConfigError::InvalidValue {
-                field: format!("theme[{index}]"),
-                message: "must not contain `..`".to_string(),
-            });
-        }
-        let resolved = normalize_path(&root.join(path));
-
-        if !resolved.starts_with(root) {
-            return Err(ConfigError::InvalidValue {
-                field: format!("theme[{index}]"),
-                message: format!("`{}` resolves outside the site root", path.display()),
-            });
-        }
-        out.push(resolved);
-    }
-    Ok(out)
-}
-
-fn resolve_design_path(root: &Path, path: &Path) -> Result<PathBuf, ConfigError> {
-    if path.is_absolute() {
-        return Err(ConfigError::InvalidValue {
-            field: "design.system".to_string(),
-            message: "must be a relative path".to_string(),
-        });
-    }
-
-    if path.components().any(|c| c.as_os_str() == "..") {
-        return Err(ConfigError::InvalidValue {
-            field: "design.system".to_string(),
-            message: "must not contain `..`".to_string(),
-        });
-    }
-    let resolved = normalize_path(&root.join(path));
-
-    if !resolved.starts_with(root) {
-        return Err(ConfigError::InvalidValue {
-            field: "design.system".to_string(),
-            message: format!("`{}` resolves outside the site root", path.display()),
-        });
-    }
-    Ok(resolved)
-}
-
 pub(super) fn normalize_path(path: &Path) -> PathBuf {
     let mut stack: Vec<std::ffi::OsString> = Vec::new();
 

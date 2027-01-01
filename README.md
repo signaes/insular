@@ -222,6 +222,10 @@ directory are optional.
 | `aliases` | `{}` | Global component aliases, e.g. `{"shadcn-button": "components/shadcn/button"}`. |
 | `markdown_output` | `false` | When `true`, also emits a `.md` companion for every HTML page. |
 
+Unknown top-level keys are errors, and validation collects every problem in one
+pass in deterministic key order: several unknown keys, invalid aliases, theme
+entries, or field values are all reported together, naming each offending key.
+
 ### Pages, sidecars, content, and data
 
 - `pages/index.html` or `pages/index.tsx` becomes a page. Pages use `.tsx` with

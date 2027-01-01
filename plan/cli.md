@@ -53,6 +53,7 @@ site/
 
 - Every key is optional. A missing `insular.json` is equivalent to `{}`.
 - Unknown **top-level** keys are an error, so typos surface at build time. Keys inside `site` are arbitrary data.
+- Validation collects every finding in one pass in deterministic key order and reports them together, naming each offending key: multiple unknown keys, invalid aliases, theme entries, and field values do not hide one another.
 - String enums, not booleans: adding `url_style: "directory"` later is a variant, not a second flag.
 - `out` must be relative, non-empty, free of `..`, and must not be the site root.
 - `site` may hold any JSON. It is a prop, not a template.
