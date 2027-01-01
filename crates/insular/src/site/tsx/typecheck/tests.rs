@@ -1425,3 +1425,15 @@ export default Badge;
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn email_typecheck_reports_parse_errors() {
+    let diagnostics =
+        super::typecheck_email_source("export const X = (", Path::new("mail.tsx"), &[]);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|item| item.message.contains("TSX parse error")),
+        "{diagnostics:?}"
+    );
+}
