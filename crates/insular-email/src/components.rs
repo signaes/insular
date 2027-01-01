@@ -12,13 +12,15 @@ use crate::error::EmailError;
 
 /// Built-in email component definitions.
 ///
-/// Each tuple is `(tag_name, template_source)`.
+/// Each tuple is `(tag_name, template_source)`. Sources reference named
+/// design tokens as `[[token:name]]`; [`BuiltinDir::create`] resolves them
+/// from the token table before writing the temporary component files.
 pub const BUILTINS: &[(&str, &str)] = &[
     (
         "email-container",
-        r#"<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt;">
+        r#"<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; mso-table-lspace: [[token:outlook.table-offset]]; mso-table-rspace: [[token:outlook.table-offset]];">
   <tr>
-    <td align="{{ align ?? 'center' }}" valign="{{ valign ?? 'top' }}" style="padding: {{ padding ?? '0' }};">
+    <td align="{{ align ?? 'center' }}" valign="{{ valign ?? 'top' }}" style="padding: {{ padding ?? '[[token:space.none]]' }};">
       <slot></slot>
     </td>
   </tr>
@@ -26,9 +28,9 @@ pub const BUILTINS: &[(&str, &str)] = &[
     ),
     (
         "email-section",
-        r#"<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="{{ width ?? '600' }}" style="border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt; width: {{ width ?? '600' }}px; max-width: 100%;">
+        r#"<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="{{ width ?? '[[token:layout.content-width]]' }}" style="border-collapse: collapse; mso-table-lspace: [[token:outlook.table-offset]]; mso-table-rspace: [[token:outlook.table-offset]]; width: {{ width ?? '[[token:layout.content-width]]' }}px; max-width: 100%;">
   <tr>
-    <td style="padding: {{ padding ?? '20px' }}; background-color: {{ bg ?? '#ffffff' }};">
+    <td style="padding: {{ padding ?? '[[token:space.lg]]' }}; background-color: {{ bg ?? '[[token:color.surface]]' }};">
       <slot></slot>
     </td>
   </tr>
@@ -36,7 +38,7 @@ pub const BUILTINS: &[(&str, &str)] = &[
     ),
     (
         "email-row",
-        r#"<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt;">
+        r#"<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse; mso-table-lspace: [[token:outlook.table-offset]]; mso-table-rspace: [[token:outlook.table-offset]];">
   <tr>
     <slot></slot>
   </tr>
@@ -44,13 +46,13 @@ pub const BUILTINS: &[(&str, &str)] = &[
     ),
     (
         "email-column",
-        r#"<td width="{{ width ?? '50%' }}" valign="{{ valign ?? 'top' }}" style="width: {{ width ?? '50%' }};">
+        r#"<td width="{{ width ?? '[[token:layout.column-width]]' }}" valign="{{ valign ?? 'top' }}" style="width: {{ width ?? '[[token:layout.column-width]]' }};">
   <slot></slot>
 </td>"#,
     ),
     (
         "email-text",
-        r#"<p style="margin: 0 0 {{ margin_bottom ?? '16px' }} 0; font-family: {{ font_family ?? 'Arial, sans-serif' }}; font-size: {{ font_size ?? '16px' }}; line-height: {{ line_height ?? '1.5' }}; color: {{ color ?? '#333333' }};">
+        r#"<p style="margin: [[token:space.none]] [[token:space.none]] {{ margin_bottom ?? '[[token:space.md]]' }} [[token:space.none]]; font-family: {{ font_family ?? '[[token:font.family.sans]]' }}; font-size: {{ font_size ?? '[[token:font.size.body]]' }}; line-height: {{ line_height ?? '[[token:line-height.body]]' }}; color: {{ color ?? '[[token:color.text]]' }};">
   <slot></slot>
 </p>"#,
     ),
@@ -58,8 +60,8 @@ pub const BUILTINS: &[(&str, &str)] = &[
         "email-button",
         r#"<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse: separate; width: auto;">
   <tr>
-    <td align="center" bgcolor="{{ bg ?? '#000000' }}" style="border-radius: {{ radius ?? '4px' }};">
-      <a href="{{ href }}" style="display: inline-block; padding: {{ py ?? '12px' }} {{ px ?? '24px' }}; color: {{ color ?? '#ffffff' }}; text-decoration: none; border-radius: {{ radius ?? '4px' }};">
+    <td align="center" bgcolor="{{ bg ?? '[[token:color.action.background]]' }}" style="border-radius: {{ radius ?? '[[token:radius.sm]]' }};">
+      <a href="{{ href }}" style="display: inline-block; padding: {{ py ?? '[[token:space.sm]]' }} {{ px ?? '[[token:space.xl]]' }}; color: {{ color ?? '[[token:color.action.text]]' }}; text-decoration: none; border-radius: {{ radius ?? '[[token:radius.sm]]' }};">
         <slot></slot>
       </a>
     </td>
@@ -72,7 +74,7 @@ pub const BUILTINS: &[(&str, &str)] = &[
     ),
     (
         "email-link",
-        r#"<a href="{{ href }}" style="color: {{ color ?? '#0066cc' }}; text-decoration: underline;">
+        r#"<a href="{{ href }}" style="color: {{ color ?? '[[token:color.link]]' }}; text-decoration: underline;">
   <slot></slot>
 </a>"#,
     ),
@@ -80,7 +82,7 @@ pub const BUILTINS: &[(&str, &str)] = &[
         "email-divider",
         r#"<table role="presentation" cellspacing="0" cellpadding="0" border="0" width="100%" style="border-collapse: collapse;">
   <tr>
-    <td style="padding: {{ py ?? '16px' }} 0; border-top: {{ height ?? '1px' }} solid {{ color ?? '#dddddd' }};"></td>
+    <td style="padding: {{ py ?? '[[token:space.md]]' }} [[token:space.none]]; border-top: {{ height ?? '[[token:border.thin]]' }} solid {{ color ?? '[[token:color.divider]]' }};"></td>
   </tr>
 </table>"#,
     ),
@@ -128,15 +130,24 @@ fn write_builtins(components_dir: &Path) -> Result<BTreeMap<String, PathBuf>, Em
     let mut aliases = BTreeMap::new();
 
     for (tag, source) in BUILTINS {
-        let file_name = format!("{tag}.html");
-        let file_path = components_dir.join(&file_name);
-        std::fs::write(&file_path, source).map_err(|err| EmailError::Builtin {
-            message: format!("cannot write {file_name}: {err}"),
-        })?;
+        let file_path = write_builtin(components_dir, tag, source)?;
         aliases.insert(tag.to_string(), file_path);
     }
 
     Ok(aliases)
+}
+
+fn write_builtin(components_dir: &Path, tag: &str, source: &str) -> Result<PathBuf, EmailError> {
+    let file_name = format!("{tag}.html");
+    let file_path = components_dir.join(&file_name);
+    let resolved = crate::tokens::resolve_template(source).map_err(|err| EmailError::Builtin {
+        message: format!("{tag}: {err}"),
+    })?;
+    std::fs::write(&file_path, resolved).map_err(|err| EmailError::Builtin {
+        message: format!("cannot write {file_name}: {err}"),
+    })?;
+
+    Ok(file_path)
 }
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -180,6 +191,77 @@ mod tests {
         for (tag, _) in BUILTINS {
             assert!(dir.aliases().contains_key(*tag));
         }
+    }
+
+    fn contains_raw_length_literal(source: &str) -> bool {
+        source.as_bytes().windows(3).any(|window| {
+            window[0].is_ascii_digit()
+                && window[1] == b'p'
+                && (window[2] == b'x' || window[2] == b't')
+        })
+    }
+
+    #[test]
+    fn raw_length_literal_detection() {
+        let cases: &[(&str, bool)] = &[
+            ("16px", true),
+            ("0pt", true),
+            ("600", false),
+            ("text", false),
+            ("}}px", false),
+        ];
+
+        for (source, expected) in cases {
+            assert_eq!(contains_raw_length_literal(source), *expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn write_builtin_reports_resolution_error() {
+        let dir = scratch_dir();
+
+        let err = write_builtin(&dir, "email-bad", "[[token:color.missing]]").unwrap_err();
+        assert!(matches!(
+            err,
+            EmailError::Builtin { message }
+                if message.contains("email-bad: unknown email token `color.missing`")
+        ));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn builtin_templates_contain_no_raw_style_literals() {
+        for (tag, source) in BUILTINS {
+            assert!(!source.contains('#'), "{tag} contains a raw hex literal");
+            assert!(
+                !contains_raw_length_literal(source),
+                "{tag} contains a raw length literal"
+            );
+            assert!(
+                !source.contains("Arial"),
+                "{tag} contains a raw font family"
+            );
+            assert!(
+                crate::tokens::resolve_template(source).is_ok(),
+                "{tag} has an unresolved token placeholder"
+            );
+        }
+    }
+
+    #[test]
+    fn resolved_builtins_render_token_values() {
+        let dir = BuiltinDir::create().unwrap();
+        let section = std::fs::read_to_string(&dir.aliases()["email-section"]).unwrap();
+        assert!(section.contains(crate::tokens::COLOR_SURFACE));
+        assert!(section.contains(crate::tokens::SPACE_LG));
+
+        let button = std::fs::read_to_string(&dir.aliases()["email-button"]).unwrap();
+        assert!(button.contains(crate::tokens::COLOR_ACTION_BACKGROUND));
+        assert!(button.contains(crate::tokens::COLOR_ACTION_TEXT));
+
+        let divider = std::fs::read_to_string(&dir.aliases()["email-divider"]).unwrap();
+        assert!(divider.contains(crate::tokens::COLOR_DIVIDER));
     }
 
     fn scratch_dir() -> PathBuf {

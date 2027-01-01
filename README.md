@@ -531,7 +531,8 @@ the Rust semantic pass, so no `tsc` or `npm` is needed for checking. The browser
 resolves the same `@insular/runtime` specifier through the page import map.
 
 Email templates can also be authored in TSX using the static `defineEmail`
-contract from `@insular/email`; see the email guide in
+contract from `@insular/email`; built-in email components render their inline
+styles from a named color/spacing/type token table; see the email guide in
 `crates/insular-cli/docs/email.md` (`insular docs email`).
 
 ### Component config and CSS scoping
