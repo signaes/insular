@@ -139,8 +139,7 @@ uses `:bridge-stream`.
 TSX transitions can return a bridge command in the transition outcome:
 
 ```tsx
-const close = ({ state }: { state: PanelState }) => ({
-  state: { ...state, open: false },
+const close = () => ({
   bridge: {
     target: "#panel",
     swap: "innerHTML",
@@ -152,9 +151,11 @@ const close = ({ state }: { state: PanelState }) => ({
 
 `BridgeCommand` has the shape `{ target: string, swap: string, history: string,
 url?: string }`. The runtime performs the request through the shared bridge
-executor and swaps the response like a Salt bridge request. A bridge-only
-outcome skips the component lifecycle `updated` hook; return
-`{ state, bridge, effects }` when both local state and navigation should happen.
+executor and swaps the response like a Salt bridge request. A bridge outcome
+skips `render()` and the component lifecycle `updated` hook, so it cannot also
+update local state: a transition returns either `{ state, effects? }` or
+`{ bridge, effects? }`. Use a state outcome with a `request(...)` effect when
+local state and a fetch must both happen, as in the example below.
 
 For form submissions and custom requests, use the declarative effects in
 [Transition effects](./components.md#transition-effects):
