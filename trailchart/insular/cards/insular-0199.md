@@ -1,7 +1,9 @@
 +++
 id = "insular-0199"
 title = "Docs/README review and prepare 0.6.0-alpha.14 release"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2027-01-01T17:57:14Z"
 +++
 
@@ -20,3 +22,13 @@ Docs/README review scope:
 - Add the 0.6.0-alpha.14 section to CHANGELOG.md summarizing all user-visible changes since 0.6.0-alpha.13.
 - Run full ./scripts/check.sh green on the worktree (serialized under /tmp/insular-gate.lock); merge cleanly; remove worktree after merge.
 - Release sequencing: only after this card is merged and the merged-main gate is green (and any held review decisions are resolved): tag v0.6.0-alpha.14 (annotated "insular 0.6.0-alpha.14"), push main and tag to origin and gitlab, and cargo publish all six crates in dependency order (insular-core, insular-macros, insular, insular-email, insular-lsp, insular-cli). Record tag/push/publish results in Done evidence. Do not tag/push/publish before the docs review and gate are green.
+
+## Done evidence
+
+Docs reviewed/updated, version bumped to 0.6.0-alpha.14, CHANGELOG section added, full gate green
+
+- **Docs review and updates:** verified README.md, all six `crates/*/README.md`, all `crates/insular-cli/docs/*.md` topics, PLAN.md and `plan/testing.md` against every change merged since `0.6.0-alpha.13` (cards 0112–0128, 0106, 0109, 0186, 0198). Docs for SVG motion/path presets, `motion.styles` delivery modes and budgets, salt argument validation, component config/preview/manifest/config validation diagnostics, dev overlay SSE/escaping and watcher failures, email tokens/title escaping, sorted color conversion, injected home, dependency upgrades/duplicates and LSP config diagnostics were confirmed accurate and consistent. Fixed stale/omitted items found in review: `docs/email.md` no longer claims `insular-email` is unpublished and now shows the crates.io `0.6.0-alpha.14` dependency; `docs/view-engine.md` and README document `RenderMetadata.motion`/`motion_bundle`/`motion_assets` and per-response motion rule styles; README Salt section documents runtime argument validation; `docs/architecture.md` data-flow diagram now includes TSX/SVG/MDX sources and motion assets; `docs/checks.md` duplicate-crate wording clarified and measured coverage refreshed from the final gate; `crates/insular-email/README.md` mentions the token table; `plan/testing.md` publication checklist updated to the six published crates. All relative links and heading anchors validated; docs index/topics list unchanged (no new docs files; all 15 docs registered in `docs_cmd/topics.rs`).
+- **Version bump:** active version references moved from `0.6.0-alpha.13` to `0.6.0-alpha.14` in `Cargo.toml` (workspace version and all five internal dependency requirements), `Cargo.lock` (six workspace packages), `README.md`, `crates/insular/README.md`, `crates/insular-cli/README.md`, `crates/insular-lsp/README.md`, `crates/insular-cli/docs/email.md`, `crates/insular-cli/docs/lsp.md`, and `PLAN.md` status header/revision (revision 59 — release `0.6.0-alpha.14`). Historical `0.6.0-alpha.13` references remain in `CHANGELOG.md`, `research/`, and trailchart cards.
+- **CHANGELOG:** added the `0.6.0-alpha.14 (2027-01-01)` section summarizing all user-visible changes since `0.6.0-alpha.13`: SVG motion targets and `pathDraw`/`pathFollow` with deferred `pathMorph`; `motion.styles` stylesheet default/inline opt-in, generated `motion-<hash>.css`, ViewEngine/gallery per-response rules and runtime mount behavior; validation/diagnostics hardening (numeric overflow, component config, `insular.json`, manifests, preview JSON, LSP config, snapshot writes); dev overlay SSE/escaping and watcher failure reporting; Salt runtime argument validation and budget; email token table/contrast/title escaping; deterministic convert order and injected home; ureq 3, oxc 0.164, notify 9.0.1, yaml_serde 0.10.7, deferred tower-lsp/lsp-types and JSX empty-attribute parse behavior.
+- **Gate:** `./scripts/check.sh` serialized under `/tmp/insular-gate.lock` exited 0 on the final tree (fmt, clippy workspace/server/email, workspace/server/email tests, docs, machete, audit, coverage 100% lines 34987/34987 and 100% functions 3254/3254, regions 99.35% 54677/55033, CLI builds, CSS checks across 23 stylesheets, runtime 692 tests / salt 693 tests, Playwright 142 passed / 34 skipped, example site and fresh scaffold `new`/`check`/`build`). `cargo audit` reports no vulnerabilities and only the existing `paste` unmaintained warning. `cargo tree --workspace --duplicates` matches the seven version splits recorded in `docs/checks.md`; `base64`, `hashbrown` 0.16, and `webpki-roots` duplicates remain resolved.
+- **Release orchestration pending:** per worker scope, this card did not tag, push, run `cargo publish`, or merge. Tag `v0.6.0-alpha.14`, push of main/tag to origin and GitLab, and `cargo publish` of the six crates in dependency order remain for the maintainer/coordinator after review and merge.

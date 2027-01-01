@@ -3,6 +3,98 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.14 (2027-01-01)
+
+Declarative SVG motion and path animations, generated per-page motion
+stylesheets with an inline opt-in, stricter validation and diagnostics across
+config/component/expression/manifest boundaries, email design tokens, and
+dependency upgrades.
+
+- **SVG motion and path animations:** `<motion as>` accepts lowercase SVG
+  targets (`svg`, `g`, `path`, `circle`, `ellipse`, `line`, `polyline`,
+  `polygon`, `rect`, `text`, …) and forwards a fixed SVG
+  geometry/presentation/accessibility attribute allowlist only when `as`
+  statically targets an SVG element; SVG attributes on non-SVG or dynamic
+  targets and unsupported attributes report located diagnostics. `pathDraw`
+  draws or erases a stroke with normalized `pathLength="1"` +
+  `stroke-dasharray`/`stroke-dashoffset` (`from`/`to` progress `0..1`), and
+  `pathFollow` moves an element along a validated SVG path with CSS
+  `offset-path: path(…)`/`offset-distance`. Both presets ship in a tree-shaken
+  `path` runtime feature, emit deterministic SSR/client attributes and
+  declarations (the client patcher creates SVG-namespace elements), respect
+  reduced motion and no-JS safety styles, and report a located deferred-slice
+  diagnostic for `pathMorph`. TSX authoring types declare `MotionPathDraw` and
+  `MotionPathFollow`; motion bundles, budgets, the components/islands/README
+  docs, and the gallery `svg-motion-card` fixture cover the new surface.
+- **Motion style delivery modes:** `insular.json` accepts `motion.styles` as a
+  typed enum with default `"stylesheet"` and explicit `"inline"` opt-in;
+  invalid shapes or values report located `motion.styles` diagnostics.
+  Stylesheet mode emits `data-insular-motion-style="<fnv1a64 id>"` with no
+  motion `style=` attribute, leaves caller `style` untouched, and the static
+  build emits a sorted, deduped, content-hashed `motion-<hash>.css` linked
+  first in `<head>` (omitted when a page has no motion declarations; 2 KiB
+  asset budget). `ViewEngine` page/content/file rendering and gallery previews
+  emit per-response `<style data-insular-motion-rules>`; generated HTML island
+  views and TSX client modules select inline mode when configured. Inline mode
+  preserves merged inline declarations as the documented CSS-05 exception, and
+  the runtime applies initial declarations inline on mount so bridge/SSR
+  fragments without a matching rule start correctly.
+- **Stricter validation and diagnostics:** the expression lexer rejects
+  overflowing or non-finite numeric literals (integers outside `i64`, floats
+  that are not finite) with a lex error instead of zero; invalid
+  `card.config.json` files (malformed JSON, unreadable files, wrong types,
+  unknown keys, unknown scope) report every finding as a located diagnostic
+  instead of silently falling back to global scope; `insular.json` validation
+  collects every finding in one pass in deterministic key order; component
+  manifests validate all fields and entries in one pass naming each field
+  (with shared parsing and deterministic escaped serialization); malformed or
+  non-object gallery preview JSON reports diagnostics naming the file instead
+  of rendering empty props; the LSP loads `insular.json` through the validated
+  config parser and reports config errors as diagnostics naming the offending
+  key; `insular test` propagates snapshot write failures, names the path, and
+  exits non-zero.
+- **Dev server, gallery, and watcher:** dev build failures use a dedicated
+  `build-error` SSE event so dropped or reconnecting SSE connections do not
+  show the overlay as a build failure, payloads are guarded against
+  missing/non-string values, and the overlay writes diagnostics with DOM
+  `textContent` so template text is never interpreted as HTML. Watcher creation
+  or path-registration failures in `insular dev` and `insular gallery` report
+  the path and exit non-zero (the embeddable API returns `DevError::Watcher`).
+- **Salt runtime validation:** every built-in Salt action validates parsed
+  binding arguments at the runtime boundary; invalid bindings log one
+  `insular: <action>: ...` error naming the action and every bad argument and
+  perform no DOM mutation, fetch, or event dispatch. Required strings must be
+  non-empty, targets must be selector strings/arrays/scope targets or omitted
+  where allowed, optional values are type-checked, and `toggle-exclusive`
+  keeps its existing item-toggle behavior for an invalid group. The worst-case
+  Salt bundle budget is now 22 KiB raw / 12 KiB gzip.
+- **Email tokens and escaping:** `insular-email` defines a named color,
+  spacing, type, radius, border, and layout token table and renders built-in
+  `email-*` components and the boilerplate body style from it; built-in
+  templates reference tokens as `[[token:name]]`, with unknown or unterminated
+  placeholders failing load. `color.divider` changes from `#dddddd` to
+  `#8c8c8c` for 3:1 contrast on the white surface, and inline email styles are
+  the documented CSS-05 exception. The resolved email document `<title>` is
+  escaped as text before insertion, so a title containing markup cannot inject
+  raw HTML.
+- **Determinism and library purity:** `insular convert colors` walks directory
+  inputs in sorted order (file name, tie-broken by full path) so output and
+  writes are deterministic. The home directory is injected into output
+  validation through `BuildOptions.home` / `DevOptions.home`; the CLI reads
+  `HOME` once and the library never reads the environment during a build
+  (`None` disables only the home-directory guard).
+- **Dependencies and docs:** `insular-cli` component fetching migrates from
+  `ureq` 2 to `ureq` 3.6.1 (removing the `webpki-roots` duplicate);
+  `oxc_*` upgrades from `=0.96.0` to `=0.164.0`, `notify` upgrades from 7 to
+  9.0.1, and deprecated `serde_yaml` 0.9 is replaced by `yaml_serde` 0.10.7
+  (dropping the `instant` and `unsafe-libyaml` audit warnings), while `tower-lsp` 0.20 /
+  `lsp-types` 0.94 stay deferred with rationale in
+  `research/dependency-upgrades.md`. The upgraded `oxc` parser rejects empty
+  JSX attribute expressions (`prop={}` / `prop={/* comment */}`) as parse
+  errors while empty JSX child expressions remain valid. Dependency allowlist,
+  duplicate-crate review, and user docs/READMEs are updated for all of the
+  above, including the new `0.6.0-alpha.14` install snippets.
+
 ## 0.6.0-alpha.13 (2027-01-01)
 
 Scoped component/content imports, TSX pages and layouts, TSX email authoring,

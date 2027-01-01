@@ -50,7 +50,7 @@ pages/layouts and email, the LSP, and component distribution, see the
 Install the CLI from crates.io:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.13
+cargo install insular-cli --version 0.6.0-alpha.14
 ```
 
 For a local checkout of this repository, use
@@ -108,10 +108,10 @@ page will reload automatically.
   `.html` or static `.tsx` email template to email-client-safe HTML.
   `insular email types [--out <file>]` prints ambient TypeScript declarations
   for `@insular/email` TSX authoring. Requires the `email` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.13 --features email`.
+  `cargo install insular-cli --version 0.6.0-alpha.14 --features email`.
 - `insular lsp` — start the Language Server Protocol server over stdio
   (requires the `lsp` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.13 --features lsp`, or
+  `cargo install insular-cli --version 0.6.0-alpha.14 --features lsp`, or
   install `insular-lsp` directly).
 - `insular version` — show the installed insular version.
 - `insular component <subcommand>` — component lifecycle commands:
@@ -161,9 +161,9 @@ insular completions fish > ~/.config/fish/completions/insular.fish
 Install the optional Language Server Protocol binary:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.13 --features lsp
+cargo install insular-cli --version 0.6.0-alpha.14 --features lsp
 # or install the standalone server:
-cargo install insular-lsp --version 0.6.0-alpha.13
+cargo install insular-lsp --version 0.6.0-alpha.14
 ```
 
 Then configure your editor to run `insular lsp` for `html`, `markdown`/`mdx`,
@@ -1039,6 +1039,10 @@ behavior modifiers as separate attributes: `@click.prevent-default`,
 `@click.stop-propagation`, `@click.stop-immediate-propagation`. A binding with
 only modifiers and no action is valid.
 
+Every Salt action validates its parsed arguments at the runtime boundary: an
+invalid binding logs one `insular: <action>: ...` error naming the action and
+every bad argument, and performs no DOM mutation, fetch, or event dispatch.
+
 The build emits a tree-shaken `salt-<hash>.js` bundle containing only the
 features used on that page.
 
@@ -1163,7 +1167,7 @@ projects.
 
 ```toml
 [dependencies]
-insular = "0.6.0-alpha.13"
+insular = "0.6.0-alpha.14"
 ```
 
 For a local checkout of this repository, use
@@ -1236,15 +1240,22 @@ if !meta.salt.is_empty() {
 }
 ```
 
+`RenderMetadata` also reports motion features under `meta.motion`;
+`engine.motion_bundle(&meta.motion)` returns the tree-shaken
+`motion-<hash>.js` body for pages with motion. In the default stylesheet mode
+`ViewEngine` page/content/file rendering injects a per-response
+`<style data-insular-motion-rules>` block from the rendered motion elements.
+
 `insular::view_engine::metadata_from_nodes` and `metadata_from_html` derive the
 same `RenderMetadata` from a `mrk::Node` tree or rendered HTML without
-`ViewEngine`, and `insular::salt_assets` exposes the same scanner, bundle name
-(`salt-<hash>.js`), tree-shaken bundle body, and HTML/node script injectors the
-static build uses. All of these work with `default-features = false` (no `site`
-feature), so a host rendering templates itself can ship the identical client
-runtime. `inject_salt_script_nodes` appends the `<script type="module" ...>`
-element at the end of the first `<body>` in a node tree, and an empty usage
-produces an empty bundle and no tag.
+`ViewEngine`, and `insular::salt_assets` / `insular::motion_assets` expose the
+same scanners, bundle names (`salt-<hash>.js`, `motion-<hash>.js`), tree-shaken
+bundle bodies, and HTML/node script and style injectors the static build uses.
+All of these work with `default-features = false` (no `site` feature), so a host
+rendering templates itself can ship the identical client runtime.
+`inject_salt_script_nodes` appends the `<script type="module" ...>` element at
+the end of the first `<body>` in a node tree, and an empty usage produces an
+empty bundle and no tag.
 
 `render_page` and `render_content` both inject `site`, `data/*`, and
 `collections` into the props bag, so the same templates work in a backend as
@@ -1265,7 +1276,7 @@ With the `macros` feature you can compile templates into typed builders:
 
 ```toml
 [dependencies]
-insular = { version = "0.6.0-alpha.13", features = ["macros"] }
+insular = { version = "0.6.0-alpha.14", features = ["macros"] }
 ```
 
 ```rust
