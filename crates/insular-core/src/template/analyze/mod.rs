@@ -92,6 +92,11 @@ impl Aliases {
         self
     }
 
+    /// The configured site components root, when one is set.
+    pub fn components_root(&self) -> Option<&Path> {
+        self.components_root.as_deref()
+    }
+
     /// Register a precompiled HTML template for a non-HTML component source
     /// (for example a `.tsx` file lowered by the site compiler).
     pub fn with_precompiled(

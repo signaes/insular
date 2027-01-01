@@ -146,11 +146,17 @@ import Counter from "../components/counter.tsx";
 
 ### Imports
 
-ESM imports must be leading statements, use relative paths, and resolve to
-`.html`, `.svg`, `.md`, `.mdx`, or `.tsx` files:
+ESM imports must be leading statements and resolve to `.html`, `.svg`, `.md`,
+`.mdx`, or `.tsx` files. Use a path relative to the MDX file or a scoped
+`@insular/components/...` path resolved against the site's `components/` root:
 
 - `import Card from "../components/card.html";` imports an HTML (or SVG)
   component.
+- `import Card from "@insular/components/card.html";` imports from the site's
+  `components/` root, independent of the MDX file's directory. The prefix works
+  for `.html`, `.svg`, `.tsx`, `.md`, and `.mdx` targets and nested paths such
+  as `@insular/components/icons/arrow.svg`; paths that escape the components
+  root are rejected with a diagnostic.
 - `import Counter from "../components/counter.tsx";` imports a TSX component.
   Its `Props` type is read from the component manifest at build time: missing
   required props and unknown props are diagnostics at the MDX line; `class`,

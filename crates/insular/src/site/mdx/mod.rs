@@ -72,6 +72,14 @@ impl LoweredMdx {
 
 /// Lower an MDX source document into an Insular template.
 pub fn lower(source: &str, path: &Path) -> Result<LoweredMdx, TemplateError> {
+    lower_with_components_root(source, path, None)
+}
+
+fn lower_with_components_root(
+    source: &str,
+    path: &Path,
+    components_root: Option<&Path>,
+) -> Result<LoweredMdx, TemplateError> {
     let parsed = crate::runtime::markdown::parse(source, path).map_err(TemplateError::new)?;
     let body_base = source.len().saturating_sub(parsed.body_markdown.len());
     let mut diagnostics = Vec::new();
@@ -80,6 +88,7 @@ pub fn lower(source: &str, path: &Path) -> Result<LoweredMdx, TemplateError> {
         body_base,
         source,
         path,
+        components_root,
         &mut diagnostics,
     );
     let imported_tags = extracted.table.tags();
@@ -132,7 +141,7 @@ pub fn analyze_body(
     path: &Path,
     aliases: &Aliases,
 ) -> Result<MdxBody, TemplateError> {
-    let lowered = lower(source, path)?;
+    let lowered = lower_with_components_root(source, path, aliases.components_root())?;
     let page = match Template::parse_page_with_aliases(&lowered.template, path, aliases) {
         Ok(page) => page,
         Err(error) => {
@@ -206,9 +215,19 @@ pub fn analyze(source: &str, path: &Path, aliases: &Aliases) -> Result<Template,
 
 /// Lower a `.md` or `.mdx` document into a component template string.
 pub fn lower_component(source: &str, path: &Path) -> Result<String, TemplateError> {
+    lower_component_with_components_root(source, path, None)
+}
+
+/// Lower a component document using a site components root for scoped imports.
+pub(crate) fn lower_component_with_components_root(
+    source: &str,
+    path: &Path,
+    components_root: Option<&Path>,
+) -> Result<String, TemplateError> {
     match path.extension().and_then(|ext| ext.to_str()) {
         Some("md") => markdown_component::lower_markdown_component(source, path),
-        _ => lower(source, path).map(|lowered| lowered.template),
+        _ => lower_with_components_root(source, path, components_root)
+            .map(|lowered| lowered.template),
     }
 }
 
@@ -224,6 +243,7 @@ pub fn precompile_components(
 ) -> (Aliases, Vec<Diagnostic>) {
     let mut files = Vec::new();
     collect_markdown_paths(root, out_dir, root, &mut files);
+    let components_root = aliases.components_root().map(Path::to_path_buf);
     let mut aliases = aliases;
     let mut diagnostics = Vec::new();
 
@@ -241,7 +261,7 @@ pub fn precompile_components(
             }
         };
 
-        match lower_component(&source, &path) {
+        match lower_component_with_components_root(&source, &path, components_root.as_deref()) {
             Ok(template) => {
                 aliases = aliases.with_precompiled(path, template);
             }
