@@ -270,6 +270,19 @@ mod tests {
     }
 
     #[test]
+    fn run_reports_snapshot_write_failure_as_nonzero() {
+        let dir = component_dir("blocked", r#"{"props":{},"js":false}"#);
+        let blocked = dir.join("button/tests/default.snapshot.html");
+        std::fs::create_dir_all(&blocked).unwrap();
+
+        assert_eq!(run(&dir, false, false, Output::Text), ExitCode::FAILURE);
+        assert_eq!(run(&dir, false, false, Output::Json), ExitCode::FAILURE);
+        assert!(blocked.is_dir());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn formatting_helpers_cover_all_outcomes_and_pluralization() {
         assert_eq!(plural(0), "s");
         assert_eq!(plural(1), "");

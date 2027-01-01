@@ -1072,7 +1072,10 @@ components/button/
 Run `insular test --update` to generate missing snapshots, then `insular test`
 to verify them. Fixtures can also opt into JS view snapshots with `"js": true`
 and salt bundle snapshots are generated automatically when a fixture uses salt
-bindings.
+bindings. If a snapshot cannot be written (for example, a read-only directory,
+a path blocked by a directory, or a full disk), `insular test` reports a failure
+naming the snapshot path and exits non-zero instead of claiming the snapshot
+was created.
 
 ## Versioned components
 

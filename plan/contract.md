@@ -172,6 +172,7 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | a snapshot exists but the rendered output differs | `insular test` runs | a diagnostic shows the file path and a line-by-line diff |
 | a snapshot is missing | `insular test` runs | the snapshot is created from current output and reported as created; the run succeeds |
 | snapshots are missing or stale | `insular test --update` runs | the snapshots are regenerated from current output |
+| a snapshot destination cannot be written (read-only directory, blocked path, disk full) | `insular test` or `insular test --update` runs | the failure names the snapshot path and the run exits non-zero; no snapshot is reported as created |
 
 ### 9.10 JS view codegen (M8.2)
 

@@ -28,39 +28,77 @@ pub(super) fn snapshot_path_for(fixture: &Fixture, kind: &'static str) -> PathBu
     }
 }
 
+/// Error returned when a snapshot file cannot be written to disk.
+#[derive(Debug)]
+pub(super) struct SnapshotWriteError {
+    path: PathBuf,
+    source: std::io::Error,
+}
+
+impl SnapshotWriteError {
+    fn new(path: &Path, source: std::io::Error) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            source,
+        }
+    }
+}
+
+impl std::fmt::Display for SnapshotWriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "cannot write snapshot {}: {}",
+            self.path.display(),
+            self.source
+        )
+    }
+}
+
+impl std::error::Error for SnapshotWriteError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
 /// Compare `actual` against the snapshot at `path`.
 ///
 /// Missing snapshots are created when `write_missing` is `true`. Stale
-/// snapshots are overwritten only when `update` is `true`.
+/// snapshots are overwritten only when `update` is `true`. Write failures are
+/// returned with the snapshot path instead of being reported as created.
 pub(super) fn check_snapshot(
     path: &Path,
     actual: &str,
     update: bool,
     write_missing: bool,
-) -> SnapshotStatus {
+) -> Result<SnapshotStatus, SnapshotWriteError> {
     match std::fs::read_to_string(path) {
         Ok(expected) => {
             if expected == actual {
-                SnapshotStatus::Matched
+                Ok(SnapshotStatus::Matched)
             } else if update {
-                let _ = write_snapshot(path, actual);
-                SnapshotStatus::Created
+                write_and_report(path, actual)
             } else {
-                SnapshotStatus::Mismatch {
+                Ok(SnapshotStatus::Mismatch {
                     expected,
                     actual: actual.to_string(),
-                }
+                })
             }
         }
         Err(_) => {
             if write_missing {
-                let _ = write_snapshot(path, actual);
-                SnapshotStatus::Created
+                write_and_report(path, actual)
             } else {
-                SnapshotStatus::Missing
+                Ok(SnapshotStatus::Missing)
             }
         }
     }
+}
+
+fn write_and_report(path: &Path, actual: &str) -> Result<SnapshotStatus, SnapshotWriteError> {
+    write_snapshot(path, actual)
+        .map(|()| SnapshotStatus::Created)
+        .map_err(|source| SnapshotWriteError::new(path, source))
 }
 
 /// Write a snapshot file, creating parent directories as needed.
