@@ -50,7 +50,7 @@ pages/layouts and email, the LSP, and component distribution, see the
 Install the CLI from crates.io:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.14
+cargo install insular-cli --version 0.6.0-alpha.15
 ```
 
 For a local checkout of this repository, use
@@ -108,10 +108,10 @@ page will reload automatically.
   `.html` or static `.tsx` email template to email-client-safe HTML.
   `insular email types [--out <file>]` prints ambient TypeScript declarations
   for `@insular/email` TSX authoring. Requires the `email` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.14 --features email`.
+  `cargo install insular-cli --version 0.6.0-alpha.15 --features email`.
 - `insular lsp` — start the Language Server Protocol server over stdio
   (requires the `lsp` feature:
-  `cargo install insular-cli --version 0.6.0-alpha.14 --features lsp`, or
+  `cargo install insular-cli --version 0.6.0-alpha.15 --features lsp`, or
   install `insular-lsp` directly).
 - `insular version` — show the installed insular version.
 - `insular component <subcommand>` — component lifecycle commands:
@@ -161,9 +161,9 @@ insular completions fish > ~/.config/fish/completions/insular.fish
 Install the optional Language Server Protocol binary:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.14 --features lsp
+cargo install insular-cli --version 0.6.0-alpha.15 --features lsp
 # or install the standalone server:
-cargo install insular-lsp --version 0.6.0-alpha.14
+cargo install insular-lsp --version 0.6.0-alpha.15
 ```
 
 Then configure your editor to run `insular lsp` for `html`, `markdown`/`mdx`,
@@ -1167,7 +1167,7 @@ projects.
 
 ```toml
 [dependencies]
-insular = "0.6.0-alpha.14"
+insular = "0.6.0-alpha.15"
 ```
 
 For a local checkout of this repository, use
@@ -1276,7 +1276,7 @@ With the `macros` feature you can compile templates into typed builders:
 
 ```toml
 [dependencies]
-insular = { version = "0.6.0-alpha.14", features = ["macros"] }
+insular = { version = "0.6.0-alpha.15", features = ["macros"] }
 ```
 
 ```rust

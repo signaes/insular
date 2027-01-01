@@ -189,3 +189,21 @@ fn rewrite_urls_handles_empty_css_path_and_normalize_components() {
         "abs/x"
     );
 }
+
+#[test]
+fn scope_and_validation_accept_declaration_block_without_trailing_semicolon() {
+    let out = scope_css(".btn { color: red }", "s-1").unwrap();
+    assert!(out.contains(".s-1 .btn"));
+    assert!(validate_file(Path::new("a.css"), ".btn { color: red }").is_none());
+}
+
+#[test]
+fn malformed_css_reports_parse_errors_without_panicking() {
+    let err = scope_css(".btn { color: red; ", "s-1").unwrap_err();
+    assert!(matches!(err, CssScopeError::Parse(_)), "{err:?}");
+    let diagnostic = validate_file(Path::new("a.css"), ".btn { color: red; ").unwrap();
+    assert!(
+        diagnostic.message.contains("CSS syntax error"),
+        "{diagnostic:?}"
+    );
+}
