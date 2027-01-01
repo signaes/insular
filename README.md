@@ -161,7 +161,9 @@ cargo install insular-lsp --version 0.6.0-alpha.13
 Then configure your editor to run `insular lsp` for `html`, `markdown`/`mdx`,
 and `tsx` files inside an insular project. The server communicates over stdio
 and provides diagnostics, go-to-definition, autocomplete, and hover for insular
-templates, TSX components, markdown/MDX content pages, and directives.
+templates, TSX components, markdown/MDX content pages, and directives. It reads
+`insular.json` through the same validated config parser as the build, so config
+errors are reported as diagnostics naming the offending key.
 
 ## Site structure
 
