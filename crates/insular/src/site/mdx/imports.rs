@@ -14,6 +14,8 @@ use super::mapping::escape_attribute;
 use crate::runtime::markdown::line_column_at;
 use crate::site::tsx::{PropSpec, TsxError, extract_manifest};
 
+const COMPONENTS_SPECIFIER_PREFIX: &str = "@insular/components/";
+
 /// Resolved information about one imported MDX component binding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ImportInfo {
@@ -67,6 +69,7 @@ pub(crate) fn extract_imports(
     body_base: usize,
     source: &str,
     path: &Path,
+    components_root: Option<&Path>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> ExtractedImports {
     let mut table = ImportTable::default();
@@ -102,6 +105,7 @@ pub(crate) fn extract_imports(
                 statement_start,
                 body_base,
                 path,
+                components_root,
                 source,
                 &mut table,
                 diagnostics,
@@ -250,6 +254,7 @@ fn resolve_import_statement(
     statement_offset: usize,
     body_base: usize,
     path: &Path,
+    components_root: Option<&Path>,
     source: &str,
     table: &mut ImportTable,
     diagnostics: &mut Vec<Diagnostic>,
@@ -272,18 +277,48 @@ fn resolve_import_statement(
         ));
         return;
     }
-    if !(specifier.starts_with("./") || specifier.starts_with("../")) {
+    let (href, resolved) = if let Some(rest) = specifier.strip_prefix(COMPONENTS_SPECIFIER_PREFIX) {
+        if !is_safe_components_path(rest) {
+            push_at(
+                diagnostics,
+                path,
+                source,
+                diag_offset,
+                format!(
+                    "invalid MDX component import `{specifier}`: path must stay inside the components root"
+                ),
+            );
+            return;
+        }
+        let Some(root) = components_root else {
+            push_at(
+                diagnostics,
+                path,
+                source,
+                diag_offset,
+                format!("unknown component import `{specifier}`: no components root is configured"),
+            );
+            return;
+        };
+        let resolved = root.join(rest);
+        let href = format!("{{{{ components('{rest}') }}}}");
+        (href, resolved)
+    } else if specifier.starts_with("./") || specifier.starts_with("../") {
+        let resolved = path.parent().unwrap_or(Path::new("")).join(specifier);
+        (specifier.to_string(), resolved)
+    } else {
         push_at(
             diagnostics,
             path,
             source,
             diag_offset,
-            format!("MDX imports must be relative paths: `{specifier}`"),
+            format!(
+                "MDX imports must be relative paths or `@insular/components/...`: `{specifier}`"
+            ),
         );
         return;
-    }
+    };
 
-    let resolved = path.parent().unwrap_or(Path::new("")).join(specifier);
     let Some(extension) = resolved.extension().and_then(|ext| ext.to_str()) else {
         push_at(
             diagnostics,
@@ -314,12 +349,20 @@ fn resolve_import_statement(
                 .to_ascii_lowercase();
             ImportInfo {
                 tag: stem,
-                href: specifier.to_string(),
+                href: href.clone(),
                 props: None,
             }
         }
         "tsx" => {
-            match tsx_import_info(&resolved, specifier, diagnostics, path, source, diag_offset) {
+            match tsx_import_info(
+                &resolved,
+                &href,
+                specifier,
+                diagnostics,
+                path,
+                source,
+                diag_offset,
+            ) {
                 Some(info) => info,
                 None => return,
             }
@@ -387,6 +430,7 @@ fn resolve_import_statement(
 
 fn tsx_import_info(
     resolved: &Path,
+    href: &str,
     specifier: &str,
     diagnostics: &mut Vec<Diagnostic>,
     path: &Path,
@@ -406,7 +450,7 @@ fn tsx_import_info(
     match extract_manifest(&source_text, resolved) {
         Ok(manifest) => Some(ImportInfo {
             tag: manifest.name,
-            href: specifier.to_string(),
+            href: href.to_string(),
             props: Some(manifest.props),
         }),
         Err(error) => {
@@ -424,6 +468,20 @@ fn tsx_import_info(
             None
         }
     }
+}
+
+fn is_safe_components_path(rest: &str) -> bool {
+    !rest.is_empty()
+        && !rest.starts_with('/')
+        && !rest.contains('\\')
+        && !rest.contains('\'')
+        && !rest.contains('"')
+        && !rest.contains('{')
+        && !rest.contains('}')
+        && !rest.chars().any(char::is_control)
+        && !rest
+            .split('/')
+            .any(|segment| segment.is_empty() || segment == "." || segment == "..")
 }
 
 fn push_at(
@@ -449,6 +507,7 @@ mod tests {
             0,
             0,
             Path::new("page.mdx"),
+            None,
             "const x = 1;",
             &mut table,
             &mut diagnostics,

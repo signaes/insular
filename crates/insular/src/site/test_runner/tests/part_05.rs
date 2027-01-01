@@ -97,3 +97,27 @@ fn markdown_component_discovery_reports_lower_parse_and_read_errors() {
         let _ = fs::remove_dir_all(&dir);
     }
 }
+
+#[test]
+fn run_resolves_scoped_components_imports_from_components_root() {
+    let dir = temp_dir();
+    write_file(&dir.join("note.mdx"), "# Note {title}\n");
+    write_file(
+        &dir.join("card.mdx"),
+        r#"import Note from "@insular/components/note.mdx";
+
+<Note title="One" />
+"#,
+    );
+    write_file(
+        &dir.join("tests/card/default.test.json"),
+        r#"{"props":{},"js":false}"#,
+    );
+    let created = run(&dir, true).unwrap();
+    assert!(created.failures.is_empty(), "{:?}", created.failures);
+    let snapshot = fs::read_to_string(dir.join("tests/card/default.snapshot.html")).unwrap();
+    assert!(snapshot.contains("Note One"), "{snapshot}");
+    let matched = run(&dir, false).unwrap();
+    assert!(matched.failures.is_empty(), "{:?}", matched.failures);
+    let _ = fs::remove_dir_all(&dir);
+}

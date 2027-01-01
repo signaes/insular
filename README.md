@@ -467,6 +467,10 @@ defaults:
 <guide title="Getting started"></guide>
 ```
 
+MDX files can import from the site's `components/` root independent of their
+own location with `import Card from "@insular/components/card.html";` (also
+valid for `.svg`, `.tsx`, `.md`, `.mdx` targets and nested paths).
+
 TSX components import `.md`/`.mdx` files with a default import and use the
 local name as a PascalCase tag (see the [Components in markdown and MDX
 guide](./crates/insular-cli/docs/markdown.md#markdown-and-mdx-as-components)).

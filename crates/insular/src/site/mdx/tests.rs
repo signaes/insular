@@ -967,3 +967,155 @@ fn precompile_components_handles_non_directory_roots_and_non_utf8_names() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn scoped_components_imports_resolve_against_components_root() {
+    let dir = temp_dir("scoped");
+    write(
+        &dir.join("components/card.html"),
+        "<article><h2>{{ title }}</h2><slot></slot></article>",
+    );
+    write(&dir.join("components/icons/icon.svg"), "<svg></svg>");
+    write(
+        &dir.join("components/counter.tsx"),
+        &tsx_component(
+            "counter-card",
+            "label: string; count?: number",
+            "<span>{props.label}:{props.count ?? 0}</span>",
+        ),
+    );
+    write(
+        &dir.join("components/note.md"),
+        "---\ntitle: Note\n---\n\n# {{ title }}\n",
+    );
+    write(&dir.join("components/snippet.mdx"), "# Snippet {title}\n");
+    let root = dir.join("components");
+    let path = dir.join("content/nested/post.mdx");
+    let source = r#"import Card from "@insular/components/card.html";
+import Icon from "@insular/components/icons/icon.svg";
+import Note from "@insular/components/note.md";
+import Snippet from "@insular/components/snippet.mdx";
+
+<Card title="Scoped"><p>Inner</p></Card>
+
+<Icon />
+
+<Note title="N" />
+
+<Snippet title="S" />
+"#;
+    let lowered = lower_with_components_root(source, &path, Some(&root)).unwrap();
+    for expected in [
+        "components('card.html')",
+        "components('icons/icon.svg')",
+        "components('note.md')",
+        "components('snippet.mdx')",
+        r#"as="card""#,
+        r#"as="icon""#,
+        r#"as="note""#,
+        r#"as="snippet""#,
+    ] {
+        assert!(
+            lowered.template.contains(expected),
+            "{expected}: {}",
+            lowered.template
+        );
+    }
+
+    let tsx_source = r#"import Counter from "@insular/components/counter.tsx";
+
+<Counter label="C" />
+"#;
+    let tsx_lowered = lower_with_components_root(tsx_source, &path, Some(&root)).unwrap();
+    assert!(
+        tsx_lowered.template.contains("components('counter.tsx')"),
+        "{}",
+        tsx_lowered.template
+    );
+    assert!(
+        tsx_lowered.template.contains(r#"as="counter-card""#),
+        "{}",
+        tsx_lowered.template
+    );
+
+    let (aliases, diagnostics) = precompile_components(
+        &dir,
+        Aliases::new().with_components_root(root.clone()),
+        &dir.join(".insular"),
+    );
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let body = analyze_body(source, &path, &aliases).unwrap();
+    for tag in ["card", "icon", "note", "snippet"] {
+        assert!(
+            body.template().analyzed().imports.contains_key(tag),
+            "{tag}: {source}"
+        );
+    }
+    let rendered = render_mdx_at(source, &path, &aliases, Props::new());
+    assert!(
+        rendered.contains(
+            r#"<article data-insular-component="card"><h2>Scoped</h2><p>Inner</p></article>"#
+        ),
+        "{rendered}"
+    );
+    assert!(
+        rendered.contains("<h1 data-insular-component=\"snippet\">Snippet S</h1>"),
+        "{rendered}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn scoped_components_import_errors_are_located() {
+    let dir = temp_dir("scoped-errors");
+    write(&dir.join("components/card.html"), "<p>Card</p>");
+    write(&dir.join("components/data.json"), "{}");
+    write(&dir.join("secret.html"), "<p>Secret</p>");
+    let root = dir.join("components");
+    let path = dir.join("content/page.mdx");
+    let cases = [
+        (
+            r#"import Card from "@insular/components/missing.html";"#,
+            "unknown component import `@insular/components/missing.html`",
+        ),
+        (
+            r#"import Card from "@insular/components/data.json";"#,
+            "unsupported MDX import `@insular/components/data.json`",
+        ),
+        (
+            r#"import Card from "@insular/components/../secret.html";"#,
+            "invalid MDX component import `@insular/components/../secret.html`",
+        ),
+        (
+            r#"import Card from "@insular/components/";"#,
+            "invalid MDX component import `@insular/components/`",
+        ),
+        (
+            r#"import Card from "@other/components/card.html";"#,
+            "MDX imports must be relative paths",
+        ),
+        (
+            r#"import { Card } from "@insular/components/card.html";"#,
+            "named imports are only supported for .tsx components",
+        ),
+    ];
+    for (statement, expected) in cases {
+        let source = format!("\n\n{statement}\n");
+        let errors = error_messages(lower_with_components_root(&source, &path, Some(&root)));
+        assert!(
+            errors.iter().any(|message| message.contains(expected)),
+            "{statement:?}: {errors:?}"
+        );
+    }
+
+    let source = r#"import Card from "@insular/components/card.html";
+"#;
+    let errors = error_messages(lower_with_components_root(source, &path, None));
+    assert!(
+        errors
+            .iter()
+            .any(|message| message.contains("no components root is configured")),
+        "{errors:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

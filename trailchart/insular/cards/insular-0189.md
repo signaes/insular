@@ -1,7 +1,10 @@
 +++
 id = "insular-0189"
 title = "Support @insular/components/ scoped imports in MDX"
-state = "idle"
+state = "in_progress"
+owner = "pi"
+claimed_at = "2027-01-01T00:28:44Z"
+attempts = 1
 created = "2027-01-01T00:28:26Z"
 +++
 

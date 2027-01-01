@@ -243,16 +243,19 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
                     path: path.clone(),
                     messages: error.to_string(),
                 })?;
-            let lowered = crate::site::mdx::lower_component(&source, &path).map_err(|error| {
-                TestRunnerError::TemplateParse {
-                    path: path.clone(),
-                    messages: error
-                        .diagnostics
-                        .into_iter()
-                        .map(|d| d.message)
-                        .collect::<Vec<_>>()
-                        .join("; "),
-                }
+            let lowered = crate::site::mdx::lower_component_with_components_root(
+                &source,
+                &path,
+                aliases.components_root(),
+            )
+            .map_err(|error| TestRunnerError::TemplateParse {
+                path: path.clone(),
+                messages: error
+                    .diagnostics
+                    .into_iter()
+                    .map(|d| d.message)
+                    .collect::<Vec<_>>()
+                    .join("; "),
             })?;
             let template =
                 Template::parse_with_aliases(&lowered, &path, &aliases).map_err(|err| {

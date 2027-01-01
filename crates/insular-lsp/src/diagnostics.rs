@@ -370,6 +370,10 @@ export const Card = defineComponent({ name: "card", transitions: {}, render });
         assert!(analyze_document(clean, &path).is_empty());
         assert!(parse_document(clean, &path).is_some());
 
+        let scoped = "---\ntitle: Hi\n---\n\nimport Card from \"@insular/components/card.html\";\n\n# {title}\n\n<Card title=\"Hi\"></Card>\n";
+        assert!(analyze_document(scoped, &path).is_empty());
+        assert!(parse_document(scoped, &path).is_some());
+
         let invalid = "---\ntitle: Hi\n---\n\n{count % 2}\n";
         let diagnostics = analyze_document(invalid, &path);
         assert!(

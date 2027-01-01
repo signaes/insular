@@ -307,3 +307,59 @@ fn mdx_strict_prop_check_relocates_missing_prop_to_mdx_line() {
     assert_eq!(missing.line, 5, "{missing:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn mdx_scoped_component_imports_resolve_from_components_root() {
+    let dir = make_temp();
+    write_mdx_site(&dir);
+    write_file(
+        &dir,
+        "components/note.md",
+        "---\ntitle: Note\n---\n\n# {{ title }}\n",
+    );
+    write_file(
+        &dir,
+        "components/guide.mdx",
+        r#"---
+title: Guide
+---
+
+import Card from "@insular/components/card.html";
+
+# {title}
+
+<Card title={title}><p>Guide child</p></Card>
+"#,
+    );
+    write_file(
+        &dir,
+        "content/deep/post.mdx",
+        r#"import Card from "@insular/components/card.html";
+import Counter from "@insular/components/counter.tsx";
+import Note from "@insular/components/note.md";
+
+<Card title="Scoped"><Counter label="N" count={2} /></Card>
+
+<Note title="Nested" />
+"#,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/guide.mdx"><guide title="Page"></guide>"#,
+    );
+
+    let site = Site::load(&dir).unwrap();
+    let diagnostics = site.check();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let post = std::fs::read_to_string(report.out.join("deep/post/index.html")).unwrap();
+    assert!(post.contains(r#"data-insular-component="card""#), "{post}");
+    assert!(post.contains("Scoped"), "{post}");
+    assert!(post.contains("N:2"), "{post}");
+    assert!(post.contains("Nested"), "{post}");
+    let index = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(index.contains("Guide child"), "{index}");
+    assert!(index.contains("Page"), "{index}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
