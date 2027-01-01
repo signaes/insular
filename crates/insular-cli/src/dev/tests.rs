@@ -1,12 +1,48 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 
 use super::handlers::{
-    dev_event_to_sse, guess_mime, inject_overlay_script, overlay_script_handler, sse_handler,
-    static_handler,
+    OVERLAY_SCRIPT, dev_event_to_sse, guess_mime, inject_overlay_script, overlay_script_handler,
+    sse_handler, static_handler,
 };
 use super::*;
 use axum::body::Body;
 use axum::response::sse::{Event, Sse};
+
+#[test]
+fn overlay_script_listens_for_build_error_without_showing_transport_errors() {
+    let build_error_lines: Vec<&str> = OVERLAY_SCRIPT
+        .lines()
+        .filter(|line| line.contains("addEventListener('build-error'"))
+        .collect();
+    assert_eq!(build_error_lines.len(), 1, "{OVERLAY_SCRIPT}");
+    assert!(
+        build_error_lines[0].contains("e => showError(e.data)"),
+        "{OVERLAY_SCRIPT}"
+    );
+
+    let error_lines: Vec<&str> = OVERLAY_SCRIPT
+        .lines()
+        .filter(|line| line.contains("addEventListener('error'"))
+        .collect();
+    assert_eq!(error_lines.len(), 1, "{OVERLAY_SCRIPT}");
+    assert!(!error_lines[0].contains("showError"), "{OVERLAY_SCRIPT}");
+}
+
+#[test]
+fn overlay_script_show_error_ignores_missing_and_non_string_payloads() {
+    assert!(
+        OVERLAY_SCRIPT.contains("if (typeof html !== 'string' || html.length === 0) return;"),
+        "{OVERLAY_SCRIPT}"
+    );
+}
+
+#[test]
+fn overlay_script_clears_the_overlay_on_clear() {
+    assert!(
+        OVERLAY_SCRIPT.contains("source.addEventListener('clear', hideError);"),
+        "{OVERLAY_SCRIPT}"
+    );
+}
 
 #[test]
 fn inject_overlay_script_inserts_before_closing_body() {
@@ -63,10 +99,11 @@ async fn dev_event_to_sse_serializes_reload_event() {
 }
 
 #[tokio::test]
-async fn dev_event_to_sse_serializes_error_event() {
+async fn dev_event_to_sse_serializes_build_error_event() {
     let text = serialize_event(dev_event_to_sse(DevEvent::Error("bad build".to_string()))).await;
-    assert!(text.contains("event: error"), "{text}");
+    assert!(text.contains("event: build-error"), "{text}");
     assert!(text.contains("data: bad build"), "{text}");
+    assert!(!text.contains("event: error"), "{text}");
 }
 
 #[tokio::test]
