@@ -45,7 +45,8 @@ pub enum SnapshotOutcome {
         actual: String,
     },
 
-    /// The render path itself failed (e.g. JS view codegen unsupported feature).
+    /// The render path or snapshot write failed (e.g. JS view codegen
+    /// unsupported feature, unreadable/unwritable snapshot path).
     Error,
 }
 
@@ -108,6 +109,7 @@ pub struct RunOptions {
 }
 
 /// Internal status returned by `check_snapshot`.
+#[derive(Debug)]
 pub(super) enum SnapshotStatus {
     /// Snapshot already existed and matched the actual output.
     Matched,

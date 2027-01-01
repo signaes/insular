@@ -71,75 +71,37 @@ pub fn run_with_options(root: &Path, options: &RunOptions) -> Result<RunResult, 
                     variant
                 };
 
-                match check_snapshot(
-                    &snapshot_fixture.html_snapshot_path,
-                    &rendered,
-                    options.update,
-                    write_missing,
-                ) {
-                    SnapshotStatus::Matched => {}
-                    SnapshotStatus::Created => result.created.push(Created {
-                        component: entry.name.clone(),
-                        fixture: snapshot_fixture.name.clone(),
+                record_snapshot_check(
+                    &mut result,
+                    SnapshotCheck {
+                        entry: &entry,
+                        fixture: &snapshot_fixture,
                         kind: "html",
-                        snapshot_path: snapshot_fixture.html_snapshot_path.clone(),
-                    }),
-                    SnapshotStatus::Missing => {
-                        result
-                            .failures
-                            .push(missing_failure(&entry, &snapshot_fixture, "html"));
-                    }
-                    SnapshotStatus::Mismatch { expected, actual } => {
-                        result.failures.push(Failure {
-                            component: entry.name.clone(),
-                            fixture: snapshot_fixture.name.clone(),
-                            kind: "html",
-                            snapshot_path: snapshot_fixture.html_snapshot_path.clone(),
-                            outcome: SnapshotOutcome::Mismatch { expected, actual },
-                            message: format!(
-                                "HTML snapshot mismatch for {} / {}",
-                                entry.name, snapshot_fixture.name
-                            ),
-                        });
-                    }
-                }
+                        path: &snapshot_fixture.html_snapshot_path,
+                        actual: &rendered,
+                        options,
+                        write_missing,
+                        label: "HTML",
+                    },
+                );
             }
 
             // JS view snapshots are generated only when the fixture opts in.
             if fixture.js {
                 match crate::site::js_view_codegen::generate_view(template.analyzed()) {
-                    Ok(js) => match check_snapshot(
-                        &fixture.js_snapshot_path,
-                        &js,
-                        options.update,
-                        write_missing,
-                    ) {
-                        SnapshotStatus::Matched => {}
-                        SnapshotStatus::Created => result.created.push(Created {
-                            component: entry.name.clone(),
-                            fixture: fixture.name.clone(),
+                    Ok(js) => record_snapshot_check(
+                        &mut result,
+                        SnapshotCheck {
+                            entry: &entry,
+                            fixture: &fixture,
                             kind: "js",
-                            snapshot_path: fixture.js_snapshot_path.clone(),
-                        }),
-                        SnapshotStatus::Missing => {
-                            result
-                                .failures
-                                .push(missing_failure(&entry, &fixture, "js"));
-                        }
-                        SnapshotStatus::Mismatch { expected, actual } => {
-                            result.failures.push(Failure {
-                                component: entry.name.clone(),
-                                fixture: fixture.name.clone(),
-                                kind: "js",
-                                snapshot_path: fixture.js_snapshot_path.clone(),
-                                outcome: SnapshotOutcome::Mismatch { expected, actual },
-                                message: format!(
-                                    "JS view snapshot mismatch for {} / {}",
-                                    entry.name, fixture.name
-                                ),
-                            });
-                        }
-                    },
+                            path: &fixture.js_snapshot_path,
+                            actual: &js,
+                            options,
+                            write_missing,
+                            label: "JS view",
+                        },
+                    ),
                     Err(err) => {
                         result.failures.push(Failure {
                             component: entry.name.clone(),
@@ -164,43 +126,87 @@ pub fn run_with_options(root: &Path, options: &RunOptions) -> Result<RunResult, 
             if !salt_usage.is_empty() {
                 let bundle = crate::site::salt_assets::generate_bundle(&salt_usage);
 
-                match check_snapshot(
-                    &fixture.salt_snapshot_path,
-                    &bundle,
-                    options.update,
-                    write_missing,
-                ) {
-                    SnapshotStatus::Matched => {}
-                    SnapshotStatus::Created => result.created.push(Created {
-                        component: entry.name.clone(),
-                        fixture: fixture.name.clone(),
+                record_snapshot_check(
+                    &mut result,
+                    SnapshotCheck {
+                        entry: &entry,
+                        fixture: &fixture,
                         kind: "salt",
-                        snapshot_path: fixture.salt_snapshot_path.clone(),
-                    }),
-                    SnapshotStatus::Missing => {
-                        result
-                            .failures
-                            .push(missing_failure(&entry, &fixture, "salt"));
-                    }
-                    SnapshotStatus::Mismatch { expected, actual } => {
-                        result.failures.push(Failure {
-                            component: entry.name.clone(),
-                            fixture: fixture.name.clone(),
-                            kind: "salt",
-                            snapshot_path: fixture.salt_snapshot_path.clone(),
-                            outcome: SnapshotOutcome::Mismatch { expected, actual },
-                            message: format!(
-                                "Salt bundle snapshot mismatch for {} / {}",
-                                entry.name, fixture.name
-                            ),
-                        });
-                    }
-                }
+                        path: &fixture.salt_snapshot_path,
+                        actual: &bundle,
+                        options,
+                        write_missing,
+                        label: "Salt bundle",
+                    },
+                );
             }
         }
     }
 
     Ok(result)
+}
+
+struct SnapshotCheck<'a> {
+    entry: &'a crate::site::components::ComponentEntry,
+    fixture: &'a Fixture,
+    kind: &'static str,
+    path: &'a Path,
+    actual: &'a str,
+    options: &'a RunOptions,
+    write_missing: bool,
+    label: &'a str,
+}
+
+fn record_snapshot_check(result: &mut RunResult, check: SnapshotCheck<'_>) {
+    let SnapshotCheck {
+        entry,
+        fixture,
+        kind,
+        path,
+        actual,
+        options,
+        write_missing,
+        label,
+    } = check;
+
+    match check_snapshot(path, actual, options.update, write_missing) {
+        Ok(SnapshotStatus::Matched) => {}
+        Ok(SnapshotStatus::Created) => result.created.push(Created {
+            component: entry.name.clone(),
+            fixture: fixture.name.clone(),
+            kind,
+            snapshot_path: path.to_path_buf(),
+        }),
+        Ok(SnapshotStatus::Missing) => {
+            result.failures.push(missing_failure(entry, fixture, kind));
+        }
+        Ok(SnapshotStatus::Mismatch { expected, actual }) => {
+            result.failures.push(Failure {
+                component: entry.name.clone(),
+                fixture: fixture.name.clone(),
+                kind,
+                snapshot_path: path.to_path_buf(),
+                outcome: SnapshotOutcome::Mismatch { expected, actual },
+                message: format!(
+                    "{label} snapshot mismatch for {} / {}",
+                    entry.name, fixture.name
+                ),
+            });
+        }
+        Err(error) => {
+            result.failures.push(Failure {
+                component: entry.name.clone(),
+                fixture: fixture.name.clone(),
+                kind,
+                snapshot_path: path.to_path_buf(),
+                outcome: SnapshotOutcome::Error,
+                message: format!(
+                    "{label} snapshot write failed for {} / {}: {error}",
+                    entry.name, fixture.name
+                ),
+            });
+        }
+    }
 }
 
 type TestComponent = (

@@ -2,7 +2,6 @@ use super::*;
 
 use crate::site::components::ComponentEntry;
 use crate::site::test_runner::snapshots::{check_snapshot, snapshot_path_for};
-use crate::site::test_runner::types::SnapshotStatus;
 
 fn entry_for(_root: &Path, name: &str, html: &Path) -> ComponentEntry {
     ComponentEntry {
@@ -243,10 +242,104 @@ fn snapshot_helpers_cover_kinds_and_parentless_writes() {
         fixture.html_snapshot_path
     );
 
-    assert!(matches!(
-        check_snapshot(Path::new(""), "content", false, true),
-        SnapshotStatus::Created
-    ));
+    let error = check_snapshot(Path::new(""), "content", false, true).unwrap_err();
+    assert!(
+        error.to_string().contains("cannot write snapshot"),
+        "{error}"
+    );
+    assert!(std::error::Error::source(&error).is_some());
+}
+
+#[test]
+fn check_snapshot_propagates_write_errors_naming_path() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = temp_dir();
+
+    let blocked = dir.join("blocked.snapshot.html");
+    fs::create_dir_all(&blocked).unwrap();
+    let error = check_snapshot(&blocked, "<p>new</p>", false, true).unwrap_err();
+    let message = error.to_string();
+    assert!(message.contains("cannot write snapshot"), "{message}");
+    assert!(
+        message.contains(&blocked.display().to_string()),
+        "{message}"
+    );
+    assert!(std::error::Error::source(&error).is_some());
+
+    let stale = dir.join("stale.snapshot.html");
+    write_file(&stale, "<p>old</p>");
+    fs::set_permissions(&stale, fs::Permissions::from_mode(0o444)).unwrap();
+    let error = check_snapshot(&stale, "<p>new</p>", true, false).unwrap_err();
+    assert!(
+        error.to_string().contains(&stale.display().to_string()),
+        "{error}"
+    );
+    assert_eq!(fs::read_to_string(&stale).unwrap(), "<p>old</p>");
+    fs::set_permissions(&stale, fs::Permissions::from_mode(0o644)).unwrap();
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn run_reports_snapshot_write_failures_naming_path() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = temp_dir();
+    write_file(&dir.join("button.html"), "<button>{{ label }}</button>");
+    write_file(
+        &dir.join("tests/button/default.test.json"),
+        r#"{"props":{"label":"Hi"},"js":false}"#,
+    );
+    let blocked = dir.join("tests/button/default.snapshot.html");
+    fs::create_dir_all(&blocked).unwrap();
+
+    let result = run(&dir, false).unwrap();
+    assert!(result.created.is_empty());
+    assert_eq!(result.failures.len(), 1);
+    let failure = &result.failures[0];
+    assert_eq!(failure.component, "button");
+    assert_eq!(failure.fixture, "default");
+    assert_eq!(failure.kind, "html");
+    assert_eq!(failure.outcome, SnapshotOutcome::Error);
+    assert_eq!(failure.snapshot_path, blocked);
+    assert!(
+        failure.message.contains(&blocked.display().to_string()),
+        "{}",
+        failure.message
+    );
+    assert!(
+        failure.message.contains("snapshot write failed"),
+        "{}",
+        failure.message
+    );
+    let _ = fs::remove_dir_all(&dir);
+
+    let update_dir = temp_dir();
+    write_file(&update_dir.join("button.html"), "<button>Hi</button>");
+    write_file(
+        &update_dir.join("tests/button/default.test.json"),
+        r#"{"js":false}"#,
+    );
+    let stale = update_dir.join("tests/button/default.snapshot.html");
+    write_file(&stale, "<button>Bye</button>");
+    fs::set_permissions(&stale, fs::Permissions::from_mode(0o444)).unwrap();
+
+    let result = run(&update_dir, true).unwrap();
+    assert!(result.created.is_empty());
+    assert_eq!(result.failures.len(), 1);
+    assert_eq!(result.failures[0].outcome, SnapshotOutcome::Error);
+    assert!(
+        result.failures[0]
+            .message
+            .contains(&stale.display().to_string()),
+        "{}",
+        result.failures[0].message
+    );
+    assert_eq!(fs::read_to_string(&stale).unwrap(), "<button>Bye</button>");
+
+    fs::set_permissions(&stale, fs::Permissions::from_mode(0o644)).unwrap();
+    let _ = fs::remove_dir_all(&update_dir);
 }
 
 #[test]

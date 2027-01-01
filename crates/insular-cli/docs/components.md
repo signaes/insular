@@ -87,6 +87,12 @@ and snapshot fixtures next to its template:
 TypeScript siblings are transpiled to JavaScript at build time. If both `.js`
 and `.ts` exist, `.ts` wins and a warning is printed.
 
+`insular test` compares each fixture against its snapshot files. Missing
+snapshots are created automatically, `--verify` fails instead of creating them,
+and `--update` overwrites stale snapshots. If a snapshot cannot be written
+(read-only directory, blocked path, disk full), the run reports a failure naming
+the snapshot path and exits non-zero.
+
 Runtime hosts resolve siblings in the same order: component discovery records
 `<name>.ts` over `<name>.js` (warning when both exist), and
 `ViewEngine::component_assets` / `ViewEngine::island_assets` return that source
