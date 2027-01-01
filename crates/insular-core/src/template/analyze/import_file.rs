@@ -50,7 +50,7 @@ pub(super) fn register_directory_import(
 
     let origin = analyzer.import_origin(el);
     let tag = tag.to_string();
-    let scope_class = compute_scope_class(html_path);
+    let scope_class = compute_scope_class(analyzer, html_path);
     let default_state = analyzer.aliases.precompiled_state(html_path).cloned();
     let def = Rc::new(ComponentDef {
         path: html_path.to_path_buf(),
@@ -130,7 +130,7 @@ pub(super) fn register_file_import(
 
     let origin = analyzer.import_origin(el);
     let root = resolved.parent().unwrap_or(Path::new("")).to_path_buf();
-    let scope_class = compute_scope_class(resolved);
+    let scope_class = compute_scope_class(analyzer, resolved);
     let default_state = analyzer.aliases.precompiled_state(resolved).cloned();
     let def = Rc::new(ComponentDef {
         path: resolved.to_path_buf(),

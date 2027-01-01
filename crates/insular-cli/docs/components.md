@@ -193,6 +193,14 @@ components/card/
 |---|---|---|---|
 | `css.scope` | `"local"` or `"global"` | `"global"` | Whether component CSS is scoped to this component. |
 
+`card.config.json` is optional: a missing file keeps the default global scope.
+Only `css` and `css.scope` are valid keys. Malformed JSON, an unreadable file,
+a non-object root, unknown keys, wrong value types, and unknown scope values
+are errors — an invalid config never silently falls back to the global scope.
+The analyzer reports every finding in one pass with the config file's
+`path:line:column`, so `insular check` and `insular build` fail with a located
+diagnostic naming the config file.
+
 ## CSS scoping
 
 By default, component CSS is global: selectors in `card.css` apply across the

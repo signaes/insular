@@ -100,7 +100,7 @@ pub(super) fn resolve_versioned_component(
         }
     };
 
-    let scope_class = compute_scope_class(&template_path);
+    let scope_class = compute_scope_class(analyzer, &template_path);
     let default_state = analyzer.aliases.precompiled_state(&template_path).cloned();
     let versioned = Rc::new(ComponentDef {
         path: template_path,

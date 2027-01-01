@@ -33,6 +33,76 @@ fn local_scope_config_populates_scope_class() {
 }
 
 #[test]
+fn invalid_component_config_reports_located_diagnostics() {
+    let cases = [
+        ("{", 1, vec![(1, 2, "invalid component config JSON")]),
+        ("[]", 1, vec![(1, 1, "must be a JSON object")]),
+        (
+            r#"{"css":{"scope":"outer-space"}}"#,
+            1,
+            vec![(1, 17, "unknown css scope `outer-space`")],
+        ),
+        (
+            r#"{"css":{"scope":1}}"#,
+            1,
+            vec![(1, 17, "css.scope` has wrong type")],
+        ),
+        (
+            r#"{"extra":1}"#,
+            1,
+            vec![(1, 2, "unknown component config key `extra`")],
+        ),
+        (
+            "{\n  \"css\": {\n    \"scope\": \"bad\"\n  },\n  \"extra\": true\n}",
+            2,
+            vec![
+                (3, 14, "unknown css scope `bad`"),
+                (5, 3, "unknown component config key `extra`"),
+            ],
+        ),
+    ];
+
+    for (config_source, expected_count, expected_findings) in cases {
+        let dir = make_temp();
+        write_file(&dir, "card.html", "<article>Card</article>");
+        write_file(&dir, "card.config.json", config_source);
+        let page = "<link rel=\"insular-import\" href=\"./card.html\">\n<card></card>";
+        write_file(&dir, "page.html", page);
+
+        let err = analyze(page, &dir.join("page.html")).unwrap_err();
+        assert_eq!(
+            err.diagnostics.len(),
+            expected_count,
+            "{config_source}: {:?}",
+            err.diagnostics
+        );
+        let config_path = dir.join("card.config.json");
+        for (diagnostic, (line, column, fragment)) in err.diagnostics.iter().zip(expected_findings)
+        {
+            assert!(diagnostic.path.starts_with(&dir), "{config_source}");
+            assert_eq!(
+                diagnostic.path.file_name(),
+                config_path.file_name(),
+                "{config_source}"
+            );
+            assert_eq!(
+                (diagnostic.line, diagnostic.column),
+                (line, column),
+                "{config_source}: {}",
+                diagnostic.message
+            );
+            assert!(
+                diagnostic.message.contains(fragment),
+                "{config_source}: {}",
+                diagnostic.message
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
 fn slot_without_matching_component_slot_is_an_error() {
     let dir = make_temp();
     write_file(&dir, "card.html", "<article></article>");
