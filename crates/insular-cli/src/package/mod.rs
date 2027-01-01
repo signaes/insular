@@ -3,7 +3,6 @@
 mod bump;
 mod fs;
 mod hash;
-mod manifest;
 
 #[cfg(test)]
 mod tests;
@@ -15,12 +14,12 @@ use std::process::ExitCode;
 use serde::Serialize;
 
 use crate::error::CliError;
+use crate::manifest::{Manifest, VersionManifest};
 use crate::output::Output;
 
 use bump::{resolve_bump_version, write_bumped_manifest};
 use fs::{warn_ts_shadow, write_if_not_dry_run};
 use hash::{compute_component_hash, sha256_hex};
-use manifest::{VersionManifest, parse_manifest};
 
 /// Structured output for `insular component package`.
 #[derive(Serialize)]
@@ -84,12 +83,18 @@ fn package_component(
     let manifest_path = component_dir.join("manifest.json");
     let manifest_source = std::fs::read_to_string(&manifest_path)
         .map_err(|err| CliError::read(&manifest_path, err))?;
-    let (name, mut version, dependencies) = parse_manifest(&manifest_source)?;
+    let mut manifest = Manifest::parse(&manifest_source)?;
 
     if let Some(bump_arg) = bump {
-        version = resolve_bump_version(component_dir, &version, bump_arg)?;
-        write_bumped_manifest(&manifest_path, &name, &version, &dependencies, dry_run)?;
+        manifest.version = resolve_bump_version(component_dir, &manifest.version, bump_arg)?;
+        write_bumped_manifest(&manifest_path, &manifest, dry_run)?;
     }
+
+    let Manifest {
+        name,
+        version,
+        dependencies,
+    } = manifest;
 
     let sidecar = match find_sidecar(component_dir, &name) {
         Some(path) => {

@@ -2,12 +2,13 @@
 
 use crate::error::CliError;
 use crate::lock::{LockEntry, LockFile};
+use crate::manifest::{Manifest, VersionManifest};
 
 use super::lock::{
-    VersionManifest, add_dependent, check_local_collision, dependencies_json, find_parent_install,
-    lock_source_and_revision, validate_as_name,
+    add_dependent, check_local_collision, find_parent_install, lock_source_and_revision,
+    validate_as_name,
 };
-use super::manifest::resolve_manifests;
+use super::resolve::resolve_manifests;
 use super::source::Source;
 use super::verify::{compute_component_hash, local_file_matches, sha256_hex};
 use super::{Context, Resolution};
@@ -54,7 +55,7 @@ pub(crate) fn install(
         validate_as_name(as_name)?;
     }
     let version = resolved.version;
-    let component_hash = resolved.component_hash;
+    let component_hash = resolved.hash;
     let files = resolved.files;
     let dependencies = resolved.dependencies;
     let key = LockFile::key(&name, &version);
@@ -106,10 +107,12 @@ pub(crate) fn install(
     }
 
     let root_manifest_path = component_dir.join("manifest.json");
-    let root_manifest = format!(
-        "{{\"name\":{original_name:?},\"version\":{version:?}{deps}}}",
-        deps = dependencies_json(&dependencies)
-    );
+    let root_manifest = Manifest {
+        name: original_name.clone(),
+        version: version.clone(),
+        dependencies: dependencies.clone(),
+    }
+    .to_json();
 
     let version_manifest = VersionManifest {
         name: original_name.clone(),

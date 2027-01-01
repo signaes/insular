@@ -4,21 +4,21 @@ use std::path::Path;
 
 use crate::add;
 use crate::error::CliError;
+use crate::manifest::{Manifest, VersionManifest};
 
-pub(super) fn read_root_version(component_dir: &Path) -> Result<String, CliError> {
+fn read_root_manifest(component_dir: &Path) -> Result<Manifest, CliError> {
     let manifest_path = component_dir.join("manifest.json");
     let source = std::fs::read_to_string(&manifest_path)
         .map_err(|err| CliError::read(&manifest_path, err))?;
-    let (_, version, _) = add::parse_manifest(&source)?;
-    Ok(version)
+    Manifest::parse(&source)
+}
+
+pub(super) fn read_root_version(component_dir: &Path) -> Result<String, CliError> {
+    Ok(read_root_manifest(component_dir)?.version)
 }
 
 pub(super) fn read_root_name(component_dir: &Path) -> Result<String, CliError> {
-    let manifest_path = component_dir.join("manifest.json");
-    let source = std::fs::read_to_string(&manifest_path)
-        .map_err(|err| CliError::read(&manifest_path, err))?;
-    let (name, _, _) = add::parse_manifest(&source)?;
-    Ok(name)
+    Ok(read_root_manifest(component_dir)?.name)
 }
 
 pub(super) fn verify_no_local_modifications(
@@ -47,7 +47,7 @@ fn compute_installed_hash(component_dir: &Path, version: &str) -> Result<String,
     let manifest_path = version_dir.join("manifest.json");
     let source = std::fs::read_to_string(&manifest_path)
         .map_err(|err| CliError::read(&manifest_path, err))?;
-    let manifest = add::parse_version_manifest(&source)?;
+    let manifest = VersionManifest::parse(&source)?;
 
     for (file_name, expected_hash) in &manifest.files {
         let file_path = version_dir.join(file_name);
