@@ -162,7 +162,7 @@ configured by `.oxlintrc.json` and `.oxfmtrc.json`.
 ## Dependency audit
 
 `cargo audit` runs on every `scripts/check.sh` invocation; run it directly
-after `cargo update` as well. The 2026-12-19 run reports no vulnerabilities.
+after `cargo update` as well. The 2027-01-01 run reports no vulnerabilities.
 Three unmaintained transitive crates remain as non-failing warnings:
 
 - `instant` 0.1.13 (`RUSTSEC-2024-0384`), via `notify` → `notify-types`. No fixed
@@ -180,8 +180,11 @@ ignored, add the ignore with a written reason in this file and in
 ## Duplicate crate versions
 
 `cargo tree --workspace --duplicates` reports six version splits as of
-2026-12-21:
+2027-01-01:
 
+- `base64` 0.22.1 (`oxc_transformer` 0.96.0) and 0.23.1 (`ureq` 3.6.1 and
+  `ureq-proto` 0.7.3 via `insular-cli`). Collapsing is blocked by the pinned
+  `oxc_*` set; `ureq` 3 requires `base64` 0.23.
 - `bitflags` 1.3.2 (`lsp-types` 0.94.1 via `insular-lsp` and `tower-lsp`) and
   2.13.2 (`notify` and the `oxc_*` 0.96.0 set). Collapsing is blocked by the
   pinned `lsp-types`/`tower-lsp` versions.
@@ -199,10 +202,9 @@ ignored, add the ignore with a written reason in this file and in
 - `tower` 0.4.13 (`tower-lsp` 0.20 via `insular-lsp`) and 0.5.3 (`axum` 0.8.9
   via `backend-axum` and `insular-cli`). Collapsing is blocked by
   `tower-lsp` 0.20.
-- `webpki-roots` 0.26.11 (`ureq` 2.12.1 via `insular-cli`) and 1.0.11
-  (`webpki-roots` 0.26.11 depends on it). Collapsing requires migrating
-  `insular-cli` from `ureq` 2.x to `ureq` 3.x (tracked as a follow-up; not
-  changed for the alpha release).
+
+`webpki-roots` is no longer duplicated: `insular-cli` uses `ureq` 3.6.1, which
+depends only on `webpki-roots` 1.0.11.
 
 ## Feature flags
 
