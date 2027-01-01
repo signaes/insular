@@ -110,6 +110,23 @@ export default Mail;
 }
 
 #[test]
+fn compiles_block_body_expression_statement_render() {
+    let source = r#"
+import { defineEmail } from "@insular/email";
+export const Mail = defineEmail({
+  name: "mail",
+  render: () => { <p>ok</p>; },
+});
+"#;
+    let compiled = compile(source).expect("block expression statement render");
+    assert!(
+        compiled.template.contains("<p>ok</p>"),
+        "{}",
+        compiled.template
+    );
+}
+
+#[test]
 fn compiles_local_tsx_html_and_json_imports() {
     let dir = temp_dir("local");
     let card = write(

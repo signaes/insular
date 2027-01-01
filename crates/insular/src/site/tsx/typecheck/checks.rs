@@ -4,13 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use oxc_ast::ast::{
-    Argument, ArrayExpressionElement, ArrowFunctionExpression, Expression, FunctionBody,
+    Argument, ArrayExpressionElement, ArrowFunctionBody, ArrowFunctionExpression, Expression,
     JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXElement,
     JSXElementName, JSXExpression, ObjectExpression, ObjectPropertyKind, Program, Statement,
     TSType,
 };
 use oxc_span::GetSpan;
 
+use crate::site::text::literal_text;
 use insular_core::Diagnostic;
 use insular_core::template::prop_schema::{ComponentPropKind, ComponentProps};
 
@@ -266,18 +267,17 @@ fn transition_return_type(arrow: &ArrowFunctionExpression<'_>, aliases: &Aliases
         return super::types::convert_type(&annotation.type_annotation, aliases);
     }
     let mut returns = Vec::new();
-    for statement in &arrow.body.statements {
-        match statement {
-            Statement::ReturnStatement(returned) => {
-                if let Some(argument) = &returned.argument {
+    match &arrow.body {
+        ArrowFunctionBody::FunctionBody(body) => {
+            for statement in &body.statements {
+                if let Statement::ReturnStatement(returned) = statement
+                    && let Some(argument) = &returned.argument
+                {
                     returns.push(infer_expression_type(argument, aliases));
                 }
             }
-            Statement::ExpressionStatement(statement) if arrow.expression => {
-                returns.push(infer_expression_type(&statement.expression, aliases));
-            }
-            _ => {}
         }
+        other => returns.push(infer_expression_type(other.to_expression(), aliases)),
     }
     if returns.is_empty() {
         return SemType::Unknown;
@@ -422,7 +422,7 @@ fn component_bindings(
         let Statement::ImportDeclaration(import) = statement else {
             continue;
         };
-        let specifier = import.source.value.as_str();
+        let specifier = literal_text(&import.source);
         let Some(specifiers) = &import.specifiers else {
             continue;
         };
@@ -460,7 +460,7 @@ fn component_bindings(
             continue;
         }
         let root = site_root.unwrap_or_else(|| path.parent().unwrap_or(Path::new("")));
-        let Ok(resolved) = resolution::resolve_relative_import(path, specifier, root) else {
+        let Ok(resolved) = resolution::resolve_relative_import(path, &specifier, root) else {
             continue;
         };
         let binding = match resolved.extension().and_then(|ext| ext.to_str()) {
@@ -498,7 +498,7 @@ fn component_bindings(
 }
 
 fn walk_body(
-    body: &FunctionBody<'_>,
+    body: &ArrowFunctionBody<'_>,
     bindings: &BTreeMap<String, ComponentBinding>,
     source: &str,
     path: &Path,
@@ -507,25 +507,30 @@ fn walk_body(
     // Walk the body for JSX without relying on source order for diagnostics:
     // child elements are visited before checking their parent's props.
     let mut elements = Vec::new();
-    for statement in &body.statements {
-        match statement {
-            Statement::ReturnStatement(returned) => {
-                if let Some(argument) = &returned.argument {
-                    collect_jsx_expression(argument, &mut elements);
-                }
-            }
-            Statement::ExpressionStatement(statement) => {
-                collect_jsx_expression(&statement.expression, &mut elements);
-            }
-            Statement::VariableDeclaration(declaration) => {
-                for declarator in &declaration.declarations {
-                    if let Some(initializer) = &declarator.init {
-                        collect_jsx_expression(initializer, &mut elements);
+    match body {
+        ArrowFunctionBody::FunctionBody(body) => {
+            for statement in &body.statements {
+                match statement {
+                    Statement::ReturnStatement(returned) => {
+                        if let Some(argument) = &returned.argument {
+                            collect_jsx_expression(argument, &mut elements);
+                        }
                     }
+                    Statement::ExpressionStatement(statement) => {
+                        collect_jsx_expression(&statement.expression, &mut elements);
+                    }
+                    Statement::VariableDeclaration(declaration) => {
+                        for declarator in &declaration.declarations {
+                            if let Some(initializer) = &declarator.init {
+                                collect_jsx_expression(initializer, &mut elements);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
-            _ => {}
         }
+        other => collect_jsx_expression(other.to_expression(), &mut elements),
     }
     for element in elements {
         check_element(element, bindings, source, path, diagnostics);
@@ -553,12 +558,17 @@ fn collect_jsx_expression<'a>(expression: &'a Expression<'a>, out: &mut Vec<&'a 
                     continue;
                 };
                 if let Expression::ArrowFunctionExpression(arrow) = expression {
-                    for statement in &arrow.body.statements {
-                        if let Statement::ReturnStatement(returned) = statement
-                            && let Some(argument) = &returned.argument
-                        {
-                            collect_jsx_expression(argument, out);
+                    match &arrow.body {
+                        ArrowFunctionBody::FunctionBody(body) => {
+                            for statement in &body.statements {
+                                if let Statement::ReturnStatement(returned) = statement
+                                    && let Some(argument) = &returned.argument
+                                {
+                                    collect_jsx_expression(argument, out);
+                                }
+                            }
                         }
+                        other => collect_jsx_expression(other.to_expression(), out),
                     }
                 }
             }
@@ -794,13 +804,13 @@ fn jsx_attr_sem_type(attribute: &JSXAttribute<'_>) -> SemType {
     };
 
     match value {
-        JSXAttributeValue::StringLiteral(literal) => {
-            SemType::StringLiteral(literal.value.to_string())
-        }
-        JSXAttributeValue::ExpressionContainer(container) => match &container.expression {
-            JSXExpression::EmptyExpression(_) => SemType::Unknown,
-            other => infer_expression_type(other.to_expression(), &Aliases::new()),
-        },
+        JSXAttributeValue::StringLiteral(literal) => SemType::StringLiteral(literal_text(literal)),
+        JSXAttributeValue::ExpressionContainer(container) => container
+            .expression
+            .as_expression()
+            .map_or(SemType::Unknown, |expression| {
+                infer_expression_type(expression, &Aliases::new())
+            }),
         _ => SemType::Unknown,
     }
 }

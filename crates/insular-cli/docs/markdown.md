@@ -192,9 +192,9 @@ or an `@insular/content/...` path resolved against the site's `content/` root
 - Attributes accept string literals (HTML-escaped), booleans (`disabled`,
   `hidden`), numeric literals, template literals, and `{expressions}`. The
   `island` attribute lowers to Insular's `:island`; `key` is ignored.
-  Spread attributes, namespaced attribute names, and `style={ { ... } }`
-  objects are rejected with diagnostics; use classes, design tokens, or
-  `motion` instead.
+  Spread attributes, namespaced attribute names, empty attribute expressions
+  (`prop={}` or `prop={/* comment */}`), and `style={ { ... } }` objects are
+  rejected with diagnostics; use classes, design tokens, or `motion` instead.
 - `{expression}` in markdown body text lowers to the Insular template
   expression subset: string/number/boolean/null literals, identifiers and
   static member access, comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`),

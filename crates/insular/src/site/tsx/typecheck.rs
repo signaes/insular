@@ -129,8 +129,8 @@ pub(super) fn typecheck_email_source(
     let mode = Mode::Email { builtins };
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type(path)).parse();
-    if !parsed.errors.is_empty() {
-        return parse_diagnostics(&parsed.errors, path);
+    if !parsed.diagnostics.is_empty() {
+        return parse_diagnostics(&parsed.diagnostics, path);
     }
     let program = &parsed.program;
     let mut diagnostics = check_common(program, source, path, path, None, mode);
@@ -205,8 +205,8 @@ fn typecheck_component_source(
 ) -> Vec<Diagnostic> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type(origin)).parse();
-    if !parsed.errors.is_empty() {
-        return parse_diagnostics(&parsed.errors, display);
+    if !parsed.diagnostics.is_empty() {
+        return parse_diagnostics(&parsed.diagnostics, display);
     }
     let program = &parsed.program;
     let mut diagnostics =
@@ -257,8 +257,8 @@ pub(crate) fn typecheck_document_source(
 ) -> Vec<Diagnostic> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type(origin)).parse();
-    if !parsed.errors.is_empty() {
-        return parse_diagnostics(&parsed.errors, display);
+    if !parsed.diagnostics.is_empty() {
+        return parse_diagnostics(&parsed.diagnostics, display);
     }
     let program = &parsed.program;
     let mut diagnostics =
@@ -385,10 +385,10 @@ fn check_runtime_exports(program: &Program<'_>, source: &str, path: &Path) -> Ve
 fn check_props(program: &Program<'_>, source: &str, path: &Path) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for statement in &program.body {
-        let Statement::ExportNamedDeclaration(export) = statement else {
+        let Statement::ExportDeclaration(export) = statement else {
             continue;
         };
-        let Some(Declaration::TSTypeAliasDeclaration(alias)) = &export.declaration else {
+        let Declaration::TSTypeAliasDeclaration(alias) = &export.declaration else {
             continue;
         };
         if alias.id.name != "Props" {

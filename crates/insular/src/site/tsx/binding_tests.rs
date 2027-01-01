@@ -275,7 +275,7 @@ fn style_strings_are_allowed_but_style_objects_report_a_located_diagnostic() {
     let invalid = [
         (
             "const render = () => <p style={} />;",
-            "unsupported template expression",
+            "JSX attributes must only be assigned a non-empty 'expression'",
         ),
         (
             "const render = ({ props }: any) => <p style={props.a + 1} />;",
@@ -328,7 +328,7 @@ fn rejected_binding_expressions_report_diagnostics() {
         ),
         (
             r#"const render = () => <p title={/* comment */} />;"#,
-            "unsupported template expression",
+            "JSX attributes must only be assigned a non-empty 'expression'",
         ),
     ];
 

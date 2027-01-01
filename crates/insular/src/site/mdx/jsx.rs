@@ -7,6 +7,7 @@ use oxc_ast::ast::{
 use oxc_span::GetSpan;
 
 use crate::runtime::markdown::markdown_to_html;
+use crate::site::text::{literal_text, template_value_text};
 use crate::site::tsx::PropSpec;
 
 use super::context::LowerCtx;
@@ -187,7 +188,7 @@ fn lower_attribute(
                 name.to_string(),
                 format!(
                     " {rendered_name}=\"{}\"",
-                    escape_attribute(literal.value.as_str())
+                    escape_attribute(&literal_text(literal))
                 ),
             ))
         }
@@ -220,11 +221,10 @@ fn lower_attribute_expression(
     delta: isize,
 ) -> String {
     match expression {
-        JSXExpression::EmptyExpression(_) => String::new(),
         JSXExpression::StringLiteral(literal) => format!(
             " {}=\"{}\"",
             attribute_name(name),
-            escape_attribute(literal.value.as_str())
+            escape_attribute(&literal_text(literal))
         ),
         JSXExpression::NumericLiteral(literal) => {
             format!(" {}=\"{}\"", attribute_name(name), literal.value)
@@ -343,7 +343,7 @@ fn lower_child_expression(
         JSXExpression::EmptyExpression(_) => String::new(),
         JSXExpression::NullLiteral(_) => String::new(),
         JSXExpression::BooleanLiteral(_) => String::new(),
-        JSXExpression::StringLiteral(literal) => escape_text(literal.value.as_str()),
+        JSXExpression::StringLiteral(literal) => escape_text(&literal_text(literal)),
         JSXExpression::ConditionalExpression(conditional) => {
             lower_conditional_child(conditional, ctx, delta)
         }
@@ -451,12 +451,7 @@ fn lower_template_literal(
     let mut output = String::new();
 
     for (index, quasi) in template.quasis.iter().enumerate() {
-        let cooked = quasi
-            .value
-            .cooked
-            .as_deref()
-            .unwrap_or(quasi.value.raw.as_str());
-        output.push_str(&escape(cooked));
+        output.push_str(&escape(&template_value_text(&quasi.value)));
 
         if let Some(expression) = template.expressions.get(index) {
             let lowered = lower_expression(expression, ctx, delta);

@@ -6,21 +6,23 @@ use insular_core::Diagnostic;
 use insular_core::template::prop_schema::{ComponentProp, ComponentPropKind, ComponentProps};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Declaration, ExportNamedDeclaration, PropertyKey, Statement, TSInterfaceBody,
-    TSInterfaceDeclaration, TSLiteral, TSPropertySignature, TSSignature, TSType,
-    TSTypeAliasDeclaration, TSTypeLiteral,
+    Declaration, ExportDeclaration, ExportFromDeclaration, ExportNamedDeclaration, PropertyKey,
+    Statement, TSInterfaceBody, TSInterfaceDeclaration, TSLiteral, TSPropertySignature,
+    TSSignature, TSType, TSTypeAliasDeclaration, TSTypeLiteral,
 };
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
+
+use crate::site::text::literal_text;
 
 /// Parse and validate one sidecar source.
 pub fn parse_source(source: &str, path: &Path) -> Result<ComponentProps, Vec<Diagnostic>> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
 
-    if !parsed.errors.is_empty() {
+    if !parsed.diagnostics.is_empty() {
         let message = parsed
-            .errors
+            .diagnostics
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>()
@@ -92,8 +94,14 @@ fn visit_statement<'a>(
                 );
             }
         }
+        Statement::ExportDeclaration(export) => {
+            visit_export_declaration(export, source, path, diagnostics, props_declaration);
+        }
         Statement::ExportNamedDeclaration(export) => {
-            visit_named_export(export, source, path, diagnostics, props_declaration);
+            visit_named_export(export, source, path, diagnostics);
+        }
+        Statement::ExportFromDeclaration(export) => {
+            visit_export_from_declaration(export, source, path, diagnostics);
         }
         Statement::ExportAllDeclaration(export) => {
             if !export.export_kind.is_type() {
@@ -116,35 +124,22 @@ fn visit_statement<'a>(
     }
 }
 
-fn visit_named_export<'a>(
-    export: &'a ExportNamedDeclaration<'a>,
+fn visit_export_declaration<'a>(
+    export: &'a ExportDeclaration<'a>,
     source: &str,
     path: &Path,
     diagnostics: &mut Vec<Diagnostic>,
     props_declaration: &mut Option<PropsDeclaration<'a>>,
 ) {
-    let Some(declaration) = &export.declaration else {
-        if !export.export_kind.is_type() {
-            push(
-                diagnostics,
-                source,
-                path,
-                export.span.start as usize,
-                "types sidecar must be type-only: value exports are not allowed",
-            );
-        }
-        return;
-    };
-
-    match declaration {
+    match &export.declaration {
         Declaration::TSTypeAliasDeclaration(alias) => {
             if alias.id.name == "Props" {
-                *props_declaration = Some(PropsDeclaration::Alias(alias));
+                *props_declaration = Some(PropsDeclaration::Alias(alias.as_ref()));
             }
         }
         Declaration::TSInterfaceDeclaration(interface) => {
             if interface.id.name == "Props" {
-                *props_declaration = Some(PropsDeclaration::Interface(interface));
+                *props_declaration = Some(PropsDeclaration::Interface(interface.as_ref()));
             }
         }
         _ => push(
@@ -154,6 +149,40 @@ fn visit_named_export<'a>(
             export.span.start as usize,
             "types sidecar must be type-only: value exports are not allowed",
         ),
+    }
+}
+
+fn visit_named_export(
+    export: &ExportNamedDeclaration<'_>,
+    source: &str,
+    path: &Path,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if !export.export_kind.is_type() {
+        push(
+            diagnostics,
+            source,
+            path,
+            export.span.start as usize,
+            "types sidecar must be type-only: value exports are not allowed",
+        );
+    }
+}
+
+fn visit_export_from_declaration(
+    export: &ExportFromDeclaration<'_>,
+    source: &str,
+    path: &Path,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if !export.export_kind.is_type() {
+        push(
+            diagnostics,
+            source,
+            path,
+            export.span.start as usize,
+            "types sidecar must be type-only: value exports are not allowed",
+        );
     }
 }
 
@@ -267,17 +296,6 @@ fn extract_property(
         return None;
     };
 
-    if property.computed {
-        push(
-            diagnostics,
-            source,
-            path,
-            offset,
-            "unsupported prop key in `Props`",
-        );
-        return None;
-    }
-
     if !seen.insert(name.clone()) {
         push(
             diagnostics,
@@ -311,7 +329,7 @@ fn extract_property(
 fn prop_key(key: &PropertyKey<'_>) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.to_string()),
-        PropertyKey::StringLiteral(literal) => Some(literal.value.to_string()),
+        PropertyKey::StaticStringLiteral(literal) => Some(literal_text(literal)),
         _ => None,
     }
 }
@@ -347,7 +365,7 @@ fn classify_type(ty: &TSType<'_>) -> ComponentPropKind {
 fn string_literal_type(ty: &TSType<'_>) -> Option<String> {
     match ty {
         TSType::TSLiteralType(literal) => match &literal.literal {
-            TSLiteral::StringLiteral(text) => Some(text.value.to_string()),
+            TSLiteral::StringLiteral(text) => Some(literal_text(text)),
             _ => None,
         },
         TSType::TSParenthesizedType(parenthesized) => {
@@ -359,7 +377,7 @@ fn string_literal_type(ty: &TSType<'_>) -> Option<String> {
 
 fn string_literal(literal: &oxc_ast::ast::TSLiteralType<'_>) -> Option<String> {
     match &literal.literal {
-        TSLiteral::StringLiteral(text) => Some(text.value.to_string()),
+        TSLiteral::StringLiteral(text) => Some(literal_text(text)),
         _ => None,
     }
 }

@@ -250,7 +250,7 @@ fn source_type_chooses_tsx_for_tsx_paths() {
     let parse = |path: &Path| {
         Parser::new(&allocator, "export const x = 1;", source_type(path))
             .parse()
-            .errors
+            .diagnostics
             .len()
     };
     assert_eq!(parse(Path::new("a.tsx")), 0);

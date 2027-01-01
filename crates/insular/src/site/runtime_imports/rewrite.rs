@@ -6,6 +6,7 @@ use oxc_parser::Parser;
 use oxc_span::SourceType;
 
 use super::map::{SymbolMap, module_export_name, symbol_map};
+use crate::site::text::literal_text;
 use crate::site::tsx::relative_url;
 
 /// Rewrite named imports from the runtime barrel to direct runtime module
@@ -18,7 +19,7 @@ pub(crate) fn rewrite_runtime_imports(code: &str, importer_output: &str) -> Stri
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, code, SourceType::mjs()).parse();
 
-    if !parsed.errors.is_empty() {
+    if !parsed.diagnostics.is_empty() {
         return code.to_string();
     }
 
@@ -31,7 +32,7 @@ pub(crate) fn rewrite_runtime_imports(code: &str, importer_output: &str) -> Stri
             continue;
         };
 
-        if !is_runtime_specifier(import.source.value.as_str(), &runtime_specifier) {
+        if !is_runtime_specifier(&literal_text(&import.source), &runtime_specifier) {
             continue;
         }
 

@@ -5,12 +5,13 @@ use std::collections::BTreeMap;
 use insular_core::Value;
 use oxc_ast::ast::{
     BinaryOperator, Expression, LogicalOperator, ObjectExpression, ObjectPropertyKind, PropertyKey,
-    PropertyKind, UnaryOperator,
+    UnaryOperator,
 };
 use oxc_span::GetSpan;
 
 use super::context::LowerCtx;
 use super::mapping::single_quoted;
+use crate::site::text::{literal_text, template_value_text};
 
 /// Lower a JS/TS expression AST node to Insular expression source.
 pub(crate) fn lower_expression(
@@ -19,7 +20,7 @@ pub(crate) fn lower_expression(
     delta: isize,
 ) -> String {
     match unwrap_expression(expression) {
-        Expression::StringLiteral(literal) => single_quoted(literal.value.as_str()),
+        Expression::StringLiteral(literal) => single_quoted(&literal_text(literal)),
         Expression::NumericLiteral(literal) => literal.value.to_string(),
         Expression::BooleanLiteral(literal) => literal.value.to_string(),
         Expression::NullLiteral(_) => "null".to_string(),
@@ -118,15 +119,9 @@ fn lower_template_literal(
     let quasi = template
         .quasis
         .first()
-        .map(|quasi| {
-            quasi
-                .value
-                .cooked
-                .as_deref()
-                .unwrap_or(quasi.value.raw.as_str())
-        })
-        .unwrap_or("");
-    single_quoted(quasi)
+        .map(|quasi| template_value_text(&quasi.value))
+        .unwrap_or_default();
+    single_quoted(&quasi)
 }
 
 fn lower_identifier(name: &str, ctx: &mut LowerCtx<'_>) -> String {
@@ -148,14 +143,24 @@ fn lower_object(object: &ObjectExpression<'_>, ctx: &mut LowerCtx<'_>, delta: is
     let mut entries = BTreeMap::new();
 
     for property in &object.properties {
-        let ObjectPropertyKind::ObjectProperty(property) = property else {
-            ctx.error_at(
-                ctx.source_offset(object.span.start as usize, delta),
-                "object spread properties are not supported in MDX expressions",
-            );
-            return "null".to_string();
+        let property = match property {
+            ObjectPropertyKind::ObjectProperty(property) => property,
+            ObjectPropertyKind::SpreadProperty(_) => {
+                ctx.error_at(
+                    ctx.source_offset(object.span.start as usize, delta),
+                    "object spread properties are not supported in MDX expressions",
+                );
+                return "null".to_string();
+            }
+            ObjectPropertyKind::MethodProperty(_) => {
+                ctx.error_at(
+                    ctx.source_offset(object.span.start as usize, delta),
+                    "object methods and computed keys are not supported in MDX expressions",
+                );
+                return "null".to_string();
+            }
         };
-        if property.computed || property.method || !matches!(property.kind, PropertyKind::Init) {
+        if property.key.is_computed() {
             ctx.error_at(
                 ctx.source_offset(property.span.start as usize, delta),
                 "object methods and computed keys are not supported in MDX expressions",
@@ -184,8 +189,8 @@ fn lower_object(object: &ObjectExpression<'_>, ctx: &mut LowerCtx<'_>, delta: is
 fn object_key(key: &PropertyKey<'_>) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.to_string()),
-        PropertyKey::StringLiteral(literal) => Some(literal.value.to_string()),
-        PropertyKey::NumericLiteral(literal) => Some(literal.value.to_string()),
+        PropertyKey::StaticStringLiteral(literal) => Some(literal_text(literal)),
+        PropertyKey::StaticNumericLiteral(literal) => Some(literal.value.to_string()),
         _ => None,
     }
 }

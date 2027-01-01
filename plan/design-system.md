@@ -241,10 +241,10 @@ when the referenced semantic/primitive tokens are missing.
 
 ## Parsing strategy
 
-`serde_yaml` is already a workspace dependency (used for Markdown front matter),
-so we parse DESIGN.md YAML front matter with it. It is deprecated; a future
-cleanup can migrate to `yaml-rust2` or an equivalent without changing the public
-behavior.
+`design-md` 0.2.0 owns generic DESIGN.md parsing and token flattening, and
+Markdown front matter uses the maintained `yaml_serde` 0.10 continuation of
+`serde_yaml`; the deprecated `serde_yaml` 0.9 crate is no longer a dependency.
+Public behavior is unchanged.
 
 The `@google/design.md` CLI can still be invoked by users for lint/diff;
 `insular` does not need to wrap it.

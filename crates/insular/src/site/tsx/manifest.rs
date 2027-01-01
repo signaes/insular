@@ -6,14 +6,15 @@ use std::path::{Path, PathBuf};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, Declaration, Expression, ObjectExpression, ObjectPropertyKind, Program, PropertyKey,
-    Statement, TSSignature, TSType,
+    Argument, BindingPattern, Declaration, Expression, ObjectExpression, ObjectPropertyKind,
+    Program, PropertyKey, Statement, TSSignature, TSType,
 };
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 
 use super::TsxError;
 use super::template::source_position;
+use crate::site::text::literal_text;
 
 /// JSON-compatible value with deterministic numbers preserved as source text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,9 +136,9 @@ pub(super) fn extract_manifest_for(
 ) -> Result<TsxComponentManifest, TsxError> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
-    if !parsed.errors.is_empty() {
+    if !parsed.diagnostics.is_empty() {
         let message = parsed
-            .errors
+            .diagnostics
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>()
@@ -355,10 +356,10 @@ fn extract_props(
     path: &Path,
 ) -> Result<Vec<PropSpec>, TsxError> {
     for statement in &program.body {
-        let Statement::ExportNamedDeclaration(export) = statement else {
+        let Statement::ExportDeclaration(export) = statement else {
             continue;
         };
-        let Some(Declaration::TSTypeAliasDeclaration(alias)) = &export.declaration else {
+        let Declaration::TSTypeAliasDeclaration(alias) = &export.declaration else {
             continue;
         };
         if alias.id.name != "Props" {
@@ -443,15 +444,12 @@ pub(super) fn find_exported_call<'a>(
 ) -> Result<DescriptorCall<'a>, TsxError> {
     for statement in &program.body {
         match statement {
-            Statement::ExportNamedDeclaration(export) => {
-                let Some(Declaration::VariableDeclaration(declaration)) = &export.declaration
-                else {
+            Statement::ExportDeclaration(export) => {
+                let Declaration::VariableDeclaration(declaration) = &export.declaration else {
                     continue;
                 };
                 for declarator in &declaration.declarations {
-                    let oxc_ast::ast::BindingPatternKind::BindingIdentifier(ident) =
-                        &declarator.id.kind
-                    else {
+                    let BindingPattern::BindingIdentifier(ident) = &declarator.id else {
                         continue;
                     };
                     let Some(initializer) = &declarator.init else {
@@ -655,7 +653,7 @@ fn parse_event_spec(
             }
             Ok(TsxEventSpec {
                 event: event.to_string(),
-                action: action.value.to_string(),
+                action: literal_text(action),
                 selector: None,
             })
         }
@@ -719,7 +717,7 @@ fn parse_event_action(
                 path.display()
             )))
         }
-        Expression::StringLiteral(action) => Ok(action.value.to_string()),
+        Expression::StringLiteral(action) => Ok(literal_text(action)),
         _ => Err(TsxError::Manifest(format!(
             "{}: event `{event}` action must be a string literal",
             path.display()
@@ -739,7 +737,7 @@ fn parse_event_selector(
                 path.display()
             )))
         }
-        Expression::StringLiteral(selector) => Ok(selector.value.to_string()),
+        Expression::StringLiteral(selector) => Ok(literal_text(selector)),
         _ => Err(TsxError::Manifest(format!(
             "{}: event `{event}` selector must be a string literal",
             path.display()
@@ -787,8 +785,7 @@ pub(super) fn variable_initializer<'a>(
             continue;
         };
         for declarator in &declaration.declarations {
-            let oxc_ast::ast::BindingPatternKind::BindingIdentifier(ident) = &declarator.id.kind
-            else {
+            let BindingPattern::BindingIdentifier(ident) = &declarator.id else {
                 continue;
             };
             if ident.name == name {
@@ -816,7 +813,7 @@ pub(super) fn property_value<'a>(
 
 fn string_property(object: &ObjectExpression<'_>, name: &str) -> Option<String> {
     match property_value(object, name).map(unwrap_expression) {
-        Some(Expression::StringLiteral(value)) => Some(value.value.to_string()),
+        Some(Expression::StringLiteral(value)) => Some(literal_text(value)),
         _ => None,
     }
 }
@@ -824,7 +821,7 @@ fn string_property(object: &ObjectExpression<'_>, name: &str) -> Option<String> 
 pub(super) fn property_key(key: &PropertyKey<'_>) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(ident) => Some(ident.name.to_string()),
-        PropertyKey::StringLiteral(lit) => Some(lit.value.to_string()),
+        PropertyKey::StaticStringLiteral(lit) => Some(literal_text(lit)),
         _ => None,
     }
 }

@@ -70,6 +70,7 @@ fn parses_type_alias_props_with_every_supported_kind() {
 type Local = { nested: string };
 export type Other = "x" | "y";
 export type { Other };
+export type { Other as Reexported } from "./other.ts";
 export type * from "./other.ts";
 export type Props = {
   label: string;
@@ -283,6 +284,11 @@ fn rejects_value_imports_exports_and_statements() {
             "export type Props = {};\nexport * from \"./x.ts\";",
             "value exports are not allowed",
             "export *",
+        ),
+        (
+            "export type Props = {};\nexport { value } from \"./x.ts\";",
+            "value exports are not allowed",
+            "export {",
         ),
         (
             "export type Props = {};\nconst value = 1;",

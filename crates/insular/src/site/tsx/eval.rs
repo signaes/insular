@@ -11,7 +11,7 @@ use std::path::Path;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, BindingPatternKind, Expression, FormalParameters, FunctionBody, ObjectExpression,
+    Argument, ArrowFunctionBody, BindingPattern, Expression, FormalParameters, ObjectExpression,
     Program, Statement,
 };
 use oxc_parser::Parser;
@@ -29,6 +29,7 @@ use super::manifest::{
     StateSpec, TsxValue, find_descriptor_for, property_key, property_value, unwrap_expression,
     variable_initializer,
 };
+use crate::site::text::literal_text;
 
 const MAX_STEPS: usize = 4096;
 
@@ -158,11 +159,11 @@ impl<'a> Evaluator<'a> {
             if import.import_kind.is_type() {
                 continue;
             }
-            let specifier = import.source.value.as_str();
+            let specifier = literal_text(&import.source);
             if !specifier.ends_with(".json") {
                 continue;
             }
-            let value = self.read_json_import(specifier, import.span.start as usize)?;
+            let value = self.read_json_import(&specifier, import.span.start as usize)?;
             if let Some(specifiers) = &import.specifiers {
                 for specifier in specifiers {
                     self.bind_json_specifier(specifier, &value, &mut bindings, offset)?;
@@ -210,7 +211,7 @@ impl<'a> Evaluator<'a> {
             }
             ImportDeclarationSpecifier::ImportSpecifier(named) => {
                 let imported = match &named.imported {
-                    ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+                    ModuleExportName::StringLiteral(literal) => literal_text(literal),
                     _ => {
                         let span = named.imported.span();
                         self.source[span.start as usize..span.end as usize]
@@ -429,9 +430,9 @@ fn with_program<R>(
         SourceType::ts()
     };
     let parsed = Parser::new(&allocator, source, source_type).parse();
-    if !parsed.errors.is_empty() {
+    if !parsed.diagnostics.is_empty() {
         let message = parsed
-            .errors
+            .diagnostics
             .iter()
             .map(ToString::to_string)
             .collect::<Vec<_>>()
@@ -638,7 +639,7 @@ fn evaluate_transition_in_program(
         ));
     };
     let handler = unwrap_expression(handler);
-    let (params, body, expression_body) = transition_function(handler)
+    let (params, body) = transition_function(handler)
         .map_err(|message| eval_at_start(path, source, message.as_str()))?;
 
     let mut evaluator = Evaluator::new(program, source, path);
@@ -647,7 +648,7 @@ fn evaluate_transition_in_program(
     evaluator.scopes.push(scope);
 
     let value = evaluator
-        .eval_function_body(body, expression_body)
+        .eval_function_body(body)
         .map_err(|error| located_error(path, source, error))?;
     transition_outcome(path, source, value, handler.span().start as usize)
 }
@@ -678,13 +679,13 @@ fn resolve_object<'a>(
     }
 }
 
-type TransitionFunction<'a> = (&'a FormalParameters<'a>, &'a FunctionBody<'a>, bool);
+type TransitionFunction<'a> = (&'a FormalParameters<'a>, &'a ArrowFunctionBody<'a>);
 
 fn transition_function<'a>(handler: &'a Expression<'a>) -> Result<TransitionFunction<'a>, String> {
     let Expression::ArrowFunctionExpression(arrow) = handler else {
         return Err("transition handler must be an arrow function".to_string());
     };
-    Ok((&arrow.params, &arrow.body, arrow.expression))
+    Ok((&arrow.params, &arrow.body))
 }
 
 fn bind_transition_params(
@@ -696,16 +697,16 @@ fn bind_transition_params(
     let Some(first) = params.items.first() else {
         return;
     };
-    match &first.pattern.kind {
-        BindingPatternKind::BindingIdentifier(identifier) => {
+    match &first.pattern {
+        BindingPattern::BindingIdentifier(identifier) => {
             scope.insert(identifier.name.to_string(), context_value);
         }
-        BindingPatternKind::ObjectPattern(pattern) => {
+        BindingPattern::ObjectPattern(pattern) => {
             for property in &pattern.properties {
                 let Some(key) = property_key(&property.key) else {
                     continue;
                 };
-                let BindingPatternKind::BindingIdentifier(local) = &property.value.kind else {
+                let BindingPattern::BindingIdentifier(local) = &property.value else {
                     continue;
                 };
                 let value = context.get(&key).cloned().unwrap_or(TsxValue::Null);

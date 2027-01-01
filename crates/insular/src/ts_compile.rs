@@ -62,10 +62,10 @@ pub fn compile_typescript_to_javascript(
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
 
-    if !parsed.errors.is_empty() {
+    if !parsed.diagnostics.is_empty() {
         return Err(TsCompileError::Parse {
             filename: filename.to_path_buf(),
-            details: format!("{:?}", parsed.errors),
+            details: format!("{:?}", parsed.diagnostics),
         });
     }
 
@@ -78,10 +78,10 @@ pub fn compile_typescript_to_javascript(
     let ret =
         Transformer::new(&allocator, filename, &options).build_with_scoping(scoping, &mut program);
 
-    if !ret.errors.is_empty() {
+    if !ret.diagnostics.is_empty() {
         return Err(TsCompileError::Transform {
             filename: filename.to_path_buf(),
-            details: format!("{:?}", ret.errors),
+            details: format!("{:?}", ret.diagnostics),
         });
     }
 

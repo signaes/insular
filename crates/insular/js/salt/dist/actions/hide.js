@@ -1,1 +1,1 @@
-import{logActionError,readOptionalTargetArg}from"../core.js";import{resolveTargets}from"../targets.js";export function hide(r,i){let a=[],o=readOptionalTargetArg(i,0,`target`,a);if(a.length>0){logActionError(`hide`,a);return}for(let e of resolveTargets(o,r))e.setAttribute(`hidden`,``)}
+import{logActionError,readOptionalTargetArg}from"../core.js";import{resolveTargets}from"../targets.js";export function hide(e,t){let n=[],r=readOptionalTargetArg(t,0,`target`,n);if(n.length>0)logActionError(`hide`,n);else for(let t of resolveTargets(r,e))t.setAttribute(`hidden`,``)}

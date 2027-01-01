@@ -83,13 +83,12 @@ impl Compiler<'_> {
     fn compile_one(&mut self, source: &str, path: &Path) -> Option<String> {
         let allocator = Allocator::default();
         let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
-        if !parsed.errors.is_empty() {
-            for error in &parsed.errors {
+        if !parsed.diagnostics.is_empty() {
+            for error in &parsed.diagnostics {
                 let offset = error
                     .labels
-                    .as_ref()
-                    .and_then(|labels| labels.first())
-                    .map(|label| label.offset())
+                    .first()
+                    .map(|label| label.offset() as usize)
                     .unwrap_or(0);
                 push_diagnostic(
                     &mut self.diagnostics,

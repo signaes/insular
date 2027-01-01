@@ -884,6 +884,18 @@ fn template_lowering_covers_structure_statements_and_options() {
     let template = lower_template(&local, Path::new("components/a.tsx")).expect("local template");
     assert!(template.contains("{{ 1 }}"), "{template}");
 
+    let statement_render = component("const render = () => { <p>statement</p>; };");
+    let template = lower_template(&statement_render, Path::new("components/a.tsx"))
+        .expect("expression statement render");
+    assert!(template.contains("statement"), "{template}");
+
+    let block_callback = component(
+        "const render = ({ props }: any) => <ul>{props.items.map(item => { <li>{item}</li>; })}</ul>;",
+    );
+    let template = lower_template(&block_callback, Path::new("components/a.tsx"))
+        .expect("block expression callback");
+    assert!(template.contains(":each=\"item in items\""), "{template}");
+
     let prelude = r#"
 const ignored = 1;
 const { destructured } = something;

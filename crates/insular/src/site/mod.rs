@@ -10,6 +10,7 @@ pub mod mdx;
 pub mod pipeline;
 mod runtime_imports;
 pub mod test_runner;
+mod text;
 pub mod tsx;
 pub mod types_sidecar;
 

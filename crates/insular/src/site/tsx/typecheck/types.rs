@@ -3,11 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use oxc_ast::ast::{
-    ArrayExpressionElement, Expression, ObjectPropertyKind, Program, Statement, TSLiteral,
-    TSSignature, TSType, UnaryOperator,
+    ArrayExpressionElement, Declaration, Expression, ObjectPropertyKind, Program, Statement,
+    TSLiteral, TSSignature, TSType, UnaryOperator,
 };
 use oxc_syntax::operator::BinaryOperator;
 
+use crate::site::text::literal_text;
 use crate::site::tsx::TsxValue;
 use crate::site::tsx::manifest::property_key;
 
@@ -41,9 +42,9 @@ pub(super) fn collect_aliases<'a>(program: &'a Program<'a>) -> Aliases<'a> {
     let mut aliases = BTreeMap::new();
     for statement in &program.body {
         let declaration = match statement {
-            Statement::TSTypeAliasDeclaration(alias) => Some(alias),
-            Statement::ExportNamedDeclaration(export) => match &export.declaration {
-                Some(oxc_ast::ast::Declaration::TSTypeAliasDeclaration(alias)) => Some(alias),
+            Statement::TSTypeAliasDeclaration(alias) => Some(alias.as_ref()),
+            Statement::ExportDeclaration(export) => match &export.declaration {
+                Declaration::TSTypeAliasDeclaration(alias) => Some(alias.as_ref()),
                 _ => None,
             },
             _ => None,
@@ -99,7 +100,7 @@ fn convert_type_at(ty: &TSType<'_>, aliases: &Aliases<'_>, depth: u8) -> SemType
             convert_type_at(&paren.type_annotation, aliases, depth - 1)
         }
         TSType::TSLiteralType(literal) => match &literal.literal {
-            TSLiteral::StringLiteral(text) => SemType::StringLiteral(text.value.to_string()),
+            TSLiteral::StringLiteral(text) => SemType::StringLiteral(literal_text(text)),
             TSLiteral::BooleanLiteral(flag) => SemType::BooleanLiteral(flag.value),
             TSLiteral::NumericLiteral(_) => SemType::Number,
             _ => SemType::Unknown,
@@ -330,7 +331,7 @@ pub(super) fn infer_expression_type(expression: &Expression<'_>, aliases: &Alias
         Expression::BooleanLiteral(literal) => SemType::BooleanLiteral(literal.value),
         Expression::NullLiteral(_) => SemType::Null,
         Expression::NumericLiteral(_) => SemType::Number,
-        Expression::StringLiteral(literal) => SemType::StringLiteral(literal.value.to_string()),
+        Expression::StringLiteral(literal) => SemType::StringLiteral(literal_text(literal)),
         Expression::TemplateLiteral(_) => SemType::String,
         Expression::ObjectExpression(object) => infer_object_type(object, aliases),
         Expression::ArrayExpression(array) => infer_array_type(array, aliases),
@@ -371,7 +372,7 @@ fn infer_object_type(
         let ObjectPropertyKind::ObjectProperty(property) = property else {
             return SemType::Unknown;
         };
-        if property.computed || property.method {
+        if property.key.is_computed() {
             return SemType::Unknown;
         }
         let Some(name) = property_key(&property.key) else {

@@ -8,12 +8,14 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use oxc_ast::ast::{
-    Argument, ArrayExpressionElement, Expression, ImportDeclaration, ImportDeclarationSpecifier,
-    JSXAttributeItem, JSXAttributeName, JSXChild, JSXElement, JSXElementName, ModuleExportName,
-    ObjectExpression, ObjectPropertyKind, Program, PropertyKey, Statement,
+    Argument, ArrayExpressionElement, ArrowFunctionBody, Expression, ImportDeclaration,
+    ImportDeclarationSpecifier, JSXAttributeItem, JSXAttributeName, JSXChild, JSXElement,
+    JSXElementName, ModuleExportName, ObjectExpression, ObjectPropertyKind, Program, PropertyKey,
+    Statement,
 };
 use oxc_span::GetSpan;
 
+use crate::site::text::literal_text;
 use insular_core::Diagnostic;
 
 use super::super::TsxError;
@@ -181,7 +183,7 @@ fn validate_program_statements(
 ) {
     for statement in &program.body {
         match statement {
-            Statement::ExportNamedDeclaration(export) if export.source.is_some() => {
+            Statement::ExportFromDeclaration(export) => {
                 diagnostics.push(diag(
                     path,
                     source,
@@ -218,7 +220,7 @@ fn validate_imports(
         let Statement::ImportDeclaration(import) = statement else {
             continue;
         };
-        let specifier = import.source.value.as_str();
+        let specifier = literal_text(&import.source);
         if specifier == EMAIL_SPECIFIER {
             validate_email_import(
                 source,
@@ -230,7 +232,7 @@ fn validate_imports(
             );
             continue;
         }
-        if is_relative(specifier) {
+        if is_relative(&specifier) {
             validate_relative_import(
                 source,
                 import,
@@ -245,7 +247,7 @@ fn validate_imports(
             path,
             source,
             import.span.start as usize,
-            non_relative_message(specifier),
+            non_relative_message(&specifier),
         ));
     }
     bindings
@@ -349,7 +351,7 @@ fn validate_email_import(
 
 fn export_name(named: &oxc_ast::ast::ImportSpecifier<'_>, source: &str) -> String {
     match &named.imported {
-        ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+        ModuleExportName::StringLiteral(literal) => literal_text(literal),
         _ => {
             let span = named.imported.span();
             source[span.start as usize..span.end as usize]
@@ -367,9 +369,9 @@ fn validate_relative_import(
     imports: &mut Vec<LocalImport>,
     component_locals: &mut BTreeSet<String>,
 ) {
-    let specifier = import.source.value.as_str();
+    let specifier = literal_text(&import.source);
     let offset = import.span.start as usize;
-    if has_node_modules(specifier) {
+    if has_node_modules(&specifier) {
         diagnostics.push(diag(
             path,
             source,
@@ -384,7 +386,7 @@ fn validate_relative_import(
         validate_json_import(source, import, path, diagnostics);
         return;
     }
-    let (resolved, is_tsx) = match resolve_local_component(path, specifier) {
+    let (resolved, is_tsx) = match resolve_local_component(path, &specifier) {
         Some(found) => found,
         None => {
             diagnostics.push(diag(
@@ -475,8 +477,8 @@ fn validate_json_import(
     path: &Path,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    let specifier = import.source.value.as_str();
-    let json_path = path.parent().unwrap_or(Path::new("")).join(specifier);
+    let specifier = literal_text(&import.source);
+    let json_path = path.parent().unwrap_or(Path::new("")).join(&specifier);
     let offset = import.span.start as usize;
     let raw = match std::fs::read_to_string(&json_path) {
         Ok(raw) => raw,
@@ -532,14 +534,14 @@ fn validate_options(
                 has_name = true;
                 match unwrap(&property.value) {
                     Expression::StringLiteral(literal) => {
-                        if !valid_email_name(literal.value.as_str()) {
+                        let name = literal_text(literal);
+                        if !valid_email_name(&name) {
                             diagnostics.push(diag(
                                 path,
                                 source,
                                 property.value.span().start as usize,
                                 format!(
-                                    "component name `{}` must use lowercase letters, digits and hyphens",
-                                    literal.value
+                                    "component name `{name}` must use lowercase letters, digits and hyphens"
                                 ),
                             ));
                         }
@@ -589,7 +591,7 @@ fn valid_email_name(name: &str) -> bool {
 fn property_key(key: &PropertyKey<'_>) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.to_string()),
-        PropertyKey::StringLiteral(literal) => Some(literal.value.to_string()),
+        PropertyKey::StaticStringLiteral(literal) => Some(literal_text(literal)),
         _ => None,
     }
 }
@@ -639,8 +641,13 @@ fn validate_render(
         return;
     };
     let mut elements = Vec::new();
-    for statement in &arrow.body.statements {
-        collect_statement_jsx(statement, &mut elements);
+    match &arrow.body {
+        ArrowFunctionBody::FunctionBody(body) => {
+            for statement in &body.statements {
+                collect_statement_jsx(statement, &mut elements);
+            }
+        }
+        other => collect_jsx_expression(other.to_expression(), &mut elements),
     }
     for element in elements {
         check_element(source, element, path, builtins, bindings, diagnostics);
@@ -711,8 +718,13 @@ fn collect_jsx_expression<'a>(expression: &'a Expression<'a>, out: &mut Vec<&'a 
                 let Argument::ArrowFunctionExpression(arrow) = argument else {
                     continue;
                 };
-                for statement in &arrow.body.statements {
-                    collect_statement_jsx(statement, out);
+                match &arrow.body {
+                    ArrowFunctionBody::FunctionBody(body) => {
+                        for statement in &body.statements {
+                            collect_statement_jsx(statement, out);
+                        }
+                    }
+                    other => collect_jsx_expression(other.to_expression(), out),
                 }
             }
         }
