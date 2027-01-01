@@ -1,6 +1,6 @@
 +++
 id = "insular-0196"
-title = "Research: tiny TypeScript runtime on Deno building blocks"
+title = "Research: tiny TypeScript runtime — Deno building blocks and Bun architecture"
 state = "idle"
 created = "2027-01-01T02:48:25Z"
 +++
@@ -17,3 +17,8 @@ Questions to answer:
 Deliverable: a research note in research/ (options, facts, costs, risks, recommendation, deferred slices), PLAN §11 row if a durable decision is reached, and a concrete implementation follow-up card only if the spike justifies it. Do not add runtime dependencies without the dependency decision/allowlist update.
 
 Acceptance: research note records measured/compared options with a clear recommendation; no default-crate bloat or regressions; ./scripts/check.sh green if any spike code/docs land.
+
+Bun comparison (also research what Bun does):
+- Understand Bun's architecture and building blocks: JavaScriptCore (JSC) as the JS engine vs V8/rusty_v8; Zig/C++ runtime core; single self-contained binary packaging; its own TypeScript/JSX transpiler, bundler and module resolver; npm package manager compatibility; native runtime APIs (Bun.serve, file APIs, etc.); determinism/security model; licensing and platform support; embedding/reuse surface from Rust (is Bun a library or a monolithic binary? are any components reusable, or only conceptual lessons?).
+- Compare Deno/V8 vs Bun/JSC vs the embedded alternatives (QuickJS/boa/WASM) and the current Rust-only declarative TSX evaluator on binary size, build complexity, dependency/allowlist impact, MSRV/CI platforms, sandboxing, startup/throughput, ecosystem compatibility, and whether Bun-style single-binary bundling offers lessons even if we do not embed JSC.
+- Record concrete findings and a recommendation in the research note: build on Deno blocks, build on JSC/Bun-style pieces, use a small embeddable engine, or keep the focused Rust evaluator; update PLAN §11 if a durable decision is made.
