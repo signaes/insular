@@ -1,7 +1,9 @@
 +++
 id = "insular-0190"
 title = "Docs update: TSX tag naming, distribution layouts, bridge guide, and README mentions"
-state = "idle"
+state = "done"
+owner = "pi"
+attempts = 1
 created = "2027-01-01T01:03:03Z"
 +++
 
@@ -25,3 +27,7 @@ Additions beyond the TSX naming correction:
 - Mention bridge in README.md (top feature bullets + dedicated Bridge subsection/link to the guide) with a concise example and pointer to docs/bridge.md.
 
 Acceptance: README/docs accurate for current behavior, link check, ./scripts/check.sh green.
+
+## Done evidence
+
+Docs: TSX naming, bridge guide, distribution layouts
