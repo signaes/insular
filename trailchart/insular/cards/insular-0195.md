@@ -1,7 +1,9 @@
 +++
 id = "insular-0195"
 title = "Update mrk-css dependency to 0.3.0"
-state = "idle"
+state = "done"
+owner = "pi"
+attempts = 1
 created = "2027-01-01T02:00:26Z"
 +++
 
@@ -14,3 +16,7 @@ Scope:
 - Update PLAN §11 decision-ledger row for the dependency bump and refresh the dependency allowlist in plan/architecture.md if stale; run full ./scripts/check.sh green.
 
 Acceptance: Cargo.toml/Cargo.lock use mrk-css 0.3.0; all workspace tests/checks green; dependency ledger/docs updated.
+
+## Done evidence
+
+Update mrk-css to 0.3.0
