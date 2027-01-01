@@ -18,7 +18,7 @@ exclude = ["tests/gallery_parity/**", "tests/site.rs", "tests/fixtures/site_dist
 default = ["macros", "site"]
 macros = ["dep:insular-macros"]
 site = [
-    "dep:serde_yaml",
+    "dep:yaml_serde",
     "dep:image",
     "dep:ravif",
     "dep:pulldown-cmark",
@@ -44,7 +44,7 @@ mrk-components = { workspace = true }
 mrk-css = { workspace = true }
 design-md = { workspace = true }
 sha2 = { workspace = true }
-serde_yaml = { workspace = true, optional = true }
+yaml_serde = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 ravif = { workspace = true, optional = true }
 pulldown-cmark = { workspace = true, features = ["html"], optional = true }

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use oxc_allocator::Allocator;
-use oxc_ast::ast::{Expression, ObjectPropertyKind, Program, PropertyKind};
+use oxc_ast::ast::{Expression, ObjectPropertyKind, Program};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 
@@ -170,18 +170,22 @@ pub(super) fn inspect_descriptor(
     let mut defaults = BTreeMap::new();
 
     for property in &call.options.properties {
-        let ObjectPropertyKind::ObjectProperty(property) = property else {
-            let (line, column) = source_position(source, property.span().start as usize);
-            diagnostics.push(Diagnostic::new(
-                display,
-                line,
-                column,
-                format!("{helper} options cannot use spread properties"),
-            ));
-            continue;
+        let key = match property {
+            ObjectPropertyKind::ObjectProperty(property) => property_key(&property.key),
+            ObjectPropertyKind::MethodProperty(property) => property_key(&property.key),
+            ObjectPropertyKind::SpreadProperty(spread) => {
+                let (line, column) = source_position(source, spread.span.start as usize);
+                diagnostics.push(Diagnostic::new(
+                    display,
+                    line,
+                    column,
+                    format!("{helper} options cannot use spread properties"),
+                ));
+                continue;
+            }
         };
-        let Some(key) = property_key(&property.key) else {
-            let (line, column) = source_position(source, property.key.span().start as usize);
+        let Some(key) = key else {
+            let (line, column) = source_position(source, property.span().start as usize);
             diagnostics.push(Diagnostic::new(
                 display,
                 line,
@@ -191,7 +195,7 @@ pub(super) fn inspect_descriptor(
             continue;
         };
         if !kind.supports_option(&key) {
-            let (line, column) = source_position(source, property.key.span().start as usize);
+            let (line, column) = source_position(source, property.span().start as usize);
             diagnostics.push(Diagnostic::new(
                 display,
                 line,
@@ -200,7 +204,7 @@ pub(super) fn inspect_descriptor(
             ));
             continue;
         }
-        if property.method || !matches!(property.kind, PropertyKind::Init) {
+        let ObjectPropertyKind::ObjectProperty(property) = property else {
             let (line, column) = source_position(source, property.span().start as usize);
             diagnostics.push(Diagnostic::new(
                 display,
@@ -209,7 +213,7 @@ pub(super) fn inspect_descriptor(
                 format!("{helper} option `{key}` must be a plain property"),
             ));
             continue;
-        }
+        };
         match key.as_str() {
             "document" => match unwrap_expression(&property.value) {
                 Expression::BooleanLiteral(flag) => document = flag.value,

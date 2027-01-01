@@ -1,14 +1,15 @@
 //! Expression and statement evaluation for the deterministic TSX evaluator.
 
 use oxc_ast::ast::{
-    ArrayExpressionElement, BindingPatternKind, CallExpression, Expression, FunctionBody,
-    ObjectExpression, ObjectPropertyKind, PropertyKey, Statement, TemplateLiteral,
+    ArrayExpressionElement, ArrowFunctionBody, BindingPattern, CallExpression, Expression,
+    FunctionBody, ObjectExpression, ObjectPropertyKind, PropertyKey, Statement, TemplateLiteral,
 };
 use oxc_span::GetSpan;
 use oxc_syntax::operator::{BinaryOperator, LogicalOperator, UnaryOperator};
 
 use super::ops;
 use super::{EvalError, Evaluator};
+use crate::site::text::{literal_text, template_value_text};
 use crate::site::tsx::TsxValue;
 
 pub(super) fn eval_expression(
@@ -23,7 +24,7 @@ pub(super) fn eval_expression(
         Expression::NumericLiteral(literal) => {
             Ok(TsxValue::Number(ops::format_number(literal.value)))
         }
-        Expression::StringLiteral(literal) => Ok(TsxValue::String(literal.value.to_string())),
+        Expression::StringLiteral(literal) => Ok(TsxValue::String(literal_text(literal))),
         Expression::TemplateLiteral(template) => eval_template(evaluator, template, offset),
         Expression::Identifier(identifier) => {
             evaluator.resolve_identifier(identifier.name.as_str(), offset)
@@ -113,12 +114,24 @@ pub(super) fn eval_expression(
 impl Evaluator<'_> {
     pub(super) fn eval_function_body(
         &mut self,
-        body: &FunctionBody<'_>,
-        expression_body: bool,
+        body: &ArrowFunctionBody<'_>,
     ) -> Result<TsxValue, EvalError> {
+        match body {
+            ArrowFunctionBody::FunctionBody(body) => self.eval_block_body(body),
+            other => {
+                let expression = other.to_expression();
+                self.scopes.push(std::collections::BTreeMap::new());
+                let result = self.eval_expression(expression);
+                self.scopes.pop();
+                result
+            }
+        }
+    }
+
+    fn eval_block_body(&mut self, body: &FunctionBody<'_>) -> Result<TsxValue, EvalError> {
         let offset = body.span.start as usize;
         self.scopes.push(std::collections::BTreeMap::new());
-        let result = self.eval_statements(&body.statements, expression_body);
+        let result = self.eval_statements(&body.statements);
         self.scopes.pop();
         match result? {
             Some(value) => Ok(value),
@@ -132,14 +145,12 @@ impl Evaluator<'_> {
     fn eval_statements(
         &mut self,
         statements: &[Statement<'_>],
-        expression_body: bool,
     ) -> Result<Option<TsxValue>, EvalError> {
         for statement in statements {
             match statement {
                 Statement::VariableDeclaration(declaration) => {
                     for declarator in &declaration.declarations {
-                        let BindingPatternKind::BindingIdentifier(identifier) = &declarator.id.kind
-                        else {
+                        let BindingPattern::BindingIdentifier(identifier) = &declarator.id else {
                             return Err(EvalError::new(
                                 declarator.span.start as usize,
                                 "destructured local declarations are not supported",
@@ -165,10 +176,7 @@ impl Evaluator<'_> {
                     return Ok(Some(value));
                 }
                 Statement::ExpressionStatement(statement) => {
-                    let value = self.eval_expression(&statement.expression)?;
-                    if expression_body {
-                        return Ok(Some(value));
-                    }
+                    let _ = self.eval_expression(&statement.expression)?;
                 }
                 _ => {
                     return Err(EvalError::new(
@@ -189,12 +197,7 @@ fn eval_template(
 ) -> Result<TsxValue, EvalError> {
     let mut output = String::new();
     for (index, quasi) in template.quasis.iter().enumerate() {
-        let text = quasi
-            .value
-            .cooked
-            .as_ref()
-            .map_or(quasi.value.raw.as_str(), |cooked| cooked.as_str());
-        output.push_str(text);
+        output.push_str(&template_value_text(&quasi.value));
         if let Some(expression) = template.expressions.get(index) {
             let value = evaluator.eval_expression(expression)?;
             output.push_str(&ops::to_text(&value));
@@ -205,6 +208,7 @@ fn eval_template(
 
 fn object_key(key: &PropertyKey<'_>) -> Result<String, String> {
     key.static_name()
+        .and_then(|name| name.into_cow_str())
         .map(|name| name.into_owned())
         .ok_or_else(|| "unsupported object key in the evaluator".to_string())
 }
@@ -222,6 +226,12 @@ fn eval_object(
                     object_key(&property.key).map_err(|message| EvalError::new(offset, message))?;
                 let value = evaluator.eval_expression(&property.value)?;
                 map.insert(key, value);
+            }
+            ObjectPropertyKind::MethodProperty(_) => {
+                return Err(EvalError::new(
+                    offset,
+                    "unsupported object key in the evaluator",
+                ));
             }
             ObjectPropertyKind::SpreadProperty(spread) => {
                 let value = evaluator.eval_expression(&spread.argument)?;

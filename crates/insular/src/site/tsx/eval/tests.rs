@@ -594,6 +594,10 @@ fn resolves_constants_and_reports_expression_errors() {
         ("() => [...1]", "array spread requires an array"),
         ("() => ({ ...1 })", "object spread requires an object"),
         ("() => ({ [key]: 1 })", "unsupported object key"),
+        (
+            "() => ({ get a() { return 1; } })",
+            "unsupported object key",
+        ),
         ("() => ({ [\"a\"]: 1 }).a", ""),
         ("() => (1)(2)", "only direct named calls"),
         ("() => foo(1)", "unsupported call `foo`"),

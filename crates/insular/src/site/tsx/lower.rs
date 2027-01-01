@@ -11,6 +11,8 @@ use oxc_semantic::SemanticBuilder;
 use oxc_span::{GetSpan, SourceType};
 use oxc_transformer::{JsxOptions, JsxRuntime, TransformOptions, Transformer, TypeScriptOptions};
 
+use crate::site::text::literal_text;
+
 /// Errors produced while lowering TSX source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TsxError {
@@ -81,7 +83,7 @@ pub fn lower_tsx(source: &str, path: &Path) -> Result<String, TsxError> {
     };
     let transformed =
         Transformer::new(&allocator, path, &options).build_with_scoping(scoping, &mut program);
-    check_transform_errors(&transformed.errors)?;
+    check_transform_errors(&transformed.diagnostics)?;
 
     let codegen = CodegenOptions {
         indent_char: IndentChar::Space,
@@ -137,11 +139,11 @@ fn inline_json_imports(source: &str, path: &Path) -> Result<String, TsxError> {
         let Statement::ImportDeclaration(import) = statement else {
             continue;
         };
-        let specifier = import.source.value.as_str();
+        let specifier = literal_text(&import.source);
         if !specifier.ends_with(".json") {
             continue;
         }
-        let json_path = path.parent().unwrap_or(Path::new("")).join(specifier);
+        let json_path = path.parent().unwrap_or(Path::new("")).join(&specifier);
         let raw = std::fs::read_to_string(&json_path).map_err(|error| {
             TsxError::Io(format!(
                 "cannot read JSON import `{}`: {error}",
@@ -204,7 +206,7 @@ fn inline_json_imports(source: &str, path: &Path) -> Result<String, TsxError> {
 
 fn export_name(name: &ModuleExportName<'_>, source: &str) -> String {
     match name {
-        ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+        ModuleExportName::StringLiteral(literal) => literal_text(literal),
         _ => source[name.span().start as usize..name.span().end as usize]
             .trim()
             .to_string(),
@@ -237,11 +239,11 @@ pub fn json_import_types(source: &str, path: &Path) -> Result<Vec<(String, Strin
         let Statement::ImportDeclaration(import) = statement else {
             continue;
         };
-        let specifier = import.source.value.as_str();
+        let specifier = literal_text(&import.source);
         if !specifier.ends_with(".json") {
             continue;
         }
-        let json_path = path.parent().unwrap_or(Path::new("")).join(specifier);
+        let json_path = path.parent().unwrap_or(Path::new("")).join(&specifier);
         let raw = std::fs::read_to_string(&json_path).map_err(|error| {
             TsxError::Io(format!(
                 "cannot read JSON import `{}`: {error}",
@@ -254,7 +256,7 @@ pub fn json_import_types(source: &str, path: &Path) -> Result<Vec<(String, Strin
                 path.display()
             ))
         })?;
-        out.push((specifier.to_string(), json_type_literal(&value)));
+        out.push((specifier, json_type_literal(&value)));
     }
     Ok(out)
 }

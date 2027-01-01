@@ -214,8 +214,12 @@ fn transpile(source: &str, path: &Path, mode: ModuleMode) -> String {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
 
-    if !parsed.errors.is_empty() {
-        panic!("parse errors in {}: {:?}", path.display(), parsed.errors);
+    if !parsed.diagnostics.is_empty() {
+        panic!(
+            "parse errors in {}: {:?}",
+            path.display(),
+            parsed.diagnostics
+        );
     }
 
     let mut program = parsed.program;
@@ -227,12 +231,16 @@ fn transpile(source: &str, path: &Path, mode: ModuleMode) -> String {
     let ret =
         Transformer::new(&allocator, path, &options).build_with_scoping(scoping, &mut program);
 
-    if !ret.errors.is_empty() {
-        panic!("transform errors in {}: {:?}", path.display(), ret.errors);
+    if !ret.diagnostics.is_empty() {
+        panic!(
+            "transform errors in {}: {:?}",
+            path.display(),
+            ret.diagnostics
+        );
     }
 
     let mangle = MangleOptions {
-        top_level: mode == ModuleMode::Standalone,
+        top_level: Some(mode == ModuleMode::Standalone),
         ..MangleOptions::default()
     };
     let minifier = Minifier::new(MinifierOptions {

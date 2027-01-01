@@ -6,16 +6,17 @@ use std::path::Path;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, ArrowFunctionExpression, BindingPatternKind, Expression, FunctionBody,
+    Argument, ArrowFunctionBody, ArrowFunctionExpression, BindingPattern, Expression,
     ImportDeclarationSpecifier, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild,
     JSXElement, JSXElementName, JSXExpression, JSXExpressionContainer, ModuleExportName,
-    ObjectExpression, ObjectPropertyKind, PropertyKey, PropertyKind, Statement,
+    ObjectExpression, ObjectPropertyKind, PropertyKey, Statement,
 };
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
 use oxc_syntax::operator::{BinaryOperator, LogicalOperator, UnaryOperator};
 
 use super::TsxError;
+use crate::site::text::{literal_text, template_value_text};
 
 type Locals = BTreeMap<String, String>;
 
@@ -95,7 +96,7 @@ pub(super) fn lower_template_with(
         }
         other => other,
     };
-    let body: &FunctionBody = match unwrap_expression(render_init) {
+    let body: &ArrowFunctionBody = match unwrap_expression(render_init) {
         Expression::ArrowFunctionExpression(arrow) => &arrow.body,
         _ => {
             return Err(TsxError::Template(format!(
@@ -183,7 +184,7 @@ fn collect_component_imports(
         let Statement::ImportDeclaration(import) = statement else {
             continue;
         };
-        let specifier = import.source.value.as_str();
+        let specifier = literal_text(&import.source);
         if specifier == "@insular/runtime" {
             collect_runtime_motion_imports(import, source, &mut imports);
             continue;
@@ -207,7 +208,7 @@ fn collect_component_imports(
             continue;
         };
         let Some(component) =
-            resolve_component_import(path, specifier, mode.component_descriptor())?
+            resolve_component_import(path, &specifier, mode.component_descriptor())?
         else {
             continue;
         };
@@ -239,7 +240,7 @@ fn collect_email_imports(
             continue;
         };
         let imported = match &named.imported {
-            ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+            ModuleExportName::StringLiteral(literal) => literal_text(literal),
             _ => source[named.imported.span().start as usize..named.imported.span().end as usize]
                 .trim()
                 .to_string(),
@@ -281,7 +282,7 @@ fn collect_runtime_motion_imports(
             continue;
         };
         let imported = match &named.imported {
-            ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+            ModuleExportName::StringLiteral(literal) => literal_text(literal),
             _ => source[named.imported.span().start as usize..named.imported.span().end as usize]
                 .trim()
                 .to_string(),
@@ -394,17 +395,20 @@ fn find_component_options<'a>(
 }
 
 fn function_return<'a>(
-    body: &'a FunctionBody<'a>,
+    body: &'a ArrowFunctionBody<'a>,
     locals: &mut Locals,
     path: &Path,
 ) -> Result<&'a Expression<'a>, TsxError> {
+    let body = match body {
+        ArrowFunctionBody::FunctionBody(body) => body,
+        other => return Ok(other.to_expression()),
+    };
     let mut result: Option<&'a Expression<'a>> = None;
     for statement in &body.statements {
         match statement {
             Statement::VariableDeclaration(declaration) => {
                 for declarator in &declaration.declarations {
-                    let BindingPatternKind::BindingIdentifier(identifier) = &declarator.id.kind
-                    else {
+                    let BindingPattern::BindingIdentifier(identifier) = &declarator.id else {
                         continue;
                     };
                     let Some(init) = &declarator.init else {
@@ -451,11 +455,11 @@ fn collect_json_locals(
         let Statement::ImportDeclaration(import) = statement else {
             continue;
         };
-        let specifier = import.source.value.as_str();
+        let specifier = literal_text(&import.source);
         if !specifier.ends_with(".json") {
             continue;
         }
-        let json_path = path.parent().unwrap_or(Path::new("")).join(specifier);
+        let json_path = path.parent().unwrap_or(Path::new("")).join(&specifier);
         let raw = std::fs::read_to_string(&json_path).map_err(|error| {
             TsxError::Io(format!(
                 "cannot read JSON import `{}`: {error}",
@@ -479,7 +483,7 @@ fn collect_json_locals(
                     }
                     ImportDeclarationSpecifier::ImportSpecifier(named) => {
                         let imported = match &named.imported {
-                            ModuleExportName::StringLiteral(literal) => literal.value.to_string(),
+                            ModuleExportName::StringLiteral(literal) => literal_text(literal),
                             _ => source[named.imported.span().start as usize
                                 ..named.imported.span().end as usize]
                                 .trim()
@@ -608,7 +612,7 @@ fn lower_element_with(
                     attributes,
                     " {}=\"{}\"",
                     attribute_name,
-                    escape_attribute(literal.value.as_str())
+                    escape_attribute(&literal_text(literal))
                 );
             }
             Some(JSXAttributeValue::ExpressionContainer(container)) => {
@@ -662,7 +666,7 @@ fn lower_special_attribute(
             let oxc_ast::ast::ArrayExpressionElement::StringLiteral(literal) = element else {
                 return Ok(None);
             };
-            classes.push(literal.value.to_string());
+            classes.push(literal_text(literal));
         }
         return Ok(Some(format!(
             " class=\"{}\"",
@@ -704,7 +708,7 @@ fn lower_special_attribute(
         };
         let spec = match &property.value {
             Expression::StringLiteral(action) => {
-                format!("{{\"a\":[{}]}}", json_string(action.value.as_str()))
+                format!("{{\"a\":[{}]}}", json_string(&literal_text(action)))
             }
             Expression::ObjectExpression(action) => {
                 let mut action_name = None;
@@ -718,7 +722,7 @@ fn lower_special_attribute(
                     };
                     if key == "click" {
                         if let Expression::StringLiteral(value) = &inner.value {
-                            action_name = Some(value.value.to_string());
+                            action_name = Some(literal_text(value));
                         }
                     } else if key == "arg" {
                         action_arg = literal_json_value(&inner.value)?;
@@ -747,14 +751,14 @@ fn lower_special_attribute(
 fn property_key_name(key: &PropertyKey<'_>) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.to_string()),
-        PropertyKey::StringLiteral(literal) => Some(literal.value.to_string()),
+        PropertyKey::StaticStringLiteral(literal) => Some(literal_text(literal)),
         _ => None,
     }
 }
 
 fn literal_json_value(expression: &Expression<'_>) -> Result<Option<String>, TsxError> {
     match unwrap_expression(expression) {
-        Expression::StringLiteral(literal) => Ok(Some(json_string(literal.value.as_str()))),
+        Expression::StringLiteral(literal) => Ok(Some(json_string(&literal_text(literal)))),
         Expression::NumericLiteral(literal) => Ok(Some(literal.value.to_string())),
         Expression::BooleanLiteral(literal) => Ok(Some(literal.value.to_string())),
         Expression::NullLiteral(_) => Ok(Some("null".to_string())),
@@ -812,7 +816,7 @@ fn lower_attribute_expression(
     match expression {
         JSXExpression::StringLiteral(literal) => Ok(format!(
             " {name}=\"{}\"",
-            escape_attribute(literal.value.as_str())
+            escape_attribute(&literal_text(literal))
         )),
         JSXExpression::NumericLiteral(literal) => Ok(format!(" {name}=\"{}\"", literal.value)),
         JSXExpression::BooleanLiteral(literal) => {
@@ -864,7 +868,7 @@ fn lower_child_expression(
         JSXExpression::EmptyExpression(_) => Ok(String::new()),
         JSXExpression::NullLiteral(_) => Ok(String::new()),
         JSXExpression::BooleanLiteral(literal) if !literal.value => Ok(String::new()),
-        JSXExpression::StringLiteral(literal) => Ok(escape_text(literal.value.as_str())),
+        JSXExpression::StringLiteral(literal) => Ok(escape_text(&literal_text(literal))),
         JSXExpression::ConditionalExpression(conditional) => {
             lower_conditional_child(conditional, locals, path, source)
         }
@@ -1016,7 +1020,7 @@ fn lower_map_call(
     };
     let mut bindings = Vec::new();
     for parameter in &arrow.params.items {
-        let BindingPatternKind::BindingIdentifier(identifier) = &parameter.pattern.kind else {
+        let BindingPattern::BindingIdentifier(identifier) = &parameter.pattern else {
             return Err(TsxError::Template(format!(
                 "{}: .map() parameters must be identifiers",
                 path.display()
@@ -1052,8 +1056,12 @@ fn lower_map_call(
 fn arrow_expression<'a>(
     arrow: &'a ArrowFunctionExpression<'a>,
 ) -> Result<&'a Expression<'a>, TsxError> {
+    let body = match &arrow.body {
+        ArrowFunctionBody::FunctionBody(body) => body,
+        other => return Ok(other.to_expression()),
+    };
     let mut found = None;
-    for statement in &arrow.body.statements {
+    for statement in &body.statements {
         match statement {
             Statement::ReturnStatement(return_statement) => {
                 let Some(argument) = &return_statement.argument else {
@@ -1077,13 +1085,7 @@ fn lower_jsx_expression(
     locals: &Locals,
     path: &Path,
 ) -> Result<String, TsxError> {
-    let Some(inner) = expression.as_expression() else {
-        return Err(TsxError::Template(format!(
-            "{}: unsupported template expression",
-            path.display()
-        )));
-    };
-    lower_expression(inner, locals, path)
+    lower_expression(expression.to_expression(), locals, path)
 }
 
 fn lower_expression(
@@ -1092,7 +1094,7 @@ fn lower_expression(
     path: &Path,
 ) -> Result<String, TsxError> {
     match unwrap_expression(expression) {
-        Expression::StringLiteral(literal) => Ok(single_quoted(literal.value.as_str())),
+        Expression::StringLiteral(literal) => Ok(single_quoted(&literal_text(literal))),
         Expression::NumericLiteral(literal) => Ok(literal.value.to_string()),
         Expression::BooleanLiteral(literal) => Ok(literal.value.to_string()),
         Expression::NullLiteral(_) => Ok("null".to_string()),
@@ -1167,21 +1169,24 @@ fn lower_object_expression(
 ) -> Result<String, TsxError> {
     let mut entries = BTreeMap::new();
     for property in &object.properties {
-        let ObjectPropertyKind::ObjectProperty(property) = property else {
-            return Err(TsxError::Template(format!(
-                "{}: object spread properties are not supported in template expressions",
-                path.display()
-            )));
+        let property = match property {
+            ObjectPropertyKind::ObjectProperty(property) => property,
+            ObjectPropertyKind::SpreadProperty(_) => {
+                return Err(TsxError::Template(format!(
+                    "{}: object spread properties are not supported in template expressions",
+                    path.display()
+                )));
+            }
+            ObjectPropertyKind::MethodProperty(_) => {
+                return Err(TsxError::Template(format!(
+                    "{}: object methods and accessors are not supported in template expressions",
+                    path.display()
+                )));
+            }
         };
-        if property.computed {
+        if property.key.is_computed() {
             return Err(TsxError::Template(format!(
                 "{}: object keys must be identifiers, strings, or numbers",
-                path.display()
-            )));
-        }
-        if property.method || !matches!(property.kind, PropertyKind::Init) {
-            return Err(TsxError::Template(format!(
-                "{}: object methods and accessors are not supported in template expressions",
                 path.display()
             )));
         }
@@ -1205,8 +1210,8 @@ fn lower_object_expression(
 fn object_literal_key(key: &PropertyKey<'_>) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.to_string()),
-        PropertyKey::StringLiteral(literal) => Some(literal.value.to_string()),
-        PropertyKey::NumericLiteral(literal) => Some(literal.value.to_string()),
+        PropertyKey::StaticStringLiteral(literal) => Some(literal_text(literal)),
+        PropertyKey::StaticNumericLiteral(literal) => Some(literal.value.to_string()),
         _ => None,
     }
 }
@@ -1219,10 +1224,7 @@ fn style_collection_value(
     let Some(JSXAttributeValue::ExpressionContainer(container)) = value else {
         return false;
     };
-    let Some(inner) = container.expression.as_expression() else {
-        return false;
-    };
-    let Ok(lowered) = lower_expression(inner, locals, path) else {
+    let Ok(lowered) = lower_expression(container.expression.to_expression(), locals, path) else {
         return false;
     };
     lowered_expression_may_be_collection(&lowered)
@@ -1368,7 +1370,7 @@ fn property_value<'a>(object: &'a ObjectExpression<'a>, name: &str) -> Option<&'
 fn property_key(key: &PropertyKey<'_>) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(identifier) => Some(identifier.name.to_string()),
-        PropertyKey::StringLiteral(literal) => Some(literal.value.to_string()),
+        PropertyKey::StaticStringLiteral(literal) => Some(literal_text(literal)),
         _ => None,
     }
 }
@@ -1382,7 +1384,7 @@ fn variable_initializer<'a>(
             continue;
         };
         for declarator in &declaration.declarations {
-            let BindingPatternKind::BindingIdentifier(identifier) = &declarator.id.kind else {
+            let BindingPattern::BindingIdentifier(identifier) = &declarator.id else {
                 continue;
             };
             if identifier.name == name {
@@ -1424,12 +1426,7 @@ fn lower_template_literal(
 ) -> Result<String, TsxError> {
     let mut output = String::new();
     for (index, quasi) in template.quasis.iter().enumerate() {
-        let cooked = quasi
-            .value
-            .cooked
-            .as_deref()
-            .unwrap_or(quasi.value.raw.as_str());
-        output.push_str(&escape(cooked));
+        output.push_str(&escape(&template_value_text(&quasi.value)));
         if let Some(expression) = template.expressions.get(index) {
             let lowered = lower_expression(expression, locals, path)?;
             output.push_str(&format!("{{{{ {lowered} }}}}"));

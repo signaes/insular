@@ -119,7 +119,7 @@ fn html_module(components_root: &Path, source: &Path) -> Option<ClientModule> {
 fn import_specifiers(source: &str) -> Vec<String> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
-    if !parsed.errors.is_empty() {
+    if !parsed.diagnostics.is_empty() {
         return Vec::new();
     }
     let mut specifiers = Vec::new();
@@ -130,7 +130,7 @@ fn import_specifiers(source: &str) -> Vec<String> {
         if import.import_kind.is_type() {
             continue;
         }
-        specifiers.push(import.source.value.to_string());
+        specifiers.push(crate::site::text::literal_text(&import.source));
     }
     specifiers
 }

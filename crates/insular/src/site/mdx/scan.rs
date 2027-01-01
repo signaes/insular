@@ -194,9 +194,9 @@ fn lower_construct(
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &wrapped, SourceType::tsx()).parse();
 
-    if !parsed.errors.is_empty() {
+    if !parsed.diagnostics.is_empty() {
         let message = parsed
-            .errors
+            .diagnostics
             .first()
             .map_or(String::new(), |error| error.to_string());
         ctx.error_at(
@@ -243,9 +243,9 @@ fn lower_expression_slice(
     let parsed = Parser::new(&allocator, &wrapped, SourceType::tsx()).parse();
     let mut output = "null".to_string();
 
-    if !parsed.errors.is_empty() {
+    if !parsed.diagnostics.is_empty() {
         let message = parsed
-            .errors
+            .diagnostics
             .first()
             .map_or(String::new(), |error| error.to_string());
         ctx.error_at(

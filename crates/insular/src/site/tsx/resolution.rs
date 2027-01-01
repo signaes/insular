@@ -9,12 +9,13 @@ use std::path::{Component, Path, PathBuf};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    ExportAllDeclaration, ExportNamedDeclaration, ImportDeclaration, Program, Statement,
+    ExportAllDeclaration, ExportFromDeclaration, ImportDeclaration, Program, Statement,
 };
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 
 use super::TsxError;
+use crate::site::text::literal_text;
 
 /// Runtime contract specifier allowed in Insular TSX modules.
 pub(crate) const RUNTIME_SPECIFIER: &str = "@insular/runtime";
@@ -138,11 +139,7 @@ pub(crate) fn collect_import_sites(program: &Program<'_>) -> Vec<ImportSite> {
     for statement in &program.body {
         match statement {
             Statement::ImportDeclaration(import) => sites.push(import_site(import)),
-            Statement::ExportNamedDeclaration(export) => {
-                if let Some(site) = export_named_site(export) {
-                    sites.push(site);
-                }
-            }
+            Statement::ExportFromDeclaration(export) => sites.push(export_from_site(export)),
             Statement::ExportAllDeclaration(export) => sites.push(export_all_site(export)),
             _ => {}
         }
@@ -152,24 +149,23 @@ pub(crate) fn collect_import_sites(program: &Program<'_>) -> Vec<ImportSite> {
 
 fn import_site(import: &ImportDeclaration<'_>) -> ImportSite {
     ImportSite {
-        specifier: import.source.value.to_string(),
+        specifier: literal_text(&import.source),
         offset: import.span.start as usize,
         type_only: import.import_kind.is_type(),
     }
 }
 
-fn export_named_site(export: &ExportNamedDeclaration<'_>) -> Option<ImportSite> {
-    let source = export.source.as_ref()?;
-    Some(ImportSite {
-        specifier: source.value.to_string(),
+fn export_from_site(export: &ExportFromDeclaration<'_>) -> ImportSite {
+    ImportSite {
+        specifier: literal_text(&export.source),
         offset: export.span.start as usize,
         type_only: export.export_kind.is_type(),
-    })
+    }
 }
 
 fn export_all_site(export: &ExportAllDeclaration<'_>) -> ImportSite {
     ImportSite {
-        specifier: export.source.value.to_string(),
+        specifier: literal_text(&export.source),
         offset: export.span.start as usize,
         type_only: export.export_kind.is_type(),
     }
@@ -289,8 +285,8 @@ pub(crate) fn validate_source_imports(
 ) -> Result<(), TsxError> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type(path)).parse();
-    if !parsed.errors.is_empty() {
-        return Err(TsxError::Parse(format_parse_errors(&parsed.errors)));
+    if !parsed.diagnostics.is_empty() {
+        return Err(TsxError::Parse(format_parse_errors(&parsed.diagnostics)));
     }
     let findings = check_program_imports(&parsed.program, source, path, site_root);
     let Some(first) = findings.first() else {

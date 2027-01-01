@@ -75,24 +75,24 @@ The default report prints Regions, Functions, and Lines together; regions are
 reported alongside as a secondary signal, while lines and functions are gated at
 100%. `scripts/check.sh` runs this gate on every local check run.
 
-Measured on 2026-12-18 (Rust 1.99.1, `cargo-llvm-cov` 0.9.4):
+Measured on 2027-01-01 (Rust 1.99.1, `cargo-llvm-cov` 0.9.4):
 
 | Metric | Coverage |
 | --- | --- |
-| Lines | 100.00% (18064/18064) |
-| Functions | 100.00% (1818/1818) |
-| Regions | 99.15% (28708/28953) |
+| Lines | 100.00% (34368/34368) |
+| Functions | 100.00% (3188/3188) |
+| Regions | 99.34% (53708/54063) |
 
 Current coverage by crate:
 
 | Crate | Lines | Functions | Regions |
 | --- | --- | --- | --- |
-| `insular` | 100.00% | 100.00% | 99.19% |
-| `insular-cli` | 100.00% | 100.00% | 99.08% |
-| `insular-core` | 100.00% | 100.00% | 98.83% |
-| `insular-email` | 100.00% | 100.00% | 99.39% |
-| `insular-lsp` | 100.00% | 100.00% | 99.70% |
-| `insular-macros` | 100.00% | 100.00% | 99.71% |
+| `insular` | 100.00% | 100.00% | 99.38% |
+| `insular-cli` | 100.00% | 100.00% | 99.20% |
+| `insular-core` | 100.00% | 100.00% | 99.16% |
+| `insular-email` | 100.00% | 100.00% | 99.64% |
+| `insular-lsp` | 100.00% | 100.00% | 99.76% |
+| `insular-macros` | 100.00% | 100.00% | 99.73% |
 
 All crates meet the 100% line and function gate; regions remain a secondary
 signal below 100% and are reported, not gated.
@@ -163,48 +163,65 @@ configured by `.oxlintrc.json` and `.oxfmtrc.json`.
 
 `cargo audit` runs on every `scripts/check.sh` invocation; run it directly
 after `cargo update` as well. The 2027-01-01 run reports no vulnerabilities.
-Three unmaintained transitive crates remain as non-failing warnings:
+One unmaintained transitive crate remains as a non-failing warning:
 
-- `instant` 0.1.13 (`RUSTSEC-2024-0384`), via `notify` → `notify-types`. No fixed
-  upgrade is available; revisit when `notify` replaces it.
 - `paste` 1.0.15 (`RUSTSEC-2024-0436`), via `ravif` → `rav1e`. No fixed upgrade
   is available; it is a build-time proc macro for AVIF encoding.
-- `unsafe-libyaml` 0.2.11 (`RUSTSEC-2024-0449`), via `serde_yaml` 0.9
-  (deprecated). No fixed upgrade is available; revisit when the site config
-  parser moves off `serde_yaml`.
+
+The earlier `instant` (`notify` 7) and `unsafe-libyaml` (`serde_yaml` 0.9)
+warnings are gone after moving to `notify` 9.0.1 and `yaml_serde` 0.10.7.
 
 These warnings are reported, not silenced. If an advisory ever needs to be
 ignored, add the ignore with a written reason in this file and in
 `.cargo/audit.toml`.
 
+## Pinned dependency decisions
+
+- `oxc_*` crates are pinned at `=0.164.0`. The newer `0.165.1` release requires
+  `smallvec` 2.0, which needs Rust 1.100, above the workspace MSRV 1.99.1.
+- `tower-lsp` 0.20.0 and `lsp-types` 0.94.1 are unchanged. `lsp-types` 0.97
+  cannot be paired with `tower-lsp` 0.20 because its trait signatures use
+  `lsp-types` 0.94 types; `tower-lsp-f` 0.26.1 is a third-party fork on
+  `gen-lsp-types` 0.11 with a different API and crate name. A dedicated LSP
+  migration card can revisit this.
+- `notify` 9.0.1 and `yaml_serde` 0.10.7 are adopted; the deprecated
+  `serde_yaml` 0.9 dependency is removed.
+- The upgraded `oxc` parser rejects empty JSX attribute expressions (`prop={}`
+  and `prop={/* comment */}`) as parse errors, matching TypeScript; empty JSX
+  child expressions (`{/* comment */}`) remain valid.
+
 ## Duplicate crate versions
 
-`cargo tree --workspace --duplicates` reports six version splits as of
+`cargo tree --workspace --duplicates` reports seven version splits as of
 2027-01-01:
 
-- `base64` 0.22.1 (`oxc_transformer` 0.96.0) and 0.23.1 (`ureq` 3.6.1 and
-  `ureq-proto` 0.7.3 via `insular-cli`). Collapsing is blocked by the pinned
-  `oxc_*` set; `ureq` 3 requires `base64` 0.23.
 - `bitflags` 1.3.2 (`lsp-types` 0.94.1 via `insular-lsp` and `tower-lsp`) and
-  2.13.2 (`notify` and the `oxc_*` 0.96.0 set). Collapsing is blocked by the
-  pinned `lsp-types`/`tower-lsp` versions.
-- `hashbrown` 0.14.5 (`dashmap` via `tower-lsp` 0.20), 0.16.1 (`oxc_allocator`
-  0.96.0), and 0.17.1 (`indexmap` via `oxc_transformer` and `serde_yaml`, plus
-  `hashlink` via `saphyr`/`design-md`). Collapsing is blocked by the pinned
-  `oxc_*` set, `tower-lsp`, `design-md`, and `serde_yaml`.
-- `miniz_oxide` 0.8.9 (`png` 0.18.1 via `image`) and 0.9.1 (`flate2` via
-  `oxc-browserslist`, `png`, and `ureq`). Collapsing is blocked by the
-  transitive `png`/`flate2` versions; revisit when they align.
-- `syn` 2.0.119 (proc macros such as `oxc-miette-derive`, `phf_macros`,
-  `tower-lsp-macros`, and `rav1e`'s proc macros) and 3.0.9 (proc macros such as
-  `async-trait`, `clap_derive`, `serde_derive`, `thiserror-impl`, and
-  `tokio-macros`). Collapsing requires upstream proc macros to move to `syn` 3.
+  2.13.2 (`notify` 9.0.1 and the `oxc_*` 0.164.0 set). Collapsing is blocked by
+  the `lsp-types`/`tower-lsp` versions.
+- `hashbrown` 0.14.5 (`dashmap` via `tower-lsp` 0.20) and 0.17.1
+  (`oxc_allocator`/`oxc_transformer` 0.164.0, `indexmap` via `yaml_serde`, and
+  `hashlink` via `saphyr`/`design-md`). Collapsing is blocked by `tower-lsp`
+  0.20; the `oxc_*` set and `yaml_serde` now align on `hashbrown` 0.17.
+- `itertools` 0.14.0 (`rav1e` via `ravif`) and 0.16.0 (`oxc_semantic` 0.164.0).
+  Collapsing is blocked by `rav1e`'s requirement.
+- `miniz_oxide` 0.8.9 (`png` 0.18.1 via `image`) and 0.9.1 (`flate2` via `png`
+  and `ureq`, plus `oxc-browserslist` via `oxc_compat`). Collapsing is blocked
+  by the transitive `png`/`flate2` versions; revisit when they align.
+- `num-bigint` 0.4.8 (`num-rational` via `rav1e`/`ravif`) and 0.5.1
+  (`oxc_ecmascript`/`oxc_parser` 0.164.0). Collapsing is blocked by `rav1e`.
+- `syn` 2.0.119 (proc macros such as `arg_enum_proc_macro`, `equator-macro`,
+  `num-derive`, `phf_macros`, `pin-project-internal`, and `profiling-procmacros`)
+  and 3.0.9 (proc macros such as `async-trait`, `auto_impl`, `clap_derive`,
+  `serde_derive`, `thiserror-impl`, and `tokio-macros`). Collapsing requires
+  upstream proc macros to move to `syn` 3.
 - `tower` 0.4.13 (`tower-lsp` 0.20 via `insular-lsp`) and 0.5.3 (`axum` 0.8.9
   via `backend-axum` and `insular-cli`). Collapsing is blocked by
   `tower-lsp` 0.20.
 
-`webpki-roots` is no longer duplicated: `insular-cli` uses `ureq` 3.6.1, which
-depends only on `webpki-roots` 1.0.11.
+`base64`, `hashbrown` 0.16, and `webpki-roots` are no longer duplicated:
+`oxc_*` 0.164.0 no longer pulls `base64` 0.22, `hashbrown` collapsed to 0.14.5
+and 0.17.1, and `insular-cli` uses `ureq` 3.6.1, which depends only on
+`webpki-roots` 1.0.11.
 
 ## Feature flags
 

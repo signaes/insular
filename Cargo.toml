@@ -20,7 +20,7 @@ tower-lsp = { version = "0.20" }
 lsp-types = { version = "0.94" }
 tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs", "io-std", "io-util"] }
 axum = { version = "0.8" }
-notify = { version = "7.0" }
+notify = { version = "9.0" }
 tokio-stream = { version = "0.1", features = ["sync"] }
 futures-util = { version = "0.3" }
 proc-macro2 = { version = "1.0" }
@@ -29,17 +29,17 @@ sha2 = { version = "0.10" }
 ureq = { version = "3" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }
-serde_yaml = { version = "0.9" }
+yaml_serde = { version = "0.10" }
 regex = { version = "1.11" }
-oxc_allocator = "=0.96.0"
-oxc_ast = "=0.96.0"
-oxc_codegen = "=0.96.0"
-oxc_minifier = "=0.96.0"
-oxc_parser = "=0.96.0"
-oxc_semantic = "=0.96.0"
-oxc_span = "=0.96.0"
-oxc_syntax = "=0.96.0"
-oxc_transformer = "=0.96.0"
+oxc_allocator = "=0.164.0"
+oxc_ast = "=0.164.0"
+oxc_codegen = "=0.164.0"
+oxc_minifier = "=0.164.0"
+oxc_parser = "=0.164.0"
+oxc_semantic = "=0.164.0"
+oxc_span = "=0.164.0"
+oxc_syntax = "=0.164.0"
+oxc_transformer = "=0.164.0"
 pulldown-cmark = { version = "0.13", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 ravif = { version = "0.13", default-features = false, features = ["threading"] }

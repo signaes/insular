@@ -343,7 +343,10 @@ The `render` function is lowered to an Insular template at build time. Props and
 state interpolation, conditionals, `.map()` lists, fragments (`<>…</>`),
 imported child components, `<slot>`, and `salt` / `bridge` attributes are
 supported; arbitrary JavaScript in render position is rejected with a
-diagnostic. Email templates and components use the separate static `defineEmail`
+diagnostic. JSX attribute values must be non-empty expressions: `prop={}` and
+`prop={/* comment */}` are parse errors; use a bare boolean attribute or a
+string/expression value. Empty JSX child expressions such as
+`<span>{/* comment */}</span>` remain valid. Email templates and components use the separate static `defineEmail`
 contract from `@insular/email` and the email-safe subset documented in the email
 guide (`insular docs email`). Fragments render their children as siblings without a wrapper
 element on the server and in the browser. When an islanded component's `render`
@@ -847,9 +850,9 @@ templates propagate from `insular check` and `insular build` with
   direct runtime module files (`./vdom.js`, `./expr.js`, `./component.js`, …),
   and the page bootstrap imports `mountAll` from `/islands/island.js`. A page
   therefore fetches only the dependency closure of the modules its islands
-  use: a plain HTML island loads 7 modules (27,429 B raw / 10,837 B gzip), a TSX
-  island with lifecycle/events/effects loads 10 modules (36,699 B raw /
-  14,556 B gzip), while the full barrel (12 modules, 37,970 B raw / 15,149 B
+  use: a plain HTML island loads 7 modules (26,967 B raw / 10,661 B gzip), a TSX
+  island with lifecycle/events/effects loads 10 modules (36,202 B raw /
+  14,342 B gzip), while the full barrel (12 modules, 37,471 B raw / 14,931 B
   gzip) remains emitted as `islands/runtime.js` and mapped to
   `@insular/runtime` as the fallback for user imports, host-rendered pages,
   gallery previews, and namespace/default imports that cannot be rewritten.
@@ -860,11 +863,11 @@ templates propagate from `insular check` and `insular build` with
   keeps equal to the actual generated view; an unknown imported runtime module
   fails the report instead of being silently ignored.
 - **Budgets.** The island runtime stays within its 38 KiB raw / 15 KiB gzip
-  budget (observed 37,970 B raw / 15,149 B gzip) and the per-usage budgets of
+  budget (observed 37,471 B raw / 14,931 B gzip) and the per-usage budgets of
   27 KiB / 11 KiB for HTML islands and 36 KiB / 15 KiB for TSX islands. Motion
   feature modules have a worst-case budget of 12 KiB raw / 5 KiB gzip in
-  `crates/insular/js/runtime/scripts/check-size.sh` (observed 11,686 B raw /
-  5,040 B gzip; a tween-only bundle is 9,178 B raw / 3,774 B gzip).
+  `crates/insular/js/runtime/scripts/check-size.sh` (observed 11,512 B raw /
+  4,925 B gzip; a tween-only bundle is 8,978 B raw / 3,669 B gzip).
 - **Deferred motion slices.** Drag and momentum (`drag`, `whileDrag`),
   scroll-linked progress (`scroll`), and layout/shared-layout FLIP (`layout`)
   are explicitly deferred follow-up slices in `PLAN.md` §18; passing them now

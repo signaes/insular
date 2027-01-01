@@ -228,10 +228,10 @@ fn ends_frontmatter_delimiter(text: &str, after: usize) -> bool {
 #[cfg(feature = "site")]
 fn parse_frontmatter(source: &str, path: &Path) -> Result<BTreeMap<String, Value>, Diagnostic> {
     let trimmed = source.trim_start_matches('\n');
-    let value: serde_yaml::Value = serde_yaml::from_str(trimmed)
+    let value: yaml_serde::Value = yaml_serde::from_str(trimmed)
         .map_err(|err| Diagnostic::new(path, 1, 1, format!("invalid YAML frontmatter: {err}")))?;
 
-    let serde_yaml::Value::Mapping(mapping) = value else {
+    let yaml_serde::Value::Mapping(mapping) = value else {
         return Err(Diagnostic::new(
             path,
             1,
@@ -243,7 +243,7 @@ fn parse_frontmatter(source: &str, path: &Path) -> Result<BTreeMap<String, Value
     let mut out = BTreeMap::new();
 
     for (key, val) in mapping {
-        let serde_yaml::Value::String(key) = key else {
+        let yaml_serde::Value::String(key) = key else {
             continue;
         };
         out.insert(key, yaml_to_value(val));
@@ -253,27 +253,27 @@ fn parse_frontmatter(source: &str, path: &Path) -> Result<BTreeMap<String, Value
 }
 
 #[cfg(feature = "site")]
-fn yaml_to_value(value: serde_yaml::Value) -> Value {
+fn yaml_to_value(value: yaml_serde::Value) -> Value {
     match value {
-        serde_yaml::Value::Null => Value::Null,
-        serde_yaml::Value::Bool(b) => Value::Bool(b),
-        serde_yaml::Value::Number(n) => match n.as_i64() {
+        yaml_serde::Value::Null => Value::Null,
+        yaml_serde::Value::Bool(b) => Value::Bool(b),
+        yaml_serde::Value::Number(n) => match n.as_i64() {
             Some(i) => Value::Int(i),
             None => n.as_f64().map(Value::Float).unwrap_or(Value::Null),
         },
-        serde_yaml::Value::String(s) => Value::from(s),
-        serde_yaml::Value::Sequence(seq) => {
+        yaml_serde::Value::String(s) => Value::from(s),
+        yaml_serde::Value::Sequence(seq) => {
             Value::List(seq.into_iter().map(yaml_to_value).collect())
         }
-        serde_yaml::Value::Mapping(map) => Value::Map(
+        yaml_serde::Value::Mapping(map) => Value::Map(
             map.into_iter()
                 .filter_map(|(k, v)| match k {
-                    serde_yaml::Value::String(s) => Some((s, yaml_to_value(v))),
+                    yaml_serde::Value::String(s) => Some((s, yaml_to_value(v))),
                     _ => None,
                 })
                 .collect(),
         ),
-        serde_yaml::Value::Tagged(tagged) => yaml_to_value(tagged.value),
+        yaml_serde::Value::Tagged(tagged) => yaml_to_value(tagged.value),
     }
 }
 

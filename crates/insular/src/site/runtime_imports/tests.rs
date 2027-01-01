@@ -39,6 +39,7 @@ export const first = 1, second = 2;
 export let third = 3;
 export const { destructured } = source;
 export { local as alias, local2 as "string-name" } from "./other.js";
+export { hidden as localAlias };
 export * from "./star.js";
 export default 1;
 const hidden = 1;"#;
@@ -50,6 +51,7 @@ const hidden = 1;"#;
             "NamedClass",
             "alias",
             "first",
+            "localAlias",
             "namedFn",
             "second",
             "string-name",

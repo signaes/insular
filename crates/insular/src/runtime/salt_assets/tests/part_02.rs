@@ -29,9 +29,9 @@ fn generated_bundle_parses_as_javascript() {
     let parsed = oxc_parser::Parser::new(&allocator, &bundle, oxc_span::SourceType::mjs()).parse();
 
     assert!(
-        parsed.errors.is_empty(),
+        parsed.diagnostics.is_empty(),
         "generated salt bundle has parse errors: {:?}",
-        parsed.errors
+        parsed.diagnostics
     );
 }
 

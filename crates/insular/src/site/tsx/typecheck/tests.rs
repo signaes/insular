@@ -825,7 +825,7 @@ fn semantic_types_convert_match_and_compare() {
         let source = format!("type S = {type_src};");
         let allocator = oxc_allocator::Allocator::default();
         let parsed = oxc_parser::Parser::new(&allocator, &source, SourceType::ts()).parse();
-        assert!(parsed.errors.is_empty(), "{type_src}");
+        assert!(parsed.diagnostics.is_empty(), "{type_src}");
         let program = parsed.program;
         let aliases = collect_aliases(&program);
         for statement in &program.body {
@@ -1172,7 +1172,7 @@ fn expression_type_inference_and_aliases_cover_subset() {
         let allocator = oxc_allocator::Allocator::default();
         let source = format!("const x = {expression};");
         let parsed = oxc_parser::Parser::new(&allocator, &source, SourceType::ts()).parse();
-        assert!(parsed.errors.is_empty(), "{expression}");
+        assert!(parsed.diagnostics.is_empty(), "{expression}");
         let program = parsed.program;
         let aliases = collect_aliases(&program);
         for statement in &program.body {
@@ -1318,7 +1318,6 @@ const render = () => (
     <TypeTag label="ok" extra="any" />
     <TypeTag />
     <TypeTag label />
-    <TypeTag label={/* comment */} />
   </div>
 );
 export const Bad = defineComponent({ name: "bad", transitions: {}, render });

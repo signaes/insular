@@ -12,6 +12,7 @@ use oxc_span::SourceType;
 
 use super::mapping::escape_attribute;
 use crate::runtime::markdown::line_column_at;
+use crate::site::text::literal_text;
 use crate::site::tsx::{PropSpec, TsxError, extract_manifest};
 
 const COMPONENTS_SPECIFIER_PREFIX: &str = "@insular/components/";
@@ -232,7 +233,7 @@ fn parse_import_statement(source: &str) -> Option<String> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
 
-    if !parsed.errors.is_empty() || parsed.program.body.len() != 1 {
+    if !parsed.diagnostics.is_empty() || parsed.program.body.len() != 1 {
         return None;
     }
     let Statement::ImportDeclaration(_) = &parsed.program.body[0] else {
@@ -269,7 +270,7 @@ fn resolve_import_statement(
     let Some(Statement::ImportDeclaration(import)) = parsed.program.body.first() else {
         return;
     };
-    let specifier = import.source.value.as_str();
+    let specifier = literal_text(&import.source);
     let diag_offset = ctx.body_base + statement_offset;
 
     if import.import_kind.is_type() {
@@ -337,8 +338,8 @@ fn resolve_import_statement(
         let href = format!("{{{{ content('{rest}') }}}}");
         (href, resolved, true)
     } else if specifier.starts_with("./") || specifier.starts_with("../") {
-        let resolved = ctx.path.parent().unwrap_or(Path::new("")).join(specifier);
-        (specifier.to_string(), resolved, false)
+        let resolved = ctx.path.parent().unwrap_or(Path::new("")).join(&specifier);
+        (specifier.clone(), resolved, false)
     } else {
         push_at(
             diagnostics,
@@ -358,7 +359,7 @@ fn resolve_import_statement(
             ctx.path,
             ctx.source,
             diag_offset,
-            unknown_import_message(content_import, specifier),
+            unknown_import_message(content_import, &specifier),
         );
         return;
     };
@@ -384,7 +385,7 @@ fn resolve_import_statement(
                     ctx.path,
                     ctx.source,
                     diag_offset,
-                    unknown_import_message(content_import, specifier),
+                    unknown_import_message(content_import, &specifier),
                 );
                 return;
             }
@@ -403,7 +404,7 @@ fn resolve_import_statement(
             match tsx_import_info(
                 &resolved,
                 &href,
-                specifier,
+                &specifier,
                 diagnostics,
                 ctx.path,
                 ctx.source,

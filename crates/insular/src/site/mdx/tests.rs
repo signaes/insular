@@ -398,7 +398,7 @@ fn jsx_elements_children_and_attributes_render() {
         "<div><>{flag ? <b>X</b> : <i>Y</i>}<>nested</></></div>\n\n",
         "<div>\n\n# Head\n\n- item\n\n</div>\n\n",
         "<Card title={count > 1 ? \"many\" : \"few\"} />\n\n",
-        "<div hidden data-s={\"str\"} data-empty={/* */} />\n\n",
+        "<div hidden data-s={\"str\"} />\n\n",
         "<div>   </div>\n\n",
         "<div>---</div>\n\n",
         "<div>{null}{false}{\"str\"}</div>\n\n",
@@ -526,7 +526,10 @@ fn jsx_errors_cover_typing_and_unsupported_shapes() {
             "<Counter count={1}><div>{flag ? <b>Y</b> : \"no\"}</div></Counter>",
             "conditional branches must both be JSX elements or values",
         ),
-        ("<Counter count={1} label={/* empty */} />", ""),
+        (
+            "<Counter count={1} label={/* empty */} />",
+            "JSX attributes must only be assigned a non-empty 'expression'",
+        ),
     ];
     for (body, expected) in cases {
         let source = format!("{prefix}{body}\n");

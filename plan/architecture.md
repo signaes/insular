@@ -37,7 +37,7 @@ Dependency policy:
 |---|---|
 | `mrk-parse-html` | no third-party crates; `mrk` (first-party) only |
 | `insular-core` | `mrk`, `mrk-parse-html` |
-| `insular` | `insular-core`, `mrk`, `mrk-parse-html`, `mrk-components`, `mrk-css`, `design-md`, `sha2`, `pulldown-cmark` (optional, behind `site`), `serde_yaml` (optional), `oxc_allocator`, `oxc_ast`, `oxc_codegen`, `oxc_minifier`, `oxc_parser`, `oxc_semantic`, `oxc_span`, `oxc_syntax`, `oxc_transformer` (optional, behind `site`), `image`, `ravif` (optional, behind `site`), `notify`/`tokio` (optional, behind `watch`) |
+| `insular` | `insular-core`, `mrk`, `mrk-parse-html`, `mrk-components`, `mrk-css`, `design-md`, `sha2`, `pulldown-cmark` (optional, behind `site`), `yaml_serde` (optional, behind `site`), `oxc_allocator`, `oxc_ast`, `oxc_codegen`, `oxc_minifier`, `oxc_parser`, `oxc_semantic`, `oxc_span`, `oxc_syntax`, `oxc_transformer` (optional, behind `site`), `image`, `ravif` (optional, behind `site`), `notify`/`tokio` (optional, behind `watch`) |
 | `insular-macros` | `insular-core`, `proc-macro2`, `quote` |
 | `insular-cli` | anything reasonable (`axum`, `notify`, …) |
 | dev-dependencies | prefer none; `trybuild` allowed for compile-fail tests |
