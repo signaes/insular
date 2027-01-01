@@ -1,8 +1,26 @@
 # Components
 
-Components in insular are plain `.html` files or `.tsx` components. Their file
-stem becomes the tag name: `components/card.html` or `components/card.tsx` is
-used as `<card>`. You can also group a component and its assets in a directory.
+Components in insular are `.html`, `.svg`, or `.tsx` files. For `.html`, `.svg`,
+and directory components the file or directory stem becomes the tag name:
+`components/card.html` or `components/card/card.html` is used as `<card>`. TSX
+components declare their tag name with the required static `name` property on
+`defineComponent`:
+
+```tsx
+// components/counter.tsx
+export const Counter = defineComponent({
+  name: "counter-card",
+  transitions: {},
+  render,
+});
+```
+
+The manifest `name` is the tag (`<counter-card>`) and the emitted artifact stem;
+the source filename only locates the module, so the filename and `name` can
+differ. Names must be static lowercase ASCII letters, digits, or hyphens
+(anything else is rejected with a manifest diagnostic), and duplicate names are
+errors unless versioned. You can also group a component and its assets in a
+directory.
 
 ## Flat and directory components
 
@@ -206,7 +224,8 @@ export default Counter;
 `insular test` snapshots. `defineComponent` receives the component name, state,
 transition table, and render function. Transition handlers receive
 `{ state, props, event, arg }` and return the next state, `{ state, effects }`,
-or `{ bridge: … }` to emit a bridge navigation request.
+or `{ bridge: … }` to emit a bridge navigation request (see the
+[Bridge guide](./bridge.md)).
 
 The Insular-only TSX toolchain is Rust-only: `insular check`, `insular build`,
 `insular test`, and the LSP lower, evaluate, and type-check TSX components
@@ -449,7 +468,7 @@ declared in the generated `.insular/runtime.d.ts`):
 | `scrollIntoView(selector, { block? })` | `scrollIntoView` | Scroll the matching element into view (`block: "center"` by default); uses `behavior: "auto"` under reduced motion. |
 | `after(ms, action, arg?)` | `after` | Schedule a follow-up action message into the reducer after `ms`. The timer is cleared on unmount or a superseding transition and preserved across no-op messages; under reduced motion it runs as a zero-delay timer. |
 | `animationEnd(selector, action)` | `animationend` | Listen once for `animationend` on the matching element and dispatch the follow-up action. The listener is removed on unmount or a superseding transition and preserved across no-op messages; under reduced motion the follow-up runs as a zero-delay timer. |
-| `request(options)` / `submitForm(options)` | `request` | Submit through the bridge (`bridge.ts`): encodes fields from the `form` selector (named, non-disabled inputs/selects/textareas), adds the CSRF token, sends `X-Insular-Bridge`, optionally `GET` as a query string, swaps the response into `target` (`swap` defaults to `innerHTML`), updates history (`push`/`replace`/`none`) on success, and dispatches `onDone` or `onError` as reducer actions. Repeated field names and multi-select options are encoded as repeated keys in document order. |
+| `request(options)` / `submitForm(options)` | `request` | Submit through the bridge (`bridge.ts`): encodes fields from the `form` selector (named, non-disabled inputs/selects/textareas), adds the CSRF token, sends `X-Insular-Bridge`, optionally `GET` as a query string, swaps the response into `target` (`swap` defaults to `innerHTML`), updates history (`push`/`replace`/`none`) on success, and dispatches `onDone` or `onError` as reducer actions. Repeated field names and multi-select options are encoded as repeated keys in document order. See the [Bridge guide](./bridge.md). |
 | `historyPush(url)` / `historyReplace(url)` | `history` | Push or replace the browser URL. Missing window/history is a no-op; a `SecurityError` from a cross-origin URL is reported to `console.error` without aborting later effects. |
 | `storageSet(area, key, value)` / `storageRemove(area, key)` | `storage` | Set or remove a `session` or `local` storage entry; storage errors are reported and never crash the island. |
 | `emitEvent(name, detail?)` | `emit` | Dispatch a custom DOM event from the island root with `detail`. |

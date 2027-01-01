@@ -4,19 +4,77 @@ Versioned components can be packaged, shared, and installed across projects.
 
 ## Layout of a versioned component
 
+Versioned components live in a directory under `components/`.
+
+### HTML component layout
+
 ```
 components/button/
 ├── manifest.json          # { "name": "button", "version": "1.0.0" }
-├── button.html            # current development source (or button.tsx)
+├── button.html            # current development source
 ├── button.css
-├── button.js              # or button.ts; package compiles TS to JS
+├── button.ts              # behavior TypeScript sibling; package compiles it to JS
 └── dist/
     └── v1.0.0/
         ├── manifest.json  # includes SHA-256 hashes
-        ├── button.html    # or button.tsx
+        ├── button.html
         ├── button.css
         └── button.js
 ```
+
+### TSX component layout
+
+A TSX component directory uses `<name>.tsx` as its template source. The
+manifest `name` is the component tag (lowercase letters, digits, and hyphens),
+and package copies the `.tsx` source unchanged alongside any `.css`:
+
+```
+components/counter/
+├── manifest.json          # { "name": "counter", "version": "1.0.0" }
+├── counter.tsx            # defineComponent({ name: "counter", ... })
+├── counter.css
+└── dist/
+    └── v1.0.0/
+        ├── manifest.json  # includes SHA-256 hashes
+        ├── counter.tsx
+        └── counter.css
+```
+
+The consumer site compiles the TSX when it builds or serves views; package does
+not transpile it.
+
+### Optional `types.ts` Props sidecar for HTML components
+
+An HTML component can document its props with an optional type-only sidecar
+exporting `Props`:
+
+```ts
+// components/button.types.ts (flat) or components/button/types.ts (directory)
+export type Props = {
+  label: string;
+  tone?: "neutral" | "accent";
+};
+```
+
+```
+components/
+├── button.html
+├── button.types.ts        # optional type-only Props sidecar (flat component)
+├── button.css
+└── button.ts
+
+components/button/
+├── manifest.json
+├── button.html
+├── types.ts               # optional type-only Props sidecar (directory component)
+├── button.css
+├── button.ts
+└── dist/v1.0.0/…
+```
+
+The sidecar convention was validated in spike 013 (card insular-0155); full
+build-time enforcement, TSX editor typing, fixture/template checking and
+automatic packaging of the sidecar are tracked in card insular-0194.
 
 ## Packaging a version
 
