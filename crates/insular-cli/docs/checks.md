@@ -143,6 +143,10 @@ Waivers are explicit and documented in the test file:
 - `prefer-native-element` is disabled because the shadcn checkbox implements an
   ARIA checkbox on a button so it can carry the styled indicator and salt
   binding.
+- `no-inline-style` is disabled because the explicit opt-in inline motion style
+  mode emits deterministic opacity/transform declarations; the default
+  stylesheet mode emits generated rules instead, and authored `style` objects
+  remain rejected.
 
 The accessibility audit runs once in Chromium; layout and interaction checks run
 in Chromium and WebKit.

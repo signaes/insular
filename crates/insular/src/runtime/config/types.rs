@@ -1,5 +1,7 @@
 use super::*;
 
+use insular_core::template::motion::MotionStyleMode;
+
 /// Site-level configuration.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SiteConfig {
@@ -43,6 +45,9 @@ pub struct SiteConfig {
 
     /// Design-system configuration.
     pub design: DesignConfig,
+
+    /// Motion component style delivery configuration.
+    pub motion: MotionConfig,
 }
 
 /// Configuration for the `assets/images/` processing pipeline.
@@ -80,6 +85,21 @@ pub struct CssConfig {
     pub tokens: BTreeMap<String, String>,
 }
 
+/// Configuration for declarative motion style delivery.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MotionConfig {
+    /// How initial motion declarations are delivered to the browser.
+    pub styles: MotionStyleMode,
+}
+
+impl Default for MotionConfig {
+    fn default() -> Self {
+        Self {
+            styles: MotionStyleMode::Stylesheet,
+        }
+    }
+}
+
 /// Design-system configuration.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DesignConfig {
@@ -104,6 +124,7 @@ impl Default for SiteConfig {
             images: ImageConfig::default(),
             css: CssConfig::default(),
             design: DesignConfig::default(),
+            motion: MotionConfig::default(),
         }
     }
 }

@@ -94,6 +94,9 @@ pub(super) struct ComponentPreview {
 
     /// Motion feature usage extracted from the rendered preview HTML.
     pub(super) motion_usage: motion_assets::MotionUsage,
+
+    /// Motion declaration rules collected from the rendered preview HTML.
+    pub(super) motion_styles: motion_assets::MotionStyles,
 }
 
 /// Run `insular gallery` against a components directory.

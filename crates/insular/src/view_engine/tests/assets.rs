@@ -107,3 +107,29 @@ fn salt_bundle_includes_used_action() {
 
     assert!(bundle.contains("function toggle"));
 }
+
+#[test]
+fn island_view_js_uses_configured_motion_style_mode() {
+    let root = temp_root();
+    write(
+        root.join("components/badge/badge.html"),
+        r#"<link rel="insular-import" href="insular:motion"><motion initial="{{ { opacity: 0 } }}">Hi</motion>"#,
+    );
+    let engine = ViewEngine::load(&root).unwrap();
+    let default_js = engine.island_view_js("badge").unwrap();
+    assert!(default_js.contains("motionVNode("), "{default_js}");
+    assert!(!default_js.contains("\"inline\""), "{default_js}");
+
+    let inline_root = temp_root();
+    write(
+        inline_root.join("insular.json"),
+        r#"{"motion":{"styles":"inline"}}"#,
+    );
+    write(
+        inline_root.join("components/badge/badge.html"),
+        r#"<link rel="insular-import" href="insular:motion"><motion initial="{{ { opacity: 0 } }}">Hi</motion>"#,
+    );
+    let inline_engine = ViewEngine::load(&inline_root).unwrap();
+    let inline_js = inline_engine.island_view_js("badge").unwrap();
+    assert!(inline_js.contains(", \"inline\")"), "{inline_js}");
+}

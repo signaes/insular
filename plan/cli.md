@@ -38,7 +38,8 @@ site/
   "out": "dist",
   "layout": "base",
   "url_style": "pretty",
-  "prop_check": "strict"
+  "prop_check": "strict",
+  "motion": { "styles": "stylesheet" }
 }
 ```
 
@@ -50,11 +51,12 @@ site/
 | `layout` | string or null | `null` | Default layout name for pages |
 | `url_style` | `"pretty"` or `"file"` | `"pretty"` | Output path mapping (§7.6) |
 | `prop_check` | `"strict"` or `"lenient"` | `"strict"` | Page prop validation (§7.7) |
+| `motion.styles` | `"stylesheet"` or `"inline"` | `"stylesheet"` | Motion declaration delivery; `"inline"` is the explicit CSS-05 exception |
 
 - Every key is optional. A missing `insular.json` is equivalent to `{}`.
 - Unknown **top-level** keys are an error, so typos surface at build time. Keys inside `site` are arbitrary data.
 - Validation collects every finding in one pass in deterministic key order and reports them together, naming each offending key: multiple unknown keys, invalid aliases, theme entries, and field values do not hide one another.
-- String enums, not booleans: adding `url_style: "directory"` later is a variant, not a second flag.
+- String enums, not booleans: adding `url_style: "directory"` or another `motion.styles` delivery mode later is a variant, not a second flag.
 - `out` must be relative, non-empty, free of `..`, and must not be the site root.
 - `site` may hold any JSON. It is a prop, not a template.
 

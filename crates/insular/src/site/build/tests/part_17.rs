@@ -432,6 +432,7 @@ fn write_pages_reports_parentless_io_error() {
         &PageBundles {
             salt: &BTreeMap::new(),
             motion: &BTreeMap::new(),
+            motion_styles: &BTreeMap::new(),
         },
         &manifest,
     )

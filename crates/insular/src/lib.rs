@@ -95,9 +95,11 @@ pub mod salt_assets {
 /// `motion-<hash>.js` bundle, and inject its script and safety styles.
 pub mod motion_assets {
     pub use crate::runtime::motion_assets::{
-        MotionFeature, MotionUsage, bundle_name, collect_usage, collect_usage_from_nodes,
-        collect_usage_from_template, generate_bundle, inject_motion_script,
-        inject_motion_script_nodes, inject_motion_styles, inject_motion_styles_nodes,
+        MOTION_CSS_ASSET_BUDGET, MotionFeature, MotionStyles, MotionUsage, bundle_name,
+        collect_styles_from_html, collect_styles_from_nodes, collect_usage,
+        collect_usage_from_nodes, collect_usage_from_template, generate_bundle,
+        inject_motion_rule_styles, inject_motion_rule_styles_nodes, inject_motion_script,
+        inject_motion_script_nodes, inject_motion_styles, inject_motion_styles_nodes, styles_name,
     };
 }
 

@@ -39,7 +39,14 @@ import {
   mountMotionPath,
   stopMotionPath,
 } from "../src/motion/path.ts";
-import { h, isSvgTag, Motion, motionVNode } from "../src/vdom.ts";
+import {
+  h,
+  isSvgTag,
+  Motion,
+  motionStyleId,
+  motionVNode,
+  setMotionStyleMode,
+} from "../src/vdom.ts";
 import { create, patchChildren } from "../src/diffpatch.ts";
 import { MockDocument, MockElement, MockEvent } from "./dom-mock.ts";
 
@@ -120,12 +127,27 @@ test("Motion is exported and h(Motion) builds the underlying element", () => {
     node.props["data-insular-motion"],
     '{"animate":{"opacity":1,"y":0},"initial":{"opacity":0,"y":12},"transition":{"duration":0.3,"easing":"ease-out"}}',
   );
-  assertEquals(
-    node.props.style,
-    "opacity:0;transform:translateY(12px); color: red",
-  );
+  assertEquals(node.props["data-insular-motion-style"], "c3952f86f8247468");
+  assertEquals(node.props.style, "color: red");
   assertEquals(node.props.class, "card");
   assertEquals(node.children.length, 1);
+
+  const inline = motionVNode(
+    {
+      as: "span",
+      initial: { opacity: 0, y: 12 },
+      animate: { opacity: 1, y: 0 },
+      class: "card",
+      style: "color: red",
+    },
+    "Hi",
+    "inline",
+  );
+  assertEquals(inline.props["data-insular-motion-style"], undefined);
+  assertEquals(
+    inline.props.style,
+    "opacity:0;transform:translateY(12px); color: red",
+  );
 });
 
 test("motionVNode forwards only the shared motion attribute whitelist", () => {
@@ -152,7 +174,8 @@ test("motionVNode forwards only the shared motion attribute whitelist", () => {
   assertEquals(node.props.class, "card");
   assertEquals(node.props["data-x"], "1");
   assertEquals(node.props["aria-label"], "Hi");
-  assertEquals(node.props.style, "opacity:0; color: red");
+  assertEquals(node.props.style, "color: red");
+  assertEquals(node.props["data-insular-motion-style"], "9e40c58ddc60b42c");
   assertEquals(node.props["data-insular-motion"], '{"initial":{"opacity":0}}');
 });
 
@@ -180,12 +203,14 @@ test("motionVNode falls back to div for unsafe tags and handles variants", () =>
     class: ["panel", false, "open"],
   });
   assertEquals(variant.props["data-insular-motion"], stableConfig());
-  assertEquals(variant.props.style, "opacity:0;transform:scale(0.5)");
+  assertEquals(variant.props["data-insular-motion-style"], "6ad528bd10c21105");
+  assertEquals(variant.props.style, undefined);
   assertEquals(variant.props.class, "panel open");
 
   const custom = motionVNode({ as: "my-card", initial: { x: 1, rotate: 45 } });
   assertEquals(custom.tag, "my-card");
-  assertEquals(custom.props.style, "transform:translateX(1px) rotate(45deg)");
+  assertEquals(custom.props["data-insular-motion-style"], "0118f9fd649f2fb8");
+  assertEquals(custom.props.style, undefined);
 
   const nulls = motionVNode({ as: 7, initial: null, style: true });
   assertEquals(nulls.tag, "div");
@@ -196,6 +221,37 @@ test("motionVNode falls back to div for unsafe tags and handles variants", () =>
 function stableConfig(): string {
   return '{"animate":["hidden","shown"],"initial":"hidden","variants":{"hidden":{"opacity":0,"scale":0.5},"shown":{"opacity":1}},"whileHover":"shown"}';
 }
+
+test("setMotionStyleMode changes the default client delivery mode", () => {
+  try {
+    setMotionStyleMode("inline");
+    const inline = h(Motion, { initial: { opacity: 0 } }, "Hi");
+    assertEquals(inline.kind, "element");
+    if (inline.kind === "element") {
+      assertEquals(inline.props.style, "opacity:0");
+      assertEquals(inline.props["data-insular-motion-style"], undefined);
+    }
+
+    setMotionStyleMode("stylesheet");
+    const stylesheet = h(Motion, { initial: { opacity: 0 } }, "Hi");
+    if (stylesheet.kind === "element") {
+      assertEquals(stylesheet.props.style, undefined);
+      assertEquals(
+        stylesheet.props["data-insular-motion-style"],
+        "9e40c58ddc60b42c",
+      );
+    }
+  } finally {
+    setMotionStyleMode("stylesheet");
+  }
+});
+
+test("motionStyleId matches Rust FNV-1a 64 vectors", () => {
+  assertEquals(motionStyleId(""), "cbf29ce484222325");
+  assertEquals(motionStyleId("a"), "af63dc4c8601ec8c");
+  assertEquals(motionStyleId("foobar"), "85944171f73967e8");
+  assertEquals(motionStyleId("opacity:0"), "9e40c58ddc60b42c");
+});
 
 test("motion style helpers cover values, defaults and style application", () => {
   assertEquals(defaultMotionValue("opacity"), 1);
@@ -752,6 +808,79 @@ test("animateValues dispatches to spring only when a spring transition requests 
   }
 });
 
+test("mountMotion applies initial declarations inline for stylesheet fragments", () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const path = styled(doc.createElement("path"));
+  path.setAttribute("data-insular-motion-style", "a2519a46dcb71220");
+  path.setAttribute(
+    "data-insular-motion",
+    configAttr({
+      initial: { opacity: 0 },
+      pathDraw: { from: 0.25, to: 0.75 },
+      transition: { duration: 1, delay: 10 },
+    }),
+  );
+  doc.body.appendChild(path);
+  const follow = styled(doc.createElement("div"));
+  follow.setAttribute("data-insular-motion-style", "9e640aded203be1c");
+  follow.setAttribute(
+    "data-insular-motion",
+    configAttr({
+      pathFollow: { path: "M0 0 L10 0", from: 0.5, to: 0.75 },
+      transition: { duration: 1, delay: 10 },
+    }),
+  );
+  doc.body.appendChild(follow);
+  vi.useFakeTimers();
+  try {
+    mountMotion(asDoc(doc));
+    assertEquals(path.style?.opacity, "0");
+    assertEquals(path.style?.transform, "");
+    assertEquals(
+      path.style?.["--insular-motion-dash-to" as keyof typeof path.style],
+      "0.25",
+    );
+    assertEquals(path.getAttribute("stroke-dashoffset"), "0.75");
+    assertEquals(follow.style?.offsetPath, "path('M0 0 L10 0')");
+    assertEquals(follow.style?.offsetDistance, "50%");
+    assertEquals(
+      follow.style?.["--insular-motion-path-to" as keyof typeof follow.style],
+      "75%",
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+
+  const setPropertyDoc = new MockDocument();
+  setView(setPropertyDoc, false);
+  const propertyEl = setPropertyDoc.createElement("path");
+  const declarations = new Map<string, string>();
+  (propertyEl as unknown as { style: Record<string, unknown> }).style = {
+    setProperty: (name: string, value: string) => {
+      declarations.set(name, value);
+    },
+  };
+  propertyEl.setAttribute(
+    "data-insular-motion",
+    configAttr({ pathDraw: { from: 0, to: 0.5 }, transition: { duration: 0 } }),
+  );
+  setPropertyDoc.body.appendChild(propertyEl);
+  mountMotion(asDoc(setPropertyDoc));
+  assertEquals(declarations.get("--insular-motion-dash-to"), "0.5");
+
+  const plainDoc = new MockDocument();
+  setView(plainDoc, false);
+  const plain = plainDoc.createElement("path");
+  plain.setAttribute(
+    "data-insular-motion",
+    configAttr({ pathDraw: { from: 0, to: 0.5 }, transition: { duration: 0 } }),
+  );
+  plainDoc.body.appendChild(plain);
+  mountMotion(asDoc(plainDoc));
+  assertEquals(plain.getAttribute("style"), "--insular-motion-dash-to:0.5");
+});
+
 test("mountMotion plays enter animation, gestures and reduced motion", () => {
   const { doc, el } = motionDoc({
     "data-insular-motion": configAttr({
@@ -1078,7 +1207,8 @@ test("motionVNode supports svg targets, svg attributes and path presets", () => 
   assertEquals(svg.props["aria-label"], "Icon");
   assertEquals(svg.props.class, "icon");
   assertEquals(svg.props.d, "M0 0");
-  assertEquals(svg.props.style, "opacity:0");
+  assertEquals(svg.props.style, undefined);
+  assertEquals(svg.props["data-insular-motion-style"], "9e40c58ddc60b42c");
 
   const path = motionVNode({
     as: "path",
@@ -1095,14 +1225,15 @@ test("motionVNode supports svg targets, svg attributes and path presets", () => 
     path.props["data-insular-motion"],
     '{"initial":{"opacity":0},"pathDraw":{"from":0.25,"to":0.75}}',
   );
-  assertEquals(path.props.style, "opacity:0;--insular-motion-dash-to:0.25");
+  assertEquals(path.props["data-insular-motion-style"], "a2519a46dcb71220");
+  assertEquals(path.props.style, undefined);
   assertEquals(path.props["data-insular-motion-draw"], true);
   assertEquals(path.props.pathLength, "1");
   assertEquals(path.props["stroke-dasharray"], "1");
   assertEquals(path.props["stroke-dashoffset"], "0.75");
   assertEquals(Object.keys(path.props), [
     "data-insular-motion",
-    "style",
+    "data-insular-motion-style",
     "d",
     "stroke",
     "class",
@@ -1112,18 +1243,47 @@ test("motionVNode supports svg targets, svg attributes and path presets", () => 
     "stroke-dashoffset",
   ]);
 
+  const inlinePath = motionVNode(
+    {
+      as: "path",
+      d: "M0 0 L10 0",
+      initial: { opacity: 0 },
+      pathDraw: { from: 0.25, to: 0.75 },
+    },
+    [],
+    "inline",
+  );
+  assertEquals(
+    inlinePath.props.style,
+    "opacity:0;--insular-motion-dash-to:0.25",
+  );
+  assertEquals(inlinePath.props["data-insular-motion-style"], undefined);
+
   const follow = motionVNode({
     as: "svg",
     viewBox: "0 0 100 100",
     pathFollow: { path: "M0 0 L100 0", from: 0.5 },
     style: "color: red",
   });
-  assertEquals(
-    follow.props.style,
-    "offset-path:path('M0 0 L100 0');offset-distance:50%;--insular-motion-path-to:100%; color: red",
-  );
+  assertEquals(follow.props.style, "color: red");
+  assertEquals(follow.props["data-insular-motion-style"], "9e640aded203be1c");
   assertEquals(follow.props.viewBox, "0 0 100 100");
   assertEquals(follow.props["data-insular-motion-follow"], true);
+
+  const inlineFollow = motionVNode(
+    {
+      as: "svg",
+      pathFollow: { path: "M0 0 L100 0", from: 0.5 },
+      style: "color: red",
+    },
+    [],
+    "inline",
+  );
+  assertEquals(
+    inlineFollow.props.style,
+    "offset-path:path('M0 0 L100 0');offset-distance:50%;--insular-motion-path-to:100%; color: red",
+  );
+  assertEquals(inlineFollow.props["data-insular-motion-style"], undefined);
 
   const div = motionVNode({
     as: "div",
@@ -1133,10 +1293,8 @@ test("motionVNode supports svg targets, svg attributes and path presets", () => 
   });
   assertEquals(div.props.d, undefined);
   assertEquals(div.props["data-insular-motion-draw"], undefined);
-  assertEquals(
-    div.props.style,
-    "offset-path:path('M0 0');offset-distance:0%;--insular-motion-path-to:100%",
-  );
+  assertEquals(div.props["data-insular-motion-style"], "bd39720b2962cd78");
+  assertEquals(div.props.style, undefined);
   assertEquals(div.props["data-insular-motion-follow"], true);
 
   const variant = motionVNode({
@@ -1148,7 +1306,8 @@ test("motionVNode supports svg targets, svg attributes and path presets", () => 
   });
   assertEquals(variant.props["stroke-dashoffset"], "0.5");
   assertEquals(variant.props["--insular-motion-dash-to"], undefined);
-  assertEquals(variant.props.style, "--insular-motion-dash-to:0");
+  assertEquals(variant.props.style, undefined);
+  assertEquals(variant.props["data-insular-motion-style"], "64c5bfb55fc42d79");
 
   const invalid = motionVNode({
     as: "path",
@@ -1158,18 +1317,21 @@ test("motionVNode supports svg targets, svg attributes and path presets", () => 
   assertEquals(invalid.props["data-insular-motion-draw"], undefined);
   assertEquals(invalid.props["data-insular-motion-follow"], undefined);
   assertEquals(invalid.props.style, undefined);
+  assertEquals(invalid.props["data-insular-motion-style"], undefined);
 
   const invalidFollow = motionVNode({
     as: "div",
     pathFollow: { path: 3 },
   });
   assertEquals(invalidFollow.props.style, undefined);
+  assertEquals(invalidFollow.props["data-insular-motion-style"], undefined);
 
   const invalidRange = motionVNode({
     as: "div",
     pathFollow: { path: "M0 0", to: 1.5 },
   });
   assertEquals(invalidRange.props.style, undefined);
+  assertEquals(invalidRange.props["data-insular-motion-style"], undefined);
 
   const morph = motionVNode({ pathMorph: { opacity: 0 } });
   assertEquals(
@@ -1222,7 +1384,7 @@ test("finishMotionPath applies final draw and follow state and validates configs
   });
   assertEquals(
     plain.getAttribute("style"),
-    "color: red;offset-path:path('M0 0');offset-distance:100%",
+    "color: red;offset-path:path('M0 0');--insular-motion-path-to:100%;offset-distance:100%",
   );
 
   const wrongShape = doc.createElement("div");

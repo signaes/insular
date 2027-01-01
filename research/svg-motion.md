@@ -123,3 +123,24 @@ the existing runtime budgets without adding dependencies?
   options can be added to the same preset map.
 - Existing deferred motion slices (`drag`/`whileDrag`, `scroll`, `layout`/FLIP)
   remain in `PLAN.md` §18.
+
+
+## Style delivery modes (insular-0198, 2027-01-01)
+
+The SVG path preset declarations (`--insular-motion-dash-to`, `offset-path`,
+`offset-distance`, `--insular-motion-path-to`) are part of the same shared
+declaration list as initial `opacity`/`transform`. With the new default
+`motion.styles: "stylesheet"`, SVG motion elements carry
+`data-insular-motion-style` ids instead of inline `style`; the per-page
+`motion-<hash>.css` rules set the same declarations (for example
+`[data-insular-motion-style="a2519a46dcb71220"]{opacity:0;--insular-motion-dash-to:0.25}`)
+and the safety `<style>`/`<noscript>` rules still override them with
+`!important` for reduced motion/no-JS. Inline mode remains available as the
+explicit opt-in and keeps the previous `style=` output. The runtime path module
+also writes the path custom properties inline on mount, so swapped SVG path
+fragments without a matching generated rule start at their initial draw/follow
+state. Client `motionVNode` computes the same FNV-1a 64 id from the same
+declaration block. Representative three-rule CSS asset measured 288 B against
+the 2 KiB `MOTION_CSS_ASSET_BUDGET`; runtime/motion budgets stayed at
+40 KiB/16 KiB and 16 KiB/7 KiB with observed 39,735 B/15,981 B gzip and
+16,112 B/6,646 B gzip.

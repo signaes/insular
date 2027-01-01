@@ -53,7 +53,10 @@ impl ViewEngine {
             })?;
 
         let template = Template::parse_file_with_aliases(&entry.html_path, &self.config.aliases)?;
-        let ctx = insular_core::template::render::Context::default();
+        let ctx = insular_core::template::render::Context {
+            motion_styles: self.config.motion.styles,
+            ..Default::default()
+        };
         let nodes = template.nodes_with_context(props, &insular_core::Slots::default(), &ctx);
         let meta = metadata_from_nodes(&nodes);
         Ok((nodes, meta))
@@ -97,8 +100,12 @@ impl ViewEngine {
         props: &Props,
     ) -> Result<(Vec<mrk::Node>, RenderMetadata), ViewEngineError> {
         let template = Template::parse_file_with_aliases(path, &self.config.aliases)?;
-        let ctx = insular_core::template::render::Context::default();
+        let ctx = insular_core::template::render::Context {
+            motion_styles: self.config.motion.styles,
+            ..Default::default()
+        };
         let nodes = template.nodes_with_context(props, &insular_core::Slots::default(), &ctx);
+        let nodes = self.with_motion_rule_styles(nodes);
         let meta = metadata_from_nodes(&nodes);
         Ok((nodes, meta))
     }

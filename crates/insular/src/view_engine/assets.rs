@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use insular_core::Template;
 
 use super::{MotionUsage, SaltUsage, ViewEngine, ViewEngineError};
+use crate::runtime::config::MotionStyleMode;
 
 impl ViewEngine {
     /// Return the CSS and script sibling paths for a component, if they exist.
@@ -44,8 +45,9 @@ impl ViewEngine {
             })?;
 
         let template = Template::parse_file_with_aliases(&entry.html_path, &self.config.aliases)?;
-        Ok(crate::runtime::js_view_codegen::generate_view(
+        Ok(crate::runtime::js_view_codegen::generate_view_with_mode(
             template.analyzed(),
+            self.config.motion.styles,
         )?)
     }
 
@@ -75,6 +77,21 @@ impl ViewEngine {
     /// usage produces an empty string; pages without salt load no script.
     pub fn salt_bundle(&self, usage: &SaltUsage) -> String {
         crate::runtime::salt_assets::generate_bundle(usage)
+    }
+
+    /// Emit per-response motion declaration rules for page rendering.
+    ///
+    /// Dynamic hosts cannot precompute a static per-page stylesheet asset, so
+    /// stylesheet-mode pages carry a `<style data-insular-motion-rules>` block
+    /// generated from the rendered motion elements. Inline mode returns the
+    /// nodes unchanged.
+    pub(crate) fn with_motion_rule_styles(&self, nodes: Vec<mrk::Node>) -> Vec<mrk::Node> {
+        if self.config.motion.styles != MotionStyleMode::Stylesheet {
+            return nodes;
+        }
+
+        let styles = crate::runtime::motion_assets::collect_styles_from_nodes(&nodes);
+        crate::runtime::motion_assets::inject_motion_rule_styles_nodes(&nodes, &styles)
     }
 
     /// Generate a tree-shaken motion bundle for the requested usage.

@@ -87,6 +87,15 @@ The page links:
 <script type="module" src="/islands/page-counter.view.js"></script>
 ```
 
+Motion components in island views follow the site `motion.styles` setting:
+generated HTML island views pass `"inline"` to `motionVNode` in inline mode,
+and TSX client modules/islands call `setMotionStyleMode("inline")`; stylesheet
+mode uses the default client builder and matches the server's
+`data-insular-motion-style` attribute. Bridge/SSR fragments swapped into a page
+get their initial motion declarations applied inline by the runtime on mount,
+so they start correctly even when the page's generated motion stylesheet has no
+matching rule.
+
 Island modules are planned from the union of islands rendered into the static
 pages and islands declared anywhere in the analyzed page, layout, and component
 template graph. An invocation behind `:if="false"` or a state that only becomes
@@ -102,12 +111,12 @@ island views, TSX modules and island scripts import runtime symbols from direct
 module files (`islands/vdom.js`, `islands/expr.js`, `islands/component.js`, …)
 instead of the full barrel, and the page bootstrap imports `mountAll` from
 `/islands/island.js`. A page fetches only the dependency closure of the modules
-its islands use: a plain HTML island loads 7 runtime modules (28,878 B raw /
-11,507 B gzip), and a TSX island with lifecycle, events and effects loads 10
-(38,113 B raw / 15,188 B gzip). The complete `islands/runtime.js` barrel is
+its islands use: a plain HTML island loads 7 runtime modules (29,231 B raw /
+11,711 B gzip), and a TSX island with lifecycle, events and effects loads 10
+(38,466 B raw / 15,392 B gzip). The complete `islands/runtime.js` barrel is
 still emitted and mapped to `@insular/runtime` in the import map so hand-written
 modules, host-rendered pages, gallery previews, and namespace/default imports
-fall back to every runtime module (39,382 B raw / 15,777 B gzip). All module
+fall back to every runtime module (39,735 B raw / 15,981 B gzip). All module
 files remain served from `/islands/`; only the import specifiers inside
 generated modules change, and `scripts/usage-report.mjs` reports and budgets the
 per-usage footprints.

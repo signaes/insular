@@ -12,6 +12,7 @@ fn symbol_map_covers_every_runtime_module() {
     let expected = [
         ("h", "vdom.js"),
         ("motionVNode", "vdom.js"),
+        ("setMotionStyleMode", "vdom.js"),
         ("get", "expr.js"),
         ("patchChildren", "diffpatch.js"),
         ("mountAll", "island.js"),

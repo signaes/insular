@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 use crate::Value;
 use crate::template::ast::{AnalyzedSlots, Node};
 use crate::template::motion::{
-    canonical_prop_name, config_json, extract_config, format_number, initial_style,
-    is_deferred_prop, is_valid_motion_tag, resolve_values, style_string, target_tag,
+    MotionStyleMode, canonical_prop_name, config_json, extract_config, format_number,
+    initial_style, is_deferred_prop, is_valid_motion_tag, motion_declarations, motion_style,
+    motion_style_id, render_element_with_mode, resolve_values, style_string, target_tag,
 };
 
 use super::super::render;
@@ -211,9 +212,132 @@ fn renders_motion_element_with_config_initial_style_and_children() {
 
     assert_eq!(
         output,
+        r#"<span data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12},&quot;transition&quot;:{&quot;duration&quot;:0.3,&quot;easing&quot;:&quot;ease-out&quot;},&quot;whileHover&quot;:{&quot;scale&quot;:1.1},&quot;whileTap&quot;:{&quot;scale&quot;:0.9}}" data-insular-motion-style="c3952f86f8247468" style="color: red" class="card" id="hero" data-a="1" aria-label="Hi">Hello Ada</span>"#
+    );
+
+    let inline = super::super::Context {
+        motion_styles: MotionStyleMode::Inline,
+        ..Default::default()
+    };
+    let inline_output =
+        super::super::render_with_context(&template, &props, &AnalyzedSlots::default(), &inline);
+    assert_eq!(
+        inline_output,
         r#"<span data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12},&quot;transition&quot;:{&quot;duration&quot;:0.3,&quot;easing&quot;:&quot;ease-out&quot;},&quot;whileHover&quot;:{&quot;scale&quot;:1.1},&quot;whileTap&quot;:{&quot;scale&quot;:0.9}}" style="opacity:0;transform:translateY(12px); color: red" class="card" id="hero" data-a="1" aria-label="Hi">Hello Ada</span>"#
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn motion_declarations_and_style_id_are_deterministic() {
+    assert_eq!(motion_style_id(""), "cbf29ce484222325");
+    assert_eq!(motion_style_id("a"), "af63dc4c8601ec8c");
+    assert_eq!(motion_style_id("foobar"), "85944171f73967e8");
+    assert_eq!(motion_style_id("opacity:0"), "9e40c58ddc60b42c");
+    assert_eq!(
+        motion_style_id("opacity:0;transform:translateY(12px)"),
+        "c3952f86f8247468"
+    );
+
+    let config = map(&[
+        ("initial", Value::Map(numbers(&[("opacity", 0.0)]))),
+        (
+            "pathDraw",
+            Value::Map(numbers(&[("from", 0.25), ("to", 0.75)])),
+        ),
+        (
+            "pathFollow",
+            Value::Map(BTreeMap::from([
+                ("path".to_string(), Value::from("M0 0 L100 0")),
+                ("from".to_string(), Value::Float(0.5)),
+            ])),
+        ),
+    ]);
+    assert_eq!(
+        motion_declarations(&config, "path"),
+        vec![
+            "opacity:0".to_string(),
+            "--insular-motion-dash-to:0.25".to_string(),
+            "offset-path:path('M0 0 L100 0')".to_string(),
+            "offset-distance:50%".to_string(),
+            "--insular-motion-path-to:100%".to_string(),
+        ]
+    );
+    assert_eq!(
+        motion_style(&config, "path").as_deref(),
+        Some(
+            "opacity:0;--insular-motion-dash-to:0.25;offset-path:path('M0 0 L100 0');offset-distance:50%;--insular-motion-path-to:100%"
+        )
+    );
+    assert!(motion_declarations(&map(&[("animate", Value::Null)]), "div").is_empty());
+    assert_eq!(motion_style(&map(&[("animate", Value::Null)]), "div"), None);
+}
+
+#[test]
+fn render_element_modes_share_attrs_and_deliver_declarations_differently() {
+    let props = map(&[
+        ("as", Value::from("path")),
+        ("initial", Value::Map(numbers(&[("opacity", 0.0)]))),
+        (
+            "pathDraw",
+            Value::Map(numbers(&[("from", 0.25), ("to", 0.75)])),
+        ),
+    ]);
+    let forwarded = [
+        ("class", Some(mrk::attr("class").value("line"))),
+        ("style", Some(mrk::attr("style").value("color: red"))),
+    ];
+    let stylesheet = mrk::Renderable::render(&render_element_with_mode(
+        &props,
+        Vec::new(),
+        &forwarded,
+        MotionStyleMode::Stylesheet,
+    ));
+    assert!(stylesheet.contains(r#"data-insular-motion-style="a2519a46dcb71220""#));
+    assert!(stylesheet.contains(r#"style="color: red""#));
+    assert!(!stylesheet.contains(r#"style="opacity"#));
+    assert!(stylesheet.contains(r#"data-insular-motion-draw="""#));
+    assert!(stylesheet.contains(r#"stroke-dashoffset="0.75""#));
+
+    let inline = mrk::Renderable::render(&render_element_with_mode(
+        &props,
+        Vec::new(),
+        &forwarded,
+        MotionStyleMode::Inline,
+    ));
+    assert!(!inline.contains("data-insular-motion-style"));
+    assert!(inline.contains(r#"style="opacity:0;--insular-motion-dash-to:0.25; color: red""#));
+    assert!(inline.contains(r#"data-insular-motion-draw="""#));
+    assert!(inline.contains(r#"stroke-dashoffset="0.75""#));
+
+    let no_declarations = map(&[("animate", Value::Map(numbers(&[("opacity", 1.0)])))]);
+    let plain = mrk::Renderable::render(&render_element_with_mode(
+        &no_declarations,
+        Vec::new(),
+        &[],
+        MotionStyleMode::Stylesheet,
+    ));
+    assert!(!plain.contains("data-insular-motion-style"), "{plain}");
+    assert!(!plain.contains(" style="), "{plain}");
+
+    let stylesheet_bare = mrk::Renderable::render(&render_element_with_mode(
+        &props,
+        Vec::new(),
+        &[("style", Some(mrk::attr("style")))],
+        MotionStyleMode::Stylesheet,
+    ));
+    assert!(stylesheet_bare.contains(r#"style="""#), "{stylesheet_bare}");
+    let stylesheet_omitted = mrk::Renderable::render(&render_element_with_mode(
+        &props,
+        Vec::new(),
+        &[("style", None)],
+        MotionStyleMode::Stylesheet,
+    ));
+    assert!(
+        !stylesheet_omitted.contains(r#" style="#),
+        "{stylesheet_omitted}"
+    );
+    assert!(stylesheet_omitted.contains("data-insular-motion-style"));
 }
 
 #[test]
@@ -238,7 +362,7 @@ fn renders_motion_with_invalid_as_and_void_main_tag() {
     let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
     assert_eq!(
         output,
-        r#"<div data-insular-motion="{&quot;initial&quot;:{&quot;opacity&quot;:0}}" style="opacity:0">x</div><img data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1}}">"#
+        r#"<div data-insular-motion="{&quot;initial&quot;:{&quot;opacity&quot;:0}}" data-insular-motion-style="9e40c58ddc60b42c">x</div><img data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1}}">"#
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -290,7 +414,8 @@ fn renders_motion_forwarded_style_variants() {
         r#"<link rel="insular-import" href="insular:motion"><motion initial="{{ { opacity: 0 } }}" style="{{ missing }}">Hi</motion>"#,
     );
     let output = render(&omitted, &BTreeMap::new(), &AnalyzedSlots::default());
-    assert!(!output.contains("style="), "{output}");
+    assert!(output.contains("data-insular-motion-style="), "{output}");
+    assert!(!output.contains(" style=\""), "{output}");
 
     let plain = analyze_page(
         &dir,
@@ -498,7 +623,7 @@ fn renders_svg_motion_path_draw_with_normalized_attributes() {
     let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
     assert_eq!(
         output,
-        r#"<path data-insular-motion="{&quot;initial&quot;:{&quot;opacity&quot;:0},&quot;pathDraw&quot;:{&quot;from&quot;:0.25,&quot;to&quot;:0.75}}" style="opacity:0;--insular-motion-dash-to:0.25" d="M0 0 L10 0" stroke="black" class="line" data-insular-motion-draw="" pathLength="1" stroke-dasharray="1" stroke-dashoffset="0.75"></path>"#
+        r#"<path data-insular-motion="{&quot;initial&quot;:{&quot;opacity&quot;:0},&quot;pathDraw&quot;:{&quot;from&quot;:0.25,&quot;to&quot;:0.75}}" data-insular-motion-style="a2519a46dcb71220" d="M0 0 L10 0" stroke="black" class="line" data-insular-motion-draw="" pathLength="1" stroke-dasharray="1" stroke-dashoffset="0.75"></path>"#
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -511,9 +636,20 @@ fn renders_svg_motion_path_follow_style_and_variants() {
         r#"<link rel="insular-import" href="insular:motion"><motion as="svg" viewBox="0 0 100 100" role="img" aria-label="Move" path-follow="{{ { path: 'M0 0 L100 0', from: 0.5 } }}"><circle cx="5" cy="5" r="2" fill="red"></circle></motion><motion as="path" path-follow="go" variants="{{ { go: { path: 'M0 0 L10 0', from: 0.25, to: 0.5 } } }}"></motion><motion path-follow="{{ { path: 'M0 0 L1 1' } }}" style="color: red"></motion>"#,
     );
     let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    let svg_id = motion_style_id(
+        "offset-path:path('M0 0 L100 0');offset-distance:50%;--insular-motion-path-to:100%",
+    );
+    let path_id = motion_style_id(
+        "offset-path:path('M0 0 L10 0');offset-distance:25%;--insular-motion-path-to:50%",
+    );
+    let div_id = motion_style_id(
+        "offset-path:path('M0 0 L1 1');offset-distance:0%;--insular-motion-path-to:100%",
+    );
     assert_eq!(
         output,
-        r#"<svg data-insular-motion="{&quot;pathFollow&quot;:{&quot;from&quot;:0.5,&quot;path&quot;:&quot;M0 0 L100 0&quot;}}" style="offset-path:path('M0 0 L100 0');offset-distance:50%;--insular-motion-path-to:100%" viewBox="0 0 100 100" role="img" aria-label="Move" data-insular-motion-follow=""><circle cx="5" cy="5" r="2" fill="red"></circle></svg><path data-insular-motion="{&quot;pathFollow&quot;:&quot;go&quot;,&quot;variants&quot;:{&quot;go&quot;:{&quot;from&quot;:0.25,&quot;path&quot;:&quot;M0 0 L10 0&quot;,&quot;to&quot;:0.5}}}" style="offset-path:path('M0 0 L10 0');offset-distance:25%;--insular-motion-path-to:50%" data-insular-motion-follow=""></path><div data-insular-motion="{&quot;pathFollow&quot;:{&quot;path&quot;:&quot;M0 0 L1 1&quot;}}" style="offset-path:path('M0 0 L1 1');offset-distance:0%;--insular-motion-path-to:100%; color: red" data-insular-motion-follow=""></div>"#
+        format!(
+            r#"<svg data-insular-motion="{{&quot;pathFollow&quot;:{{&quot;from&quot;:0.5,&quot;path&quot;:&quot;M0 0 L100 0&quot;}}}}" data-insular-motion-style="{svg_id}" viewBox="0 0 100 100" role="img" aria-label="Move" data-insular-motion-follow=""><circle cx="5" cy="5" r="2" fill="red"></circle></svg><path data-insular-motion="{{&quot;pathFollow&quot;:&quot;go&quot;,&quot;variants&quot;:{{&quot;go&quot;:{{&quot;from&quot;:0.25,&quot;path&quot;:&quot;M0 0 L10 0&quot;,&quot;to&quot;:0.5}}}}}}" data-insular-motion-style="{path_id}" data-insular-motion-follow=""></path><div data-insular-motion="{{&quot;pathFollow&quot;:{{&quot;path&quot;:&quot;M0 0 L1 1&quot;}}}}" data-insular-motion-style="{div_id}" style="color: red" data-insular-motion-follow=""></div>"#
+        )
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -524,7 +660,8 @@ fn path_presets_ignore_invalid_values_and_non_shape_draw() {
         ("as", Value::from("path")),
         ("pathDraw", Value::Map(numbers(&[("from", 2.0)]))),
     ]);
-    let rendered = crate::template::motion::render_element(&invalid_draw, Vec::new(), &[]);
+    let rendered =
+        render_element_with_mode(&invalid_draw, Vec::new(), &[], MotionStyleMode::Inline);
     let html = mrk::Renderable::render(&rendered);
     assert!(!html.contains("pathLength"), "{html}");
     assert!(!html.contains("data-insular-motion-draw"), "{html}");
@@ -533,7 +670,7 @@ fn path_presets_ignore_invalid_values_and_non_shape_draw() {
         ("as", Value::from("div")),
         ("pathDraw", Value::Map(numbers(&[("from", 0.0)]))),
     ]);
-    let rendered = crate::template::motion::render_element(&wrong_shape, Vec::new(), &[]);
+    let rendered = render_element_with_mode(&wrong_shape, Vec::new(), &[], MotionStyleMode::Inline);
     let html = mrk::Renderable::render(&rendered);
     assert!(!html.contains("pathLength"), "{html}");
     assert!(!html.contains("--insular-motion-dash-to"), "{html}");
@@ -545,7 +682,7 @@ fn path_presets_ignore_invalid_values_and_non_shape_draw() {
             Value::Map(numbers(&[("from", 1.0), ("to", 0.0)])),
         ),
     ]);
-    let rendered = crate::template::motion::render_element(&draw_off, Vec::new(), &[]);
+    let rendered = render_element_with_mode(&draw_off, Vec::new(), &[], MotionStyleMode::Inline);
     let html = mrk::Renderable::render(&rendered);
     assert!(html.contains("--insular-motion-dash-to:1"), "{html}");
     assert!(html.contains(r#"stroke-dashoffset="0""#), "{html}");
@@ -554,7 +691,7 @@ fn path_presets_ignore_invalid_values_and_non_shape_draw() {
         ("as", Value::from("path")),
         ("pathDraw", Value::Map(BTreeMap::new())),
     ]);
-    let rendered = crate::template::motion::render_element(&defaults, Vec::new(), &[]);
+    let rendered = render_element_with_mode(&defaults, Vec::new(), &[], MotionStyleMode::Inline);
     let html = mrk::Renderable::render(&rendered);
     assert!(html.contains("--insular-motion-dash-to:0"), "{html}");
     assert!(html.contains(r#"stroke-dashoffset="1""#), "{html}");
@@ -580,7 +717,7 @@ fn path_presets_ignore_invalid_values_and_non_shape_draw() {
             Value::Map(BTreeMap::from([("path".to_string(), Value::Int(1))])),
         )]),
     ] {
-        let rendered = crate::template::motion::render_element(&follow, Vec::new(), &[]);
+        let rendered = render_element_with_mode(&follow, Vec::new(), &[], MotionStyleMode::Inline);
         let html = mrk::Renderable::render(&rendered);
         assert!(!html.contains("offset-path"), "{html}");
         assert!(!html.contains("data-insular-motion-follow"), "{html}");

@@ -232,6 +232,13 @@ async fn component_handler_injects_motion_runtime_for_motion_previews() {
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let text = String::from_utf8(body.to_vec()).unwrap();
     assert!(text.contains("data-insular-motion"), "{text}");
+    assert!(text.contains("data-insular-motion-style=\""), "{text}");
+    assert!(text.contains("<style data-insular-motion-rules>"), "{text}");
+    assert!(
+        text.contains("[data-insular-motion-style=\"9e40c58ddc60b42c\"]{opacity:0}"),
+        "{text}"
+    );
+    assert!(!text.contains(r#"style="opacity:0""#), "{text}");
     assert!(text.contains("prefers-reduced-motion"), "{text}");
     assert!(text.contains("<script type=\"module\">"), "{text}");
     assert!(text.contains("function mountMotion"), "{text}");

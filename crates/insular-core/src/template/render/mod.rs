@@ -20,15 +20,20 @@ use mrk::Renderable;
 use crate::Value;
 use crate::expr::{ExprFunctions, NoFunctions};
 use crate::template::ast::{AnalyzedSlots, Node, Template};
+use crate::template::motion::MotionStyleMode;
 
 /// Context passed through rendering.
 ///
 /// The context carries the expression function registry so that calls such as
-/// `static(...)` can resolve without relying on thread-local state.
+/// `static(...)` can resolve without relying on thread-local state, plus the
+/// motion style delivery mode.
 #[derive(Clone, Copy)]
 pub struct Context<'a> {
     /// Function registry available to expressions during rendering.
     pub functions: &'a dyn ExprFunctions,
+
+    /// How motion components deliver their initial declarations.
+    pub motion_styles: MotionStyleMode,
 }
 
 impl Default for Context<'_> {
@@ -36,6 +41,7 @@ impl Default for Context<'_> {
         static NO_FUNCTIONS: NoFunctions = NoFunctions;
         Self {
             functions: &NO_FUNCTIONS,
+            motion_styles: MotionStyleMode::default(),
         }
     }
 }

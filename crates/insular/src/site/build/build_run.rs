@@ -2,7 +2,10 @@
 
 use super::component_outputs::plan_component_assets;
 use super::islands::{island_names_for_plan, plan_islands};
-use super::motion_bundles::{plan_motion_bundles, write_motion_bundles as write_motion};
+use super::motion_bundles::{
+    plan_motion_bundles, plan_motion_style_bundles, write_motion_bundles as write_motion,
+    write_motion_style_bundles,
+};
 use super::page_write::{PageBundles, PageOutputs, write_pages};
 use super::prepare::prepare_build;
 use super::salt_bundles::plan_salt_bundles;
@@ -45,6 +48,12 @@ impl Site {
             &plan.out,
             &usage.page_motion,
             usage.any_motion,
+            &mut plan.output_paths,
+            &mut plan.diagnostics,
+        );
+        let motion_style_bundles = plan_motion_style_bundles(
+            &plan.out,
+            &usage.page_motion_styles,
             &mut plan.output_paths,
             &mut plan.diagnostics,
         );
@@ -94,7 +103,12 @@ impl Site {
         prepare_output_dir(&plan.out, options.clean)?;
         write_theme_and_tokens(self, &theme, &tokens, &plan.manifest)?;
         write_component_assets(&components)?;
-        write_tsx_components(&plan.out, &tsx_plan, &client_imports)?;
+        write_tsx_components(
+            &plan.out,
+            &tsx_plan,
+            &client_imports,
+            self.config.motion.styles,
+        )?;
         write_pages(
             self,
             &plan.out,
@@ -110,6 +124,7 @@ impl Site {
             &PageBundles {
                 salt: &salt_bundles,
                 motion: &motion_bundles,
+                motion_styles: &motion_style_bundles,
             },
             &plan.manifest,
         )?;
@@ -122,6 +137,7 @@ impl Site {
         plan.manifest.write_assets_json(&plan.out)?;
         write_salt_bundles(&salt_bundles)?;
         write_motion(&motion_bundles)?;
+        write_motion_style_bundles(&motion_style_bundles)?;
         write_static_files(plan.static_queue)?;
         write_images(plan.image_queue)?;
         write_islands(island_plan.queue)?;

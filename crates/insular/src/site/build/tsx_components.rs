@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use insular_core::Diagnostic;
+use insular_core::template::motion::MotionStyleMode;
 
 use super::SiteError;
 use super::output::{has_output_path, insert_output_path};
@@ -92,6 +93,7 @@ pub(super) fn write_tsx_components(
     out: &Path,
     plan: &TsxPlan,
     imports: &crate::site::tsx::ClientImports,
+    motion_styles: MotionStyleMode,
 ) -> Result<(), SiteError> {
     if plan.components.is_empty() && plan.html_modules.is_empty() {
         return Ok(());
@@ -108,7 +110,14 @@ pub(super) fn write_tsx_components(
             &importer,
             imports,
         );
-        let js = format!("import {{ h }} from \"../islands/runtime.js\";\n{rewritten}");
+        let motion_prefix = match motion_styles {
+            MotionStyleMode::Inline => {
+                "import { setMotionStyleMode } from \"@insular/runtime\";\nsetMotionStyleMode(\"inline\");\n"
+            }
+            MotionStyleMode::Stylesheet => "",
+        };
+        let js =
+            format!("{motion_prefix}import {{ h }} from \"../islands/runtime.js\";\n{rewritten}");
         let importer = format!("tsx/{}.js", component.manifest.name);
         let js = rewrite_runtime_imports(&js, &importer);
         std::fs::write(&js_path, js).map_err(|error| {

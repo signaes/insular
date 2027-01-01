@@ -126,3 +126,42 @@ Follow-ups from the GLM review of insular-0169:
   15 KiB, per-usage 26/11 and 35/14 KiB, and motion 12 KiB / 5 KiB budgets with
   observed 36,890 B / 14,711 B, 26,584/10,519, 35,619/14,118, 11,686/5,040 and
   tween-only 9,178/3,774 match the current build.
+
+## Style delivery modes (insular-0198, 2027-01-01)
+
+Follow-up card `insular-0198` replaced inline motion styles as the default with
+a generated per-page stylesheet while keeping inline as an explicit opt-in.
+
+- **Config:** `insular.json` `motion.styles` is a typed enum (`"stylesheet"`
+  default, `"inline"` opt-in) parsed by the validated config parser; invalid
+  values report a located diagnostic naming `motion.styles`.
+- **Shared declarations:** Rust `template::motion::motion_declarations` and the
+  client `vdom.motionVNode` build the same deterministic declaration block
+  (initial `opacity`/`transform`, then path custom properties/`offset-path`/
+  `offset-distance`). The stylesheet id is the lowercase 16-hex-digit FNV-1a 64
+  hash of that block in both Rust and TypeScript (`motion_style_id` /
+  `motionStyleId`), so hydration attributes match.
+- **Stylesheet mode:** no motion `style=`; `data-insular-motion-style="<id>"`
+  and caller `style` untouched. The static build scans rendered pages, sorts and
+  dedupes rules by id, and emits `[data-insular-motion-style="<id>"]{...}` in a
+  content-hashed `motion-<hash>.css` linked at the start of `<head>` before
+  author stylesheets, so author CSS can override initial values by source
+  order. Pages with no motion declarations emit no CSS asset. `ViewEngine`
+  page/content/file rendering emits a per-response
+  `<style data-insular-motion-rules>` block, and the gallery injects the same
+  rule block. CSS asset budget: 2 KiB raw (`MOTION_CSS_ASSET_BUDGET`); measured
+  288 B for a representative three-rule page and 84 B for one motion-card rule.
+- **Inline mode:** keeps merged inline `style` as the documented CSS-05
+  exception, emits no motion CSS asset or style id, and generated HTML views /
+  TSX client modules and islands select inline client output (`"inline"`
+  argument or `setMotionStyleMode("inline")`).
+- **Runtime:** animation logic is unchanged; mount applies the initial
+  declarations inline from config, including path custom properties, so
+  fragments swapped via bridge/SSR hosts without a matching stylesheet rule
+  start correctly. Inline runtime values override generated rules while
+  animating.
+- **Measured sizes:** runtime 39,735 B raw / 15,981 B gzip (budget 40 KiB /
+  16 KiB), HTML island 29,231 B / 11,711 B (budget 30 KiB / 12 KiB), TSX island
+  38,466 B / 15,392 B (budget 39 KiB / 16 KiB), motion worst case 16,112 B /
+  6,646 B (budget 16 KiB / 7 KiB), tween-only 9,245 B / 3,764 B, tween+path
+  13,578 B / 5,390 B. No new dependencies.

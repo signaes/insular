@@ -94,6 +94,7 @@ fn write_pages_covers_directory_salt_fallback_and_markdown_errors() {
         &PageBundles {
             salt: &BTreeMap::new(),
             motion: &BTreeMap::new(),
+            motion_styles: &BTreeMap::new(),
         },
         &manifest,
     )
@@ -126,6 +127,7 @@ fn write_pages_covers_directory_salt_fallback_and_markdown_errors() {
         &PageBundles {
             salt: &BTreeMap::new(),
             motion: &BTreeMap::new(),
+            motion_styles: &BTreeMap::new(),
         },
         &manifest,
     )
@@ -161,6 +163,7 @@ fn write_pages_covers_directory_salt_fallback_and_markdown_errors() {
         &PageBundles {
             salt: &BTreeMap::new(),
             motion: &BTreeMap::new(),
+            motion_styles: &BTreeMap::new(),
         },
         &manifest,
     )
@@ -197,11 +200,59 @@ fn write_pages_covers_directory_salt_fallback_and_markdown_errors() {
         &PageBundles {
             salt: &BTreeMap::new(),
             motion: &BTreeMap::new(),
+            motion_styles: &BTreeMap::new(),
         },
         &manifest,
     )
     .unwrap_err();
     assert!(err.to_string().contains("cannot write markdown page"));
 
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn write_pages_links_fallback_motion_stylesheet_when_bundle_missing() {
+    let dir = make_temp();
+    let site = Site::load(&dir).unwrap();
+    let page = RenderedPage {
+        output_path: PathBuf::from("index.html"),
+        html: "<p>x</p>".to_string(),
+        nodes: vec![mrk::Node::Element(mrk::el("div").append_attrs(vec![
+            mrk::attr("data-insular-motion").value(r#"{"initial":{"opacity":0}}"#),
+            mrk::attr("data-insular-motion-style").value("x"),
+        ]))],
+        island_defs: BTreeMap::new(),
+        regular_defs: BTreeMap::new(),
+        markdown_body: None,
+    };
+    let pages = PageOutputs {
+        rendered_pages: vec![page],
+        page_islands: vec![BTreeSet::new()],
+        page_salt: vec![SaltUsage::default()],
+        page_motion: vec![crate::site::motion_assets::MotionUsage::default()],
+        page_component_tags: vec![(BTreeSet::new(), BTreeSet::new())],
+    };
+    let island_plan = crate::site::build::islands::IslandPlan {
+        queue: Vec::new(),
+        with_css: BTreeSet::new(),
+        with_js: BTreeSet::new(),
+    };
+    let manifest = crate::site::assets::AssetManifest::for_test(BTreeMap::new());
+    write_pages(
+        &site,
+        &dir.join("out"),
+        pages,
+        "",
+        &island_plan,
+        &PageBundles {
+            salt: &BTreeMap::new(),
+            motion: &BTreeMap::new(),
+            motion_styles: &BTreeMap::new(),
+        },
+        &manifest,
+    )
+    .unwrap();
+    let html = std::fs::read_to_string(dir.join("out/index.html")).unwrap();
+    assert!(html.contains(r#"href="/motion.css""#), "{html}");
     let _ = std::fs::remove_dir_all(&dir);
 }

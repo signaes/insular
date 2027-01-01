@@ -18,6 +18,16 @@ export type VNode =
 /** Motion values: numeric transform fields and opacity. */
 export type MotionValues = Record<string, number>;
 
+/** How initial motion declarations are delivered to the browser. */
+export type MotionStyleMode = "stylesheet" | "inline";
+
+let defaultMotionStyleMode: MotionStyleMode = "stylesheet";
+
+/** Override the default motion style mode for later `motionVNode` calls. */
+export function setMotionStyleMode(mode: MotionStyleMode): void {
+  defaultMotionStyleMode = mode;
+}
+
 /** SVG stroke draw preset range for `pathDraw`. */
 export interface MotionPathDraw {
   readonly from?: number;
@@ -280,6 +290,18 @@ function formatMotionNumber(value: number): string {
   return value === 0 ? "0" : String(value);
 }
 
+/** Stable FNV-1a 64 hex id matching Rust `motion_style_id`. */
+export function motionStyleId(declarations: string): string {
+  let hash = 0xcbf29ce484222325n;
+
+  for (let index = 0; index < declarations.length; index += 1) {
+    hash ^= BigInt(declarations.charCodeAt(index));
+    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn;
+  }
+
+  return hash.toString(16).padStart(16, "0");
+}
+
 function isValidMotionPath(path: string): boolean {
   return (
     /^[Mm][MmZzLlHhVvCcSsQqTtAa0-9.,+\-eE \t\n\r\f]*$/.test(path) &&
@@ -371,6 +393,7 @@ function motionPathPreset(
 export function motionVNode(
   props: Record<string, unknown> | null | undefined,
   children: Child | Child[] = [],
+  mode: MotionStyleMode = defaultMotionStyleMode,
 ): ElementNode {
   const source = props ?? {};
   const config: Record<string, unknown> = {};
@@ -408,14 +431,25 @@ export function motionVNode(
   }
 
   const initial = resolveMotionValues(config, "initial");
-  let style = initial ? motionStyle(initial) : null;
+  const initialStyle = initial ? motionStyle(initial) : null;
   const pathPreset = motionPathPreset(
     config,
     SVG_MOTION_SHAPE_TAGS.includes(tag),
   );
+  let declarations: string | null = initialStyle;
 
   if (pathPreset.style !== null) {
-    style = style ? `${style};${pathPreset.style}` : pathPreset.style;
+    declarations = declarations
+      ? `${declarations};${pathPreset.style}`
+      : pathPreset.style;
+  }
+
+  let style: string | null = null;
+
+  if (mode === "inline") {
+    style = declarations;
+  } else if (declarations !== null) {
+    attrs["data-insular-motion-style"] = motionStyleId(declarations);
   }
 
   if (Object.hasOwn(forwarded, "style")) {

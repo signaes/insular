@@ -307,14 +307,30 @@ pub fn initial_style(config: &BTreeMap<String, Value>) -> Option<String> {
     style_string(values)
 }
 
-/// Build the deterministic inline style for initial values and path presets.
+/// How initial motion declarations are delivered to the browser.
+///
+/// The default is [`MotionStyleMode::Stylesheet`], which emits a
+/// `data-insular-motion-style` id and a generated per-page stylesheet rule.
+/// [`MotionStyleMode::Inline`] keeps the legacy inline `style` attribute as an
+/// explicit CSS-05 exception.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MotionStyleMode {
+    /// Emit a hashed `data-insular-motion-style` id and generated CSS rule.
+    #[default]
+    Stylesheet,
+
+    /// Merge initial declarations into the element's inline `style` attribute.
+    Inline,
+}
+
+/// Build the deterministic declaration list for initial values and path presets.
 ///
 /// Declaration order is initial `opacity`/`transform`, then the draw preset
 /// custom property (`--insular-motion-dash-to`), then the follow preset
 /// `offset-path`, initial `offset-distance`, and final
 /// `--insular-motion-path-to` custom property. The client `motionVNode` builder
 /// emits the same declarations in the same order for hydration parity.
-pub fn motion_style(config: &BTreeMap<String, Value>, tag: &str) -> Option<String> {
+pub fn motion_declarations(config: &BTreeMap<String, Value>, tag: &str) -> Vec<String> {
     let mut declarations = Vec::new();
 
     if let Some(initial) = initial_style(config) {
@@ -342,11 +358,39 @@ pub fn motion_style(config: &BTreeMap<String, Value>, tag: &str) -> Option<Strin
         ));
     }
 
+    declarations
+}
+
+/// Build the deterministic declaration block for initial values and path presets.
+///
+/// Returns declarations joined by `;` in the same fixed order as
+/// [`motion_declarations`], or `None` when the config produces no declarations.
+pub fn motion_style(config: &BTreeMap<String, Value>, tag: &str) -> Option<String> {
+    let declarations = motion_declarations(config, tag);
+
     if declarations.is_empty() {
         None
     } else {
         Some(declarations.join(";"))
     }
+}
+
+/// Compute the stable short id for a motion declaration block.
+///
+/// The id is the lowercase 16-hex-digit FNV-1a 64 hash of the declaration
+/// block. The client `motionVNode` builder uses the identical hash so the
+/// `data-insular-motion-style` attribute matches during hydration.
+pub fn motion_style_id(declarations: &str) -> String {
+    const OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+    const PRIME: u64 = 0x0100_0000_01b3;
+    let mut state = OFFSET_BASIS;
+
+    for byte in declarations.as_bytes() {
+        state ^= u64::from(*byte);
+        state = state.wrapping_mul(PRIME);
+    }
+
+    format!("{state:016x}")
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -457,27 +501,62 @@ pub fn style_string(values: &BTreeMap<String, Value>) -> Option<String> {
 
 /// Render a resolved motion component into its `mrk` element node.
 ///
-/// `forwarded` contains resolved forwarded attributes in source order; `None`
-/// omits an attribute. The output attribute order (motion config, merged
-/// style, then remaining forwarded attributes) is shared by the interpreter
-/// and generated builders so their output stays byte-identical.
+/// Uses the default [`MotionStyleMode::Stylesheet`] delivery mode. `forwarded`
+/// contains resolved forwarded attributes in source order; `None` omits an
+/// attribute. The output attribute order (motion config, style delivery
+/// attribute(s), then remaining forwarded attributes) is shared by the
+/// interpreter and generated builders so their output stays byte-identical.
 pub fn render_element(
     component_props: &BTreeMap<String, Value>,
     children: Vec<mrk::Node>,
     forwarded: &[(&str, Option<mrk::Attribute>)],
 ) -> mrk::Node {
+    render_element_with_mode(
+        component_props,
+        children,
+        forwarded,
+        MotionStyleMode::Stylesheet,
+    )
+}
+
+/// Render a resolved motion component using an explicit style delivery mode.
+///
+/// In [`MotionStyleMode::Inline`] the initial declarations merge into the
+/// element's `style` attribute before any caller style. In
+/// [`MotionStyleMode::Stylesheet`] the element carries a
+/// `data-insular-motion-style` id and the caller's `style` is emitted
+/// untouched.
+pub fn render_element_with_mode(
+    component_props: &BTreeMap<String, Value>,
+    children: Vec<mrk::Node>,
+    forwarded: &[(&str, Option<mrk::Attribute>)],
+    mode: MotionStyleMode,
+) -> mrk::Node {
     let tag = target_tag(component_props);
     let config = extract_config(component_props);
+    let motion_style = motion_style(&config, &tag);
     let mut attributes = Vec::new();
 
     if !config.is_empty() {
         attributes.push(mrk::attr("data-insular-motion").value(config_json(&config)));
     }
 
-    let style = merged_style(&tag, &config, forwarded);
+    match mode {
+        MotionStyleMode::Inline => {
+            if let Some(style) = merged_style(motion_style, forwarded) {
+                attributes.push(mrk::attr("style").value(style));
+            }
+        }
+        MotionStyleMode::Stylesheet => {
+            if let Some(style) = &motion_style {
+                attributes
+                    .push(mrk::attr("data-insular-motion-style").value(motion_style_id(style)));
+            }
 
-    if let Some(style) = style {
-        attributes.push(mrk::attr("style").value(style));
+            if let Some(style) = merged_style(None, forwarded) {
+                attributes.push(mrk::attr("style").value(style));
+            }
+        }
     }
 
     let mut element = mrk::Element::new(tag.clone()).append_attrs(attributes);
@@ -534,11 +613,10 @@ fn apply_path_preset_attributes(
 }
 
 fn merged_style(
-    tag: &str,
-    config: &BTreeMap<String, Value>,
+    base: Option<String>,
     forwarded: &[(&str, Option<mrk::Attribute>)],
 ) -> Option<String> {
-    let mut style = motion_style(config, tag);
+    let mut style = base;
 
     for (name, attribute) in forwarded {
         if *name != "style" {

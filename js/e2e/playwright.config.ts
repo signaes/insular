@@ -50,5 +50,15 @@ export default defineConfig({
       stdout: 'pipe',
       stderr: 'pipe',
     },
+    {
+      command:
+        'cargo run -p insular-cli --features server -- dev examples/motion-inline --port 8769',
+      cwd: repoRoot,
+      url: 'http://127.0.0.1:8769/',
+      reuseExistingServer: !process.env.CI,
+      timeout: 120 * 1000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
   ],
 });

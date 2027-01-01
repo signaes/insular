@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use crate::site::island_assets;
-use crate::site::motion_assets::{self, MotionUsage};
+use crate::site::motion_assets::{self, MotionStyles, MotionUsage};
 use crate::site::pipeline::render::RenderedPage;
 use crate::site::salt_assets::{self, SaltUsage};
 
@@ -14,6 +14,7 @@ pub(super) struct PageUsage {
     pub(super) any_salt: bool,
     pub(super) page_motion: Vec<MotionUsage>,
     pub(super) any_motion: bool,
+    pub(super) page_motion_styles: Vec<MotionStyles>,
 }
 
 pub(super) fn collect_page_usage(rendered_pages: &[RenderedPage]) -> PageUsage {
@@ -23,6 +24,7 @@ pub(super) fn collect_page_usage(rendered_pages: &[RenderedPage]) -> PageUsage {
     let mut any_salt = false;
     let mut page_motion: Vec<MotionUsage> = Vec::with_capacity(rendered_pages.len());
     let mut any_motion = false;
+    let mut page_motion_styles: Vec<MotionStyles> = Vec::with_capacity(rendered_pages.len());
 
     for page in rendered_pages {
         let names = island_assets::collect_island_names_from_nodes(&page.nodes);
@@ -39,6 +41,9 @@ pub(super) fn collect_page_usage(rendered_pages: &[RenderedPage]) -> PageUsage {
         let motion = motion_assets::collect_usage_from_nodes(&page.nodes);
         any_motion |= !motion.is_empty();
         page_motion.push(motion);
+
+        let styles = motion_assets::collect_styles_from_nodes(&page.nodes);
+        page_motion_styles.push(styles);
     }
 
     PageUsage {
@@ -48,5 +53,6 @@ pub(super) fn collect_page_usage(rendered_pages: &[RenderedPage]) -> PageUsage {
         any_salt,
         page_motion,
         any_motion,
+        page_motion_styles,
     }
 }

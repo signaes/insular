@@ -69,7 +69,7 @@ const render = () => (
     );
     assert_eq!(
         output.trim(),
-        r#"<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12},&quot;transition&quot;:{&quot;duration&quot;:0.3,&quot;easing&quot;:&quot;ease-out&quot;},&quot;whileHover&quot;:{&quot;scale&quot;:1.1},&quot;whileTap&quot;:{&quot;scale&quot;:0.9}}" style="opacity:0;transform:translateY(12px); color: red" class="card"><p>Hi</p></div>"#
+        r#"<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12},&quot;transition&quot;:{&quot;duration&quot;:0.3,&quot;easing&quot;:&quot;ease-out&quot;},&quot;whileHover&quot;:{&quot;scale&quot;:1.1},&quot;whileTap&quot;:{&quot;scale&quot;:0.9}}" data-insular-motion-style="c3952f86f8247468" style="color: red" class="card"><p>Hi</p></div>"#
     );
 }
 
@@ -195,7 +195,11 @@ const render = () => <Motion initial={{ opacity: 0 }}>Hi</Motion>;"#,
         &props,
         &insular_core::template::ast::AnalyzedSlots::default(),
     );
-    assert!(rendered.contains("style=\"opacity:0\""), "{rendered}");
+    assert!(
+        rendered.contains("data-insular-motion-style=\"9e40c58ddc60b42c\""),
+        "{rendered}"
+    );
+    assert!(!rendered.contains(r#" style="opacity"#), "{rendered}");
 }
 
 #[test]
@@ -288,7 +292,7 @@ const render = () => (
         &insular_core::template::ast::AnalyzedSlots::default(),
     );
     assert!(
-        output.contains(r#"style="opacity:0;--insular-motion-dash-to:0.25""#),
+        output.contains(r#"data-insular-motion-style="a2519a46dcb71220""#),
         "{output}"
     );
     assert!(
@@ -298,11 +302,10 @@ const render = () => (
     assert!(output.contains(r#"pathLength="1""#), "{output}");
     assert!(output.contains(r#"stroke-dashoffset="0.75""#), "{output}");
     assert!(
-        output.contains(
-            r#"style="offset-path:path('M0 0 L100 0');offset-distance:50%;--insular-motion-path-to:100%""#
-        ),
+        output.contains(r#"data-insular-motion-style="9e640aded203be1c""#),
         "{output}"
     );
+    assert!(!output.contains(r#" style="opacity"#), "{output}");
     assert!(
         output.contains(r#"data-insular-motion-follow="""#),
         "{output}"

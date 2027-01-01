@@ -63,6 +63,7 @@ fn parses_with_aliases_and_uses_function_context() {
     let functions = FixedFunctions;
     let ctx = Context {
         functions: &functions,
+        motion_styles: crate::template::motion::MotionStyleMode::default(),
     };
     assert_eq!(
         template.render_with_context(&Props::new(), &Slots::default(), &ctx),

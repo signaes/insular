@@ -266,3 +266,152 @@ fn collect_usage_from_html_alias_matches_collect_usage() {
     let html = r#"<div data-insular-motion='{"animate":{}}'></div>"#;
     assert_eq!(collect_usage_from_html(html), collect_usage(html));
 }
+
+fn style_node(tag: &'static str, config: &'static str, style: Option<&'static str>) -> mrk::Node {
+    let mut attrs = vec![mrk::attr("data-insular-motion").value(config)];
+    if let Some(style) = style {
+        attrs.push(mrk::attr("data-insular-motion-style").value(style));
+    }
+    mrk::Node::Element(mrk::el(tag).append_attrs(attrs))
+}
+
+#[test]
+fn collect_styles_sorts_dedupes_and_ignores_missing_declarations() {
+    let nodes = vec![
+        style_node("div", r#"{"initial":{"opacity":0}}"#, Some("ignored-id")),
+        style_node(
+            "div",
+            r#"{"initial":{"opacity":0}}"#,
+            Some("another-ignored-id"),
+        ),
+        style_node(
+            "path",
+            r#"{"initial":{"opacity":0},"pathDraw":{"from":0.25,"to":0.75}}"#,
+            Some("ignored"),
+        ),
+        style_node(
+            "div",
+            r#"{"animate":{"opacity":1}}"#,
+            Some("no-declarations"),
+        ),
+        style_node("div", "not-json", Some("bad-config")),
+        style_node("div", r#"{"initial":{"opacity":0}}"#, None),
+        mrk::Node::Element(
+            mrk::el("div").append_attrs(vec![mrk::attr("data-insular-motion-style").value("x")]),
+        ),
+        mrk::Node::Element(mrk::el("div").append_attrs(vec![
+            mrk::attr("data-insular-motion"),
+            mrk::attr("data-insular-motion-style").value("x"),
+        ])),
+    ];
+    let styles = collect_styles_from_nodes(&nodes);
+    assert_eq!(styles.len(), 2);
+    let css = styles.css();
+    let opacity = r#"[data-insular-motion-style="9e40c58ddc60b42c"]{opacity:0}"#;
+    let draw = r#"[data-insular-motion-style="a2519a46dcb71220"]{opacity:0;--insular-motion-dash-to:0.25}"#;
+    assert_eq!(css, format!("{opacity}\n{draw}"));
+    assert_eq!(styles.hash(), styles.hash());
+    assert_eq!(
+        styles_name(&styles),
+        format!("motion-{}.css", styles.hash())
+    );
+    assert!(MOTION_CSS_ASSET_BUDGET >= css.len());
+
+    let empty = collect_styles_from_nodes(&[mrk::Node::Text("x".into())]);
+    assert!(empty.is_empty());
+    assert_eq!(empty.css(), "");
+    assert_eq!(collect_styles_from_html("<<bad"), MotionStyles::default());
+    assert_eq!(
+        collect_styles_from_html(&crate::render_nodes(&nodes)),
+        styles
+    );
+    assert_eq!(
+        collect_styles_from_nodes(&[style_node("div", r#"{"initial":{"opacity":0}}"#, Some("x"))])
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn inject_motion_rule_styles_places_rules_before_author_styles() {
+    let styles =
+        collect_styles_from_nodes(&[style_node("div", r#"{"initial":{"opacity":0}}"#, Some("x"))]);
+    let rule = r#"[data-insular-motion-style="9e40c58ddc60b42c"]{opacity:0}"#;
+    let html = r#"<html><head lang="en"><link rel="stylesheet" href="/site.css"></head><body></body></html>"#;
+    let injected = inject_motion_rule_styles(html, &styles);
+    let block = format!("<style data-insular-motion-rules>{rule}</style>");
+    assert!(
+        injected.starts_with(&format!("<html><head lang=\"en\">{block}")),
+        "{injected}"
+    );
+    assert!(
+        injected.find(&block).unwrap() < injected.find("/site.css").unwrap(),
+        "{injected}"
+    );
+    assert_eq!(
+        inject_motion_rule_styles(html, &MotionStyles::default()),
+        html
+    );
+    assert_eq!(
+        inject_motion_rule_styles("<head></head><p>x</p>", &styles),
+        format!("<head>{block}</head><p>x</p>")
+    );
+    assert_eq!(
+        inject_motion_rule_styles("<p>x</p></head>", &styles),
+        format!("<p>x</p>{block}</head>")
+    );
+    assert_eq!(
+        inject_motion_rule_styles("<p>x</p>", &styles),
+        format!("{block}<p>x</p>")
+    );
+    assert_eq!(
+        inject_motion_rule_styles("<headx></headx>", &styles),
+        format!("{block}<headx></headx>")
+    );
+
+    let nodes = vec![mrk::Node::Element(mrk::el("html").set_children(vec![
+        mrk::Node::Element(mrk::el("head").set_children(vec![mrk::Node::Element(
+            mrk::el("link").append_attrs(vec![mrk::attr("rel").value("stylesheet")]),
+        )])),
+        mrk::Node::Element(mrk::el("body")),
+    ]))];
+    let injected_nodes = inject_motion_rule_styles_nodes(&nodes, &styles);
+    let rendered = crate::render_nodes(&injected_nodes);
+    assert!(
+        rendered.starts_with(&format!("<html><head>{block}")),
+        "{rendered}"
+    );
+    assert_eq!(
+        crate::render_nodes(&inject_motion_rule_styles_nodes(
+            &nodes,
+            &MotionStyles::default()
+        )),
+        crate::render_nodes(&nodes)
+    );
+    let fragment = vec![mrk::Node::Element(mrk::el("p"))];
+    assert!(
+        crate::render_nodes(&inject_motion_rule_styles_nodes(&fragment, &styles))
+            .starts_with(&block)
+    );
+}
+
+#[test]
+fn motion_css_asset_budget_covers_representative_rules() {
+    let nodes = vec![
+        style_node("article", r#"{"initial":{"opacity":0,"y":12}}"#, Some("x")),
+        style_node(
+            "path",
+            r#"{"initial":{"opacity":0},"pathDraw":{"from":0,"to":1}}"#,
+            Some("x"),
+        ),
+        style_node(
+            "circle",
+            r#"{"pathFollow":{"path":"M0 0 L100 0","from":0,"to":1}}"#,
+            Some("x"),
+        ),
+    ];
+    let styles = collect_styles_from_nodes(&nodes);
+    let css = styles.css();
+    assert!(css.len() <= MOTION_CSS_ASSET_BUDGET, "{}", css.len());
+    assert_eq!(MOTION_CSS_ASSET_BUDGET, 2048);
+}
