@@ -7,7 +7,12 @@ current directory and `--port` defaults to `4000`.
 By default `insular dev` serves the built site from `dist/` at
 `http://127.0.0.1:<port>/` and pushes live-reload events over SSE. A build
 error renders as an overlay in the browser while the last good page stays
-visible. Pass `--open` to launch the site in the default browser.
+visible; the overlay listens for the `build-error` SSE event, so a dropped or
+reconnecting SSE connection does not look like a build failure, and a later
+successful rebuild sends `clear` to remove the overlay. The error text is
+written with DOM `textContent`, so template source or paths in a diagnostic
+appear literally instead of being interpreted as HTML. Pass `--open` to launch
+the site in the default browser.
 
 The watcher covers `pages/`, `layouts/`, `content/`, `data/`, `components/`,
 `static/`, `insular.json`, and `DESIGN.md`, and rebuilds the site when any of
@@ -65,6 +70,9 @@ returns. The returned `DevWatch` carries the initial `BuildReport`, yields
 `BuildEvent::Built(BuildReport)` or `BuildEvent::Failed(BuildFailure)` for each
 rebuild, and never opens a port, serves HTTP, or prints to stdout. Watched
 paths, ignore rules, and the debounce window live in the library, so the CLI
-and embedders share one definition. `DevWatch::shutdown().await` stops the
+and embedders share one definition. `DevOptions::home` carries the home
+directory into output validation; the CLI reads `HOME` once, and embedders
+leave it `None` or supply their own path so the library never reads the
+environment during a build. `DevWatch::shutdown().await` stops the
 watcher and waits for its task; dropping the handle stops it as well. The
 `watch` feature lives next to `site`, so enabling either brings the loop in.

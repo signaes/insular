@@ -122,6 +122,33 @@ async fn component_handler_renders_directory_component_variants() {
 }
 
 #[tokio::test]
+async fn component_handler_reports_broken_preview_json_diagnostics() {
+    let dir = temp_dir();
+    write_file(&dir.join("button.html"), "<button>{{ label }}</button>");
+    write_file(&dir.join("button.preview.json"), "{bad");
+    write_file(&dir.join("button.preview.variant.json"), "[]");
+
+    let response = component_handler(
+        State(GalleryState::new(&dir)),
+        AxumPath("button.html".to_string()),
+        Query(BTreeMap::new()),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let text = String::from_utf8(body.to_vec()).unwrap();
+    assert!(text.contains("Diagnostics"), "{text}");
+    assert!(text.contains("invalid preview JSON"), "{text}");
+    assert!(text.contains("button.preview.json"), "{text}");
+    assert!(text.contains("must be a JSON object"), "{text}");
+    assert!(text.contains("button.preview.variant.json"), "{text}");
+    assert!(!text.contains("<div class=\"preview\">"), "{text}");
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
 async fn component_handler_renders_aliased_nested_component() {
     let dir = temp_dir();
     write_file(

@@ -23,6 +23,16 @@ fn config_error_displays_every_variant() {
             },
             "invalid value for `out`: must be relative",
         ),
+        (
+            ConfigError::Findings(vec![
+                ConfigError::UnknownKey("extra".to_string()),
+                ConfigError::InvalidValue {
+                    field: "out".to_string(),
+                    message: "must be relative".to_string(),
+                },
+            ]),
+            "unknown config key `extra`; invalid value for `out`: must be relative",
+        ),
     ];
 
     for (error, expected) in cases {

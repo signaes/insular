@@ -201,6 +201,43 @@ mod tests {
     }
 
     #[test]
+    fn builtin_defaults_render_from_tokens() {
+        let dir = temp_dir();
+        let path = dir.join("defaults.html");
+        write(
+            &path,
+            r#"<email-container>
+  <email-section>
+    <email-row>
+      <email-column>
+        <email-text>Hello</email-text>
+        <email-button href="https://example.com">Go</email-button>
+        <email-link href="https://example.com">Link</email-link>
+        <email-divider></email-divider>
+      </email-column>
+    </email-row>
+  </email-section>
+</email-container>"#,
+        );
+
+        let template = EmailTemplate::load(&path).unwrap();
+        let html = template.render(&EmailProps::new()).unwrap();
+        let tokens = crate::tokens::TOKENS;
+
+        for (name, value) in tokens {
+            assert!(
+                html.contains(*value),
+                "rendered output missing {name}={value}"
+            );
+        }
+
+        assert!(html.contains("background-color: #ffffff"));
+        assert!(html.contains("color: #333333"));
+        assert!(html.contains("padding: 12px 24px"));
+        assert!(html.contains("border-top: 1px solid #8c8c8c"));
+    }
+
+    #[test]
     fn strips_data_insular_attributes() {
         let dir = temp_dir();
         let path = dir.join("welcome.html");

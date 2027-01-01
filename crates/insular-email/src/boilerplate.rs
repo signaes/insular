@@ -3,6 +3,7 @@
 use mrk::Node;
 
 use crate::sanitize::extract_title;
+use crate::tokens::{COLOR_SURFACE, SPACE_NONE};
 
 /// Wrap rendered body nodes in a minimal email-client-safe HTML document.
 ///
@@ -29,10 +30,12 @@ pub fn wrap(body_html: &str, title: Option<&str>) -> String {
   </noscript>
   <![endif]-->
 </head>
-<body style="margin:0;padding:0;background-color:#ffffff;">
+<body style="margin:{space_none};padding:{space_none};background-color:{surface};">
   {body_html}
 </body>
-</html>"#
+</html>"#,
+        space_none = SPACE_NONE,
+        surface = COLOR_SURFACE,
     )
 }
 
@@ -65,6 +68,14 @@ mod tests {
 
         let without_title = wrap("<p>Hi</p>", None);
         assert!(without_title.contains("<title></title>"));
+    }
+
+    #[test]
+    fn wrap_body_style_comes_from_tokens() {
+        let html = wrap("<p>Hi</p>", None);
+        assert!(html.contains(&format!(
+            "<body style=\"margin:{SPACE_NONE};padding:{SPACE_NONE};background-color:{COLOR_SURFACE};\">"
+        )));
     }
 
     #[test]

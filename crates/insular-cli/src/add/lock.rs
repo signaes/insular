@@ -1,6 +1,5 @@
-//! Lockfile helpers and manifest serialization for component installs.
+//! Lockfile helpers for component installs.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::error::CliError;
@@ -98,53 +97,4 @@ pub(super) fn add_dependent(lock: &mut LockFile, key: &str, parent_key: &str) {
     }
 
     entry.dependents.push(parent);
-}
-
-pub(super) fn dependencies_json(deps: &[String]) -> String {
-    if deps.is_empty() {
-        String::new()
-    } else {
-        let items = deps
-            .iter()
-            .map(|d| format!("{d:?}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        format!(",\"dependencies\":[{items}]")
-    }
-}
-
-pub(super) struct VersionManifest {
-    pub(super) name: String,
-    pub(super) version: String,
-    pub(super) hash: String,
-    pub(super) files: BTreeMap<String, String>,
-    pub(super) dependencies: Vec<String>,
-}
-
-impl VersionManifest {
-    pub(super) fn to_json(&self) -> String {
-        let files = self
-            .files
-            .iter()
-            .map(|(k, v)| format!("{k:?}:{v:?}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        let deps = if self.dependencies.is_empty() {
-            String::new()
-        } else {
-            let items = self
-                .dependencies
-                .iter()
-                .map(|d| format!("{d:?}"))
-                .collect::<Vec<_>>()
-                .join(",");
-            format!(",\"dependencies\":[{items}]")
-        };
-        format!(
-            "{{\"name\":{name:?},\"version\":{version:?},\"hash\":{hash:?},\"files\":{{{files}}}{deps}}}",
-            name = self.name,
-            version = self.version,
-            hash = self.hash,
-        )
-    }
 }

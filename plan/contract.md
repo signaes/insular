@@ -106,6 +106,7 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `:each` binding used in a page expression | checked | never reported as a missing page prop |
 | component invoked in a page with an unknown prop | checked | no diagnostic (components are lenient) |
 | `insular.json` with an unknown key | loaded | an error naming the key |
+| `insular.json` with several unknown keys, invalid aliases, theme entries, or fields | loaded | one error reporting every finding in deterministic key order, naming each key |
 | `out` set to `.` or `..` or an absolute path outside the root | built | refuses before deleting anything |
 | `out` containing `.git` | built | refuses before deleting anything |
 | `layout: "base"` in config, page sidecar without `layout` | built | page renders through `base` |
@@ -209,6 +210,7 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `insular component add https://example.com/components/button/v2.0.0` runs | command completes | `components/button/dist/v2.0.0/*` are created and root manifest version is updated to `2.0.0` |
 | `insular component add` downloads a version whose local hash already matches | command completes | files are not overwritten; reported as already present |
 | `insular component add` downloads a version whose local hash differs for the same version | command runs | error: version collision / hash mismatch |
+| a root or version `manifest.json` is missing or wrong-types several fields or entries | parsed by the analyzer or a component command | one error naming every missing/wrong-typed field and entry in stable field order |
 
 ### 9.16 Component scaffolding (`insular component generate`)
 

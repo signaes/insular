@@ -206,3 +206,37 @@ fn entry_path_maps_directory_entry_error() {
     let err = entry_path(Err(std::io::Error::other("bad entry"))).unwrap_err();
     assert!(err.to_string().contains("cannot read directory entry"));
 }
+
+#[test]
+fn compare_entry_paths_orders_by_file_name_then_full_path() {
+    use std::cmp::Ordering;
+
+    let a = Path::new("/dir/a.css");
+    let b = Path::new("/dir/b.css");
+    assert_eq!(compare_entry_paths(a, b), Ordering::Less);
+    assert_eq!(compare_entry_paths(b, a), Ordering::Greater);
+    assert_eq!(compare_entry_paths(a, a), Ordering::Equal);
+
+    let first = Path::new("/alpha/same.css");
+    let second = Path::new("/beta/same.css");
+    assert_eq!(compare_entry_paths(first, second), Ordering::Less);
+    assert_eq!(compare_entry_paths(second, first), Ordering::Greater);
+}
+
+#[test]
+fn sorted_entry_paths_orders_entries_by_file_name() {
+    let dir = temp_dir("sorted");
+    write_file(&dir.join("zeta.css"), ".x { color: #fff; }");
+    write_file(&dir.join("alpha.css"), ".x { color: #fff; }");
+    write_file(&dir.join("DESIGN.md"), "---\na: #fff\n---\n");
+    write_file(&dir.join("middle/child.css"), ".x { color: #fff; }");
+
+    let names: Vec<String> = sorted_entry_paths(&dir)
+        .unwrap()
+        .into_iter()
+        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["DESIGN.md", "alpha.css", "middle", "zeta.css"]);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

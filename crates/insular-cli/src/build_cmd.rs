@@ -7,6 +7,7 @@ use insular::{BuildOptions, Site};
 use serde::Serialize;
 
 use crate::diagnostic;
+use crate::environment::home_dir;
 use crate::output::Output;
 
 /// Structured output for `insular build`.
@@ -27,6 +28,7 @@ pub fn run(
     dry_run: bool,
     out: Output,
 ) -> ExitCode {
+    let home = home_dir();
     let site = match Site::load(dir) {
         Ok(site) => site,
         Err(err) => {
@@ -42,6 +44,7 @@ pub fn run(
         out: out_dir,
         clean,
         dry_run,
+        home,
     };
 
     match site.build(&options) {

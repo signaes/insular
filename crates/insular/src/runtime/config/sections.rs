@@ -1,171 +1,193 @@
-use super::parse::parse_bool;
+use super::error::invalid;
+use super::load::{resolve_design_path, resolve_theme_path};
+use super::parse::{assign, parse_bool};
 use super::*;
 
-pub(super) fn parse_theme(value: &Value) -> Result<Vec<PathBuf>, ConfigError> {
+pub(super) fn parse_theme(
+    value: &Value,
+    root: Option<&Path>,
+    findings: &mut Vec<ConfigError>,
+) -> Option<Vec<PathBuf>> {
     let Value::List(list) = value else {
-        return Err(ConfigError::InvalidValue {
-            field: "theme".to_string(),
-            message: "must be an array".to_string(),
-        });
+        findings.push(invalid("theme", "must be an array"));
+        return None;
     };
 
     let mut out = Vec::with_capacity(list.len());
 
     for (index, item) in list.iter().enumerate() {
         let Value::Str(path) = item else {
-            return Err(ConfigError::InvalidValue {
-                field: format!("theme[{index}]"),
-                message: "must be a string".to_string(),
-            });
+            findings.push(invalid(format!("theme[{index}]"), "must be a string"));
+            continue;
         };
-        out.push(PathBuf::from(path.as_ref()));
+
+        match resolve_theme_path(root, index, Path::new(path.as_ref())) {
+            Ok(resolved) => out.push(resolved),
+            Err(error) => findings.push(error),
+        }
     }
-    Ok(out)
+
+    Some(out)
 }
 
-pub(super) fn parse_images(value: &Value) -> Result<ImageConfig, ConfigError> {
+pub(super) fn parse_images(value: &Value, findings: &mut Vec<ConfigError>) -> Option<ImageConfig> {
     let Value::Map(map) = value else {
-        return Err(ConfigError::InvalidValue {
-            field: "images".to_string(),
-            message: "must be an object".to_string(),
-        });
+        findings.push(invalid("images", "must be an object"));
+        return None;
     };
 
     let mut config = ImageConfig::default();
 
-    if let Some(value) = map.get("widths") {
-        config.widths = parse_image_widths(value)?;
+    for (key, value) in map {
+        match key.as_str() {
+            "formats" => assign(&mut config.formats, parse_image_formats(value, findings)),
+            "widths" => assign(&mut config.widths, parse_image_widths(value, findings)),
+            _ => {}
+        }
     }
 
-    if let Some(value) = map.get("formats") {
-        config.formats = parse_image_formats(value)?;
-    }
-
-    Ok(config)
+    Some(config)
 }
 
-pub(super) fn parse_css(value: &Value) -> Result<CssConfig, ConfigError> {
+pub(super) fn parse_css(value: &Value, findings: &mut Vec<ConfigError>) -> Option<CssConfig> {
     let Value::Map(map) = value else {
-        return Err(ConfigError::InvalidValue {
-            field: "css".to_string(),
-            message: "must be an object".to_string(),
-        });
+        findings.push(invalid("css", "must be an object"));
+        return None;
     };
 
     let mut config = CssConfig::default();
 
-    if let Some(value) = map.get("validate") {
-        config.validate = parse_bool(value, "css.validate")?;
+    for (key, value) in map {
+        match key.as_str() {
+            "tokens" => assign(&mut config.tokens, parse_css_tokens(value, findings)),
+            "validate" => assign(
+                &mut config.validate,
+                parse_bool(value, "css.validate", findings),
+            ),
+            _ => {}
+        }
     }
 
-    if let Some(value) = map.get("tokens") {
-        config.tokens = parse_css_tokens(value)?;
-    }
-
-    Ok(config)
+    Some(config)
 }
 
-fn parse_css_tokens(value: &Value) -> Result<BTreeMap<String, String>, ConfigError> {
+fn parse_css_tokens(
+    value: &Value,
+    findings: &mut Vec<ConfigError>,
+) -> Option<BTreeMap<String, String>> {
     let Value::Map(map) = value else {
-        return Err(ConfigError::InvalidValue {
-            field: "css.tokens".to_string(),
-            message: "must be an object".to_string(),
-        });
+        findings.push(invalid("css.tokens", "must be an object"));
+        return None;
     };
 
     let mut out = BTreeMap::new();
 
     for (key, val) in map {
         let Value::Str(value) = val else {
-            return Err(ConfigError::InvalidValue {
-                field: format!("css.tokens.{key}"),
-                message: "must be a string".to_string(),
-            });
+            findings.push(invalid(format!("css.tokens.{key}"), "must be a string"));
+            continue;
         };
         out.insert(key.clone(), value.to_string());
     }
-    Ok(out)
+
+    Some(out)
 }
 
-pub(super) fn parse_design(value: &Value) -> Result<DesignConfig, ConfigError> {
+pub(super) fn parse_design(
+    value: &Value,
+    root: Option<&Path>,
+    findings: &mut Vec<ConfigError>,
+) -> Option<DesignConfig> {
     let Value::Map(map) = value else {
-        return Err(ConfigError::InvalidValue {
-            field: "design".to_string(),
-            message: "must be an object".to_string(),
-        });
+        findings.push(invalid("design", "must be an object"));
+        return None;
     };
 
     let mut config = DesignConfig::default();
 
-    if let Some(value) = map.get("system") {
-        let Value::Str(path) = value else {
-            return Err(ConfigError::InvalidValue {
-                field: "design.system".to_string(),
-                message: "must be a string".to_string(),
-            });
-        };
-        config.system = Some(PathBuf::from(path.as_ref()));
+    for (key, value) in map {
+        if key == "system" {
+            config.system = parse_design_system(value, root, findings);
+        }
     }
 
-    Ok(config)
+    Some(config)
 }
 
-fn parse_image_widths(value: &Value) -> Result<Vec<u32>, ConfigError> {
+fn parse_design_system(
+    value: &Value,
+    root: Option<&Path>,
+    findings: &mut Vec<ConfigError>,
+) -> Option<PathBuf> {
+    let Value::Str(path) = value else {
+        findings.push(invalid("design.system", "must be a string"));
+        return None;
+    };
+
+    match resolve_design_path(root, Path::new(path.as_ref())) {
+        Ok(resolved) => Some(resolved),
+        Err(error) => {
+            findings.push(error);
+            None
+        }
+    }
+}
+
+fn parse_image_widths(value: &Value, findings: &mut Vec<ConfigError>) -> Option<Vec<u32>> {
     let Value::List(list) = value else {
-        return Err(ConfigError::InvalidValue {
-            field: "images.widths".to_string(),
-            message: "must be an array of positive integers".to_string(),
-        });
+        findings.push(invalid(
+            "images.widths",
+            "must be an array of positive integers",
+        ));
+        return None;
     };
 
     let mut out = Vec::with_capacity(list.len());
 
     for (index, item) in list.iter().enumerate() {
-        let width = match item {
-            Value::Int(n) if *n > 0 => *n as u32,
-            Value::Float(f) if *f > 0.0 => *f as u32,
-            _ => {
-                return Err(ConfigError::InvalidValue {
-                    field: format!("images.widths[{index}]"),
-                    message: "must be a positive integer".to_string(),
-                });
-            }
-        };
-        out.push(width);
+        match item {
+            Value::Int(n) if *n > 0 => out.push(*n as u32),
+            Value::Float(f) if *f > 0.0 => out.push(*f as u32),
+            _ => findings.push(invalid(
+                format!("images.widths[{index}]"),
+                "must be a positive integer",
+            )),
+        }
     }
 
-    Ok(out)
+    Some(out)
 }
 
-fn parse_image_formats(value: &Value) -> Result<Vec<String>, ConfigError> {
+fn parse_image_formats(value: &Value, findings: &mut Vec<ConfigError>) -> Option<Vec<String>> {
     let Value::List(list) = value else {
-        return Err(ConfigError::InvalidValue {
-            field: "images.formats".to_string(),
-            message: "must be an array of strings".to_string(),
-        });
+        findings.push(invalid("images.formats", "must be an array of strings"));
+        return None;
     };
 
     let mut out = Vec::with_capacity(list.len());
 
     for (index, item) in list.iter().enumerate() {
         let Value::Str(name) = item else {
-            return Err(ConfigError::InvalidValue {
-                field: format!("images.formats[{index}]"),
-                message: "must be a string".to_string(),
-            });
+            findings.push(invalid(
+                format!("images.formats[{index}]"),
+                "must be a string",
+            ));
+            continue;
         };
         let lower = name.to_ascii_lowercase();
 
         if !is_supported_image_format(&lower) {
-            return Err(ConfigError::InvalidValue {
-                field: format!("images.formats[{index}]"),
-                message: "must be `webp` or `avif`".to_string(),
-            });
+            findings.push(invalid(
+                format!("images.formats[{index}]"),
+                "must be `webp` or `avif`",
+            ));
+            continue;
         }
+
         out.push(lower);
     }
 
-    Ok(out)
+    Some(out)
 }
 
 fn is_supported_image_format(format: &str) -> bool {

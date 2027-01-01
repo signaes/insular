@@ -248,3 +248,20 @@ behavior.
 
 The `@google/design.md` CLI can still be invoked by users for lint/diff;
 `insular` does not need to wrap it.
+
+## Email tokens
+
+Email output is a separate delivery target: email clients strip or ignore
+external stylesheets and do not reliably support CSS custom properties or
+`oklch()`. `insular-email` therefore keeps a named token table in
+`crates/insular-email/src/tokens.rs` for colors, spacing, type, radius, border
+width, and layout defaults, and renders built-in `email-*` components and the
+boilerplate body style from it with inline `style` attributes (the CSS-05
+exception recorded in `PLAN.md` §11 row 217).
+
+Built-in template sources reference tokens as `[[token:name]]` and
+`BuiltinDir::create` substitutes the table values before the analyzer reads the
+component files, failing on unknown or unterminated placeholders. Raw hex
+values live only in the token table; tests assert no raw hex, length, or font
+literals in built-in templates and verify WCAG contrast for the text, link,
+button, and divider token pairs (4.5:1 for text, 3:1 for the divider).

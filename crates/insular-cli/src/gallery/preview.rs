@@ -23,7 +23,18 @@ pub(super) fn render_component_preview(
     selected_theme: Option<&str>,
     themes: &[(String, String)],
 ) -> ComponentPreview {
-    let variants = insular::site::components::list_preview_variants(file_path);
+    let mut body = String::new();
+    let mut diagnostics: Vec<String> = Vec::new();
+
+    let (variants, previews_failed) =
+        match insular::site::components::list_preview_variants(file_path) {
+            Ok(variants) => (variants, false),
+            Err(errors) => {
+                diagnostics.extend(errors.into_iter().map(|error| error.to_string()));
+                (Vec::new(), true)
+            }
+        };
+
     let relative = path.replace('\\', "/");
     let group = insular::site::components::component_group(&relative);
 
@@ -42,31 +53,27 @@ pub(super) fn render_component_preview(
     let self_island = island_assets::island_name_for(file_path)
         .filter(|_| file_path.with_extension("js").is_file());
 
-    let mut body = String::new();
-    let mut diagnostics_html = String::new();
-
     let template = match Template::parse_file(file_path) {
         Ok(template) => Some(template),
-        Err(TemplateError { diagnostics }) => {
-            diagnostics_html.push_str(
-                "<section class=\"variant\"><h2>Diagnostics</h2><pre class=\"diagnostic\">",
-            );
-
-            for diagnostic in diagnostics {
-                diagnostics_html.push_str(&html_escape(&format!(
-                    "{}:{}:{}: {}\n",
+        Err(TemplateError {
+            diagnostics: template_diagnostics,
+        }) => {
+            for diagnostic in template_diagnostics {
+                diagnostics.push(format!(
+                    "{}:{}:{}: {}",
                     diagnostic.path.display(),
                     diagnostic.line,
                     diagnostic.column,
                     diagnostic.message
-                )));
+                ));
             }
-            diagnostics_html.push_str("</pre></section>");
             None
         }
     };
 
-    if let Some(template) = default_variant_template(&template, variants.is_empty()) {
+    let render_default = variants.is_empty() && !previews_failed;
+
+    if let Some(template) = default_variant_template(&template, render_default) {
         body.push_str(&render_variant_section(
             template,
             None,
@@ -86,7 +93,7 @@ pub(super) fn render_component_preview(
         }
     }
 
-    body.push_str(&diagnostics_html);
+    body.push_str(&diagnostics_section(&diagnostics));
 
     let theme_link = selected_theme
         .and_then(|stem| themes.iter().find(|(s, _)| s == stem))
@@ -167,6 +174,22 @@ pub(super) fn render_component_preview(
         salt_usage,
         motion_usage,
     }
+}
+
+fn diagnostics_section(diagnostics: &[String]) -> String {
+    if diagnostics.is_empty() {
+        return String::new();
+    }
+
+    let mut section =
+        String::from("<section class=\"variant\"><h2>Diagnostics</h2><pre class=\"diagnostic\">");
+
+    for message in diagnostics {
+        section.push_str(&html_escape(&format!("{message}\n")));
+    }
+
+    section.push_str("</pre></section>");
+    section
 }
 
 fn default_variant_template(

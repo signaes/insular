@@ -104,6 +104,43 @@ and TSX.
 | `<email-link>` | `EmailLink` | Inline link with configurable color |
 | `<email-divider>` | `EmailDivider` | Horizontal divider with configurable color and height |
 
+### Tokens and inline styles
+
+Email clients strip or ignore external stylesheets and do not reliably support
+CSS custom properties or `oklch()`, so generated email markup keeps inline
+`style` attributes. This is the documented exception to CSS-05 (no inline
+`style=`) recorded in `PLAN.md` §11 row 217. The values are not hardcoded in
+templates: `insular-email` owns a named token table in
+`crates/insular-email/src/tokens.rs`, and the built-in components and
+boilerplate render their defaults from it.
+
+| Token | Default | Used by |
+|---|---|---|
+| `color.surface` | `#ffffff` | Section background, button text, boilerplate body |
+| `color.text` | `#333333` | Text color |
+| `color.action.background` | `#000000` | Button background |
+| `color.action.text` | `#ffffff` | Button text |
+| `color.link` | `#0066cc` | Link color |
+| `color.divider` | `#8c8c8c` | Divider border (3:1 contrast on the white surface) |
+| `space.none` | `0` | Container padding, text margin, divider padding, boilerplate |
+| `space.sm` | `12px` | Button vertical padding |
+| `space.md` | `16px` | Text bottom margin, divider vertical padding |
+| `space.lg` | `20px` | Section padding |
+| `space.xl` | `24px` | Button horizontal padding |
+| `radius.sm` | `4px` | Button corner radius |
+| `border.thin` | `1px` | Divider height |
+| `layout.content-width` | `600` | Section width default (emitted with `px`) |
+| `layout.column-width` | `50%` | Column width default |
+| `outlook.table-offset` | `0pt` | Outlook table spacing reset |
+| `font.family.sans` | `Arial, sans-serif` | Text font family |
+| `font.size.body` | `16px` | Text font size |
+| `line-height.body` | `1.5` | Text line height |
+
+Every value can still be overridden per invocation with the component prop
+(`padding`, `bg`, `color`, `font_size`, `radius`, ...). Contrast tests check
+the text, link, and button pairs at 4.5:1 and the divider at 3:1 against the
+surface token.
+
 ### Example HTML welcome email
 
 ```html
@@ -290,7 +327,8 @@ wraps it in a minimal email boilerplate:
 - XHTML 1.0 Transitional doctype
 - `Content-Type` and viewport meta tags
 - MSO conditional XML for Outlook
-- `<body style="margin:0;padding:0;background-color:#ffffff;">`
+- `<body style="margin:0;padding:0;background-color:#ffffff;">` (from the
+  `space.none` and `color.surface` tokens)
 
 The `<title>` is taken from a `<title>` element in the template, the `title`
 prop, or the `subject` prop, in that order. If none are present the title is

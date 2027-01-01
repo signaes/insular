@@ -123,6 +123,9 @@ insular convert colors --to oklch style.css DESIGN.md
 insular convert colors --to oklch --write style.css DESIGN.md
 ```
 
+Directory inputs are walked in sorted order (file name, tie-broken by full
+path), so preview output and file writes are deterministic.
+
 After conversion, `DESIGN.md` values look like:
 
 ```yaml

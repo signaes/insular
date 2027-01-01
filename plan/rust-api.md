@@ -178,6 +178,8 @@ impl Site {
 pub struct BuildOptions {
     pub out: Option<PathBuf>,   // overrides config `out`
     pub clean: bool,            // false = --no-clean
+    pub dry_run: bool,          // validate and plan without writing
+    pub home: Option<PathBuf>,  // caller-supplied home dir for output validation
 }
 
 pub struct BuildReport {

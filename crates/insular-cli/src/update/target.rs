@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::add;
 use crate::error::CliError;
+use crate::manifest::Manifest;
 
 use super::plan::Kind;
 
@@ -17,8 +18,7 @@ pub(super) fn resolve_target_version(
         Some(v) => v.to_string(),
         None => {
             let root_source = source.root_manifest()?;
-            let (_, default_version, _) = add::parse_manifest(&root_source)?;
-            default_version
+            Manifest::parse(&root_source)?.version
         }
     };
 

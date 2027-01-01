@@ -19,7 +19,7 @@ Install from crates.io with `cargo install insular-lsp --version 0.6.0-alpha.13`
 
 | Feature | What it does |
 |---|---|
-| Diagnostics | Analyzer errors for open `.html` templates, `.md`/`.mdx` content pages, and `.tsx` components, pages, and layouts are published on `textDocument/didOpen` and `textDocument/didChange`. |
+| Diagnostics | Analyzer errors for open `.html` templates, `.md`/`.mdx` content pages, and `.tsx` components, pages, and layouts are published on `textDocument/didOpen` and `textDocument/didChange`; invalid `insular.json` configuration is reported the same way, naming the offending key. |
 | Go to definition | `Ctrl+Click` (or equivalent) on a component tag jumps to the imported `.html` file. Works in `.html` templates, in the raw HTML blocks of markdown content pages, and on imported MDX component tags. |
 | Autocomplete | Inside any tag, get prop names inferred from the component definition plus all insular directives. |
 | Hover | Hover over an insular directive (e.g. `:if`, `:each`, `:bridge`) to see a short description. |
@@ -55,6 +55,12 @@ the site's `components/` and `content/` directories (`{{ components('...') }}`
 and `{{ content('...') }}` imports, plus `@insular/components/...` and
 `@insular/content/...` MDX specifiers) are used when resolving imports and
 analyzing pages and markdown/MDX content files.
+
+The server loads `insular.json` through the same validated config parser used
+by `insular check` and `insular build`. A missing file leaves aliases empty
+with the default `components/` and `content/` roots; malformed JSON, unknown
+keys, invalid alias names, non-string alias targets, or paths outside the site
+root are reported as diagnostics naming the offending key.
 
 ## Editor setup examples
 

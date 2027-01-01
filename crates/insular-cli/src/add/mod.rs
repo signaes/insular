@@ -7,7 +7,7 @@
 mod fetch;
 mod install;
 mod lock;
-mod manifest;
+mod resolve;
 mod source;
 mod verify;
 
@@ -26,7 +26,7 @@ use crate::output::Output;
 pub(crate) use fetch::ResolvedSource;
 pub(crate) use install::install;
 pub(crate) use lock::validate_as_name;
-pub(crate) use manifest::{parse_manifest, parse_version_manifest, resolve_manifests};
+pub(crate) use resolve::resolve_manifests;
 pub(crate) use source::Source;
 pub(crate) use verify::{compute_component_hash, sha256_hex};
 

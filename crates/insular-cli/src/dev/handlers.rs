@@ -35,7 +35,9 @@ pub(super) async fn sse_handler(
 pub(super) fn dev_event_to_sse(event: DevEvent) -> Event {
     match event {
         DevEvent::Reload => Event::default().event("reload").data(""),
-        DevEvent::Error(html) => Event::default().event("error").data(html),
+        // `error` is reserved by EventSource for transport failures; a custom
+        // build failure uses its own event name.
+        DevEvent::Error(html) => Event::default().event("build-error").data(html),
         DevEvent::Clear => Event::default().event("clear").data(""),
     }
 }
@@ -58,9 +60,24 @@ pub(super) async fn overlay_script_handler() -> Response<Body> {
     response_with_content_type("application/javascript", Body::from(OVERLAY_SCRIPT))
 }
 
-const OVERLAY_SCRIPT: &str = r#"
+pub(super) const OVERLAY_SCRIPT: &str = r#"
 (function () {
-  function showError(html) {
+  function createErrorPanel(message) {
+    const panel = document.createElement('div');
+    panel.style.cssText = 'padding:1rem;white-space:pre-wrap;';
+    const heading = document.createElement('h2');
+    heading.style.cssText = 'margin:0 0 1rem;color:#c00;';
+    heading.textContent = 'Build error';
+    const body = document.createElement('pre');
+    body.style.cssText = 'margin:0;font:inherit;white-space:pre-wrap;';
+    body.textContent = message;
+    panel.appendChild(heading);
+    panel.appendChild(body);
+    return panel;
+  }
+
+  function showError(message) {
+    if (typeof message !== 'string' || message.length === 0) return;
     let overlay = document.getElementById('__insular_overlay__');
     if (!overlay) {
       overlay = document.createElement('div');
@@ -68,7 +85,8 @@ const OVERLAY_SCRIPT: &str = r#"
       overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:#fff;color:#000;overflow:auto;z-index:99999;font:14px system-ui, sans-serif;';
       document.body.appendChild(overlay);
     }
-    overlay.innerHTML = '<div style="padding:1rem;white-space:pre-wrap;"><h2 style="margin:0 0 1rem;color:#c00;">Build error</h2>' + html + '</div>';
+    overlay.textContent = '';
+    overlay.appendChild(createErrorPanel(message));
   }
 
   function hideError() {
@@ -78,7 +96,8 @@ const OVERLAY_SCRIPT: &str = r#"
 
   const source = new EventSource('/__insular_events__');
   source.addEventListener('reload', () => location.reload());
-  source.addEventListener('error', e => showError(e.data));
+  source.addEventListener('build-error', e => showError(e.data));
+  source.addEventListener('error', () => {});
   source.addEventListener('clear', hideError);
 })();
 "#;

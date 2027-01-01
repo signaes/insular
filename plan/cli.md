@@ -53,6 +53,7 @@ site/
 
 - Every key is optional. A missing `insular.json` is equivalent to `{}`.
 - Unknown **top-level** keys are an error, so typos surface at build time. Keys inside `site` are arbitrary data.
+- Validation collects every finding in one pass in deterministic key order and reports them together, naming each offending key: multiple unknown keys, invalid aliases, theme entries, and field values do not hide one another.
 - String enums, not booleans: adding `url_style: "directory"` later is a variant, not a second flag.
 - `out` must be relative, non-empty, free of `..`, and must not be the site root.
 - `site` may hold any JSON. It is a prop, not a template.
@@ -140,6 +141,10 @@ site/
 - `out` contains a `.git` directory;
 - `out` is the filesystem root or the user's home directory.
 
+The CLI reads `HOME` once per invocation and passes it in `BuildOptions.home`;
+the library never reads the environment during a build, and `home: None`
+disables only the home-directory guard.
+
 `--no-clean` skips removal and writes over existing files. `--out <dir>` overrides the config value and is subject to the same checks.
 
 Analysis runs to completion before `out` is cleaned, so a template error leaves the previous site intact. A mid-build I/O failure can leave a partial tree; the next default build repairs it by cleaning.
@@ -175,7 +180,7 @@ insular component downgrade <path> --version <version> [--force] [--yes] [--dry-
 - `component generate` defaults to `./components` if it exists, otherwise the current directory.
 - `check`: a site when `insular.json` or `pages/` exists, otherwise a component tree. Exit `0` clean, `1` on diagnostics.
 - `build`: requires a site. Exit `0` on success, `1` on error.
-- `dev`: build, serve `out/` on the port, watch `pages/`, `layouts/`, `content/`, `data/`, `components/`, `static/`, `insular.json`, and `DESIGN.md`; rebuild on change and reload the browser over SSE. A build error renders as an overlay while the last good page stays visible. With `--no-serve`, run only the initial build and the watch loop without binding a port or starting the HTTP server. The build-and-watch loop itself is `insular::dev::watch` in the `insular` crate (behind the `watch` feature, included by `site`), so embedders can consume `BuildEvent` outcomes in-process; the CLI only adds the HTTP server, SSE, and printing.
+- `dev`: build, serve `out/` on the port, watch `pages/`, `layouts/`, `content/`, `data/`, `components/`, `static/`, `insular.json`, and `DESIGN.md`; rebuild on change and reload the browser over SSE (`reload`), send build failures as the `build-error` event (never the reserved `error` event, which EventSource uses for transport failures) and successful rebuilds as `clear`. A build error renders as an overlay while the last good page stays visible; the overlay builds DOM nodes and sets the diagnostic text with `textContent`, so user-controlled template text is never parsed as HTML. With `--no-serve`, run only the initial build and the watch loop without binding a port or starting the HTTP server. The build-and-watch loop itself is `insular::dev::watch` in the `insular` crate (behind the `watch` feature, included by `site`), so embedders can consume `BuildEvent` outcomes in-process; the CLI only adds the HTTP server, SSE, and printing.
 - `gallery`: the component gallery from §7.11. It does not need a site.
 - `component package`: copies the current root files of a versioned component into `dist/v<version>/`, writes the version manifest with SHA-256 hashes, and updates the root `manifest.json` version. Run inside the component directory or pass the component path.
 - `component add`: downloads a versioned component from a URL, local path, or git repository into the local `components/` tree, verifies file hashes, and skips overwriting when hashes match. The URL may end with `/v<version>` to pin a version; otherwise the root manifest's default version is used. For git sources, `--tag`, `--branch`, and `--rev` pin a ref and `--path` selects a subdirectory; the user's existing `git` CLI handles authentication.
@@ -207,7 +212,7 @@ README.md           # the three commands
 - Renders every preview variant: `<stem>.preview.json` is the default, and `<stem>.preview.<name>.json` renders additional named variants.
 - Raw source view per component.
 - Watches `.html` and `*.preview.json`; reloads via SSE.
-- Shows diagnostics in the UI when a file fails to parse.
+- Shows diagnostics in the UI when a template fails to parse or a preview JSON file is unreadable, invalid JSON, or not a JSON object (the diagnostic names the file path).
 - Does **not** execute arbitrary Rust or application logic.
 
 Preview file format:
@@ -219,7 +224,7 @@ Preview file format:
 }
 ```
 
-Preview props are parsed with `insular_core::json`, the same zero-dependency parser used for site data and islands. There is one JSON implementation in the project, and it lives in the core (§7.4).
+Preview props are parsed with `insular_core::json`, the same zero-dependency parser used for site data and islands. There is one JSON implementation in the project, and it lives in the core (§7.4). Preview files must be JSON objects; an unreadable, invalid, or non-object preview file is reported in the gallery diagnostics with its path rather than rendered as empty props.
 
 #### Directory components
 

@@ -78,8 +78,9 @@ page will reload automatically.
   path and exits non-zero.
 - `insular gallery [components-dir] [--port <port>] [--open]` — serve a gallery
   of standalone components with optional `.preview.json` props and named
-  variants. If the watcher cannot start or watch the components directory, the
-  command reports the path and exits non-zero.
+  variants; malformed preview JSON is reported as a diagnostic with its path. If
+  the watcher cannot start or watch the components directory, the command
+  reports the path and exits non-zero.
 - `insular test [components-dir] [--update] [--verify]` — run snapshot tests for
   components, comparing rendered HTML, generated JS views, and salt bundles to
   committed `.snapshot.{html,js,salt.js}` files.
@@ -99,6 +100,8 @@ page will reload automatically.
 - `insular convert colors --to oklch [--write] <paths…>` — convert hex colors
   in CSS and `DESIGN.md` files to OKLCH, preserving the original hex in a
   comment. Use `--write` to apply changes; without it the command previews.
+  Directory inputs are walked in sorted order so output and writes are
+  deterministic.
 - `insular email render <file> [--props <json>] [--out <file>]` — render an
   `.html` or static `.tsx` email template to email-client-safe HTML.
   `insular email types [--out <file>]` prints ambient TypeScript declarations
@@ -164,7 +167,9 @@ cargo install insular-lsp --version 0.6.0-alpha.13
 Then configure your editor to run `insular lsp` for `html`, `markdown`/`mdx`,
 and `tsx` files inside an insular project. The server communicates over stdio
 and provides diagnostics, go-to-definition, autocomplete, and hover for insular
-templates, TSX components, markdown/MDX content pages, and directives.
+templates, TSX components, markdown/MDX content pages, and directives. It reads
+`insular.json` through the same validated config parser as the build, so config
+errors are reported as diagnostics naming the offending key.
 
 ## Site structure
 
@@ -224,6 +229,10 @@ directory are optional.
 | `theme` | `[]` | Array of CSS file paths linked into every page. |
 | `aliases` | `{}` | Global component aliases, e.g. `{"shadcn-button": "components/shadcn/button"}`. |
 | `markdown_output` | `false` | When `true`, also emits a `.md` companion for every HTML page. |
+
+Unknown top-level keys are errors, and validation collects every problem in one
+pass in deterministic key order: several unknown keys, invalid aliases, theme
+entries, or field values are all reported together, naming each offending key.
 
 ### Pages, sidecars, content, and data
 
@@ -526,7 +535,8 @@ the Rust semantic pass, so no `tsc` or `npm` is needed for checking. The browser
 resolves the same `@insular/runtime` specifier through the page import map.
 
 Email templates can also be authored in TSX using the static `defineEmail`
-contract from `@insular/email`; see the email guide in
+contract from `@insular/email`; built-in email components render their inline
+styles from a named color/spacing/type token table; see the email guide in
 `crates/insular-cli/docs/email.md` (`insular docs email`).
 
 ### Component config and CSS scoping
@@ -1168,7 +1178,7 @@ For a local checkout of this repository, use
 use insular::{Site, BuildOptions};
 
 let site = Site::load(std::path::Path::new("my-site"))?;
-site.build(&BuildOptions { out: None, clean: true })?;
+site.build(&BuildOptions { out: None, clean: true, ..Default::default() })?;
 ```
 
 ### Backend rendering with `ViewEngine`

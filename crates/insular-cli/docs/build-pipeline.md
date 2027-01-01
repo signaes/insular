@@ -30,6 +30,10 @@ flowchart LR
 - Theme files exist.
 - Aliases do not collide with HTML element names.
 
+Validation collects every finding in one pass in deterministic key order and
+reports them together, naming each offending key; an invalid key, alias, theme
+entry, or field value does not hide the others.
+
 ## 2. Index files
 
 The indexer discovers everything under the site root:
