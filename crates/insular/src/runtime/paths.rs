@@ -58,7 +58,7 @@ pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
             }
         }
         UrlStyle::File => {
-            if is_index_page(file_name) {
+            if is_root_index(&relative_str) {
                 "/".to_string()
             } else if relative_str.ends_with(".html") {
                 format!("/{relative_str}")
@@ -105,7 +105,7 @@ pub(crate) fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> Pat
             }
         }
         UrlStyle::File => {
-            if is_index_page(file_name) {
+            if is_root_index(relative_str) {
                 PathBuf::from("index.html")
             } else if relative_str.ends_with(".html") {
                 PathBuf::from(relative_str)
@@ -126,6 +126,10 @@ fn is_not_found_page(relative_str: &str) -> bool {
 
 fn is_index_page(file_name: Option<&str>) -> bool {
     matches!(file_name, Some("index.html" | "index.tsx"))
+}
+
+fn is_root_index(relative_str: &str) -> bool {
+    matches!(relative_str, "index.html" | "index.tsx")
 }
 
 fn strip_index_name(relative_str: &str) -> &str {

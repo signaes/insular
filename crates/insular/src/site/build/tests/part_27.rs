@@ -460,6 +460,30 @@ fn tsx_page_urls_and_output_paths_follow_html_rules() {
         output_path_for_page(Path::new("pages/404.tsx"), UrlStyle::File),
         PathBuf::from("404.html")
     );
+    assert_eq!(
+        url_for_page(Path::new("pages/blog/index.html"), UrlStyle::File),
+        "/blog/index.html"
+    );
+    assert_eq!(
+        url_for_page(Path::new("pages/blog/index.tsx"), UrlStyle::File),
+        "/blog/index.html"
+    );
+    assert_eq!(
+        output_path_for_page(Path::new("pages/blog/index.html"), UrlStyle::File),
+        PathBuf::from("blog/index.html")
+    );
+    assert_eq!(
+        output_path_for_page(Path::new("pages/blog/index.tsx"), UrlStyle::File),
+        PathBuf::from("blog/index.html")
+    );
+    assert_eq!(
+        url_for_page(Path::new("pages/blog/index.tsx"), UrlStyle::Pretty),
+        "/blog/"
+    );
+    assert_eq!(
+        output_path_for_page(Path::new("pages/blog/index.tsx"), UrlStyle::Pretty),
+        PathBuf::from("blog/index.html")
+    );
     assert!(crate::runtime::paths::is_tsx_source(Path::new("a.tsx")));
     assert!(!crate::runtime::paths::is_tsx_source(Path::new("a.html")));
     assert!(!crate::runtime::paths::is_tsx_source(Path::new("a")));
