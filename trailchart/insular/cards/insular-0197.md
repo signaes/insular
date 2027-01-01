@@ -22,3 +22,5 @@ Docs/README review scope:
 ## Done evidence
 
 Docs/README review, 0.6.0-alpha.13 version/CHANGELOG/PLAN prep, README TSX email bullet/docs paragraph, full gate green on worktree
+
+Release completed: annotated tag v0.6.0-alpha.13 created on eb9d245 (merged main after full ./scripts/check.sh exit 0) and pushed to origin and gitlab remotes; six crates published at 0.6.0-alpha.13 on crates.io in dependency order (insular-core, insular-macros, insular, insular-email, insular-lsp, insular-cli) with cargo publish verification green.

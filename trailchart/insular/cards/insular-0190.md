@@ -31,3 +31,5 @@ Acceptance: README/docs accurate for current behavior, link check, ./scripts/che
 ## Done evidence
 
 Docs: TSX naming, bridge guide, distribution layouts
+
+GLM review: blocking docs fixes applied on main in bcc5ade (removed nonexistent base salt put action and csrfToken effect option claims, registered bridge docs topic, corrected TSX naming/stray link/RenderMetadata wording) and 35634de (corrected { state, bridge, effects } combined outcome claim/example in bridge.md); re-review PASS.

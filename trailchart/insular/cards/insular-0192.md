@@ -42,3 +42,5 @@ TSX pages/layouts via definePage/defineLayout with defaults, slots, dynamic rout
 - Added `site/tsx/document_tests.rs`, `site/build/tests/part_25.rs`, `view_engine/tests/tsx.rs`, LSP page/layout diagnostics test, index/merge/test-runner tests, and authoring-type assertions.
 - Updated README, `docs/build-pipeline.md`, `docs/components.md`, `docs/markdown.md`, `docs/lsp.md`, `docs/checks.md`, `docs/README.md`, `plan/cli.md`, and `PLAN.md` §11 row 215.
 - Full gate `./scripts/check.sh` exit 0 under the shared lock; coverage gate reported 100% lines (30919/30919) and 100% functions (2906/2906) with 0 missed lines/functions; all Rust/JS/e2e checks and the scaffolded-site smoke test passed.
+
+GLM review: blocking File URL-style nested index regression fixed on main in dc5083b (is_root_index root-only match + regression tests for pages/blog/index.html and .tsx); card evidence row number corrected in bcc5ade; re-review PASS.
