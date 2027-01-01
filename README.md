@@ -96,6 +96,8 @@ page will reload automatically.
 - `insular convert colors --to oklch [--write] <paths…>` — convert hex colors
   in CSS and `DESIGN.md` files to OKLCH, preserving the original hex in a
   comment. Use `--write` to apply changes; without it the command previews.
+  Directory inputs are walked in sorted order so output and writes are
+  deterministic.
 - `insular email render <file> [--props <json>] [--out <file>]` — render an
   `.html` or static `.tsx` email template to email-client-safe HTML.
   `insular email types [--out <file>]` prints ambient TypeScript declarations

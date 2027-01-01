@@ -263,6 +263,39 @@ fn convert_command_covers_dry_run_write_and_errors() {
     );
 }
 
+#[test]
+fn convert_directory_stdout_is_deterministic() {
+    let base = temp_dir("convert-order");
+    let dir = base.join("tree");
+    write_file(&dir.join("zeta.css"), ".x { color: #1A1C2E; }");
+    write_file(&dir.join("alpha.css"), ".x { color: #1A1C2E; }");
+    write_file(&dir.join("sub/mid.css"), ".x { color: #1A1C2E; }");
+    write_file(
+        &dir.join("DESIGN.md"),
+        "---\ncolors:\n  primary: '#1A1C2E'\n---\n",
+    );
+    write_file(&dir.join("plain.txt"), "nothing to convert");
+
+    let dir_str = dir.to_str().unwrap();
+    let first = run(&base, &["convert", "colors", dir_str]);
+    let second = run(&base, &["convert", "colors", dir_str]);
+    assert!(first.status.success(), "{}", stderr(&first));
+    assert!(second.status.success(), "{}", stderr(&second));
+
+    let expected = format!(
+        "would convert {dir}/DESIGN.md\n\
+         would convert {dir}/alpha.css\n\
+         would convert {dir}/sub/mid.css\n\
+         would convert {dir}/zeta.css\n\
+         scanned 5 file(s), would convert 4 file(s) (dry run; use --write to apply)\n",
+        dir = dir.display()
+    );
+    assert_eq!(stdout(&first), expected);
+    assert_eq!(stdout(&second), expected);
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 fn registry_component(registry: &Path, version: &str) {
     write_file(
         &registry.join("manifest.json"),

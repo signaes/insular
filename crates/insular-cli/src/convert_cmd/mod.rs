@@ -74,12 +74,10 @@ fn walk(
     changed: &mut usize,
 ) -> Result<(), CliError> {
     if path.is_dir() {
-        for entry in std::fs::read_dir(path)
-            .map_err(|err| CliError::io(format!("cannot read directory {}", path.display()), err))?
-        {
-            let entry_path = entry_path(entry)?;
+        for entry_path in sorted_entry_paths(path)? {
             walk(&entry_path, to, write, output, scanned, changed)?;
         }
+
         return Ok(());
     }
 
@@ -108,6 +106,29 @@ fn walk(
         false => output.print_text(&format!("would convert {}", path.display())),
     }
     Ok(())
+}
+
+/// Collect directory entry paths sorted by file name, tie-broken by full path,
+/// so traversal, stdout, and write order never depend on `read_dir` order.
+fn sorted_entry_paths(path: &Path) -> Result<Vec<PathBuf>, CliError> {
+    let entries = std::fs::read_dir(path)
+        .map_err(|err| CliError::io(format!("cannot read directory {}", path.display()), err))?;
+
+    let mut paths = Vec::new();
+
+    for entry in entries {
+        paths.push(entry_path(entry)?);
+    }
+
+    paths.sort_by(|left, right| compare_entry_paths(left, right));
+
+    Ok(paths)
+}
+
+fn compare_entry_paths(left: &Path, right: &Path) -> std::cmp::Ordering {
+    left.file_name()
+        .cmp(&right.file_name())
+        .then_with(|| left.cmp(right))
 }
 
 fn entry_path(entry: std::io::Result<std::fs::DirEntry>) -> Result<PathBuf, CliError> {
