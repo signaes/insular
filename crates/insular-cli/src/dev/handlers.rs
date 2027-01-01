@@ -35,7 +35,9 @@ pub(super) async fn sse_handler(
 pub(super) fn dev_event_to_sse(event: DevEvent) -> Event {
     match event {
         DevEvent::Reload => Event::default().event("reload").data(""),
-        DevEvent::Error(html) => Event::default().event("error").data(html),
+        // `error` is reserved by EventSource for transport failures; a custom
+        // build failure uses its own event name.
+        DevEvent::Error(html) => Event::default().event("build-error").data(html),
         DevEvent::Clear => Event::default().event("clear").data(""),
     }
 }
@@ -58,9 +60,10 @@ pub(super) async fn overlay_script_handler() -> Response<Body> {
     response_with_content_type("application/javascript", Body::from(OVERLAY_SCRIPT))
 }
 
-const OVERLAY_SCRIPT: &str = r#"
+pub(super) const OVERLAY_SCRIPT: &str = r#"
 (function () {
   function showError(html) {
+    if (typeof html !== 'string' || html.length === 0) return;
     let overlay = document.getElementById('__insular_overlay__');
     if (!overlay) {
       overlay = document.createElement('div');
@@ -78,7 +81,8 @@ const OVERLAY_SCRIPT: &str = r#"
 
   const source = new EventSource('/__insular_events__');
   source.addEventListener('reload', () => location.reload());
-  source.addEventListener('error', e => showError(e.data));
+  source.addEventListener('build-error', e => showError(e.data));
+  source.addEventListener('error', () => {});
   source.addEventListener('clear', hideError);
 })();
 "#;
