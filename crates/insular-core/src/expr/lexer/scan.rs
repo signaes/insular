@@ -49,7 +49,7 @@ impl Lexer<'_> {
         Ok(())
     }
 
-    pub(super) fn read_number(&mut self) {
+    pub(super) fn read_number(&mut self) -> Result<(), LexError> {
         let start = self.pos;
 
         self.advance_digits();
@@ -67,12 +67,14 @@ impl Lexer<'_> {
         }
 
         let text = &self.input[start..self.pos];
-
-        if is_float {
-            self.push(Token::Number(Value::Float(text.parse().unwrap_or(0.0))));
+        let number = if is_float {
+            parse_float(text, start)?
         } else {
-            self.push(Token::Number(Value::Int(text.parse().unwrap_or(0))));
-        }
+            parse_integer(text, start)?
+        };
+
+        self.push(Token::Number(number));
+        Ok(())
     }
 
     fn advance_digits(&mut self) {
@@ -106,6 +108,22 @@ impl Lexer<'_> {
 
         self.push(token);
     }
+}
+
+fn parse_integer(text: &str, position: usize) -> Result<Value, LexError> {
+    text.parse::<i64>()
+        .map(Value::Int)
+        .map_err(|_| LexError::InvalidNumber { position })
+}
+
+fn parse_float(text: &str, position: usize) -> Result<Value, LexError> {
+    let parsed = text
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
+        .ok_or(LexError::InvalidNumber { position })?;
+
+    Ok(Value::Float(parsed))
 }
 
 fn is_ident_continue(ch: char) -> bool {

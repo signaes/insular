@@ -933,7 +933,9 @@ literal | path | !expr | expr && expr | expr || expr
 | expr ?? expr
 ```
 
-- Literals: strings, numbers, `true`, `false`, `null`.
+- Literals: strings, numbers, `true`, `false`, `null`. Integer literals must
+  fit in a signed 64-bit integer and floats must be finite; overflowing or
+  unparsable numeric literals are reported as errors instead of becoming zero.
 - Paths: `user.name`, `items.0.label`.
 - `??` returns the right side when the left is `null`.
 - Missing paths evaluate to `null` instead of erroring.

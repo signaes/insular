@@ -126,7 +126,7 @@ impl<'a> Lexer<'a> {
                     self.push(Token::Comma);
                 }
                 '"' | '\'' => self.read_string(ch)?,
-                '0'..='9' => self.read_number(),
+                '0'..='9' => self.read_number()?,
                 'a'..='z' | 'A'..='Z' | '_' => self.read_ident(),
                 _ => {
                     return Err(LexError::UnexpectedCharacter {
