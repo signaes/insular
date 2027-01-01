@@ -158,7 +158,6 @@ contract, headers, events, TSX bridge effects and backend integration.
 |---|---|---|
 | `get` | `get(url, target?, swap?)` | GET a URL and swap the response. |
 | `post` | `post(url, target?, swap?)` | POST a form or body. |
-| `put` | `put(url, target?, swap?)` | PUT request. |
 | `request` | `request({method, url, ...})` | Full control over the fetch (any HTTP method, headers and body). |
 | `get.component` | `get.component(url, target?, swap?)` | GET a server-rendered component fragment (sends `X-Insular-Component: true`). |
 | `post.component` | `post.component(url, target?, swap?)` | POST a form to a component-fragment endpoint. |

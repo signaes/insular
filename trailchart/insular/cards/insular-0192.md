@@ -40,5 +40,5 @@ TSX pages/layouts via definePage/defineLayout with defaults, slots, dynamic rout
 
 ### Tests and docs
 - Added `site/tsx/document_tests.rs`, `site/build/tests/part_25.rs`, `view_engine/tests/tsx.rs`, LSP page/layout diagnostics test, index/merge/test-runner tests, and authoring-type assertions.
-- Updated README, `docs/build-pipeline.md`, `docs/components.md`, `docs/markdown.md`, `docs/lsp.md`, `docs/checks.md`, `docs/README.md`, `plan/cli.md`, and `PLAN.md` §11 row 211.
+- Updated README, `docs/build-pipeline.md`, `docs/components.md`, `docs/markdown.md`, `docs/lsp.md`, `docs/checks.md`, `docs/README.md`, `plan/cli.md`, and `PLAN.md` §11 row 215.
 - Full gate `./scripts/check.sh` exit 0 under the shared lock; coverage gate reported 100% lines (30919/30919) and 100% functions (2906/2906) with 0 missed lines/functions; all Rust/JS/e2e checks and the scaffolded-site smoke test passed.

@@ -351,8 +351,9 @@ rewritten automatically.
 Components are `.html`, `.svg`, or `.tsx` files. For `.html` and `.svg` components
 the file stem becomes the tag name (`components/user-card.html` is used as
 `<user-card>`). TSX components declare their tag name with the required static
-`name` property in `defineComponent({ name: "user-card", ... })`; the name must
-use lowercase letters, digits, and hyphens and is also the emitted artifact stem,
+`name` property in `defineComponent({ name: "user-card", ... })`; the name must be
+non-empty, must not start or end with a hyphen, use only lowercase letters,
+digits, and hyphens, and is also the emitted artifact stem,
 so the source filename and tag can differ (keeping them aligned is recommended).
 You can also group a component and its assets in a directory:
 
@@ -967,7 +968,7 @@ Salt actions include `toggle`, `toggle-exclusive`, `show`, `hide`, `add-class`,
 `Insular.salt:{kind}` with `{kind, payload: [...]}` to the matched elements;
 other salt handlers can listen for those events.
 
-Bridge actions (`get`, `post`, `put`, `request`, and the component-fragment
+Bridge actions (`get`, `post`, `request`, and the component-fragment
 shortcuts `get.component`, `post.component`, `put.component`) fetch HTML from
 the server and swap the response into a target. Use them in salt bindings or
 mark an anchor or form with `:bridge` so normal navigation submits via fetch
@@ -1013,7 +1014,7 @@ features used on that page.
 
 Bridge requests fetch server-rendered fragments and swap them into a target
 without a full page reload. Mark an anchor or form with `:bridge`, use Salt
-bridge actions (`get`, `post`, `put`, `request`, and the `.component`
+bridge actions (`get`, `post`, `request`, and the `.component`
 shortcuts), or stream server-sent fragments with `:bridge-stream`. Every bridge
 request sends `X-Insular-Bridge: 1`; component-fragment requests also send
 `X-Insular-Component: true` so backends using `ViewEngine` can return fragment

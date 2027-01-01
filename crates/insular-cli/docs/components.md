@@ -17,10 +17,10 @@ export const Counter = defineComponent({
 
 The manifest `name` is the tag (`<counter-card>`) and the emitted artifact stem;
 the source filename only locates the module, so the filename and `name` can
-differ. Names must be static lowercase ASCII letters, digits, or hyphens
-(anything else is rejected with a manifest diagnostic), and duplicate names are
-errors unless versioned. You can also group a component and its assets in a
-directory.
+differ. Names must be non-empty, must not start or end with a hyphen, and may use
+lowercase ASCII letters, digits, or hyphens (anything else is rejected with a
+manifest diagnostic); duplicate names are errors unless versioned. You can
+also group a component and its assets in a directory.
 
 ## Flat and directory components
 

@@ -93,7 +93,6 @@ Salt bridge actions perform requests from any bound event:
 |---|---|---|
 | `get` | `get(url, target?, swap?)` | GET a URL and swap the response. |
 | `post` | `post(url, target?, swap?)` | POST a URL; if the event targets a `<form>`, its `FormData` is sent. |
-| `put` | `put(url, target?, swap?)` | PUT request with form data when the event targets a form. |
 | `request` | `request({method, url, headers?, body?, target?, swap?})` | Full control over the fetch; a non-string JSON body is sent as JSON with `Content-Type: application/json`. |
 | `get.component` | `get.component(url, target?, swap?)` | GET a component fragment (adds `X-Insular-Component: true`). |
 | `post.component` | `post.component(url, target?, swap?)` | POST a form to a component-fragment endpoint. |
@@ -158,7 +157,7 @@ outcome skips the component lifecycle `updated` hook; return
 `{ state, bridge, effects }` when both local state and navigation should happen.
 
 For form submissions and custom requests, use the declarative effects in
-[components.md `Transition effects](./components.md#transition-effects):
+[Transition effects](./components.md#transition-effects):
 
 ```tsx
 import { defineComponent, submitForm } from "@insular/runtime";
@@ -188,9 +187,8 @@ multi-select values in document order, add the CSRF token, send
 `X-Insular-Bridge: 1`, optionally use `GET` with a query string, swap into
 `target`, update history, and dispatch `onDone` or `onError` reducer actions.
 When the selected form has a CSRF token in a hidden `name="csrf_token"` input
-or `<meta name="csrf-token">`, it is included automatically; an explicit
-`csrfToken` option takes precedence. Bridge effects run after render in
-declaration order alongside other effects.
+or `<meta name="csrf-token">`, it is included automatically. Bridge effects run
+after render in declaration order alongside other effects.
 
 ## Backend integration
 

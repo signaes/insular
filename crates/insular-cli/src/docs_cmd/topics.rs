@@ -27,6 +27,11 @@ pub(super) const TOPICS: &[Topic] = &[
         source: include_str!("../../docs/build-pipeline.md"),
     },
     Topic {
+        name: "bridge",
+        title: "Bridge requests, fragments, and streams",
+        source: include_str!("../../docs/bridge.md"),
+    },
+    Topic {
         name: "components",
         title: "Components",
         source: include_str!("../../docs/components.md"),
