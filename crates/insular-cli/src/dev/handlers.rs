@@ -62,8 +62,22 @@ pub(super) async fn overlay_script_handler() -> Response<Body> {
 
 pub(super) const OVERLAY_SCRIPT: &str = r#"
 (function () {
-  function showError(html) {
-    if (typeof html !== 'string' || html.length === 0) return;
+  function createErrorPanel(message) {
+    const panel = document.createElement('div');
+    panel.style.cssText = 'padding:1rem;white-space:pre-wrap;';
+    const heading = document.createElement('h2');
+    heading.style.cssText = 'margin:0 0 1rem;color:#c00;';
+    heading.textContent = 'Build error';
+    const body = document.createElement('pre');
+    body.style.cssText = 'margin:0;font:inherit;white-space:pre-wrap;';
+    body.textContent = message;
+    panel.appendChild(heading);
+    panel.appendChild(body);
+    return panel;
+  }
+
+  function showError(message) {
+    if (typeof message !== 'string' || message.length === 0) return;
     let overlay = document.getElementById('__insular_overlay__');
     if (!overlay) {
       overlay = document.createElement('div');
@@ -71,7 +85,8 @@ pub(super) const OVERLAY_SCRIPT: &str = r#"
       overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:#fff;color:#000;overflow:auto;z-index:99999;font:14px system-ui, sans-serif;';
       document.body.appendChild(overlay);
     }
-    overlay.innerHTML = '<div style="padding:1rem;white-space:pre-wrap;"><h2 style="margin:0 0 1rem;color:#c00;">Build error</h2>' + html + '</div>';
+    overlay.textContent = '';
+    overlay.appendChild(createErrorPanel(message));
   }
 
   function hideError() {
