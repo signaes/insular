@@ -1,7 +1,9 @@
 +++
 id = "insular-0200"
 title = "Update mrk-css to 0.3.1 and prepare 0.6.0-alpha.15 release"
-state = "idle"
+state = "done"
+owner = "pi"
+attempts = 1
 created = "2027-01-01T20:57:00Z"
 +++
 
@@ -15,3 +17,7 @@ Scope:
 - Run the full ./scripts/check.sh gate green.
 - Release prep: bump active version references from 0.6.0-alpha.14 to 0.6.0-alpha.15 (Cargo.toml/Cargo.lock workspace+internal crate versions, README.md, crates/*/README.md, crates/insular-cli/docs install snippets, PLAN.md status header/revision), preserving historical alpha.14 references in CHANGELOG/research/cards; add the 0.6.0-alpha.15 CHANGELOG section summarizing the mrk-css 0.3.1 update.
 - After merge and merged-main gate green: tag v0.6.0-alpha.15 (annotated "insular 0.6.0-alpha.15"), push main and tag to origin and gitlab, cargo publish the six crates in dependency order (insular-core, insular-macros, insular, insular-email, insular-lsp, insular-cli), record results in Done evidence.
+
+## Done evidence
+
+mrk-css 0.3.1 bump, CSS parser regression tests, 0.6.0-alpha.15 version/CHANGELOG/PLAN prep, full gate green

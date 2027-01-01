@@ -3,6 +3,17 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.15 (2027-01-01)
+
+Dependency update: `mrk-css` 0.3.1.
+
+- **CSS parser fix (`mrk-css` 0.3.1):** a declaration block whose final
+  declaration omits the trailing semicolon (for example `.card { color: red }`)
+  now parses in `insular check --css` validation and component style scoping,
+  and malformed CSS still returns a `ParseError` diagnostic instead of
+  panicking. Transitive dependencies are unchanged; no new dependencies or
+  duplicate crates.
+
 ## 0.6.0-alpha.14 (2027-01-01)
 
 Declarative SVG motion and path animations, generated per-page motion
