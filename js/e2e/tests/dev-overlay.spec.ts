@@ -5,6 +5,7 @@ const SITE_ORIGIN = 'http://127.0.0.1:8768';
 declare global {
   interface Window {
     __overlayTexts?: string[];
+    __overlayXss?: boolean;
   }
 }
 
@@ -75,4 +76,31 @@ test('a build-error event shows the error and a clear event removes it', async (
     ),
   ).toBe(true);
   await expect(page.locator('#__insular_overlay__')).toHaveCount(0);
+});
+
+test('a build-error payload containing HTML renders as literal text', async ({
+  page,
+}) => {
+  const payload = '<img src=x onerror="window.__overlayXss = true">';
+  await page.addInitScript(() => {
+    window.__overlayXss = false;
+  });
+
+  await page.route('**/__insular_events__', (route) =>
+    route.fulfill({
+      status: 200,
+      headers: {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache',
+      },
+      body: `event: build-error\ndata: ${payload}\n\n`,
+    }),
+  );
+
+  await page.goto(`${SITE_ORIGIN}/`);
+  const overlay = page.locator('#__insular_overlay__');
+  await expect(overlay).toContainText('Build error');
+  await expect(overlay).toContainText(payload);
+  await expect(overlay.locator('img')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__overlayXss)).toBe(false);
 });

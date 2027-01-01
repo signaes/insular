@@ -9,7 +9,9 @@ By default `insular dev` serves the built site from `dist/` at
 error renders as an overlay in the browser while the last good page stays
 visible; the overlay listens for the `build-error` SSE event, so a dropped or
 reconnecting SSE connection does not look like a build failure, and a later
-successful rebuild sends `clear` to remove the overlay. Pass `--open` to launch
+successful rebuild sends `clear` to remove the overlay. The error text is
+written with DOM `textContent`, so template source or paths in a diagnostic
+appear literally instead of being interpreted as HTML. Pass `--open` to launch
 the site in the default browser.
 
 The watcher covers `pages/`, `layouts/`, `content/`, `data/`, `components/`,

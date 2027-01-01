@@ -31,8 +31,28 @@ fn overlay_script_listens_for_build_error_without_showing_transport_errors() {
 #[test]
 fn overlay_script_show_error_ignores_missing_and_non_string_payloads() {
     assert!(
-        OVERLAY_SCRIPT.contains("if (typeof html !== 'string' || html.length === 0) return;"),
+        OVERLAY_SCRIPT.contains("if (typeof message !== 'string' || message.length === 0) return;"),
         "{OVERLAY_SCRIPT}"
+    );
+}
+
+#[tokio::test]
+async fn dev_handler_renders_hostile_build_error_as_text() {
+    let payload = r#"<img src=x onerror="window.__overlayXss = true">"#;
+    let sse = serialize_event(dev_event_to_sse(DevEvent::Error(payload.to_string()))).await;
+    assert!(sse.contains("event: build-error"), "{sse}");
+    assert!(sse.contains(payload), "{sse}");
+    assert!(
+        OVERLAY_SCRIPT.contains("heading.textContent = 'Build error';"),
+        "{OVERLAY_SCRIPT}"
+    );
+    assert!(
+        OVERLAY_SCRIPT.contains("body.textContent = message;"),
+        "{OVERLAY_SCRIPT}"
+    );
+    assert!(
+        !OVERLAY_SCRIPT.contains("innerHTML"),
+        "build errors must never be assigned through innerHTML: {OVERLAY_SCRIPT}"
     );
 }
 
