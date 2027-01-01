@@ -129,10 +129,39 @@ function setStyleProperty(
   el.setAttribute("style", kept.join(";"));
 }
 
+function setCustomProperty(el: Element, name: string, value: string): void {
+  const target = el as unknown as {
+    readonly style?: {
+      setProperty?: (name: string, value: string) => void;
+      [key: string]: unknown;
+    };
+  };
+
+  if (target.style && typeof target.style === "object") {
+    if (typeof target.style.setProperty === "function") {
+      target.style.setProperty(name, value);
+      return;
+    }
+
+    target.style[name] = value;
+    return;
+  }
+
+  const existing = el.getAttribute("style") ?? "";
+  const kept = existing
+    .split(";")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !part.startsWith(`${name}:`));
+
+  kept.push(`${name}:${value}`);
+  el.setAttribute("style", kept.join(";"));
+}
+
 function applyDrawInitial(el: Element, draw: PathRange): void {
   el.setAttribute("pathLength", "1");
   el.setAttribute("stroke-dasharray", "1");
   el.setAttribute("stroke-dashoffset", formatNumber(1 - draw.from));
+  setCustomProperty(el, "--insular-motion-dash-to", formatNumber(1 - draw.to));
 }
 
 function applyFollowInitial(el: Element, follow: PathFollow): void {
@@ -142,6 +171,11 @@ function applyFollowInitial(el: Element, follow: PathFollow): void {
     "offsetDistance",
     "offset-distance",
     `${formatNumber(follow.from * 100)}%`,
+  );
+  setCustomProperty(
+    el,
+    "--insular-motion-path-to",
+    `${formatNumber(follow.to * 100)}%`,
   );
 }
 

@@ -811,15 +811,59 @@ path with CSS motion paths:
 
 The HTML and TSX surfaces are equivalent: both resolve the same prop aliases
 (`whileHover` / `while-hover`, `pathDraw` / `path-draw`), the same
-deterministically sorted config JSON in `data-insular-motion`, and the same
-initial inline style and path attributes.
+deterministically sorted config JSON in `data-insular-motion`, the same
+deterministic declaration block and path attributes, and the same style
+delivery mode.
+
+#### Motion style delivery modes
+
+`insular.json` selects how initial motion declarations are delivered:
+
+```json
+{
+  "motion": { "styles": "stylesheet" }
+}
+```
+
+- **`"stylesheet"` (default).** No motion `style=` attribute is emitted.
+  Instead the element carries `data-insular-motion-style="<id>"`, where `<id>`
+  is the lowercase 16-hex-digit FNV-1a 64 hash of its declaration block
+  (`opacity`/`transform` plus path custom properties). Caller `style="…"` is
+  left untouched. The static build scans each rendered page, sorts and
+  deduplicates rules by id, and emits `[data-insular-motion-style="<id>"]{…}`
+  in a per-page content-hashed `motion-<hash>.css` linked first in `<head>`
+  before component, theme, and authored stylesheets; pages with no motion
+  declarations emit no CSS asset. Identical rule sets share one asset, and
+  identical elements/pages share rules. Because the generated selector has the
+  same single-class specificity as a component class and comes earlier in the
+  cascade, author CSS can override initial motion values before JavaScript runs.
+  `ViewEngine` page/content/file rendering emits the same rules as a
+  per-response `<style data-insular-motion-rules>` block because a dynamic host
+  cannot precompute a static per-page asset.
+- **`"inline"` (explicit opt-in).** Initial declarations are merged into the
+  element's `style` attribute before the caller style, matching the historical
+  output. This is the documented CSS-05 exception: no `motion-<hash>.css` asset
+  or `data-insular-motion-style` attribute is emitted. Use it when a host needs
+  self-contained fragments or when author CSS cannot be ordered after the
+  generated stylesheet.
+
+The client `motionVNode` builder computes the identical style id from the same
+declaration string and emits the matching `data-insular-motion-style` (or
+`style` in inline mode) attribute, so hydration attribute diffs stay clean.
+Generated HTML island views pass `"inline"` in inline mode, and TSX client
+modules/islands call `setMotionStyleMode("inline")`. In both modes the runtime
+applies the initial declarations inline on mount (including the path
+`--insular-motion-dash-to`/`--insular-motion-path-to` custom properties and
+`offset-path`/`offset-distance`), so fragments swapped through bridges or SSR
+hosts without a matching stylesheet rule start correctly without a flash; while
+animating, inline values from the runtime override the generated rule.
 
 #### Motion props
 
 | Prop | Value | Meaning |
 |---|---|---|
 | `as` | lowercase tag name (default `div`) | Target HTML or lowercase SVG element (`svg`, `g`, `path`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `rect`, `text`, …). Invalid or document-level/script tags fall back to `div`. Void HTML tags (`img`, `input`, …) ignore children. |
-| `initial` | values map, variant name, or `false` | Starting values for the enter animation; also rendered as a deterministic inline `style` on the server. |
+| `initial` | values map, variant name, or `false` | Starting values for the enter animation; delivered as a deterministic generated stylesheet rule (`data-insular-motion-style`) by default, or as an inline `style` in inline mode. |
 | `animate` | values map, variant name, or array of variant names | Target values after mount. |
 | `exit` | values map or variant name | Target values before an island patch removes the element. |
 | `variants` | map of variant name to values map | Named targets usable by `initial`, `animate`, `exit`, and gesture props. |
@@ -834,8 +878,9 @@ Motion values are numeric `opacity` and the compositor-friendly transform
 fields `x` (translateX px), `y` (translateY px), `scale`, `scaleX`, `scaleY`,
 and `rotate` (degrees). `style` remains a string; arbitrary `style` objects are
 still rejected in TSX. Forwarded `class`, `id`, `style`, `data-*`, and `aria-*`
-attributes apply to the target element; component style (initial motion values)
-merges before the caller's style string. When `as` statically targets an SVG
+attributes apply to the target element; in inline mode component style (initial
+motion values) merges before the caller's style string, while stylesheet mode
+leaves the caller's `style` untouched. When `as` statically targets an SVG
 element, the fixed SVG allowlist is also forwarded: geometry (`d`, `cx`, `cy`,
 `r`, `rx`, `ry`, `x`, `y`, `x1`, `y1`, `x2`, `y2`, `width`, `height`, `points`,
 `viewBox`, `pathLength`, `preserveAspectRatio`, `xmlns`), presentation (`fill`,
@@ -863,25 +908,28 @@ TSX motion templates propagate from `insular check` and `insular build` with
 #### Runtime, SSR, and tree-shaking
 
 - **Deterministic SSR.** The server emits the target element with
-  `data-insular-motion` (canonical sorted JSON config) and the initial inline
-  style, e.g.
-  `<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12}}" style="opacity:0;transform:translateY(12px)">…</div>`.
-  Path presets add deterministic declarations after the initial
-  `opacity`/`transform` style: `--insular-motion-dash-to` for `pathDraw`, and
-  `offset-path:path('…')`, initial `offset-distance` and
-  `--insular-motion-path-to` for `pathFollow`. `pathDraw` also emits
-  `data-insular-motion-draw`, `pathLength="1"`, `stroke-dasharray="1"` and the
-  initial `stroke-dashoffset` (`1 - from`); `pathFollow` emits
-  `data-insular-motion-follow`. The client VNode builder produces
-  byte-identical attributes and declarations for the same motion props and
-  forwarded set, so hydration is clean and there is no layout shift. The
-  client patcher creates SVG elements in the SVG namespace. No npm package or
-  `node_modules` dependency is required.
+  `data-insular-motion` (canonical sorted JSON config) and, in the default
+  stylesheet mode, `data-insular-motion-style="<id>"` with no motion `style=`,
+  e.g.
+  `<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12}}" data-insular-motion-style="c3952f86f8247468">…</div>`.
+  Inline mode emits the same config with the declarations merged into
+  `style="opacity:0;transform:translateY(12px)"`. Path presets add
+  deterministic declarations after the initial `opacity`/`transform` style:
+  `--insular-motion-dash-to` for `pathDraw`, and `offset-path:path('…')`,
+  initial `offset-distance` and `--insular-motion-path-to` for `pathFollow`.
+  `pathDraw` also emits `data-insular-motion-draw`, `pathLength="1"`,
+  `stroke-dasharray="1"` and the initial `stroke-dashoffset` (`1 - from`);
+  `pathFollow` emits `data-insular-motion-follow`. The client VNode builder
+  produces byte-identical attributes and declarations for the same motion
+  props, mode, and forwarded set, so hydration is clean and there is no layout
+  shift. The client patcher creates SVG elements in the SVG namespace. No npm
+  package or `node_modules` dependency is required.
 - **Progressive enhancement.** Pages with motion get a small safety `<style>`
-  and `<noscript><style>` block: it overrides the initial hide with
-  `opacity: 1; transform: none` when scripting is unavailable or
-  `prefers-reduced-motion: reduce` matches before the runtime marks the element
-  ready, and jumps `stroke-dashoffset`/`offset-distance` to the final
+  and `<noscript><style>` block: it overrides the initial hide (inline style or
+  generated stylesheet rule) with `opacity: 1; transform: none` using
+  `!important` when scripting is unavailable or `prefers-reduced-motion:
+  reduce` matches before the runtime marks the element ready, and jumps
+  `stroke-dashoffset`/`offset-distance` to the final
   `--insular-motion-dash-to`/`--insular-motion-path-to` values for path
   presets. Under reduced motion the runtime applies the final target state
   immediately and does not animate gestures, path presets or exits.
@@ -905,7 +953,11 @@ TSX motion templates propagate from `insular check` and `insular build` with
 - **Salt, bridge, and `insular:render` swaps.** The motion bundle listens for
   `insular:render` and mounts newly inserted `[data-insular-motion]` elements
   after salt/bridge swaps or island re-renders, just like salt. Already-mounted
-  elements are skipped.
+  elements are skipped. On mount the runtime applies the element's initial
+  declarations inline from its config (including path custom properties), so a
+  swapped fragment without a matching generated stylesheet rule starts at its
+  initial state without a flash; animation values then stay inline and override
+  the generated rule.
 - **Per-feature bundles.** Like salt, the build scans each rendered page for
   `data-insular-motion` configs and emits one content-hashed
   `motion-<hash>.js` per identical feature set. The base bundle includes the
@@ -913,9 +965,13 @@ TSX motion templates propagate from `insular check` and `insular build` with
   `whileTap`, `whileFocus`), `presence` (`exit`), and `path` (`pathDraw`,
   `pathFollow`). Pages with identical
   features share a bundle; pages without motion emit no motion script, no
-  motion style block, and no motion bundle. The motion bundle is standalone and
-  does not import the island runtime. Pages with HTML islands compile motion
-  invocations in `view.js` to `motionVNode(...)`.
+  motion style block, and no motion bundle. In stylesheet mode the build also
+  emits one content-hashed `motion-<hash>.css` per unique set of declaration
+  rules (sorted by id) and links it first in `<head>`; pages with no motion
+  declarations emit no CSS asset. The motion bundle is standalone and does not
+  import the island runtime. Pages with HTML islands compile motion
+  invocations in `view.js` to `motionVNode(...)` (with `"inline"` in inline
+  mode).
 - **Minification and per-page loading.** The build generates `dist/*.js` from
   the TypeScript sources with `oxc` at Rust build time (no Node build path):
   sources are transpiled, compressed, identifier-mangled where safe, and
@@ -924,9 +980,9 @@ TSX motion templates propagate from `insular check` and `insular build` with
   direct runtime module files (`./vdom.js`, `./expr.js`, `./component.js`, …),
   and the page bootstrap imports `mountAll` from `/islands/island.js`. A page
   therefore fetches only the dependency closure of the modules its islands
-  use: a plain HTML island loads 7 modules (28,878 B raw / 11,507 B gzip), a TSX
-  island with lifecycle/events/effects loads 10 modules (38,113 B raw /
-  15,188 B gzip), while the full barrel (12 modules, 39,382 B raw / 15,777 B
+  use: a plain HTML island loads 7 modules (29,231 B raw / 11,711 B gzip), a TSX
+  island with lifecycle/events/effects loads 10 modules (38,466 B raw /
+  15,392 B gzip), while the full barrel (12 modules, 39,735 B raw / 15,981 B
   gzip) remains emitted as `islands/runtime.js` and mapped to
   `@insular/runtime` as the fallback for user imports, host-rendered pages,
   gallery previews, and namespace/default imports that cannot be rewritten.
@@ -937,12 +993,16 @@ TSX motion templates propagate from `insular check` and `insular build` with
   keeps equal to the actual generated view; an unknown imported runtime module
   fails the report instead of being silently ignored.
 - **Budgets.** The island runtime stays within its 40 KiB raw / 16 KiB gzip
-  budget (observed 39,382 B raw / 15,777 B gzip) and the per-usage budgets of
-  30 KiB / 12 KiB for HTML islands and 39 KiB / 16 KiB for TSX islands. Motion
-  feature modules have a worst-case budget of 16 KiB raw / 7 KiB gzip in
-  `crates/insular/js/runtime/scripts/check-size.sh` (observed 15,633 B raw /
-  6,555 B gzip; a tween-only bundle is 9,245 B raw / 3,764 B gzip and a
-  tween+path bundle is 13,099 B raw / 5,299 B gzip).
+  budget (observed 39,735 B raw / 15,981 B gzip) and the per-usage budgets of
+  30 KiB / 12 KiB for HTML islands (29,231 B / 11,711 B) and 39 KiB / 16 KiB
+  for TSX islands (38,466 B / 15,392 B). Motion feature modules have a
+  worst-case budget of 16 KiB raw / 7 KiB gzip in
+  `crates/insular/js/runtime/scripts/check-size.sh` (observed 16,112 B raw /
+  6,646 B gzip; a tween-only bundle is 9,245 B raw / 3,764 B gzip and a
+  tween+path bundle is 13,578 B raw / 5,390 B gzip). Generated per-page motion
+  CSS assets have a 2 KiB raw budget (`MOTION_CSS_ASSET_BUDGET`); a
+  representative three-rule asset measures 288 B and a single motion-card rule
+  84 B.
 - **Deferred motion slices.** Drag and momentum (`drag`, `whileDrag`),
   scroll-linked progress (`scroll`), layout/shared-layout FLIP (`layout`), and
   SVG path morphing (`pathMorph`) are explicitly deferred follow-up slices in
@@ -954,7 +1014,8 @@ TSX motion templates propagate from `insular check` and `insular build` with
   above.
 - **Manifest and snapshots.** Compiled TSX component manifests include the
   detected motion features under `usage.motion`; component HTML snapshots and
-  the gallery fixture include the deterministic motion markup and style.
+  the gallery fixture include the deterministic motion markup and stylesheet
+  style id (or inline style in inline mode).
   Browser API support: WAAPI tweening when `element.animate` exists (modern
   Chromium, WebKit, Firefox), with the JavaScript fallback for other
   environments; transforms and opacity only, so animations stay on the

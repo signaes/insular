@@ -19,5 +19,7 @@ pub use crate::runtime::{
     motion_assets, props, salt_assets,
 };
 pub use crate::site::build::{BuildOptions, BuildReport, Site, SiteError};
-pub use crate::site::config::{ConfigError, PropCheck, SiteConfig, UrlStyle};
+pub use crate::site::config::{
+    ConfigError, MotionConfig, MotionStyleMode, PropCheck, SiteConfig, UrlStyle,
+};
 pub use crate::site::index::{IndexError, SiteIndex};

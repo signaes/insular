@@ -107,6 +107,10 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | component invoked in a page with an unknown prop | checked | no diagnostic (components are lenient) |
 | `insular.json` with an unknown key | loaded | an error naming the key |
 | `insular.json` with several unknown keys, invalid aliases, theme entries, or fields | loaded | one error reporting every finding in deterministic key order, naming each key |
+| `insular.json` with `motion: {"styles": "external"}` | loaded | an error naming `motion.styles` |
+| `motion: {"styles": "stylesheet"}` (default), page with motion initial declarations | built | motion element has a stable `data-insular-motion-style` id and no motion `style=`; a sorted, deduped `motion-<hash>.css` asset is linked before author stylesheets |
+| `motion: {"styles": "inline"}`, page with motion initial declarations | built | motion element keeps merged inline `style=` and no `data-insular-motion-style` or motion CSS asset |
+| stylesheet mode page rendered per-request through `ViewEngine` | rendered | response includes a `<style data-insular-motion-rules>` block with the rendered motion declarations |
 | `out` set to `.` or `..` or an absolute path outside the root | built | refuses before deleting anything |
 | `out` containing `.git` | built | refuses before deleting anything |
 | `layout: "base"` in config, page sidecar without `layout` | built | page renders through `base` |

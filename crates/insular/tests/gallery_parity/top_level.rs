@@ -89,3 +89,27 @@ fn feedback_alert() {
         expected
     );
 }
+
+#[test]
+fn motion_override() {
+    let rel = "motion-override/motion-override.html";
+    let props = preview_with(rel, []);
+    let expected = interpreter_render(rel, props.clone(), &default_slots());
+    assert_eq!(
+        crate::gallery::motion_override::MotionOverride::from_parts(props, default_slots())
+            .render(),
+        expected
+    );
+}
+
+#[test]
+fn motion_swap_demo() {
+    let rel = "motion-swap-demo/motion-swap-demo.html";
+    let props = preview_with(rel, []);
+    let expected = interpreter_render(rel, props.clone(), &default_slots());
+    assert_eq!(
+        crate::gallery::motion_swap_demo::MotionSwapDemo::from_parts(props, default_slots())
+            .render(),
+        expected
+    );
+}

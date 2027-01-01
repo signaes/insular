@@ -59,10 +59,9 @@ declare global {
  *   valid HTML.
  * - prefer-native-element: the shadcn checkbox uses an ARIA checkbox on a
  *   button so it can carry the styled indicator and salt binding.
- * - no-inline-style: motion components SSR and animate deterministic
- *   opacity/transform inline styles so content does not flash on hydration
- *   and authored `style` objects stay rejected; tokens/classes remain the
- *   rule for ordinary component markup.
+ * - no-inline-style: the explicit opt-in inline motion style mode emits
+ *   deterministic opacity/transform declarations; the default stylesheet mode
+ *   emits generated rules instead, and authored `style` objects stay rejected.
  */
 const htmlValidator = new HtmlValidate({
   extends: ['html-validate:recommended'],

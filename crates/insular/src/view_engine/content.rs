@@ -97,7 +97,10 @@ impl ViewEngine {
             },
         };
 
-        let ctx = insular_core::template::render::Context::default();
+        let ctx = insular_core::template::render::Context {
+            motion_styles: self.config.motion.styles,
+            ..Default::default()
+        };
 
         let body = crate::runtime::markdown::parse_body(
             &parsed.body_markdown,
@@ -154,6 +157,7 @@ impl ViewEngine {
             body_nodes
         };
 
+        let nodes = self.with_motion_rule_styles(nodes);
         let meta = metadata_from_nodes(&nodes);
         Ok((nodes, meta))
     }

@@ -1,0 +1,11 @@
+<link rel="insular-import" href="insular:motion">
+<motion
+  as="article"
+  class="motion-override"
+  initial="{{ { opacity: 0, y: 12 } }}"
+  animate="{{ { opacity: 1, y: 0 } }}"
+  transition="{{ { duration: 0.15, easing: 'ease-out' } }}"
+>
+  <h3 class="motion-override__title">Author CSS override</h3>
+  <p class="motion-override__body">Author CSS overrides the generated motion rule before JavaScript runs.</p>
+</motion>

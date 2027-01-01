@@ -49,6 +49,39 @@ pub(super) fn parse_images(value: &Value, findings: &mut Vec<ConfigError>) -> Op
     Some(config)
 }
 
+pub(super) fn parse_motion(value: &Value, findings: &mut Vec<ConfigError>) -> Option<MotionConfig> {
+    let Value::Map(map) = value else {
+        findings.push(invalid("motion", "must be an object"));
+        return None;
+    };
+
+    let mut config = MotionConfig::default();
+
+    for (key, value) in map {
+        if key == "styles" {
+            assign(&mut config.styles, parse_motion_styles(value, findings));
+        }
+    }
+
+    Some(config)
+}
+
+fn parse_motion_styles(value: &Value, findings: &mut Vec<ConfigError>) -> Option<MotionStyleMode> {
+    let Value::Str(style) = value else {
+        findings.push(invalid("motion.styles", "must be a string"));
+        return None;
+    };
+
+    match style.as_ref() {
+        "stylesheet" => Some(MotionStyleMode::Stylesheet),
+        "inline" => Some(MotionStyleMode::Inline),
+        _ => {
+            findings.push(invalid("motion.styles", "must be `stylesheet` or `inline`"));
+            None
+        }
+    }
+}
+
 pub(super) fn parse_css(value: &Value, findings: &mut Vec<ConfigError>) -> Option<CssConfig> {
     let Value::Map(map) = value else {
         findings.push(invalid("css", "must be an object"));

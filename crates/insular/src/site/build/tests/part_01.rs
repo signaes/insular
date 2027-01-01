@@ -619,6 +619,7 @@ fn tsx_component_plan_and_writer_cover_collisions_and_io_errors() {
         &blocked_out.join("file"),
         &single_plan,
         &crate::site::tsx::ClientImports::default(),
+        insular_core::template::motion::MotionStyleMode::Stylesheet,
     )
     .expect_err("out file should fail");
     assert!(error.to_string().contains("cannot create"), "{error}");
@@ -631,6 +632,7 @@ fn tsx_component_plan_and_writer_cover_collisions_and_io_errors() {
         &blocked_islands.join("out"),
         &single_plan,
         &crate::site::tsx::ClientImports::default(),
+        insular_core::template::motion::MotionStyleMode::Stylesheet,
     )
     .expect_err("islands file should fail");
     assert!(error.to_string().contains("cannot create"), "{error}");
@@ -651,6 +653,7 @@ fn tsx_component_plan_and_writer_cover_collisions_and_io_errors() {
             &target_out,
             &single_plan,
             &crate::site::tsx::ClientImports::default(),
+            insular_core::template::motion::MotionStyleMode::Stylesheet,
         )
         .expect_err("blocked write should fail");
         assert!(error.to_string().contains("cannot write"), "{error}");

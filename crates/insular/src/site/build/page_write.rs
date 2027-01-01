@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use super::islands::IslandPlan;
-use super::motion_bundles::MotionBundles;
-use super::page::inject_theme_links;
+use super::motion_bundles::{MotionBundles, MotionStyleBundles};
+use super::page::{inject_head_start, inject_theme_links};
 use super::salt_bundles::SaltBundles;
 use super::{Site, SiteError};
 use crate::site::assets::AssetManifest;
@@ -27,6 +27,7 @@ pub(super) struct PageOutputs {
 pub(super) struct PageBundles<'a> {
     pub(super) salt: &'a SaltBundles,
     pub(super) motion: &'a MotionBundles,
+    pub(super) motion_styles: &'a MotionStyleBundles,
 }
 
 pub(super) fn write_pages(
@@ -61,6 +62,21 @@ pub(super) fn write_pages(
         }
 
         let mut html = page.html;
+        let page_motion_styles = motion_assets::collect_styles_from_nodes(&page.nodes);
+
+        if !page_motion_styles.is_empty() {
+            let hash = page_motion_styles.hash();
+            let src = bundles
+                .motion_styles
+                .get(&hash)
+                .and_then(|(path, _)| path.file_name())
+                .map(|name| format!("/{}", name.to_string_lossy()))
+                .unwrap_or_else(|| "/motion.css".to_string());
+            html = inject_head_start(
+                &html,
+                &format!("<link rel=\"stylesheet\" href=\"{src}\">\n"),
+            );
+        }
 
         if has_component_assets(&css_tags, &js_tags) {
             html = component_assets::inject_component_assets(&html, &css_tags, &js_tags);

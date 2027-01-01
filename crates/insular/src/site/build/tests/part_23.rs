@@ -198,8 +198,13 @@ export const Parent = defineComponent({ name: "parent", transitions: {}, render 
         )],
     };
     let html_out = make_temp();
-    super::tsx_components::write_tsx_components(&html_out, &html_only, &imports)
-        .expect("html module write");
+    super::tsx_components::write_tsx_components(
+        &html_out,
+        &html_only,
+        &imports,
+        insular_core::template::motion::MotionStyleMode::Stylesheet,
+    )
+    .expect("html module write");
     assert_eq!(
         std::fs::read_to_string(html_out.join("nested/rule.html.js")).unwrap(),
         "export default 1;\n"
@@ -211,20 +216,35 @@ export const Parent = defineComponent({ name: "parent", transitions: {}, render 
     std::fs::create_dir_all(blocked_parent.join("tsx")).unwrap();
     std::fs::create_dir_all(blocked_parent.join("tsx")).unwrap();
     std::fs::write(blocked_parent.join("nested"), "file").unwrap();
-    let error = super::tsx_components::write_tsx_components(&blocked_parent, &html_only, &imports)
-        .expect_err("blocked module dir");
+    let error = super::tsx_components::write_tsx_components(
+        &blocked_parent,
+        &html_only,
+        &imports,
+        insular_core::template::motion::MotionStyleMode::Stylesheet,
+    )
+    .expect_err("blocked module dir");
     assert!(error.to_string().contains("cannot create"), "{error}");
 
     // Blocking the generated module file reports write errors.
     let blocked_file = make_temp();
     std::fs::create_dir_all(blocked_file.join("nested/rule.html.js")).unwrap();
-    let error = super::tsx_components::write_tsx_components(&blocked_file, &html_only, &imports)
-        .expect_err("blocked module file");
+    let error = super::tsx_components::write_tsx_components(
+        &blocked_file,
+        &html_only,
+        &imports,
+        insular_core::template::motion::MotionStyleMode::Stylesheet,
+    )
+    .expect_err("blocked module file");
     assert!(error.to_string().contains("cannot write"), "{error}");
 
     let empty = super::tsx_components::TsxPlan::default();
-    super::tsx_components::write_tsx_components(&dir.join("empty"), &empty, &imports)
-        .expect("empty plan");
+    super::tsx_components::write_tsx_components(
+        &dir.join("empty"),
+        &empty,
+        &imports,
+        insular_core::template::motion::MotionStyleMode::Stylesheet,
+    )
+    .expect("empty plan");
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&html_out);
     let _ = std::fs::remove_dir_all(&blocked_parent);
@@ -253,7 +273,12 @@ fn build_emits_tree_shaken_motion_bundle_only_for_motion_pages() {
 
     let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
     assert!(
-        html.contains(r#"<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12},&quot;transition&quot;:{&quot;duration&quot;:0.3,&quot;easing&quot;:&quot;ease-out&quot;}}" style="opacity:0;transform:translateY(12px)" class="card">Hi</div>"#),
+        html.contains(r#"<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12},&quot;transition&quot;:{&quot;duration&quot;:0.3,&quot;easing&quot;:&quot;ease-out&quot;}}" data-insular-motion-style="c3952f86f8247468" class="card">Hi</div>"#),
+        "{html}"
+    );
+    assert!(!html.contains(r#" style="opacity"#), "{html}");
+    assert!(
+        html.contains(r#"<link rel="stylesheet" href="/motion-"#),
         "{html}"
     );
     assert!(html.contains("prefers-reduced-motion"), "{html}");
@@ -266,19 +291,32 @@ fn build_emits_tree_shaken_motion_bundle_only_for_motion_pages() {
     let plain = std::fs::read_to_string(report.out.join("plain/index.html")).unwrap();
     assert!(!plain.contains("motion"), "{plain}");
 
-    let motion_files: Vec<_> = std::fs::read_dir(&report.out)
+    let motion_js: Vec<_> = std::fs::read_dir(&report.out)
         .unwrap()
         .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".js"))
         .filter(|entry| entry.file_name().to_string_lossy().starts_with("motion-"))
         .collect();
-    assert_eq!(motion_files.len(), 1);
-    let bundle = std::fs::read_to_string(motion_files[0].path()).unwrap();
+    let motion_css: Vec<_> = std::fs::read_dir(&report.out)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".css"))
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("motion-"))
+        .collect();
+    assert_eq!(motion_js.len(), 1);
+    assert_eq!(motion_css.len(), 1);
+    let bundle = std::fs::read_to_string(motion_js[0].path()).unwrap();
     assert!(bundle.contains("function mountMotion"), "{bundle}");
     assert!(!bundle.contains("function springAnimate"), "{bundle}");
     assert!(!bundle.contains("function bindMotionGestures"), "{bundle}");
     assert!(
         !bundle.contains("function installMotionExitHook"),
         "{bundle}"
+    );
+    let css = std::fs::read_to_string(motion_css[0].path()).unwrap();
+    assert_eq!(
+        css,
+        r#"[data-insular-motion-style="c3952f86f8247468"]{opacity:0;transform:translateY(12px)}"#
     );
 
     let first_html = html.clone();
@@ -289,9 +327,10 @@ fn build_emits_tree_shaken_motion_bundle_only_for_motion_pages() {
         first_html
     );
     assert_eq!(
-        std::fs::read_to_string(motion_files[0].path()).unwrap(),
+        std::fs::read_to_string(motion_js[0].path()).unwrap(),
         first_bundle
     );
+    assert_eq!(std::fs::read_to_string(motion_css[0].path()).unwrap(), css);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -323,10 +362,33 @@ fn build_splits_motion_bundles_by_feature_usage_and_shares_equal_usage() {
         .unwrap()
         .filter_map(Result::ok)
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with("motion-"))
+        .filter(|name| name.starts_with("motion-") && name.ends_with(".js"))
         .collect();
     bundles.sort();
     assert_eq!(bundles.len(), 2, "{bundles:?}");
+
+    let mut stylesheets: Vec<String> = std::fs::read_dir(&report.out)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("motion-") && name.ends_with(".css"))
+        .collect();
+    stylesheets.sort();
+    assert_eq!(stylesheets.len(), 2, "{stylesheets:?}");
+    let css_contents: Vec<String> = stylesheets
+        .iter()
+        .map(|name| std::fs::read_to_string(report.out.join(name)).unwrap())
+        .collect();
+    assert!(
+        css_contents.iter().any(|css| css.contains("opacity:0")),
+        "{css_contents:?}"
+    );
+    assert!(
+        css_contents
+            .iter()
+            .any(|css| css.contains("translateX(2px)")),
+        "{css_contents:?}"
+    );
 
     let a_html = std::fs::read_to_string(report.out.join("a/index.html")).unwrap();
     let b_html = std::fs::read_to_string(report.out.join("b/index.html")).unwrap();
@@ -415,7 +477,7 @@ export default MotionCard;
 
     let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
     assert!(
-        output.contains(r#"<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;exit&quot;:{&quot;opacity&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12},&quot;transition&quot;:{&quot;damping&quot;:18,&quot;stiffness&quot;:120,&quot;type&quot;:&quot;spring&quot;},&quot;whileHover&quot;:{&quot;scale&quot;:1.05}}" style="opacity:0;transform:translateY(12px)" class="panel"><p>Hi</p></div>"#),
+        output.contains(r#"<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;exit&quot;:{&quot;opacity&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12},&quot;transition&quot;:{&quot;damping&quot;:18,&quot;stiffness&quot;:120,&quot;type&quot;:&quot;spring&quot;},&quot;whileHover&quot;:{&quot;scale&quot;:1.05}}" data-insular-motion-style="c3952f86f8247468" class="panel"><p>Hi</p></div>"#),
         "{output}"
     );
     assert!(
@@ -426,7 +488,10 @@ export default MotionCard;
     let motion_bundle = std::fs::read_dir(&report.out)
         .unwrap()
         .filter_map(Result::ok)
-        .find(|entry| entry.file_name().to_string_lossy().starts_with("motion-"))
+        .find(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.starts_with("motion-") && name.ends_with(".js")
+        })
         .map(|entry| std::fs::read_to_string(entry.path()).unwrap())
         .unwrap();
     assert!(
@@ -645,11 +710,11 @@ fn build_emits_svg_path_motion_bundle_and_deterministic_markup() {
     let report = site.build(&BuildOptions::default()).unwrap();
     let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
     assert!(
-        html.contains(r#"<path data-insular-motion="{&quot;pathDraw&quot;:{&quot;from&quot;:0,&quot;to&quot;:1},&quot;transition&quot;:{&quot;duration&quot;:0.2}}" style="--insular-motion-dash-to:0" d="M0 0 L100 0" stroke="currentColor" data-insular-motion-draw="" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"></path>"#),
+        html.contains(r#"<path data-insular-motion="{&quot;pathDraw&quot;:{&quot;from&quot;:0,&quot;to&quot;:1},&quot;transition&quot;:{&quot;duration&quot;:0.2}}" data-insular-motion-style="64c5bfb55fc42d79" d="M0 0 L100 0" stroke="currentColor" data-insular-motion-draw="" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"></path>"#),
         "{html}"
     );
     assert!(
-        html.contains(r#"<circle data-insular-motion="{&quot;pathFollow&quot;:{&quot;from&quot;:0,&quot;path&quot;:&quot;M0 0 L100 0&quot;,&quot;to&quot;:1}}" style="offset-path:path('M0 0 L100 0');offset-distance:0%;--insular-motion-path-to:100%" cx="5" cy="5" r="3" fill="red" data-insular-motion-follow=""></circle>"#),
+        html.contains(r#"<circle data-insular-motion="{&quot;pathFollow&quot;:{&quot;from&quot;:0,&quot;path&quot;:&quot;M0 0 L100 0&quot;,&quot;to&quot;:1}}" data-insular-motion-style="f3d24a2ded3dcc83" cx="5" cy="5" r="3" fill="red" data-insular-motion-follow=""></circle>"#),
         "{html}"
     );
     assert!(html.contains("data-insular-motion-draw"), "{html}");
@@ -678,9 +743,10 @@ fn build_emits_svg_path_motion_bundle_and_deterministic_markup() {
                 .unwrap()
                 .filter_map(Result::ok)
                 .map(|entry| entry.path())
-                .find(|path| path
-                    .file_name()
-                    .is_some_and(|name| name.to_string_lossy().starts_with("motion-")))
+                .find(|path| path.file_name().is_some_and(|name| {
+                    let name = name.to_string_lossy();
+                    name.starts_with("motion-") && name.ends_with(".js")
+                }))
                 .unwrap()
         )
         .unwrap(),
@@ -722,9 +788,10 @@ export default PathMotion;
     let report = site.build(&BuildOptions::default()).unwrap();
     let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
     assert!(
-        output.contains(r#"style="--insular-motion-dash-to:0;offset-path:path('M0 0 L100 0');offset-distance:0%;--insular-motion-path-to:100%""#),
+        output.contains(r#"data-insular-motion-style="927556da29c8f304""#),
         "{output}"
     );
+    assert!(!output.contains(r#" style="opacity"#), "{output}");
     assert!(output.contains("data-insular-motion-draw"), "{output}");
     assert!(output.contains("data-insular-motion-follow"), "{output}");
     let manifest = std::fs::read_to_string(report.out.join("tsx/components.json")).unwrap();
@@ -735,5 +802,216 @@ export default PathMotion;
     let component_js = std::fs::read_to_string(report.out.join("tsx/path-motion.js")).unwrap();
     assert!(component_js.contains("h(Motion"), "{component_js}");
     assert!(component_js.contains("pathDraw"), "{component_js}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn inject_head_start_places_links_before_author_styles_or_prepends() {
+    assert_eq!(
+        super::page::inject_head_start(
+            "<html><head lang=\"en\"><link href=\"/site.css\"></head></html>",
+            "MOTION"
+        ),
+        "<html><head lang=\"en\">MOTION<link href=\"/site.css\"></head></html>"
+    );
+    assert_eq!(
+        super::page::inject_head_start("<p>x</p></head>", "MOTION"),
+        "<p>x</p>MOTION</head>"
+    );
+    assert_eq!(
+        super::page::inject_head_start("<p>x</p>", "MOTION"),
+        "MOTION<p>x</p>"
+    );
+    assert_eq!(
+        super::page::inject_head_start("<headx></headx>", "MOTION"),
+        "MOTION<headx></headx>"
+    );
+}
+
+#[test]
+fn build_uses_inline_motion_style_mode_when_configured() {
+    let dir = make_temp();
+    write_file(&dir, "insular.json", r#"{"motion":{"styles":"inline"}}"#);
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="insular:motion"><motion initial="{{ { opacity: 0, y: 12 } }}" animate="{{ { opacity: 1, y: 0 } }}" class="card">Hi</motion>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(
+        html.contains(r#"style="opacity:0;transform:translateY(12px)" class="card""#),
+        "{html}"
+    );
+    assert!(!html.contains("data-insular-motion-style"), "{html}");
+    assert!(
+        !std::fs::read_dir(&report.out)
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|entry| entry.file_name().to_string_lossy().ends_with(".css")),
+        "{html}"
+    );
+    assert!(html.contains("prefers-reduced-motion"), "{html}");
+    assert!(
+        html.contains(r#"<script type="module" src="/motion-"#),
+        "{html}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn build_places_motion_stylesheet_before_author_stylesheets() {
+    let dir = make_temp();
+    write_file(&dir, "insular.json", r#"{"layout":"base"}"#);
+    write_file(&dir, "static/site.css", "body { color: red; }");
+    write_file(
+        &dir,
+        "layouts/base.html",
+        r#"<!DOCTYPE html><html><head><link rel="stylesheet" href="{{ static('site.css') }}"></head><body><slot></slot></body></html>"#,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="insular:motion"><motion initial="{{ { opacity: 0 } }}" animate="{{ { opacity: 1 } }}">Hi</motion>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    let motion_link = html.find("/motion-").expect("motion stylesheet link");
+    let author_link = html.find("site.").expect("static stylesheet link");
+    assert!(motion_link < author_link, "{html}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn motion_style_bundle_planning_reports_collisions_and_write_errors() {
+    use crate::site::build::motion_bundles::{
+        plan_motion_style_bundles, write_motion_style_bundles,
+    };
+    use crate::site::motion_assets::{collect_styles_from_nodes, styles_name};
+
+    let dir = make_temp();
+    let out = dir.join("out");
+    let styles =
+        collect_styles_from_nodes(&[mrk::Node::Element(mrk::el("div").append_attrs(vec![
+            mrk::attr("data-insular-motion").value(r#"{"initial":{"opacity":0}}"#),
+            mrk::attr("data-insular-motion-style").value("x"),
+        ]))]);
+    let name = styles_name(&styles);
+    let mut output_paths = BTreeSet::from([out.join(&name)]);
+    let mut diagnostics = Vec::new();
+    let bundles = plan_motion_style_bundles(
+        &out,
+        &[
+            crate::site::motion_assets::MotionStyles::default(),
+            styles.clone(),
+        ],
+        &mut output_paths,
+        &mut diagnostics,
+    );
+    assert!(bundles.is_empty());
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("output collision")),
+        "{diagnostics:?}"
+    );
+
+    let blocked = dir.join("blocked");
+    std::fs::create_dir_all(&blocked).unwrap();
+    let mut map = BTreeMap::new();
+    map.insert("hash".to_string(), (blocked, styles));
+    let err = write_motion_style_bundles(&map).unwrap_err();
+    assert!(err.to_string().contains("cannot write motion stylesheet"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn build_injects_inline_motion_mode_into_tsx_client_modules() {
+    let dir = make_temp();
+    write_file(&dir, "insular.json", r#"{"motion":{"styles":"inline"}}"#);
+    write_file(
+        &dir,
+        "components/badge.tsx",
+        r##"import { defineComponent, Motion } from "@insular/runtime";
+const render = () => (
+  <section class="badge"><Motion initial={{ opacity: 0 }} animate={{ opacity: 1 }}>Hi</Motion></section>
+);
+export const Badge = defineComponent({ name: "badge", transitions: {}, render });
+export default Badge;
+"##,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/badge.tsx"><badge :island="badge"></badge>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(html.contains(r#"style="opacity:0""#), "{html}");
+    assert!(!html.contains("data-insular-motion-style"), "{html}");
+    let component_js = std::fs::read_to_string(report.out.join("tsx/badge.js")).unwrap();
+    assert!(
+        component_js.contains(r#"setMotionStyleMode("inline")"#),
+        "{component_js}"
+    );
+    let island_js = std::fs::read_to_string(report.out.join("islands/badge.js")).unwrap();
+    assert!(
+        island_js.contains(r#"setMotionStyleMode("inline")"#),
+        "{island_js}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn generate_view_passes_inline_mode_for_html_islands() {
+    let dir = make_temp();
+    write_file(&dir, "insular.json", r#"{"motion":{"styles":"inline"}}"#);
+    write_file(
+        &dir,
+        "components/badge.html",
+        r#"<link rel="insular-import" href="insular:motion"><section><motion initial="{{ { opacity: 0 } }}">Hi</motion></section>"#,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/badge.html"><badge :island="badge"></badge>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let view = std::fs::read_to_string(report.out.join("islands/badge.view.js")).unwrap();
+    assert!(view.contains(r#", "inline")"#), "{view}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn build_propagates_tsx_output_write_errors() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/badge.tsx",
+        r##"import { defineComponent } from "@insular/runtime";
+const render = () => <span>Hi</span>;
+export const Badge = defineComponent({ name: "badge", transitions: {}, render });
+export default Badge;
+"##,
+    );
+    write_file(&dir, "pages/index.html", "<p>Hi</p>");
+    write_file(&dir, "dist/tsx", "blocking file");
+    let site = Site::load(&dir).unwrap();
+    let options = BuildOptions {
+        clean: false,
+        ..Default::default()
+    };
+    let err = site.build(&options).unwrap_err();
+    assert!(
+        err.to_string().contains("cannot create tsx output"),
+        "{err}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -9,6 +9,7 @@ use insular_core::Value;
 
 mod bundle;
 mod inject;
+mod styles;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 // Tests fail fast by panicking; production paths deny both lints.
@@ -18,8 +19,12 @@ mod usage_collect;
 
 pub use self::bundle::{bundle_name, generate_bundle};
 pub use self::inject::{
-    inject_motion_script, inject_motion_script_nodes, inject_motion_styles,
-    inject_motion_styles_nodes,
+    inject_motion_rule_styles, inject_motion_rule_styles_nodes, inject_motion_script,
+    inject_motion_script_nodes, inject_motion_styles, inject_motion_styles_nodes,
+};
+pub use self::styles::{
+    MOTION_CSS_ASSET_BUDGET, MotionStyles, collect_styles_from_html, collect_styles_from_nodes,
+    styles_name,
 };
 pub use self::usage::{MotionFeature, MotionUsage};
 pub use self::usage_collect::{

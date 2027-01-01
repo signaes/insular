@@ -83,6 +83,7 @@ pub(super) async fn component_handler(
     if !preview.motion_usage.is_empty() {
         let motion_bundle = motion_assets::generate_bundle(&preview.motion_usage);
         inject_inline_module(&mut html, &motion_bundle);
+        html = motion_assets::inject_motion_rule_styles(&html, &preview.motion_styles);
         html = motion_assets::inject_motion_styles(&html);
     }
 

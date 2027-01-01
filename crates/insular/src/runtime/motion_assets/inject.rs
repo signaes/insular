@@ -23,6 +23,84 @@ pub fn inject_motion_styles(html: &str) -> String {
     result
 }
 
+/// Inject the generated stylesheet-mode motion rules as a `<style>` element.
+///
+/// The block is inserted right after the `<head>` opening tag (or before
+/// `</head>`, or prepended for fragments) so author stylesheets linked later
+/// in the head can override initial motion values by source order. An empty
+/// style set returns the HTML unchanged.
+pub fn inject_motion_rule_styles(html: &str, styles: &MotionStyles) -> String {
+    if styles.is_empty() {
+        return html.to_string();
+    }
+
+    let tag = format!("<style data-insular-motion-rules>{}</style>", styles.css());
+    let lower = html.to_ascii_lowercase();
+
+    if let Some(pos) = head_open_end(&lower) {
+        let mut result = html.to_string();
+        result.insert_str(pos, &tag);
+        return result;
+    }
+
+    if let Some(pos) = lower.find("</head>") {
+        let mut result = html.to_string();
+        result.insert_str(pos, &tag);
+        return result;
+    }
+
+    format!("{tag}{html}")
+}
+
+fn head_open_end(lower: &str) -> Option<usize> {
+    let mut search = 0;
+
+    while let Some(relative) = lower[search..].find("<head") {
+        let start = search + relative;
+        let after = start + "<head".len();
+        let boundary = lower
+            .as_bytes()
+            .get(after)
+            .is_some_and(|byte| byte.is_ascii_whitespace() || *byte == b'>');
+
+        if boundary && let Some(close) = lower[after..].find('>') {
+            return Some(after + close + 1);
+        }
+
+        search = after;
+    }
+
+    None
+}
+
+/// Insert generated motion rules into a rendered node tree's head.
+///
+/// The `<style data-insular-motion-rules>` element is inserted as the first
+/// child of the first `<head>` so later author stylesheets win by source
+/// order, or prepended to the top-level nodes for fragments. An empty style
+/// set returns the tree unchanged.
+pub fn inject_motion_rule_styles_nodes(
+    nodes: &[mrk::Node],
+    styles: &MotionStyles,
+) -> Vec<mrk::Node> {
+    if styles.is_empty() {
+        return nodes.to_vec();
+    }
+
+    let style = mrk::Node::Element(
+        mrk::Element::new("style")
+            .append_attrs(vec![mrk::attr("data-insular-motion-rules")])
+            .set_children(vec![mrk::Node::Raw(styles.css().into())]),
+    );
+    let mut result = nodes.to_vec();
+
+    if !insert_into_head(&mut result, std::slice::from_ref(&style)) {
+        result.insert(0, style);
+    }
+
+    result
+}
+
 /// Inject a `<script type="module" src="<src>"></script>` tag before `</body>`.
 pub fn inject_motion_script(html: &str, src: &str) -> String {
     let tag = format!(r#"<script type="module" src="{src}"></script>"#);

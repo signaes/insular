@@ -1,0 +1,42 @@
+<link rel="insular-import" href="insular:motion">
+<h1>Inline motion style mode</h1>
+<motion
+  as="article"
+  class="inline-card"
+  initial="{{ { opacity: 0, y: 12 } }}"
+  animate="{{ { opacity: 1, y: 0 } }}"
+  transition="{{ { duration: 0.15, easing: 'ease-out' } }}"
+  while-hover="{{ { scale: 1.04 } }}"
+>
+  <h2>Inline card</h2>
+  <p>This page opts into inline motion declarations.</p>
+</motion>
+<svg
+  class="inline-art"
+  viewBox="0 0 120 40"
+  width="120"
+  height="40"
+  role="img"
+  aria-label="Inline path progress"
+>
+  <title>Inline path progress</title>
+  <motion
+    as="path"
+    class="inline-track"
+    d="M4 20 H116"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    path-draw="{{ { from: 0, to: 1 } }}"
+    transition="{{ { duration: 0.15, easing: 'ease-out' } }}"
+  ></motion>
+  <motion
+    as="circle"
+    class="inline-dot"
+    cx="4"
+    cy="20"
+    r="4"
+    path-follow="{{ { path: 'M0 0 L112 0', from: 0, to: 1 } }}"
+    transition="{{ { duration: 0.15, easing: 'ease-out' } }}"
+  ></motion>
+</svg>

@@ -43,6 +43,11 @@ pub(super) fn write_motion_component(
     write_motion_props(&mut body, call, &body_scope)?;
     let _ = write!(&mut body, ", ");
     write_children(&mut body, &call.default_slot, &body_scope, indent + 1)?;
+
+    if body_scope.motion_styles == MotionStyleMode::Inline {
+        let _ = write!(&mut body, ", \"inline\"");
+    }
+
     let _ = write!(&mut body, ")");
 
     if let Some((binding, index, expr)) = each {

@@ -1,0 +1,12 @@
+@import url("../../themes/default.css");
+
+.motion-swap-demo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.motion-swap-demo__source,
+.motion-swap-demo__target {
+  margin: 0;
+}

@@ -27,6 +27,7 @@ flowchart LR
 - `out` is relative and inside the project root.
 - `url_style` is `"pretty"` or `"file"`.
 - `prop_check` is `"strict"` or `"lenient"`.
+- `motion.styles` is `"stylesheet"` (default) or `"inline"`.
 - Theme files exist.
 - Aliases do not collide with HTML element names.
 

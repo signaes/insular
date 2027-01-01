@@ -4,6 +4,7 @@ use super::js::{is_whitespace_only, js_string_literal};
 use super::motion_component::write_motion_component;
 use super::props::write_props;
 use super::*;
+use insular_core::template::motion::MotionStyleMode;
 
 /// Generate a JavaScript view module for a single-island component template.
 ///
@@ -11,6 +12,17 @@ use super::*;
 /// `view(model, send)` function returning a virtual DOM tree compatible with
 /// the `@insular/runtime` package.
 pub fn generate_view(template: &Template) -> Result<String, JsCodegenError> {
+    generate_view_with_mode(template, MotionStyleMode::Stylesheet)
+}
+
+/// Generate a JavaScript view module using an explicit motion style mode.
+///
+/// In [`MotionStyleMode::Inline`] generated motion calls pass `"inline"` to
+/// `motionVNode`; the default stylesheet mode keeps the two-argument call.
+pub fn generate_view_with_mode(
+    template: &Template,
+    motion_styles: MotionStyleMode,
+) -> Result<String, JsCodegenError> {
     let significant_roots: Vec<&Node> = template
         .roots
         .iter()
@@ -61,7 +73,11 @@ pub fn generate_view(template: &Template) -> Result<String, JsCodegenError> {
     let _ = writeln!(&mut out);
     let _ = writeln!(&mut out, "export default function view(model, send) {{");
     let _ = write!(&mut out, "  return ");
-    write_node(&mut out, root, &Scope::default(), 1)?;
+    let scope = Scope {
+        motion_styles,
+        ..Scope::default()
+    };
+    write_node(&mut out, root, &scope, 1)?;
     let _ = writeln!(&mut out, ";");
     let _ = writeln!(&mut out, "}}");
 

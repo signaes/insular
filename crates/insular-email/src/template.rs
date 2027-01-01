@@ -58,6 +58,9 @@ impl EmailTemplate {
     pub fn render(&self, props: &EmailProps) -> Result<String, EmailError> {
         let ctx = insular_core::template::render::Context {
             functions: &EmailFunctions,
+            // Email clients strip external stylesheets, so email rendering
+            // keeps any motion declarations inline.
+            motion_styles: insular_core::template::motion::MotionStyleMode::Inline,
         };
         let core_props = props.inner();
         let mut nodes = self

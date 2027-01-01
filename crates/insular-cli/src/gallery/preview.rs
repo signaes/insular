@@ -164,6 +164,7 @@ pub(super) fn render_component_preview(
 
     let salt_usage = salt_assets::collect_usage(&html);
     let motion_usage = motion_assets::collect_usage(&html);
+    let motion_styles = motion_assets::collect_styles_from_html(&html);
 
     ComponentPreview {
         html,
@@ -173,6 +174,7 @@ pub(super) fn render_component_preview(
         asset_diagnostics,
         salt_usage,
         motion_usage,
+        motion_styles,
     }
 }
 

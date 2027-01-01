@@ -33,6 +33,18 @@ The third argument controls the layout:
 - `Some(Some("base"))` → force the `base` layout.
 - `Some(None)` → disable the layout.
 
+### Motion styles in dynamic pages
+
+`ViewEngine` reads `motion.styles` from `insular.json` (default
+`"stylesheet"`). In stylesheet mode, page, content, and file rendering inject a
+per-response `<style data-insular-motion-rules>` block from the rendered motion
+elements, because a per-request host cannot precompute a static per-page CSS
+asset; the block is placed first in `<head>` so author stylesheets can override
+initial motion values. In `"inline"` mode, motion elements keep their inline
+`style` declarations and no rule block is emitted. Component fragments returned
+by `render` rely on the motion runtime applying initial declarations inline on
+mount, so bridge/SSR swaps without a matching stylesheet rule start correctly.
+
 ## Rendering a component
 
 ```rust

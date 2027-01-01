@@ -15,8 +15,9 @@ An HTML and TSX component library for Rust.
   components rendered from inside a Rust backend through `ViewEngine`.
 - **Motion**: built-in declarative `<motion>` / `<Motion>` components with
   tween and spring transitions, gestures, enter/exit animations, SVG targets
-  with stroke draw and motion-along-path presets, reduced-motion support, and
-  tree-shaken per-page motion bundles; see
+  with stroke draw and motion-along-path presets, reduced-motion support,
+  tree-shaken per-page motion bundles, and a generated per-page motion
+  stylesheet (with an explicit inline opt-in); see
   [Declarative motion](./crates/insular-cli/docs/components.md#declarative-motion).
 - **MDX interop**: `.mdx` content pages and `.md`/`.mdx` files imported as
   server-rendered components from HTML, markdown, and TSX; see
@@ -216,7 +217,8 @@ directory are optional.
   "layout": "base",
   "url_style": "pretty",
   "prop_check": "strict",
-  "markdown_output": false
+  "markdown_output": false,
+  "motion": { "styles": "stylesheet" }
 }
 ```
 
@@ -230,6 +232,7 @@ directory are optional.
 | `theme` | `[]` | Array of CSS file paths linked into every page. |
 | `aliases` | `{}` | Global component aliases, e.g. `{"shadcn-button": "components/shadcn/button"}`. |
 | `markdown_output` | `false` | When `true`, also emits a `.md` companion for every HTML page. |
+| `motion` | `{"styles":"stylesheet"}` | Motion style delivery: `"stylesheet"` emits generated per-page rules keyed by `data-insular-motion-style`; `"inline"` opts into inline motion styles (documented CSS-05 exception). |
 
 Unknown top-level keys are errors, and validation collects every problem in one
 pass in deterministic key order: several unknown keys, invalid aliases, theme

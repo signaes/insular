@@ -15,6 +15,7 @@ use insular_core::template::ast::{
     AttrChunk, Attribute, BuiltinComponent, ComponentCall, Directive, Element, Node, SaltArg,
     SaltBinding, Template, TextChunk,
 };
+use insular_core::template::motion::MotionStyleMode;
 
 mod children;
 mod expr;
@@ -27,7 +28,7 @@ mod props;
 // Tests fail fast by panicking; production paths deny both lints.
 mod tests;
 
-pub use self::generate::generate_view;
+pub use self::generate::{generate_view, generate_view_with_mode};
 
 /// Error produced while generating a JavaScript view.
 #[derive(Debug, Clone, PartialEq)]
@@ -65,6 +66,9 @@ impl std::error::Error for JsCodegenError {}
 struct Scope {
     /// Maps a local name to the JS expression that holds its value.
     locals: BTreeMap<String, String>,
+
+    /// Motion style delivery mode passed to generated `motionVNode` calls.
+    motion_styles: MotionStyleMode,
 }
 
 impl Scope {

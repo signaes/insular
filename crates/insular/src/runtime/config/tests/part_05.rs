@@ -125,7 +125,7 @@ fn single_validation_finding_keeps_its_typed_variant() {
 #[test]
 fn unknown_keys_inside_sections_are_ignored() {
     let config =
-        parse(r#"{"images": {"extra": 1}, "css": {"extra": 1}, "design": {"extra": 1}}"#).unwrap();
+        parse(r#"{"images": {"extra": 1}, "css": {"extra": 1}, "design": {"extra": 1}, "motion": {"extra": 1}}"#).unwrap();
     assert_eq!(config, SiteConfig::default());
 }
 
@@ -166,4 +166,17 @@ fn load_collects_every_path_finding_in_deterministic_key_order() {
     }
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn motion_errors_collect_with_other_findings_in_key_order() {
+    let error = parse(r#"{"zzz":1,"motion":{"styles":"other"},"aaa":2}"#).unwrap_err();
+    assert_eq!(
+        error.findings(),
+        &[
+            unknown("aaa"),
+            invalid("motion.styles", "must be `stylesheet` or `inline`"),
+            unknown("zzz"),
+        ]
+    );
 }

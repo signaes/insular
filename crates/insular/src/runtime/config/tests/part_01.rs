@@ -176,3 +176,51 @@ fn image_config_preserves_partial_keys() {
     assert_eq!(config.images.widths, vec![640, 1024, 1600]);
     assert_eq!(config.images.formats, vec!["webp"]);
 }
+
+#[test]
+fn motion_styles_default_to_stylesheet_and_parse_inline() {
+    let default = SiteConfig::default();
+    assert_eq!(default.motion.styles, MotionStyleMode::Stylesheet);
+    assert_eq!(
+        parse("{}").unwrap().motion.styles,
+        MotionStyleMode::Stylesheet
+    );
+    assert_eq!(
+        parse(r#"{"motion":{"styles":"stylesheet"}}"#)
+            .unwrap()
+            .motion
+            .styles,
+        MotionStyleMode::Stylesheet
+    );
+    assert_eq!(
+        parse(r#"{"motion":{"styles":"inline"}}"#)
+            .unwrap()
+            .motion
+            .styles,
+        MotionStyleMode::Inline
+    );
+}
+
+#[test]
+fn invalid_motion_config_names_the_key() {
+    let cases = [
+        (
+            r#"{"motion":[]}"#,
+            "invalid value for `motion`: must be an object",
+        ),
+        (
+            r#"{"motion":{"styles":1}}"#,
+            "invalid value for `motion.styles`: must be a string",
+        ),
+        (
+            r#"{"motion":{"styles":"external"}}"#,
+            "invalid value for `motion.styles`: must be `stylesheet` or `inline`",
+        ),
+    ];
+
+    for (source, expected) in cases {
+        let err = parse(source).unwrap_err();
+        assert!(matches!(err, ConfigError::InvalidValue { .. }), "{source}");
+        assert!(err.to_string().contains(expected), "{source}: {err}");
+    }
+}

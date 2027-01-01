@@ -19,4 +19,7 @@ mod types;
 
 pub use self::error::ConfigError;
 pub use self::load::load;
-pub use self::types::{CssConfig, DesignConfig, ImageConfig, PropCheck, SiteConfig, UrlStyle};
+pub use self::types::{
+    CssConfig, DesignConfig, ImageConfig, MotionConfig, PropCheck, SiteConfig, UrlStyle,
+};
+pub use insular_core::template::motion::MotionStyleMode;

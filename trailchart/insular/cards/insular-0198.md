@@ -1,7 +1,9 @@
 +++
 id = "insular-0198"
 title = "Motion style delivery modes: generated per-page stylesheet (default) and inline"
-state = "idle"
+state = "done"
+owner = "opencode"
+attempts = 1
 created = "2027-01-01T17:38:18Z"
 +++
 
@@ -35,3 +37,19 @@ Tests/docs:
 - Table tests for config parsing/default/diagnostics; SSR and vdom parity for both modes; deterministic CSS rule ordering and dedup; no motion style= in stylesheet mode; same ids across Rust/TS; reduced-motion and noscript e2e per mode; fragment swap correctness; author CSS override e2e; budgets updated with measured sizes.
 - Update docs (components motion section, README, config table), PLAN §11 decision row (records stylesheet default and inline exception) and research/svg-motion.md/motion-components.md notes.
 - No new dependencies. Run full ./scripts/check.sh.
+
+## Done evidence
+
+Motion styles default to generated per-page stylesheet with inline opt-in; SSR/client parity, e2e both modes, docs and gate green
+
+## Done evidence
+
+- **Config:** `SiteConfig.motion.styles` is a typed `MotionStyleMode` enum (`Stylesheet` default, `Inline` opt-in) parsed from `insular.json` `"motion": { "styles": ... }`; invalid shape/value diagnostics name `motion`/`motion.styles` and collect with other findings in key order. Config table docs updated in README, `plan/cli.md`, `plan/contract.md`, and `docs/build-pipeline.md`.
+- **Shared declarations + parity:** `insular_core::template::motion::motion_declarations` / `motion_style_id` (FNV-1a 64 hex) match `vdom.motionVNode` / `motionStyleId`. Stylesheet mode emits `data-insular-motion-style="<id>"` with no motion `style=` and caller `style` untouched; inline mode keeps merged inline declarations. `render_element` defaults to stylesheet and `render_element_with_mode` supports both; template `Context` carries `motion_styles`.
+- **Build emission:** per-page motion scan collects sorted, deduped declaration rules; content-hashed `motion-<hash>.css` assets are deduped across identical pages, linked first in `<head>` before author stylesheets, and omitted when a page has no motion declarations. Safety `<style>`/`<noscript>` rules still use `!important`. `MOTION_CSS_ASSET_BUDGET` = 2048 B; measured 288 B for a representative three-rule asset and 84 B for a single motion-card rule.
+- **ViewEngine/gallery:** `ViewEngine` page/content/file rendering emits per-response `<style data-insular-motion-rules>` in stylesheet mode (inline mode emits inline styles only); gallery previews inject the same rule block. Generated HTML island views pass `"inline"` and TSX client modules/islands call `setMotionStyleMode("inline")` in inline mode.
+- **Runtime:** mount applies initial declarations inline from config including path `--insular-motion-dash-to`/`--insular-motion-path-to`, `offset-path`, and `offset-distance`, so bridge/SSR fragments without a matching stylesheet rule start correctly; animation logic is unchanged and inline values override generated rules.
+- **Tests:** Rust tests cover config defaults/parsing/diagnostics, declaration/id vectors, both render modes, stylesheet collection sorting/dedup/empty/invalid cases, rule injection ordering, CSS budget, build emission/dedup/inline mode/author ordering/collision/write errors, ViewEngine per-response rules and island view mode, TSX inline client injection, and gallery parity for `motion-override`/`motion-swap-demo`. JS tests cover FNV vectors, client stylesheet/inline attributes, `setMotionStyleMode`, and path initial declarations. Playwright covers stylesheet initial state, author CSS override, bridge fragment swap, reduced motion, no-JS safety, and inline mode on both Chromium and WebKit.
+- **Docs/research:** `docs/components.md` motion section, `docs/islands.md`, `docs/view-engine.md`, `docs/checks.md`, README, `PLAN.md` §11 row 222, `research/motion-components.md`, and `research/svg-motion.md` updated; gallery snapshot updated for the new default.
+- **Measured sizes / budgets:** runtime `39,735` B raw / `15,981` B gzip (budget 40 KiB / 16 KiB); HTML island `29,231` / `11,711` (budget 30 KiB / 12 KiB); TSX island `38,466` / `15,392` (budget 39 KiB / 16 KiB); motion worst case `16,112` / `6,646` (budget 16 KiB / 7 KiB); tween-only `9,245` / `3,764`; tween+path `13,578` / `5,390`; salt `20,941` / `10,962` (unchanged). No new dependencies.
+- **Gate:** `./scripts/check.sh` passed under the shared gate lock (fmt, clippy workspace/server/email, workspace/server/email tests, docs, machete, audit, coverage 100% lines/functions, builds, CSS checks, runtime/salt/e2e checks, example site check, fresh scaffold check). E2E: 142 passed, 34 skipped (Chromium/WebKit). No remaining blockers.

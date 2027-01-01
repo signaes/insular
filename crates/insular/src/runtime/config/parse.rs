@@ -1,6 +1,6 @@
 use super::error::invalid;
 use super::load::resolve_alias_path;
-use super::sections::{parse_css, parse_design, parse_images, parse_theme};
+use super::sections::{parse_css, parse_design, parse_images, parse_motion, parse_theme};
 use super::*;
 
 #[cfg(test)]
@@ -38,6 +38,7 @@ fn parse_with(source: &str, root: Option<&Path>) -> Result<SiteConfig, ConfigErr
                 &mut config.markdown_output,
                 parse_bool(&value, "markdown_output", &mut findings),
             ),
+            "motion" => assign(&mut config.motion, parse_motion(&value, &mut findings)),
             "out" => assign(&mut config.out, parse_out(&value, &mut findings)),
             "prop_check" => assign(
                 &mut config.prop_check,

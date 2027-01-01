@@ -87,7 +87,7 @@ pub(super) fn plan_islands(
             continue;
         }
 
-        match island_assets::generate_view(&def.template) {
+        match island_assets::generate_view_with_mode(&def.template, site.config.motion.styles) {
             Ok(js) => {
                 let importer = format!("islands/{name}.view.js");
                 let js = rewrite_runtime_imports(&js, &importer);
@@ -171,6 +171,12 @@ pub(super) fn plan_islands(
                             &manifest.lifecycle,
                             &manifest.events,
                         );
+                        let module = match site.config.motion.styles {
+                            insular_core::template::motion::MotionStyleMode::Inline => format!(
+                                "import {{ setMotionStyleMode }} from \"@insular/runtime\";\nsetMotionStyleMode(\"inline\");\n{module}"
+                            ),
+                            insular_core::template::motion::MotionStyleMode::Stylesheet => module,
+                        };
                         let module = rewrite_runtime_imports(&module, &importer);
                         islands_with_js.insert(name.clone());
                         island_queue.push((output_path, IslandAsset::Content(module)));

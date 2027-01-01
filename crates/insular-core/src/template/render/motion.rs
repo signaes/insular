@@ -31,10 +31,11 @@ pub(super) fn render_motion(
         })
         .collect();
 
-    vec![motion::render_element(
+    vec![motion::render_element_with_mode(
         &component_props,
         children,
         &forwarded,
+        ctx.motion_styles,
     )]
 }
 

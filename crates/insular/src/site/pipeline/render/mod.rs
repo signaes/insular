@@ -85,6 +85,7 @@ pub fn render_pages(
 ) -> (Vec<RenderedPage>, Vec<Diagnostic>) {
     let ctx = insular_core::template::render::Context {
         functions: asset_functions,
+        motion_styles: site.config().motion.styles,
     };
 
     let mut pages = Vec::with_capacity(tasks.len());

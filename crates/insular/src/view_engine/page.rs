@@ -74,7 +74,10 @@ impl ViewEngine {
             )]));
         }
 
-        let ctx = insular_core::template::render::Context::default();
+        let ctx = insular_core::template::render::Context {
+            motion_styles: self.config.motion.styles,
+            ..Default::default()
+        };
 
         if layout_conflicts_with_full_document(layout_name.is_some(), &page_analysis.template) {
             return Err(ViewEngineError::Diagnostics(vec![Diagnostic::new(
@@ -113,6 +116,7 @@ impl ViewEngine {
             )
         };
 
+        let nodes = self.with_motion_rule_styles(nodes);
         let meta = metadata_from_nodes(&nodes);
         Ok((nodes, meta))
     }
