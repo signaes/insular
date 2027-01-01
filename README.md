@@ -543,6 +543,14 @@ components/card/
 { "css": { "scope": "local" } }
 ```
 
+The config file is optional; when it is absent the component uses the default
+global scope. Only the keys above are accepted: `css` must be an object,
+`css.scope` must be `"local"` or `"global"`, and unknown keys, wrong value
+types, unknown scope values, malformed JSON, or unreadable config files are
+reported as located diagnostics (`path:line:column`) naming the config file
+instead of silently falling back to global scope. Every finding in the file is
+reported in one pass.
+
 When `css.scope` is `"local"`, every root element of the rendered component
 gets `data-insular-component="card"` and a stable scope class. Every selector in
 `card.css` is then prefixed with that scope class, so the styles only apply

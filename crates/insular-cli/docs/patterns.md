@@ -128,7 +128,9 @@ components/
 ```
 
 **Gotcha:** scope only affects the component's own root elements and its
-`.css` file. Forwarded classes from the caller are not scoped.
+`.css` file. Forwarded classes from the caller are not scoped. An invalid
+`config.json` (unknown keys, wrong types, or an unknown scope) fails analysis
+with a located diagnostic instead of falling back to global scope.
 
 ---
 

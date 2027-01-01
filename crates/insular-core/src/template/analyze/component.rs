@@ -15,13 +15,22 @@ use super::versioned::resolve_versioned_component;
 use crate::template::motion::is_forwarded_attr;
 
 /// Compute the scope class for a component from its optional local config.
-pub(super) fn compute_scope_class(html_path: &Path) -> Option<String> {
-    let config = component_config::load(html_path);
-
-    if config.css.scope == CssScope::Local {
-        Some(component_config::scope_class(&html_path.to_string_lossy()))
-    } else {
-        None
+///
+/// Invalid config files emit located diagnostics instead of silently falling
+/// back to the global scope.
+pub(super) fn compute_scope_class(
+    analyzer: &mut Analyzer<'_, '_>,
+    html_path: &Path,
+) -> Option<String> {
+    match component_config::load(html_path) {
+        Ok(config) if config.css.scope == CssScope::Local => {
+            Some(component_config::scope_class(&html_path.to_string_lossy()))
+        }
+        Ok(_) => None,
+        Err(error) => {
+            analyzer.diagnostics.extend(error.diagnostics());
+            None
+        }
     }
 }
 
