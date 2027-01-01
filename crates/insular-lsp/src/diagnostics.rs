@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use insular::site::config::ConfigError;
 use insular_core::error::{Diagnostic, TemplateError};
 use insular_core::template::{Aliases, Template};
 use lsp_types::{Diagnostic as LspDiagnostic, DiagnosticSeverity, Position, Range};
@@ -30,25 +31,13 @@ pub fn find_project_root(start: &Path) -> PathBuf {
 
 /// Load global aliases from `insular.json` in the project root, together with
 /// the site's components root for `{{ components('...') }}` imports.
-pub fn load_aliases(root: &Path) -> Aliases {
-    let mut aliases = Aliases::new()
-        .with_components_root(root.join("components"))
-        .with_content_root(root.join("content"));
+///
+/// Configuration goes through the validated site config parser: an absent
+/// `insular.json` yields empty aliases, while malformed or invalid config
+/// returns the parser's typed error naming the offending key.
+pub fn load_aliases(root: &Path) -> Result<Aliases, ConfigError> {
+    let mut aliases = insular::site::config::load(root)?.aliases;
     let components_root = root.join("components");
-
-    if let Ok(contents) = std::fs::read_to_string(root.join("insular.json"))
-        && let Ok(value) = serde_json::from_str::<serde_json::Value>(&contents)
-        && let Some(map) = value
-            .as_object()
-            .and_then(|obj| obj.get("aliases"))
-            .and_then(|aliases| aliases.as_object())
-    {
-        for (key, value) in map {
-            if let Some(target) = value.as_str() {
-                aliases.insert(key.clone(), root.join(target));
-            }
-        }
-    }
 
     if components_root.is_dir()
         && let Ok(compiled) = insular::site::tsx::compile_components(&components_root)
@@ -65,7 +54,17 @@ pub fn load_aliases(root: &Path) -> Aliases {
 
     let (updated, _) =
         insular::site::mdx::precompile_components(root, aliases, &root.join(".insular"));
-    updated
+    Ok(updated)
+}
+
+/// Convert configuration findings into diagnostics on `insular.json`.
+fn config_diagnostics(root: &Path, error: &ConfigError) -> Vec<Diagnostic> {
+    let path = root.join("insular.json");
+    error
+        .findings()
+        .iter()
+        .map(|finding| Diagnostic::new(&path, 1, 1, finding.to_string()))
+        .collect()
 }
 
 /// Analyze a document and return its diagnostics.
@@ -77,7 +76,10 @@ pub fn analyze_document(source: &str, origin: &Path) -> Vec<Diagnostic> {
     if is_tsx(origin) {
         return insular::site::tsx::typecheck_source(source, origin, Some(&root));
     }
-    let aliases = load_aliases(&root);
+    let aliases = match load_aliases(&root) {
+        Ok(aliases) => aliases,
+        Err(error) => return config_diagnostics(&root, &error),
+    };
 
     match analyze_source(source, origin, &aliases) {
         Ok(_) => Vec::new(),
@@ -92,7 +94,7 @@ pub fn parse_document(source: &str, origin: &Path) -> Option<Template> {
         return None;
     }
     let root = find_project_root(origin);
-    let aliases = load_aliases(&root);
+    let aliases = load_aliases(&root).ok()?;
 
     analyze_source(source, origin, &aliases).ok()
 }
@@ -214,7 +216,7 @@ mod tests {
         file.write_all(br#"{"aliases": {"ui-button": "components/button"}}"#)
             .unwrap();
 
-        let aliases = load_aliases(&dir);
+        let aliases = load_aliases(&dir).unwrap();
         assert_eq!(
             aliases.get("ui-button"),
             Some(&dir.join("components/button"))
@@ -229,17 +231,19 @@ mod tests {
     type AliasCase<'a> = (&'a str, Option<&'a str>, &'a [(&'a str, &'a str)]);
 
     #[test]
-    fn load_aliases_handles_missing_and_invalid_configs() {
+    fn load_aliases_accepts_missing_and_valid_configs() {
         let cases: &[AliasCase<'_>] = &[
             ("missing", None, &[]),
-            ("invalid-json", Some("{"), &[]),
-            ("non-object", Some("[]"), &[]),
             ("no-aliases", Some("{}"), &[]),
-            ("aliases-not-object", Some(r#"{"aliases":[]}"#), &[]),
             (
-                "mixed-values",
-                Some(r#"{"aliases":{"bad":1,"good":"components/card"}}"#),
-                &[("good", "components/card")],
+                "valid",
+                Some(r#"{"aliases":{"ui-button":"components/button"}}"#),
+                &[("ui-button", "components/button")],
+            ),
+            (
+                "normalized",
+                Some(r#"{"aliases":{"ui-card":"components/../components/card"}}"#),
+                &[("ui-card", "components/card")],
             ),
         ];
 
@@ -249,12 +253,105 @@ mod tests {
                 std::fs::write(dir.join("insular.json"), contents).unwrap();
             }
 
-            let aliases = load_aliases(&dir);
+            let aliases = load_aliases(&dir).unwrap();
             assert_eq!(aliases.len(), expected.len(), "case {name}");
             assert_eq!(aliases.is_empty(), expected.is_empty(), "case {name}");
+            assert_eq!(
+                aliases.components_root(),
+                Some(dir.join("components").as_path()),
+                "case {name}"
+            );
+            assert_eq!(
+                aliases.content_root(),
+                Some(dir.join("content").as_path()),
+                "case {name}"
+            );
             for (key, target) in *expected {
                 assert_eq!(aliases.get(key), Some(&dir.join(target)), "case {name}");
             }
+        }
+    }
+
+    #[test]
+    fn load_aliases_rejects_invalid_configs_naming_the_bad_key() {
+        let cases: &[(&str, &str, &str)] = &[
+            ("invalid-json", "{", "config JSON error"),
+            ("non-object", "[]", "config must be a JSON object"),
+            (
+                "non-string-alias",
+                r#"{"aliases":{"bad":1}}"#,
+                "alias `bad` must map to a string path",
+            ),
+            (
+                "aliases-not-object",
+                r#"{"aliases":[]}"#,
+                "invalid value for `aliases`: must be an object",
+            ),
+            (
+                "invalid-key",
+                r#"{"aliases":{"button":"components/button"}}"#,
+                "invalid alias key `button`",
+            ),
+            (
+                "escaping-path",
+                r#"{"aliases":{"escape":"../outside"}}"#,
+                "alias `escape` resolves outside the site root",
+            ),
+            (
+                "unknown-key",
+                r#"{"mystery":true}"#,
+                "unknown config key `mystery`",
+            ),
+        ];
+
+        for (name, contents, expected) in cases {
+            let dir = temp_dir_with(&format!("aliases-error-{name}"));
+            std::fs::write(dir.join("insular.json"), contents).unwrap();
+
+            let error = load_aliases(&dir).unwrap_err();
+            assert!(error.to_string().contains(expected), "case {name}: {error}");
+        }
+    }
+
+    #[test]
+    fn analyze_document_surfaces_config_errors_as_diagnostics() {
+        let cases: &[(&str, &str, &[&str])] = &[
+            ("invalid-json", "{", &["config JSON error"]),
+            (
+                "non-string-alias",
+                r#"{"aliases":{"bad":1}}"#,
+                &["alias `bad` must map to a string path"],
+            ),
+            (
+                "multiple-findings",
+                r#"{"aliases":{"bad":1,"button":"components/button"},"unknown":true}"#,
+                &[
+                    "alias `bad` must map to a string path",
+                    "invalid alias key `button`",
+                    "unknown config key `unknown`",
+                ],
+            ),
+        ];
+
+        for (name, contents, expected) in cases {
+            let dir = temp_dir_with(&format!("config-diagnostics-{name}"));
+            std::fs::write(dir.join("insular.json"), contents).unwrap();
+            let page = dir.join("pages/index.html");
+
+            let diagnostics = analyze_document("<div></div>", &page);
+            assert_eq!(diagnostics.len(), expected.len(), "case {name}");
+            for (diagnostic, message) in diagnostics.iter().zip(*expected) {
+                assert_eq!(diagnostic.path, dir.join("insular.json"), "case {name}");
+                assert_eq!((diagnostic.line, diagnostic.column), (1, 1), "case {name}");
+                assert!(
+                    diagnostic.message.contains(message),
+                    "case {name}: {diagnostic:?}"
+                );
+            }
+            assert!(
+                parse_document("<div></div>", &page).is_none(),
+                "case {name}"
+            );
         }
     }
 
@@ -546,7 +643,7 @@ mod sidecar_tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("components")).unwrap();
         std::fs::write(dir.join("components/card.html"), "<div>{{ label }}</div>").unwrap();
-        let aliases = load_aliases(&dir);
+        let aliases = load_aliases(&dir).unwrap();
         assert!(
             aliases
                 .prop_schema(&dir.join("components/card.html"))
