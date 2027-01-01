@@ -5,12 +5,14 @@ use std::path::Path;
 
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, ArrowFunctionExpression, Expression, FunctionBody,
-    JSXAttributeItem, JSXAttributeName, JSXChild, JSXElement, JSXElementName, JSXExpression,
-    ObjectExpression, ObjectPropertyKind, Program, Statement, TSType,
+    JSXAttribute, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild, JSXElement,
+    JSXElementName, JSXExpression, ObjectExpression, ObjectPropertyKind, Program, Statement,
+    TSType,
 };
 use oxc_span::GetSpan;
 
 use insular_core::Diagnostic;
+use insular_core::template::prop_schema::{ComponentPropKind, ComponentProps};
 
 use super::super::{eval, manifest, resolution};
 use super::types::{
@@ -337,6 +339,7 @@ fn validate_wrapper(props: &BTreeMap<String, SemProp>, state: &SemType, errors: 
 #[derive(Clone)]
 enum ComponentBinding {
     Props(Vec<manifest::PropSpec>),
+    Schema(ComponentProps),
     Any,
 }
 
@@ -415,7 +418,11 @@ fn component_bindings(
                     Err(_) => continue,
                 }
             }
-            Some("html" | "svg" | "md" | "mdx") => ComponentBinding::Any,
+            Some("html" | "svg") => match crate::site::types_sidecar::load_props(&resolved) {
+                Some(schema) => ComponentBinding::Schema(schema),
+                None => ComponentBinding::Any,
+            },
+            Some("md" | "mdx") => ComponentBinding::Any,
             _ => continue,
         };
         for item in specifiers {
@@ -555,12 +562,10 @@ fn check_element(
         );
         return;
     };
-    let ComponentBinding::Props(props) = binding else {
-        return;
-    };
     let mut provided = BTreeSet::new();
     let mut attrs = Vec::new();
     let mut has_spread = false;
+
     for item in &element.opening_element.attributes {
         match item {
             JSXAttributeItem::Attribute(attribute) => {
@@ -568,11 +573,55 @@ fn check_element(
                     continue;
                 };
                 provided.insert(attr.name.to_string());
-                attrs.push((attr.name.to_string(), attribute.span.start as usize));
+                attrs.push(Attrs {
+                    name: attr.name.to_string(),
+                    offset: attribute.span.start as usize,
+                    attribute,
+                });
             }
             JSXAttributeItem::SpreadAttribute(_) => has_spread = true,
         }
     }
+
+    let context = PropCheckContext {
+        element,
+        name,
+        source,
+        path,
+    };
+
+    match binding {
+        ComponentBinding::Any => {}
+        ComponentBinding::Props(props) => {
+            check_manifest_props(&context, props, &provided, &attrs, has_spread, diagnostics);
+        }
+        ComponentBinding::Schema(schema) => {
+            check_schema_props(&context, schema, &provided, &attrs, has_spread, diagnostics);
+        }
+    }
+}
+
+struct PropCheckContext<'a, 'b> {
+    element: &'a JSXElement<'b>,
+    name: &'a str,
+    source: &'a str,
+    path: &'a Path,
+}
+
+struct Attrs<'a, 'b> {
+    name: String,
+    offset: usize,
+    attribute: &'a JSXAttribute<'b>,
+}
+
+fn check_manifest_props(
+    context: &PropCheckContext<'_, '_>,
+    props: &[manifest::PropSpec],
+    provided: &BTreeSet<String>,
+    attrs: &[Attrs<'_, '_>],
+    has_spread: bool,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
     if !has_spread {
         for prop in props {
             if prop.optional || prop.name == "children" || provided.contains(&prop.name) {
@@ -580,31 +629,143 @@ fn check_element(
             }
             push_located(
                 diagnostics,
-                path,
-                source,
-                element.opening_element.span.start as usize,
+                context.path,
+                context.source,
+                context.element.opening_element.span.start as usize,
                 &format!(
-                    "missing required prop `{}` on component `<{name}>`",
-                    prop.name
+                    "missing required prop `{}` on component `<{}>`",
+                    prop.name, context.name
                 ),
             );
         }
     }
-    for (attr, offset) in attrs {
-        if forwarded_component_attr(&attr) {
+
+    for attr in attrs {
+        if forwarded_component_attr(&attr.name) {
             continue;
         }
-        if props.iter().any(|prop| prop.name == attr) {
+        if props.iter().any(|prop| prop.name == attr.name) {
             continue;
         }
         push_located(
             diagnostics,
-            path,
-            source,
-            offset,
-            &format!("unknown prop `{attr}` on component `<{name}>`"),
+            context.path,
+            context.source,
+            attr.offset,
+            &format!(
+                "unknown prop `{}` on component `<{}>`",
+                attr.name, context.name
+            ),
         );
     }
+}
+
+fn check_schema_props(
+    context: &PropCheckContext<'_, '_>,
+    schema: &ComponentProps,
+    provided: &BTreeSet<String>,
+    attrs: &[Attrs<'_, '_>],
+    has_spread: bool,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if !has_spread {
+        for prop in schema.props() {
+            if prop.optional || prop.name == "children" || provided.contains(&prop.name) {
+                continue;
+            }
+            push_located(
+                diagnostics,
+                context.path,
+                context.source,
+                context.element.opening_element.span.start as usize,
+                &format!(
+                    "missing required prop `{}` on component `<{}>`",
+                    prop.name, context.name
+                ),
+            );
+        }
+    }
+
+    for attr in attrs {
+        if forwarded_component_attr(&attr.name) {
+            continue;
+        }
+        let Some(prop) = schema.prop(&attr.name) else {
+            push_located(
+                diagnostics,
+                context.path,
+                context.source,
+                attr.offset,
+                &format!(
+                    "unknown prop `{}` on component `<{}>`",
+                    attr.name, context.name
+                ),
+            );
+            continue;
+        };
+        let actual = jsx_attr_sem_type(attr.attribute);
+        let expected = schema_kind_sem_type(&prop.kind);
+        if types_assignable(&actual, &expected) {
+            continue;
+        }
+        let actual_text = attr_source(attr.attribute, context.source);
+        push_located(
+            diagnostics,
+            context.path,
+            context.source,
+            attr.offset,
+            &format!(
+                "prop `{}` on component `<{}>` {}",
+                prop.name,
+                context.name,
+                prop.mismatch_message(&actual_text)
+                    .strip_prefix(&format!("prop `{}` ", prop.name))
+                    .unwrap_or("does not match its declared type")
+            ),
+        );
+    }
+}
+
+fn jsx_attr_sem_type(attribute: &JSXAttribute<'_>) -> SemType {
+    let Some(value) = &attribute.value else {
+        return SemType::BooleanLiteral(true);
+    };
+
+    match value {
+        JSXAttributeValue::StringLiteral(literal) => {
+            SemType::StringLiteral(literal.value.to_string())
+        }
+        JSXAttributeValue::ExpressionContainer(container) => match &container.expression {
+            JSXExpression::EmptyExpression(_) => SemType::Unknown,
+            other => infer_expression_type(other.to_expression(), &Aliases::new()),
+        },
+        _ => SemType::Unknown,
+    }
+}
+
+fn schema_kind_sem_type(kind: &ComponentPropKind) -> SemType {
+    match kind {
+        ComponentPropKind::Any => SemType::Unknown,
+        ComponentPropKind::String => SemType::String,
+        ComponentPropKind::Number => SemType::Number,
+        ComponentPropKind::Boolean => SemType::Boolean,
+        ComponentPropKind::StringLiterals(values) => SemType::Union(
+            values
+                .iter()
+                .map(|value| SemType::StringLiteral(value.clone()))
+                .collect(),
+        ),
+    }
+}
+
+fn attr_source(attribute: &JSXAttribute<'_>, source: &str) -> String {
+    let span = match &attribute.value {
+        Some(value) => value.span(),
+        None => attribute.span,
+    };
+    source[span.start as usize..span.end as usize]
+        .trim()
+        .to_string()
 }
 
 fn forwarded_component_attr(name: &str) -> bool {

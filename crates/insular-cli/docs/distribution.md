@@ -14,12 +14,14 @@ components/button/
 ├── button.html            # current development source
 ├── button.css
 ├── button.ts              # behavior TypeScript sibling; package compiles it to JS
+├── types.ts               # optional type-only Props sidecar for HTML
 └── dist/
     └── v1.0.0/
         ├── manifest.json  # includes SHA-256 hashes
         ├── button.html
         ├── button.css
-        └── button.js
+        ├── button.js
+        └── types.ts       # optional sidecar, copied and hashed
 ```
 
 ### TSX component layout
@@ -43,10 +45,14 @@ components/counter/
 The consumer site compiles the TSX when it builds or serves views; package does
 not transpile it.
 
-### Optional `types.ts` Props sidecar for HTML components
+### Optional prop sidecar (`types.ts`)
 
-An HTML component can document its props with an optional type-only sidecar
-exporting `Props`:
+An HTML component can opt into typed props with a type-only sidecar. A
+directory component (including a versioned component) keeps it at
+`types.ts` beside `<name>.html`; a flat site component uses
+`<name>.types.ts` beside `<name>.html`. The sidecar exports only `Props`
+(plus optional local type helpers); value imports and value exports are
+rejected with located diagnostics.
 
 ```ts
 // components/button.types.ts (flat) or components/button/types.ts (directory)
@@ -55,6 +61,8 @@ export type Props = {
   tone?: "neutral" | "accent";
 };
 ```
+
+Layout examples:
 
 ```
 components/
@@ -72,9 +80,15 @@ components/button/
 └── dist/v1.0.0/…
 ```
 
-The sidecar convention was validated in spike 013 (card insular-0155); full
-build-time enforcement, TSX editor typing, fixture/template checking and
-automatic packaging of the sidecar are tracked in card insular-0194.
+`insular component package` validates the sidecar and copies it into
+`dist/v<version>/types.ts`, recording its hash in the version manifest so
+`component add`, `update`, and `downgrade` install it and verify it like any
+other component file. `component clone` fetches the root `types.ts` (or a
+flat `<name>.types.ts`) and writes it as `types.ts` in the cloned directory
+component. The component hash and `insular.lock.json` entry therefore cover
+the sidecar contract too. See
+[Components — Typed prop sidecars](./components.md#typed-prop-sidecars-typests)
+for the template, TSX, and fixture behavior.
 
 ## Packaging a version
 
@@ -155,8 +169,8 @@ insular component add git@github.com:acme/ui.git --path packages/button
 ### Adding TSX components from a URL or git
 
 `insular component add` verifies hashes for every file listed in the version
-manifest, so a `.tsx` component is installed from a registry URL, local path, or
-git repository the same way as an HTML component:
+manifest, so a `.tsx` component and an HTML component's `types.ts` sidecar are
+installed from a registry URL, local path, or git repository the same way:
 
 ```sh
 insular component add https://example.com/components/counter
@@ -192,9 +206,10 @@ insular component clone git@github.com:acme/ui.git --as my-ui
 ```
 
 Root development files copied by clone include `<name>.html`, `<name>.css`,
-`<name>.tsx`, and the TypeScript/JavaScript behavior sibling (`<name>.ts` or
-`<name>.js`). The fork is written under the local name; files and the `.tsx`
-source are renamed when `--as` is given.
+`<name>.tsx`, the optional type-only `types.ts` sidecar (or a flat
+`<name>.types.ts` normalized to `types.ts`), and the TypeScript/JavaScript
+behavior sibling (`<name>.ts` or `<name>.js`). The fork is written under the
+local name; files and the `.tsx` source are renamed when `--as` is given.
 
 ## Updating
 

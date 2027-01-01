@@ -53,6 +53,12 @@ fn test_runner_error_displays_every_variant() {
             },
             "cannot parse tests/a.test.json: line 1",
         ),
+        (
+            TestRunnerError::PropValidation {
+                findings: vec!["tests/a.test.json: unknown prop `x`".to_string()],
+            },
+            "prop validation failed: tests/a.test.json: unknown prop `x`",
+        ),
     ];
 
     for (error, expected) in cases {
@@ -78,4 +84,9 @@ fn test_runner_error_source_reports_io_and_json_causes() {
         path: PathBuf::from("a.json"),
     };
     assert!(std::error::Error::source(&other).is_none());
+
+    let prop_error = TestRunnerError::PropValidation {
+        findings: vec!["missing".to_string()],
+    };
+    assert!(std::error::Error::source(&prop_error).is_none());
 }

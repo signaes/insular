@@ -235,3 +235,51 @@ fn rejects_missing_git_path() {
     let err = add_component(&source, &components_dir, None, false, Output::Text).unwrap_err();
     assert!(err.to_string().contains("does not exist"));
 }
+
+#[test]
+fn adds_and_clones_components_with_sidecar_from_git_repo() {
+    let (repo_dir, url) = git_repo("sidecar");
+    let components_dir = temp_dir();
+    let types = "export type Props = { label: string };\n";
+
+    let html_hash = hash_of("<button></button>");
+    let types_hash = hash_of(types);
+    let component_hash = compute_component_hash(&BTreeMap::from([
+        ("button.html".to_string(), html_hash.clone()),
+        ("types.ts".to_string(), types_hash.clone()),
+    ]));
+    write_file(
+        &repo_dir,
+        "manifest.json",
+        r#"{"name":"button","version":"1.0.0"}"#,
+    );
+    write_file(
+        &repo_dir,
+        "dist/v1.0.0/manifest.json",
+        &format!(
+            r#"{{"name":"button","version":"1.0.0","hash":"{component_hash}","files":{{"button.html":"{html_hash}","types.ts":"{types_hash}"}}}}"#
+        ),
+    );
+    write_file(&repo_dir, "dist/v1.0.0/button.html", "<button></button>");
+    write_file(&repo_dir, "dist/v1.0.0/types.ts", types);
+    write_file(&repo_dir, "button.html", "<button></button>");
+    write_file(&repo_dir, "types.ts", types);
+    crate::git::run_git(&["add", "."], Some(&repo_dir)).unwrap();
+    crate::git::run_git(&["commit", "-m", "sidecar component"], Some(&repo_dir)).unwrap();
+
+    add_component(&url, &components_dir, None, false, Output::Text).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(components_dir.join("button/dist/v1.0.0/types.ts")).unwrap(),
+        types
+    );
+
+    let clone_dir = temp_dir();
+    let code = crate::clone::run(&url, &clone_dir, Some("forked"), false, Output::Text);
+    assert_eq!(code, std::process::ExitCode::SUCCESS);
+    assert_eq!(
+        std::fs::read_to_string(clone_dir.join("forked/types.ts")).unwrap(),
+        types
+    );
+    let _ = std::fs::remove_dir_all(&components_dir);
+    let _ = std::fs::remove_dir_all(&clone_dir);
+}

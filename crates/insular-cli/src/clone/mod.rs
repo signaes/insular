@@ -45,6 +45,17 @@ pub fn run(
     ExitCode::SUCCESS
 }
 
+fn fetch_root_sidecar(
+    source: &crate::add::ResolvedSource,
+    original_name: &str,
+) -> Result<Option<Vec<u8>>, CliError> {
+    if let Some(bytes) = source.fetch_root_file("types.ts")? {
+        return Ok(Some(bytes));
+    }
+
+    source.fetch_root_file(&format!("{original_name}.types.ts"))
+}
+
 fn clone_component(
     source: &str,
     components_dir: &Path,
@@ -93,6 +104,7 @@ fn clone_component(
         let _ = resolved_source.fetch_root_file(&src_tsx_name)?;
         let _ = resolved_source.fetch_root_file(&src_ts_name)?;
         let _ = resolved_source.fetch_root_file(&src_js_name)?;
+        let _ = fetch_root_sidecar(&resolved_source, &original_name)?;
     } else {
         write_if_present(
             &resolved_source,
@@ -121,6 +133,10 @@ fn clone_component(
             (Some(ts), None) => write_file(&target_dir, &out_ts_name, &ts)?,
             (None, Some(js)) => write_file(&target_dir, &out_js_name, &js)?,
             (None, None) => {}
+        }
+
+        if let Some(sidecar) = fetch_root_sidecar(&resolved_source, &original_name)? {
+            write_file(&target_dir, "types.ts", &sidecar)?;
         }
     }
 

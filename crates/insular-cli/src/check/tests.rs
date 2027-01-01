@@ -97,3 +97,42 @@ fn check_accepts_svg_component_and_reports_svg_root_error() {
 
     fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn check_component_tree_validates_sidecars_and_template_props() {
+    let dir = temp_dir();
+    write_file(&dir.join("card.html"), "<article>{{ label }}</article>");
+    write_file(
+        &dir.join("card.types.ts"),
+        "export type Props = { label: string };\n",
+    );
+    write_file(
+        &dir.join("parent.html"),
+        r#"<link rel="insular-import" href="./card.html"><card extra="x"></card>"#,
+    );
+    let entries = insular::site::components::discover(&dir);
+    let diagnostics = collect_component_diagnostics(&dir, &entries);
+    assert!(
+        diagnostics.iter().any(
+            |d| d.path == *"parent.html" && d.message.contains("missing required prop `label`")
+        ),
+        "{diagnostics:?}"
+    );
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.path == *"parent.html" && d.message.contains("unknown prop `extra`")),
+        "{diagnostics:?}"
+    );
+
+    write_file(&dir.join("card.types.ts"), "export type Props = string;\n");
+    let diagnostics = collect_component_diagnostics(&dir, &entries);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.path == *"card.types.ts"
+                && d.message.contains("must be an object type literal")),
+        "{diagnostics:?}"
+    );
+    fs::remove_dir_all(&dir).ok();
+}

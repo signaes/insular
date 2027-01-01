@@ -95,6 +95,7 @@ pub(super) fn analyze_component_call(
 
     let mut props = BTreeMap::new();
     let mut forwarded = Vec::new();
+    let mut prop_attrs: Vec<(String, String)> = Vec::new();
     let mut prop_names_seen = BTreeSet::new();
     let is_motion = def.builtin == Some(BuiltinComponent::Motion);
 
@@ -124,7 +125,13 @@ pub(super) fn analyze_component_call(
             ));
         }
 
+        prop_attrs.push((prop_name.clone(), attr.name));
         props.insert(prop_name, attr.value);
+    }
+
+    let schema = analyzer.aliases.prop_schema(&def.path).cloned();
+    if let Some(schema) = &schema {
+        check_prop_schema(analyzer, el, &def.tag, schema, &props, &prop_attrs);
     }
 
     if is_motion {
@@ -156,6 +163,47 @@ pub(super) fn analyze_component_call(
         default_slot,
         named_slots,
     })))
+}
+
+fn check_prop_schema(
+    analyzer: &mut Analyzer<'_, '_>,
+    el: &mrk_parse_html::Element,
+    tag: &str,
+    schema: &crate::template::prop_schema::ComponentProps,
+    props: &BTreeMap<String, Vec<crate::template::ast::AttrChunk>>,
+    prop_attrs: &[(String, String)],
+) {
+    for (prop_name, raw_name) in prop_attrs {
+        match schema.prop(prop_name) {
+            None => analyzer.diagnostics.push(analyzer.diagnostic(
+                &attribute_name_span(el, raw_name),
+                &format!("unknown prop `{prop_name}` on component `<{tag}>`"),
+            )),
+            Some(prop) => {
+                let message = props
+                    .get(prop_name)
+                    .and_then(|chunks| prop.check_template_value(chunks));
+                if let Some(message) = message {
+                    analyzer
+                        .diagnostics
+                        .push(analyzer.diagnostic(&attribute_name_span(el, raw_name), &message));
+                }
+            }
+        }
+    }
+
+    for prop in schema.props() {
+        if prop.optional || props.contains_key(&prop.name) {
+            continue;
+        }
+        analyzer.diagnostics.push(analyzer.diagnostic(
+            &el.span,
+            &format!(
+                "missing required prop `{}` on component `<{tag}>`",
+                prop.name
+            ),
+        ));
+    }
 }
 
 fn is_forwarded_attribute(name: &str) -> bool {

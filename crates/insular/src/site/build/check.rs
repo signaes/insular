@@ -10,6 +10,7 @@ impl Site {
     /// Check the site and return any diagnostics.
     pub fn check(&self) -> Vec<Diagnostic> {
         let mut diagnostics = Vec::new();
+        diagnostics.extend(self.component_sidecar_diagnostics.iter().cloned());
 
         let tasks = match self.collect_render_tasks() {
             Ok(tasks) => tasks,

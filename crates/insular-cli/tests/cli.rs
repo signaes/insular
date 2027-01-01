@@ -843,3 +843,117 @@ export const Bad = defineComponent({ name: "bad", transitions: {}, render });
     );
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn types_sidecar_cli_check_build_test_and_package() {
+    let base = temp_dir("sidecar-cli");
+    let site = base.join("site");
+    std::fs::create_dir_all(&site).unwrap();
+    write_file(&site.join("insular.json"), r#"{"prop_check":"lenient"}"#);
+    write_file(
+        &site.join("components/type-tag.html"),
+        "<span>{{ label }} {{ tone }}</span>",
+    );
+    write_file(
+        &site.join("components/type-tag.types.ts"),
+        "export type Props = { label: string; tone?: \"neutral\" | \"accent\" };\n",
+    );
+    write_file(
+        &site.join("pages/index.html"),
+        "<link rel=\"insular-import\" href=\"../components/type-tag.html\"><type-tag label=\"Novo\" tone=\"loud\"></type-tag>",
+    );
+
+    let bad_check = run(&base, &["--json", "check", site.to_str().unwrap()]);
+    assert!(!bad_check.status.success());
+    assert!(stdout(&bad_check).contains("must be one of neutral, accent"));
+
+    write_file(
+        &site.join("pages/index.html"),
+        "<link rel=\"insular-import\" href=\"../components/type-tag.html\"><type-tag label=\"Novo\" tone=\"accent\"></type-tag>",
+    );
+    let ok_check = run(&base, &["check", site.to_str().unwrap()]);
+    assert!(ok_check.status.success(), "{}", stderr(&ok_check));
+    assert!(site.join("components/type-tag.d.html.ts").is_file());
+    let declaration = std::fs::read_to_string(site.join("components/type-tag.d.html.ts")).unwrap();
+    assert!(
+        declaration.contains("import type { Props } from \"./type-tag.types\";"),
+        "{declaration}"
+    );
+
+    let build = run(&base, &["build", site.to_str().unwrap()]);
+    assert!(build.status.success(), "{}", stderr(&build));
+    let html = std::fs::read_to_string(site.join("dist/index.html")).unwrap();
+    assert!(html.contains("Novo accent"), "{html}");
+
+    let components = base.join("components-test");
+    write_file(
+        &components.join("card.html"),
+        "<article>{{ label }}</article>",
+    );
+    write_file(
+        &components.join("card.types.ts"),
+        "export type Props = { label: string };\n",
+    );
+    write_file(
+        &components.join("tests/card/default.test.json"),
+        r#"{"props":{"tone":"x"},"js":false}"#,
+    );
+    let failed_test = run(&base, &["test", components.to_str().unwrap()]);
+    assert!(!failed_test.status.success());
+    assert!(stderr(&failed_test).contains("prop validation failed"));
+    assert!(stderr(&failed_test).contains("missing required prop `label`"));
+
+    write_file(
+        &components.join("card.types.ts"),
+        "export type Props = string;\n",
+    );
+    let component_check = run(&base, &["check", components.to_str().unwrap()]);
+    assert!(!component_check.status.success());
+    assert!(stderr(&component_check).contains("must be an object type literal"));
+
+    let package_dir = base.join("package-sidecar");
+    write_file(
+        &package_dir.join("manifest.json"),
+        r#"{"name":"type-tag","version":"1.0.0"}"#,
+    );
+    write_file(&package_dir.join("type-tag.html"), "<span>Hi</span>");
+    write_file(
+        &package_dir.join("types.ts"),
+        "export type Props = { label: string };\n",
+    );
+    let packaged = run(
+        &base,
+        &["component", "package", package_dir.to_str().unwrap()],
+    );
+    assert!(packaged.status.success(), "{}", stderr(&packaged));
+    assert!(package_dir.join("dist/v1.0.0/types.ts").is_file());
+    let manifest = std::fs::read_to_string(package_dir.join("dist/v1.0.0/manifest.json")).unwrap();
+    assert!(manifest.contains("\"types.ts\""), "{manifest}");
+
+    let clone_dir = base.join("clone-sidecar");
+    let cloned = run(
+        &base,
+        &[
+            "component",
+            "clone",
+            &format!("{}/v1.0.0", package_dir.display()),
+            "--dir",
+            clone_dir.to_str().unwrap(),
+        ],
+    );
+    assert!(cloned.status.success(), "{}", stderr(&cloned));
+    assert!(clone_dir.join("type-tag/types.ts").is_file());
+
+    let installed = run(
+        &base,
+        &[
+            "component",
+            "add",
+            package_dir.to_str().unwrap(),
+            "--dir",
+            clone_dir.to_str().unwrap(),
+        ],
+    );
+    assert!(installed.status.success(), "{}", stderr(&installed));
+    assert!(clone_dir.join("type-tag/dist/v1.0.0/types.ts").is_file());
+}

@@ -107,6 +107,8 @@ fn clones_tsx_component_from_url() {
         http_response("200 OK", tsx),
         http_response("404 Not Found", ""),
         http_response("404 Not Found", ""),
+        http_response("404 Not Found", ""),
+        http_response("404 Not Found", ""),
     ]);
     let components_dir = temp_dir();
 
@@ -265,4 +267,80 @@ fn reports_create_and_write_errors() {
     std::fs::create_dir_all(target.join("button.html")).unwrap();
     let err = crate::clone::files::write_file(&target, "button.html", b"x").unwrap_err();
     assert!(err.to_string().contains("cannot write"));
+}
+
+#[test]
+fn clones_root_directory_sidecar_to_types_ts_and_normalizes_flat_name() {
+    let source_dir = temp_dir();
+    let components_dir = temp_dir();
+    source_with_version_manifest(&source_dir);
+    write_file_helper(&source_dir, "button.html", "<button>Hi</button>");
+    write_file_helper(
+        &source_dir,
+        "types.ts",
+        "export type Props = { label: string };\n",
+    );
+    clone_component(
+        &format!("{}/v1.0.0", source_dir.display()),
+        &components_dir,
+        None,
+        false,
+        Output::Text,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(components_dir.join("button/types.ts")).unwrap(),
+        "export type Props = { label: string };\n"
+    );
+
+    let flat_dir = temp_dir();
+    let flat_components = temp_dir();
+    source_with_version_manifest(&flat_dir);
+    write_file_helper(&flat_dir, "button.html", "<button>Hi</button>");
+    write_file_helper(
+        &flat_dir,
+        "button.types.ts",
+        "export type Props = { label: string };\n",
+    );
+    clone_component(
+        &format!("{}/v1.0.0", flat_dir.display()),
+        &flat_components,
+        Some("forked"),
+        false,
+        Output::Text,
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(flat_components.join("forked/types.ts")).unwrap(),
+        "export type Props = { label: string };\n"
+    );
+    assert!(!flat_components.join("forked/forked.types.ts").exists());
+    let _ = std::fs::remove_dir_all(&source_dir);
+    let _ = std::fs::remove_dir_all(&components_dir);
+    let _ = std::fs::remove_dir_all(&flat_dir);
+    let _ = std::fs::remove_dir_all(&flat_components);
+}
+
+#[test]
+fn dry_run_fetches_sidecar_without_writing() {
+    let source_dir = temp_dir();
+    let components_dir = temp_dir();
+    source_with_version_manifest(&source_dir);
+    write_file_helper(&source_dir, "button.html", "");
+    write_file_helper(
+        &source_dir,
+        "types.ts",
+        "export type Props = { label: string };\n",
+    );
+    clone_component(
+        &format!("{}/v1.0.0", source_dir.display()),
+        &components_dir,
+        None,
+        true,
+        Output::Text,
+    )
+    .unwrap();
+    assert!(!components_dir.join("button").exists());
+    let _ = std::fs::remove_dir_all(&source_dir);
+    let _ = std::fs::remove_dir_all(&components_dir);
 }

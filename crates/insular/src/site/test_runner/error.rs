@@ -68,6 +68,12 @@ pub enum TestRunnerError {
         /// Semicolon-separated diagnostic messages.
         messages: String,
     },
+
+    /// Sidecar or fixture prop validation failed.
+    PropValidation {
+        /// One finding per problem, each prefixed by its source location.
+        findings: Vec<String>,
+    },
 }
 
 impl std::fmt::Display for TestRunnerError {
@@ -99,6 +105,9 @@ impl std::fmt::Display for TestRunnerError {
             }
             Self::TemplateParse { path, messages } => {
                 write!(f, "cannot parse {}: {messages}", path.display())
+            }
+            Self::PropValidation { findings } => {
+                write!(f, "prop validation failed: {}", findings.join("; "))
             }
         }
     }
@@ -132,7 +141,8 @@ impl std::error::Error for TestRunnerError {
             | Self::JsNotBoolean { .. }
             | Self::SlotNotString { .. }
             | Self::InvalidSlotHtml { .. }
-            | Self::TemplateParse { .. } => None,
+            | Self::TemplateParse { .. }
+            | Self::PropValidation { .. } => None,
         }
     }
 }

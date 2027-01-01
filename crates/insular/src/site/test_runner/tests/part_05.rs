@@ -153,5 +153,101 @@ import Post from "@insular/content/blog/post.mdx";
     assert!(card.contains("Two"), "{card}");
     let matched = run(&components, false).unwrap();
     assert!(matched.failures.is_empty(), "{:?}", matched.failures);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn validates_fixture_props_against_sibling_and_directory_sidecars() {
+    let dir = temp_dir();
+    write_file(&dir.join("card.html"), "<article>{{ label }}</article>");
+    write_file(
+        &dir.join("card.types.ts"),
+        r#"export type Props = {
+  label: string;
+  tone?: "neutral" | "accent";
+  count?: number;
+  disabled?: boolean;
+  extra?: { nested: string };
+};"#,
+    );
+    write_file(
+        &dir.join("tests/card/good.test.json"),
+        r#"{"props":{"label":"Hi","tone":"accent","count":2,"disabled":true,"extra":{"nested":"x"}},"js":false}"#,
+    );
+    write_file(
+        &dir.join("tests/card/good.snapshot.html"),
+        "<article>Hi</article>",
+    );
+
+    let result = run(&dir, false).unwrap();
+    assert!(result.failures.is_empty(), "{:?}", result.failures);
+
+    write_file(
+        &dir.join("tests/card/bad.test.json"),
+        r#"{"props":{"tone":"loud","count":"two","disabled":"yes","unknown":1},"js":false}"#,
+    );
+    let error = run(&dir, false).unwrap_err();
+    let text = error.to_string();
+    assert!(text.contains("prop validation failed"), "{text}");
+    for expected in [
+        "missing required prop `label` (string)",
+        "unknown prop `unknown`",
+        "prop `tone` must be one of `neutral, accent`; got \"loud\"",
+        "prop `count` must be a number",
+        "prop `disabled` must be a boolean",
+    ] {
+        assert!(text.contains(expected), "missing `{expected}` in {text}");
+    }
+    assert!(text.contains("bad.test.json"), "{text}");
+    assert!(!dir.join("tests/card/bad.snapshot.html").exists());
+    let _ = fs::remove_dir_all(&dir);
+
+    let dir = temp_dir();
+    write_file(&dir.join("widget/widget.html"), "<div>{{ label }}</div>");
+    write_file(
+        &dir.join("widget/types.ts"),
+        "export type Props = { label: string };\n",
+    );
+    write_file(
+        &dir.join("widget/tests/default.test.json"),
+        r#"{"props":{"label":"ok"},"js":false}"#,
+    );
+    write_file(
+        &dir.join("widget/tests/default.snapshot.html"),
+        "<div>ok</div>",
+    );
+    let result = run(&dir, false).unwrap();
+    assert!(result.failures.is_empty(), "{:?}", result.failures);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn test_runner_reports_invalid_sidecars_and_template_prop_violations() {
+    let dir = temp_dir();
+    write_file(&dir.join("card.html"), "<p></p>");
+    write_file(&dir.join("card.types.ts"), "export type Props = string;\n");
+    let error = run(&dir, false).unwrap_err();
+    let text = error.to_string();
+    assert!(text.contains("card.types.ts:1:"), "{text}");
+    assert!(
+        text.contains("`Props` must be an object type literal"),
+        "{text}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+
+    let dir = temp_dir();
+    write_file(&dir.join("child.html"), "<span>{{ label }}</span>");
+    write_file(
+        &dir.join("child.types.ts"),
+        "export type Props = { label: string };\n",
+    );
+    write_file(
+        &dir.join("parent.html"),
+        r#"<link rel="insular-import" href="./child.html"><child tone="x"></child>"#,
+    );
+    let error = run(&dir, false).unwrap_err();
+    let text = error.to_string();
+    assert!(text.contains("missing required prop `label`"), "{text}");
+    assert!(text.contains("unknown prop `tone`"), "{text}");
     let _ = fs::remove_dir_all(&dir);
 }

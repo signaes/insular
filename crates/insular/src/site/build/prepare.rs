@@ -36,6 +36,7 @@ pub(super) fn prepare_build(site: &Site, options: &BuildOptions) -> Result<Build
     let out = site.root.join(out);
 
     let mut diagnostics = Vec::new();
+    diagnostics.extend(site.component_sidecar_diagnostics.iter().cloned());
 
     let tasks = match site.collect_render_tasks() {
         Ok(tasks) => tasks,

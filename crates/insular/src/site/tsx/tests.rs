@@ -2320,3 +2320,73 @@ export const A = defineComponent({
         "{decorated_module}"
     );
 }
+
+#[test]
+fn writes_typed_declarations_beside_components_with_valid_sidecars() {
+    let dir = json_fixture_dir("authoring-sidecars");
+    std::fs::create_dir_all(dir.join("components/widget")).expect("widget dir");
+    std::fs::write(dir.join("components/card.html"), "<article></article>").expect("card html");
+    std::fs::write(
+        dir.join("components/card.types.ts"),
+        "export type Props = { label: string };\n",
+    )
+    .expect("card sidecar");
+    std::fs::write(dir.join("components/widget/widget.html"), "<div></div>").expect("widget html");
+    std::fs::write(
+        dir.join("components/widget/types.ts"),
+        "export type Props = { tone?: \"a\" | \"b\" };\n",
+    )
+    .expect("widget sidecar");
+    std::fs::write(dir.join("components/plain.html"), "<p></p>").expect("plain html");
+    std::fs::write(dir.join("components/icon.svg"), "<svg></svg>").expect("icon svg");
+    std::fs::write(
+        dir.join("components/icon.types.ts"),
+        "export type Props = { name: string };\n",
+    )
+    .expect("icon sidecar");
+    std::fs::write(dir.join("components/bad.html"), "<p></p>").expect("bad html");
+    std::fs::write(
+        dir.join("components/bad.types.ts"),
+        "export type Props = string;\n",
+    )
+    .expect("bad sidecar");
+
+    write_authoring_types(&dir).expect("authoring types");
+    let flat = std::fs::read_to_string(dir.join("components/card.d.html.ts")).expect("flat decl");
+    assert!(
+        flat.contains("import type { Props } from \"./card.types\";"),
+        "{flat}"
+    );
+    assert!(
+        flat.contains("declare const Component: (props: Props) => any;"),
+        "{flat}"
+    );
+    assert!(flat.contains("export default Component;"), "{flat}");
+
+    let directory = std::fs::read_to_string(dir.join("components/widget/widget.d.html.ts"))
+        .expect("directory decl");
+    assert!(
+        directory.contains("import type { Props } from \"./types\";"),
+        "{directory}"
+    );
+    let svg = std::fs::read_to_string(dir.join("components/icon.d.svg.ts")).expect("svg decl");
+    assert!(
+        svg.contains("import type { Props } from \"./icon.types\";"),
+        "{svg}"
+    );
+    assert!(!dir.join("components/plain.d.html.ts").exists());
+    assert!(!dir.join("components/bad.d.html.ts").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let blocked = json_fixture_dir("authoring-sidecar-blocked");
+    std::fs::create_dir_all(blocked.join("components/card.d.html.ts")).expect("blocker dir");
+    std::fs::write(blocked.join("components/card.html"), "<p></p>").expect("html");
+    std::fs::write(
+        blocked.join("components/card.types.ts"),
+        "export type Props = { label: string };\n",
+    )
+    .expect("sidecar");
+    let error = write_authoring_types(&blocked).expect_err("blocked declaration path");
+    assert!(error.to_string().contains("card.d.html.ts"), "{error}");
+    let _ = std::fs::remove_dir_all(&blocked);
+}

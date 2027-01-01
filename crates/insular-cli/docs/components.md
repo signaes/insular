@@ -32,6 +32,7 @@ components/
     ├── card.html
     ├── card.css
     ├── card.js            # or card.ts, compiled to JS at build time
+    ├── types.ts           # optional type-only Props sidecar
     ├── card.preview.json
     └── tests/
         ├── default.test.json
@@ -78,6 +79,7 @@ and snapshot fixtures next to its template:
 |---|---|
 | `card.css` | Styles linked when the component is used on a page. |
 | `card.js` / `card.ts` | Behavior for the component or its island runtime. |
+| `types.ts` | Optional type-only `Props` sidecar for HTML components. |
 | `card.preview.json` | Props for the gallery preview page. |
 | `tests/*.test.json` | Snapshot-test fixtures. |
 | `tests/*.snapshot.html` | Committed rendering snapshots. |
@@ -110,6 +112,61 @@ importing file's location; a path that does not exist is an
 `unknown component` diagnostic at the import line in `insular check` and the
 build. Aliases work with both the bare `href="alias"` form and inside the
 helper (`href="{{ components('alias') }}"`).
+
+## Typed prop sidecars (`types.ts`)
+
+An HTML component can opt into typed props with an optional type-only
+TypeScript sidecar:
+
+- **Flat component** `components/type-tag.html`: `components/type-tag.types.ts`
+  beside it.
+- **Directory component** `components/type-tag/type-tag.html` (including
+  versioned component roots and their `dist/v<version>/` directories):
+  `components/type-tag/types.ts`.
+
+```ts
+// components/type-tag.types.ts (flat) or components/type-tag/types.ts (directory)
+export type Props = {
+  label: string;
+  tone?: "neutral" | "accent";
+};
+```
+
+A sidecar is **type-only**: it may contain type aliases/interfaces, `import type`
+statements, and type-only exports, and must export `Props` as an object type
+literal (or a simple interface). Value imports and value exports are rejected
+with located diagnostics. `component package`, `add`, `update`, and `downgrade`
+carry the sidecar as `types.ts` in version manifests; `component clone` copies
+or normalizes it to `types.ts`. See
+[Component distribution](./distribution.md#optional-prop-sidecar-typests).
+
+An absent sidecar keeps component props permissive, so existing components are
+unchanged. When a valid sidecar is present it opts the component into:
+
+- **Template prop checking** in `insular check`, `build`, `dev`, and the LSP:
+  missing required props, unknown props (forwarded `class`/`id`/`style`/
+  `data-*`/`aria-*` stay allowed), and static literal violations are reported
+  with `file:line:col` diagnostics at the invocation. `string`, `number`,
+  `boolean`, and string-literal union types are enforced; empty static string
+  values are rejected for `string` props, and attributes containing `{{ … }}`
+  are treated as dynamic and not value-checked. Complex TypeScript types stay
+  declaration-only.
+- **TSX interop**: TSX components that import an HTML component with a sidecar
+  get typed child-prop checking in the Rust semantic pass (missing, unknown,
+  and literal type mismatches) and an editor declaration file generated beside
+  the component at `<name>.d.html.ts` (or `<name>.d.svg.ts`) when `insular
+  check`/`build` writes authoring types.
+- **Fixture validation**: `insular test` validates each fixture's `props`
+  against the component sidecar (required, unknown, primitive, and
+  string-literal union checks) before rendering and reports every finding in
+  one error.
+- **Packaged components**: the sidecar is hashed in the version manifest and
+  included in the component lock hash; `update`/`downgrade` verify it like any
+  other file and refuse local modifications.
+
+Invalid sidecars are reported with their path, line, and column by
+`insular check`, `build`, `test`, and `component package`; a build with an
+invalid sidecar writes no output.
 
 ## Component config
 

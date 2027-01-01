@@ -31,6 +31,7 @@ use crate::Diagnostic;
 use crate::Value;
 use crate::error::TemplateError;
 use crate::template::ast::Template;
+use crate::template::prop_schema::ComponentProps;
 
 pub use self::names::{STANDARD_HTML_ELEMENTS, TagNameError, validate_tag_name};
 pub use self::page::{PageAnalysis, analyze_page, analyze_page_with_aliases};
@@ -50,6 +51,7 @@ pub struct Aliases {
     content_root: Option<PathBuf>,
     precompiled: BTreeMap<PathBuf, String>,
     precompiled_states: BTreeMap<PathBuf, Value>,
+    prop_schemas: BTreeMap<PathBuf, ComponentProps>,
 }
 
 impl Aliases {
@@ -153,6 +155,22 @@ impl Aliases {
             std::fs::canonicalize(path)
                 .ok()
                 .and_then(|key| self.precompiled_states.get(&key))
+        })
+    }
+
+    /// Register a sidecar-derived prop schema for a component path.
+    pub fn with_prop_schema(mut self, path: impl Into<PathBuf>, schema: ComponentProps) -> Self {
+        let path = precompiled_key(path.into());
+        self.prop_schemas.insert(path, schema);
+        self
+    }
+
+    /// Return the sidecar-derived prop schema for a component path, if any.
+    pub fn prop_schema(&self, path: &Path) -> Option<&ComponentProps> {
+        self.prop_schemas.get(path).or_else(|| {
+            std::fs::canonicalize(path)
+                .ok()
+                .and_then(|key| self.prop_schemas.get(&key))
         })
     }
 

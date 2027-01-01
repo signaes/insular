@@ -56,6 +56,11 @@ pub fn load_aliases(root: &Path) -> Aliases {
         for component in compiled {
             aliases = aliases.with_precompiled(component.source, component.template);
         }
+        for entry in insular::site::components::discover(&components_root) {
+            if let Some(schema) = insular::site::types_sidecar::load_props(&entry.html_path) {
+                aliases = aliases.with_prop_schema(entry.html_path, schema);
+            }
+        }
     }
 
     let (updated, _) =
@@ -439,5 +444,60 @@ export const Card = defineComponent({ name: "card", transitions: {}, render });
             assert_eq!(lsp.range.end.line, *expected_line);
             assert_eq!(lsp.range.end.character, *expected_character + 1);
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod sidecar_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn analyze_document_uses_component_sidecar_metadata() {
+        let dir = std::env::temp_dir().join(format!("insular-lsp-sidecar-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        std::fs::create_dir_all(dir.join("pages")).unwrap();
+        std::fs::write(dir.join("insular.json"), "{}").unwrap();
+        std::fs::write(dir.join("components/card.html"), "<div>{{ label }}</div>").unwrap();
+        std::fs::write(
+            dir.join("components/card.types.ts"),
+            "export type Props = { label: string };\n",
+        )
+        .unwrap();
+        let page = dir.join("pages/index.html");
+        let source = "<link rel=\"insular-import\" href=\"../components/card.html\">\n<card extra=\"x\"></card>";
+        std::fs::write(&page, source).unwrap();
+        let diagnostics = analyze_document(source, &page);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("unknown prop `extra`")),
+            "{diagnostics:?}"
+        );
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("missing required prop `label`")),
+            "{diagnostics:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sidecar_lookup_handles_absent_components() {
+        let dir: PathBuf =
+            std::env::temp_dir().join(format!("insular-lsp-sidecar-empty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("components")).unwrap();
+        std::fs::write(dir.join("components/card.html"), "<div>{{ label }}</div>").unwrap();
+        let aliases = load_aliases(&dir);
+        assert!(
+            aliases
+                .prop_schema(&dir.join("components/card.html"))
+                .is_none()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
