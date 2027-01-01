@@ -474,10 +474,38 @@ fn fail_runtime() -> std::io::Result<tokio::runtime::Runtime> {
     Err(std::io::Error::other("boom"))
 }
 
+struct FailingWatchWatcher;
+
+impl super::super::watch::PathWatcher for FailingWatchWatcher {
+    fn watch(&mut self, _path: &Path, _mode: notify::RecursiveMode) -> notify::Result<()> {
+        Err(notify::Error::generic("watch boom"))
+    }
+}
+
 fn fail_watcher(
     _tx: tokio::sync::mpsc::Sender<notify::Result<notify::Event>>,
-) -> notify::Result<notify::RecommendedWatcher> {
+) -> notify::Result<Box<dyn super::super::watch::PathWatcher>> {
     Err(notify::Error::generic("boom"))
+}
+
+fn failing_watch_watcher(
+    _tx: tokio::sync::mpsc::Sender<notify::Result<notify::Event>>,
+) -> notify::Result<Box<dyn super::super::watch::PathWatcher>> {
+    Ok(Box::new(FailingWatchWatcher))
+}
+
+struct AcceptingWatcher;
+
+impl super::super::watch::PathWatcher for AcceptingWatcher {
+    fn watch(&mut self, _path: &Path, _mode: notify::RecursiveMode) -> notify::Result<()> {
+        Ok(())
+    }
+}
+
+fn closed_channel_watcher(
+    _tx: tokio::sync::mpsc::Sender<notify::Result<notify::Event>>,
+) -> notify::Result<Box<dyn super::super::watch::PathWatcher>> {
+    Ok(Box::new(AcceptingWatcher))
 }
 
 #[test]
@@ -504,10 +532,47 @@ async fn finish_server_reports_ok_and_error() {
     );
 }
 
+#[test]
+fn start_watcher_reports_create_and_register_errors() {
+    let err = match super::super::watch::start_watcher(Path::new("."), fail_watcher) {
+        Err(err) => err,
+        Ok(_) => panic!("expected a watcher start error"),
+    };
+    assert_eq!(err.to_string(), "cannot start file watcher: boom");
+
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let err = match super::super::watch::start_watcher(&dir, failing_watch_watcher) {
+        Err(err) => err,
+        Ok(_) => panic!("expected a watch registration error"),
+    };
+    assert_eq!(
+        err.to_string(),
+        format!("cannot watch {}: watch boom", dir.display())
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
-async fn watch_loop_with_reports_watcher_error() {
+async fn run_async_reports_watcher_registration_failure() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    write_file(&dir.join("button.html"), "<button>Hi</button>");
+    assert_eq!(
+        super::super::run_async_with(&dir, 0, false, Output::Text, failing_watch_watcher).await,
+        ExitCode::FAILURE
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn watcher_run_finishes_when_channel_closes() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let watcher = super::super::watch::start_watcher(&dir, closed_channel_watcher).unwrap();
     let (tx, _rx) = tokio::sync::broadcast::channel(4);
-    super::super::watch::watch_loop_with(PathBuf::from("."), tx, fail_watcher).await;
+    watcher.run(tx).await;
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[tokio::test]
@@ -587,11 +652,11 @@ async fn watch_loop_emits_reload_and_handles_missing_dir() {
     std::fs::create_dir_all(&dir).unwrap();
     write_file(&dir.join("button.html"), "<button>Hi</button>");
     let (tx, mut rx) = tokio::sync::broadcast::channel(4);
-    let loop_dir = dir.clone();
     let loop_tx = tx.clone();
+    let watcher =
+        super::super::watch::start_watcher(&dir, super::super::watch::make_watcher).unwrap();
     let handle = tokio::spawn(async move {
-        super::super::watch::watch_loop_with(loop_dir, loop_tx, super::super::watch::make_watcher)
-            .await;
+        watcher.run(loop_tx).await;
     });
     tokio::time::sleep(Duration::from_millis(400)).await;
     write_file(&dir.join("button.html"), "<button>Changed</button>");
@@ -604,10 +669,10 @@ async fn watch_loop_emits_reload_and_handles_missing_dir() {
 
     let missing = temp_dir().join("missing-dir");
     let (tx, _rx) = tokio::sync::broadcast::channel(4);
-    let missing_loop = missing.clone();
+    let watcher =
+        super::super::watch::start_watcher(&missing, super::super::watch::make_watcher).unwrap();
     let handle = tokio::spawn(async move {
-        super::super::watch::watch_loop_with(missing_loop, tx, super::super::watch::make_watcher)
-            .await;
+        watcher.run(tx).await;
     });
     tokio::time::sleep(Duration::from_millis(100)).await;
     handle.abort();

@@ -15,6 +15,13 @@ them changes. Changes under `dist/` and editor swap files (`.swp`, `.swx`,
 `.swo`, `~`, `.#…`, `#…#`, `.DS_Store`) are ignored. Build diagnostics print
 the same way as `insular build`.
 
+If the filesystem watcher cannot be created, or a watched path cannot be
+registered (for example because of permissions or a path race), `insular dev`
+prints an error naming the path and exits non-zero instead of serving without
+live reload. `insular gallery` behaves the same way when its components
+directory cannot be watched. The embeddable API returns these failures as
+`DevError::Watcher`.
+
 ## Watch without serving
 
 `--no-serve` runs only the build-and-watch half: it performs the initial build,

@@ -74,9 +74,12 @@ page will reload automatically.
 - `insular dev [dir] [--port <port>] [--open] [--no-serve]` — build, serve,
   and watch for changes with live reload. `--no-serve` runs only the build and
   watch loop without binding a port, for frameworks that serve their own app.
+  If the watcher cannot start or watch a source path, the command reports the
+  path and exits non-zero.
 - `insular gallery [components-dir] [--port <port>] [--open]` — serve a gallery
   of standalone components with optional `.preview.json` props and named
-  variants.
+  variants. If the watcher cannot start or watch the components directory, the
+  command reports the path and exits non-zero.
 - `insular test [components-dir] [--update] [--verify]` — run snapshot tests for
   components, comparing rendered HTML, generated JS views, and salt bundles to
   committed `.snapshot.{html,js,salt.js}` files.
