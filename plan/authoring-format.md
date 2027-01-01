@@ -177,7 +177,7 @@ property := ( IDENT | STRING | NUMBER ) ":" expr
 ```
 
 - `IDENT`: `[A-Za-z_][A-Za-z0-9_]*`.
-- `INT`: decimal digits. `NUMBER`: integer or float with a dot.
+- `INT`: decimal digits. `NUMBER`: integer or float with a dot. Integer literals must fit in an `i64` and float literals must parse to a finite `f64`; overflowing or unparsable literals are lex errors at the literal's starting byte (`invalid number at byte N`).
 - `STRING`: single- or double-quoted, with `\\`, `\"`, `\'`, `\n`, `\t`.
 - Path indices: `items.0.name` (dot + integer).
 - No arithmetic, no method calls, no assignment. Function calls resolve only through the registered helpers (`static`, `components`, `root`, `asset`, `json`, `default`); an unknown helper evaluates to `Null`.

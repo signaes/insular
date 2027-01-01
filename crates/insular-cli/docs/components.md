@@ -383,6 +383,8 @@ accept the same declarative expression subset as HTML templates: paths, string,
 number, boolean, and `null` literals, comparisons, `!`, `&&`, `||`, `??`, the
 ternary `cond ? a : b`, and array `[a, b]` / object `{ "name": cond }` literals.
 Nested members such as `state.meta.open` work inside those expressions.
+Integer literals must fit in a signed 64-bit integer and floats must be finite;
+overflowing or unparsable numeric literals are rejected with a lex error.
 
 ```tsx
 const render = ({ props, state }: { props: Props; state: State }) => {

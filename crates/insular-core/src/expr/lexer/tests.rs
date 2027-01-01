@@ -48,6 +48,43 @@ fn lexes_numbers_and_literals() {
 }
 
 #[test]
+fn lexes_numbers_at_integer_and_float_boundaries() {
+    let near_max_float = format!("1{}.0", "0".repeat(308));
+    let cases = [
+        ("0", Token::Number(Value::Int(0))),
+        ("9223372036854775807", Token::Number(Value::Int(i64::MAX))),
+        ("0.0", Token::Number(Value::Float(0.0))),
+        ("1.5", Token::Number(Value::Float(1.5))),
+        (&near_max_float, Token::Number(Value::Float(1e308))),
+    ];
+
+    for (input, expected) in cases {
+        assert_eq!(lex(input).unwrap()[0], expected, "{input}");
+    }
+}
+
+#[test]
+fn rejects_overflowing_numeric_literals() {
+    let huge_integer = "9".repeat(400);
+    let huge_float = format!("{}.0", "9".repeat(400));
+    let cases = [
+        ("9223372036854775808".to_string(), 0),
+        (huge_integer.clone(), 0),
+        (format!("items[{huge_integer}]"), 6),
+        (huge_float, 0),
+        (format!("1{}.0", "0".repeat(309)), 0),
+    ];
+
+    for (input, position) in cases {
+        assert_eq!(
+            lex(&input).unwrap_err(),
+            LexError::InvalidNumber { position },
+            "{input}"
+        );
+    }
+}
+
+#[test]
 fn rejects_unterminated_string() {
     let err = lex("\"hi").unwrap_err();
     assert!(matches!(err, LexError::UnterminatedString { .. }));

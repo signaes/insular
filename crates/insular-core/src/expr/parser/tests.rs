@@ -264,6 +264,23 @@ fn rejects_unexpected_tokens_and_trailing_input() {
 }
 
 #[test]
+fn rejects_overflowing_numeric_literal_as_lex_error() {
+    let cases = [
+        ("9223372036854775808".to_string(), 0),
+        (format!("a[{}.0]", "9".repeat(400)), 2),
+    ];
+
+    for (input, position) in cases {
+        let err = parse(&input).unwrap_err();
+        assert_eq!(
+            err,
+            ExprError::Lex(LexError::InvalidNumber { position }),
+            "{input}"
+        );
+    }
+}
+
+#[test]
 fn parse_error_display() {
     let unexpected = ParseError::UnexpectedToken {
         token: crate::expr::token::Token::Eof,
