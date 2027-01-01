@@ -21,19 +21,21 @@ located diagnostics instead of being silently dropped.
 The email surface is opt-in. Build or install the CLI with the `email` feature:
 
 ```sh
-cargo install insular-cli --version 0.6.0-alpha.13 --features email
+cargo install insular-cli --version 0.6.0-alpha.14 --features email
 ```
 
 For a local checkout, use `cargo install --path crates/insular-cli --features email`
 instead.
 
-Or use it as a library in your own crate (it is currently distributed with the
-repository rather than published to crates.io):
+Or use it as a library from crates.io:
 
 ```toml
 [dependencies]
-insular-email = { path = "../insular/crates/insular-email" }
+insular-email = "0.6.0-alpha.14"
 ```
+
+For a local checkout of this repository, use
+`insular-email = { path = "../insular/crates/insular-email" }` instead.
 
 ## Rust API
 

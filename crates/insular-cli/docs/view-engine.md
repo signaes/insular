@@ -56,7 +56,7 @@ bridge requests.
 
 ## Metadata
 
-Pages and components that use islands or salt also produce metadata:
+Pages and components that use islands, salt, or motion also produce metadata:
 
 ```rust
 let (html, meta) = engine.render_page_with_metadata("demo", &props, None)?;
@@ -71,10 +71,17 @@ if !meta.salt.is_empty() {
     let bundle = engine.salt_bundle(&meta.salt);
     let html = insular::salt_assets::inject_salt_script(&html, &format!("/{name}"));
 }
+
+if !meta.motion.is_empty() {
+    let name = insular::motion_assets::bundle_name(&meta.motion); // motion-<hash>.js
+    let bundle = engine.motion_bundle(&meta.motion);
+    let html = insular::motion_assets::inject_motion_script(&html, &format!("/{name}"));
+}
 ```
 
 `RenderMetadata::merge` unions every field, including the salt `bridge_links`
-and `bridge_stream` flags, so fragments can be combined before serving a page.
+and `bridge_stream` flags and the motion feature set, so fragments can be
+combined before serving a page.
 
 ### Metadata without `ViewEngine`
 
@@ -92,14 +99,15 @@ let bundle = insular::salt_assets::generate_bundle(&meta.salt);
 let nodes = insular::salt_assets::inject_salt_script_nodes(&nodes, &meta.salt, &format!("/{name}"));
 ```
 
-`metadata_from_nodes`, `metadata_from_html`, and the `insular::salt_assets`
-module are available with `default-features = false`. They call the same
-scanners and bundle generator as the static build, so `bundle_name` and
-`generate_bundle` yield the exact `salt-<hash>.js` file the build would write.
-An empty usage produces an empty bundle and no script tag; node injection
-appends the `<script type="module" src="...">` element at the end of the first
-`<body>` in the tree (or at the end of the top-level nodes when there is no
-body), matching `inject_salt_script` for HTML strings.
+`metadata_from_nodes`, `metadata_from_html`, `insular::salt_assets`, and
+`insular::motion_assets` are available with `default-features = false`. They
+call the same scanners and bundle generator as the static build, so
+`bundle_name` and `generate_bundle` yield the exact `salt-<hash>.js` and
+`motion-<hash>.js` files the build would write. An empty usage produces an
+empty bundle and no script tag; node injection appends the
+`<script type="module" src="...">` element at the end of the first `<body>` in
+the tree (or at the end of the top-level nodes when there is no body), matching
+`inject_salt_script` for HTML strings.
 
 ## Component registry and sibling assets
 

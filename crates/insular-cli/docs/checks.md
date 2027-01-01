@@ -79,17 +79,17 @@ Measured on 2027-01-01 (Rust 1.99.1, `cargo-llvm-cov` 0.9.4):
 
 | Metric | Coverage |
 | --- | --- |
-| Lines | 100.00% (34368/34368) |
-| Functions | 100.00% (3188/3188) |
-| Regions | 99.34% (53708/54063) |
+| Lines | 100.00% (34987/34987) |
+| Functions | 100.00% (3254/3254) |
+| Regions | 99.35% (54677/55033) |
 
 Current coverage by crate:
 
 | Crate | Lines | Functions | Regions |
 | --- | --- | --- | --- |
-| `insular` | 100.00% | 100.00% | 99.38% |
+| `insular` | 100.00% | 100.00% | 99.40% |
 | `insular-cli` | 100.00% | 100.00% | 99.20% |
-| `insular-core` | 100.00% | 100.00% | 99.16% |
+| `insular-core` | 100.00% | 100.00% | 99.19% |
 | `insular-email` | 100.00% | 100.00% | 99.64% |
 | `insular-lsp` | 100.00% | 100.00% | 99.76% |
 | `insular-macros` | 100.00% | 100.00% | 99.73% |
@@ -223,9 +223,9 @@ ignored, add the ignore with a written reason in this file and in
   `tower-lsp` 0.20.
 
 `base64`, `hashbrown` 0.16, and `webpki-roots` are no longer duplicated:
-`oxc_*` 0.164.0 no longer pulls `base64` 0.22, `hashbrown` collapsed to 0.14.5
-and 0.17.1, and `insular-cli` uses `ureq` 3.6.1, which depends only on
-`webpki-roots` 1.0.11.
+`oxc_*` 0.164.0 no longer pulls `base64` 0.22, `hashbrown` no longer includes
+0.16 (only 0.14.5 via `tower-lsp` and 0.17.1 for the rest), and `insular-cli`
+uses `ureq` 3.6.1, which depends only on `webpki-roots` 1.0.11.
 
 ## Feature flags
 

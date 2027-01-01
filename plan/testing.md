@@ -57,7 +57,7 @@ Known-bad inputs (one per error class) live under `tests/fixtures/errors/<case>/
 - [ ] `insular-core`, `insular`, and `mrk-html` have zero third-party dependencies.
 - [ ] `mrk-pdf` is migrated to `mrk-html` with its full test suite green.
 - [ ] README, LICENSE-MIT, MSRV CI, and crates.io metadata are in place.
-- [ ] The crates are published in order: `mrk-html`, `insular-core`, `insular`. `insular-cli` is not published.
+- [ ] The six workspace crates are published to crates.io in dependency order: `insular-core`, `insular-macros`, `insular`, `insular-email`, `insular-lsp`, and `insular-cli` (decision 159).
 
 ---
 

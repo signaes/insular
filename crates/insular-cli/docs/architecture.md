@@ -32,20 +32,21 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    pages[pages/*.html<br/>pages/*.json]
-    layouts[layouts/*.html]
-    components[components/**/*.html]
+    pages[pages/*.html<br/>pages/*.tsx<br/>pages/*.json]
+    layouts[layouts/*.html<br/>layouts/*.tsx]
+    components[components/**/*<br/>.html .svg .tsx .md .mdx]
     data[data/*.json]
     static[static/*]
-    content[content/**/*.md]
+    content[content/**/*.md<br/>content/**/*.mdx]
 
     subgraph Build
         index[index templates]
-        analyze[analyze imports &<br/>component tags]
+        analyze[lower TSX/MDX<br/>analyze imports &<br/>component tags]
         render[render pages]
         assets[hash & copy assets]
         salt[tree-shake salt bundle]
         islands[emit island runtime<br/>+ generated view modules]
+        motion[emit motion bundle<br/>+ per-page motion CSS]
     end
 
     pages --> index
@@ -59,10 +60,12 @@ flowchart LR
     render --> assets
     render --> salt
     render --> islands
+    render --> motion
 
     assets --> dist[dist/]
     salt --> dist
     islands --> dist
+    motion --> dist
     render --> dist
     static --> assets
 ```
