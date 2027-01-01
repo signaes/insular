@@ -54,12 +54,19 @@ impl Manifest {
     /// Parse a root `manifest.json` document.
     pub(crate) fn parse(source: &str) -> Result<Self, CliError> {
         let map = parse_object(source, "manifest")?;
+        let mut findings = Vec::new();
+        let name = required_string(&map, "name", &mut findings);
+        let version = required_string(&map, "version", &mut findings);
+        let dependencies = parse_dependencies(&map, &mut findings);
 
-        Ok(Self {
-            name: required_string(&map, "name")?,
-            version: required_string(&map, "version")?,
-            dependencies: parse_dependencies(&map)?,
-        })
+        match (name, version, dependencies) {
+            (Some(name), Some(version), Some(dependencies)) => Ok(Self {
+                name,
+                version,
+                dependencies,
+            }),
+            _ => Err(CliError::message(findings.join("; "))),
+        }
     }
 
     /// Encode the root manifest as compact deterministic JSON.
@@ -72,19 +79,23 @@ impl VersionManifest {
     /// Parse a version `manifest.json` document.
     pub(crate) fn parse(source: &str) -> Result<Self, CliError> {
         let map = parse_object(source, "version manifest")?;
-        let name = required_string(&map, "name")?;
-        let version = required_string(&map, "version")?;
-        let hash = required_string(&map, "hash")?;
-        let files = parse_files(&map)?;
-        let dependencies = parse_dependencies(&map)?;
+        let mut findings = Vec::new();
+        let name = required_string(&map, "name", &mut findings);
+        let version = required_string(&map, "version", &mut findings);
+        let hash = required_string(&map, "hash", &mut findings);
+        let files = parse_files(&map, &mut findings);
+        let dependencies = parse_dependencies(&map, &mut findings);
 
-        Ok(Self {
-            name,
-            version,
-            hash,
-            files,
-            dependencies,
-        })
+        match (name, version, hash, files, dependencies) {
+            (Some(name), Some(version), Some(hash), Some(files), Some(dependencies)) => Ok(Self {
+                name,
+                version,
+                hash,
+                files,
+                dependencies,
+            }),
+            _ => Err(CliError::message(findings.join("; "))),
+        }
     }
 
     /// Encode the version manifest as compact deterministic JSON.
