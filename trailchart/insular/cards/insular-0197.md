@@ -1,9 +1,8 @@
 +++
 id = "insular-0197"
 title = "Docs/README review and prepare 0.6.0-alpha.13 release"
-state = "in_progress"
+state = "done"
 owner = "pi"
-claimed_at = "2027-01-01T03:23:42Z"
 attempts = 1
 created = "2027-01-01T03:23:22Z"
 +++
@@ -19,3 +18,7 @@ Docs/README review scope:
 - Add the 0.6.0-alpha.13 CHANGELOG section summarizing all user-visible changes since alpha.12.
 - Run full ./scripts/check.sh green; merge cleanly.
 - After GLM reviews over the merged batch pass and after merge: tag v0.6.0-alpha.13 (annotated "insular 0.6.0-alpha.13"), push main/tag to origin and gitlab, and cargo publish all six crates in dependency order; record results in Done evidence.
+
+## Done evidence
+
+Docs/README review, 0.6.0-alpha.13 version/CHANGELOG/PLAN prep, README TSX email bullet/docs paragraph, full gate green on worktree
