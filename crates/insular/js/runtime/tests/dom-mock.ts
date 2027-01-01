@@ -344,6 +344,7 @@ export class MockElement extends MockNode {
   readonly nodeName: string;
   readonly tagName: string;
 
+  namespaceURI: string | null = null;
   private _attributes = new Map<string, string>();
   private _listeners = new Map<
     string,
@@ -797,6 +798,13 @@ export class MockDocument {
   createElement(tag: string): MockElement {
     const element = new MockElement(tag);
     element.ownerDocument = this;
+    return element;
+  }
+
+  createElementNS(namespace: string, tag: string): MockElement {
+    const element = new MockElement(tag);
+    element.ownerDocument = this;
+    element.namespaceURI = namespace;
     return element;
   }
 

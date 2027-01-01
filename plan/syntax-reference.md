@@ -35,6 +35,14 @@
 <motion as="div" initial="{{ { opacity: 0 } }}" animate="{{ { opacity: 1 } }}"
   while-hover="{{ { scale: 1.05 } }}" transition="{{ { duration: 0.25 } }}"></motion>
 
+<!-- SVG motion targets and path presets -->
+<motion as="svg" viewBox="0 0 100 20" role="img" aria-label="Progress">
+  <motion as="path" d="M2 10 H98" fill="none" stroke="currentColor"
+    path-draw="{{ { from: 0, to: 1 } }}"></motion>
+  <motion as="circle" cx="2" cy="10" r="2"
+    path-follow="{{ { path: 'M0 0 L96 0', from: 0, to: 1 } }}"></motion>
+</motion>
+
 <!-- component invocation -->
 <card user="{{ user }}" id="main" class="wide">
   <p>Default slot</p>

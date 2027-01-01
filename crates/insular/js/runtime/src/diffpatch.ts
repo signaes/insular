@@ -11,7 +11,9 @@ import type {
   FragmentNode,
   VNode,
 } from "./vdom.ts";
-import { attrValue, flatten, normalizeClass } from "./vdom.ts";
+import { attrValue, flatten, isSvgTag, normalizeClass } from "./vdom.ts";
+
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
 interface ComponentInstance {
   component: ComponentDescriptor;
@@ -36,6 +38,10 @@ export interface FocusSnapshot {
  * @param doc - Document to use for creation.
  */
 export function create(vnode: VNode, doc: Document = document): Node | null {
+  return createNode(vnode, doc, false);
+}
+
+function createNode(vnode: VNode, doc: Document, svg: boolean): Node | null {
   if (vnode == null) {
     return null;
   }
@@ -44,7 +50,7 @@ export function create(vnode: VNode, doc: Document = document): Node | null {
     const fragment = doc.createDocumentFragment();
 
     for (const child of vnode.children) {
-      const node = create(child, doc);
+      const node = createNode(child, doc, svg);
 
       if (node) {
         fragment.appendChild(node);
@@ -69,12 +75,15 @@ export function create(vnode: VNode, doc: Document = document): Node | null {
     return wrapper;
   }
 
-  const el = doc.createElement(vnode.tag);
+  const childSvg = svg || isSvgTag(vnode.tag);
+  const el = childSvg
+    ? doc.createElementNS(SVG_NAMESPACE, vnode.tag)
+    : doc.createElement(vnode.tag);
 
   applyProps(el, vnode.props);
 
   for (const child of vnode.children) {
-    const node = create(child, doc);
+    const node = createNode(child, doc, childSvg);
 
     if (node) {
       el.appendChild(node);

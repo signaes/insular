@@ -1,0 +1,34 @@
+<link rel="insular-import" href="insular:motion">
+<figure class="svg-motion-card">
+  <motion
+    as="svg"
+    class="svg-motion-card__art"
+    viewBox="0 0 120 40"
+    width="120"
+    height="40"
+    role="img"
+    aria-label="{{ label }}"
+  >
+    <title>{{ label }}</title>
+    <motion
+      as="path"
+      class="svg-motion-card__track"
+      d="M4 20 H116"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      path-draw="{{ { from: 0, to: 1 } }}"
+      transition="{{ { duration: 0.15, easing: 'ease-out' } }}"
+    ></motion>
+    <motion
+      as="circle"
+      class="svg-motion-card__dot"
+      cx="4"
+      cy="20"
+      r="4"
+      path-follow="{{ { path: 'M0 0 L112 0', from: 0, to: 1 } }}"
+      transition="{{ { duration: 0.15, easing: 'ease-out' } }}"
+    ></motion>
+  </motion>
+  <figcaption class="svg-motion-card__caption">{{ body }}</figcaption>
+</figure>

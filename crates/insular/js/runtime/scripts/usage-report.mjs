@@ -35,6 +35,7 @@ const MOTION_MODULES = [
   "motion/spring.js",
   "motion/gesture.js",
   "motion/presence.js",
+  "motion/path.js",
   "motion/core.js",
 ];
 
@@ -57,8 +58,8 @@ const USAGES = [
   {
     name: "html-island",
     entries: ["island.js", ...HTML_VIEW_MODULES],
-    rawBudget: 27648, // 27 KiB
-    gzipBudget: 11264, // 11 KiB
+    rawBudget: 30720, // 30 KiB
+    gzipBudget: 12288, // 12 KiB
   },
   // Representative TSX island with lifecycle, events and effects. Arbitrary
   // TSX or hand-written island modules may import more runtime files; the
@@ -66,14 +67,14 @@ const USAGES = [
   {
     name: "tsx-island",
     entries: ["component.js", "events.js", "effects.js"],
-    rawBudget: 36864, // 36 KiB
-    gzipBudget: 15360, // 15 KiB
+    rawBudget: 39936, // 39 KiB
+    gzipBudget: 16384, // 16 KiB
   },
   {
     name: "full-runtime",
     entries: RUNTIME_MODULES,
-    rawBudget: 38912, // 38 KiB
-    gzipBudget: 15360, // 15 KiB
+    rawBudget: 40960, // 40 KiB
+    gzipBudget: 16384, // 16 KiB
   },
 ];
 
@@ -229,6 +230,16 @@ function reportMotion() {
         "motion/state.js",
         "motion/driver.js",
         "motion/presence.js",
+        "motion/core.js",
+      ],
+    ],
+    [
+      "tween+path",
+      [
+        "motion/style.js",
+        "motion/state.js",
+        "motion/driver.js",
+        "motion/path.js",
         "motion/core.js",
       ],
     ],

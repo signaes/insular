@@ -281,6 +281,17 @@ export type ComponentTag =
 
 export type MotionValues = Record<string, number>;
 
+export interface MotionPathDraw {
+  readonly from?: number;
+  readonly to?: number;
+}
+
+export interface MotionPathFollow {
+  readonly path: string;
+  readonly from?: number;
+  readonly to?: number;
+}
+
 export type MotionVariants = Record<string, MotionValues>;
 
 export interface MotionTransition {
@@ -307,6 +318,9 @@ export interface MotionProps extends Record<string, unknown> {
   readonly whileDrag?: MotionValues | string;
   readonly drag?: boolean | "x" | "y";
   readonly layout?: boolean;
+  readonly pathDraw?: MotionPathDraw | string;
+  readonly pathFollow?: MotionPathFollow | string;
+  readonly pathMorph?: MotionValues | string;
   readonly class?: unknown;
   readonly style?: string;
   readonly children?: unknown;

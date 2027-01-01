@@ -110,6 +110,9 @@ fn collect_motion_call(call: &ComponentCall, usage: &mut MotionUsage) {
             Some("whileHover" | "whileTap" | "whileFocus") => {
                 usage.features.insert(MotionFeature::Gesture);
             }
+            Some("pathDraw" | "pathFollow") => {
+                usage.features.insert(MotionFeature::Path);
+            }
             Some("transition") => collect_transition_usage(chunks, usage),
             _ => {}
         }

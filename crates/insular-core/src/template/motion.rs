@@ -17,6 +17,67 @@ const FORBIDDEN_MOTION_TAGS: &[&str] = &[
     "template", "title",
 ];
 
+/// Lowercase SVG element tags accepted as motion targets.
+///
+/// `as` is normalized to lowercase, so camelCase SVG elements (`clipPath`,
+/// `linearGradient`) are authored as literal children of an `as="svg"` motion
+/// element instead of as the motion target itself.
+const SVG_MOTION_TAGS: &[&str] = &[
+    "svg", "g", "path", "circle", "ellipse", "line", "polyline", "polygon", "rect", "text",
+    "tspan", "use", "defs", "symbol", "mask", "pattern", "marker", "desc", "filter", "switch",
+    "view", "metadata",
+];
+
+/// SVG geometry tags that support normalized `pathLength` stroke drawing.
+const SVG_MOTION_SHAPE_TAGS: &[&str] = &[
+    "path", "circle", "ellipse", "line", "polyline", "polygon", "rect",
+];
+
+/// SVG geometry and presentation attributes forwarded onto an SVG motion target.
+const SVG_MOTION_ATTRS: &[&str] = &[
+    "d",
+    "cx",
+    "cy",
+    "r",
+    "rx",
+    "ry",
+    "x",
+    "y",
+    "x1",
+    "y1",
+    "x2",
+    "y2",
+    "width",
+    "height",
+    "points",
+    "viewBox",
+    "pathLength",
+    "preserveAspectRatio",
+    "xmlns",
+    "fill",
+    "fill-opacity",
+    "fill-rule",
+    "stroke",
+    "stroke-width",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-opacity",
+    "vector-effect",
+    "clip-path",
+    "clip-rule",
+    "mask",
+    "filter",
+    "marker-start",
+    "marker-mid",
+    "marker-end",
+    "role",
+    "focusable",
+    "tabindex",
+];
+
 /// Canonical motion prop name for a template prop key.
 ///
 /// HTML component attributes arrive with hyphens folded to underscores, while
@@ -36,19 +97,99 @@ pub fn canonical_prop_name(name: &str) -> Option<&'static str> {
         "drag" => Some("drag"),
         "layout" => Some("layout"),
         "scroll" => Some("scroll"),
+        "pathDraw" | "path_draw" | "path-draw" => Some("pathDraw"),
+        "pathFollow" | "path_follow" | "path-follow" => Some("pathFollow"),
+        "pathMorph" | "path_morph" | "path-morph" => Some("pathMorph"),
         _ => None,
     }
 }
 
 /// Whether a template prop names a deferred motion slice.
 ///
-/// Drag, layout/FLIP and scroll-linked motion are documented follow-up slices
-/// and are diagnosed instead of silently ignored.
+/// Drag, layout/FLIP, scroll-linked motion and path morphing are documented
+/// follow-up slices and are diagnosed instead of silently ignored.
 pub fn is_deferred_prop(name: &str) -> bool {
     matches!(
         canonical_prop_name(name),
-        Some("whileDrag" | "drag" | "layout" | "scroll")
+        Some("whileDrag" | "drag" | "layout" | "scroll" | "pathMorph")
     )
+}
+
+/// Whether `tag` is a lowercase SVG element accepted as a motion target.
+pub fn is_svg_motion_tag(tag: &str) -> bool {
+    SVG_MOTION_TAGS.contains(&tag)
+}
+
+/// Whether `tag` is an SVG geometry shape that supports path drawing.
+pub fn is_svg_motion_shape_tag(tag: &str) -> bool {
+    SVG_MOTION_SHAPE_TAGS.contains(&tag)
+}
+
+/// Whether `name` is an SVG attribute forwarded onto an SVG motion target.
+pub fn is_svg_motion_attr(name: &str) -> bool {
+    SVG_MOTION_ATTRS.contains(&name)
+}
+
+/// Whether `name` is forwarded onto a motion element with the given target tag.
+pub fn is_forwarded_motion_attr(name: &str, tag: &str) -> bool {
+    is_forwarded_attr(name) || (is_svg_motion_tag(tag) && is_svg_motion_attr(name))
+}
+
+/// Whether `path` is safe, deterministic SVG path data for CSS `path()`.
+///
+/// The check requires an `M`/`m` start, at least one digit, and only SVG path
+/// command letters, numbers, exponents, separators and ASCII whitespace. It
+/// deliberately rejects quotes, parentheses, semicolons and backslashes so a
+/// path string cannot escape the inline `offset-path:path('…')` declaration.
+pub fn is_valid_svg_path_data(path: &str) -> bool {
+    let trimmed = path.trim();
+    let mut chars = trimmed.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+
+    if !matches!(first, 'M' | 'm') {
+        return false;
+    }
+
+    let mut has_digit = false;
+
+    for character in trimmed.chars() {
+        if character.is_ascii_digit() {
+            has_digit = true;
+        }
+
+        let command = matches!(
+            character,
+            'M' | 'm'
+                | 'Z'
+                | 'z'
+                | 'L'
+                | 'l'
+                | 'H'
+                | 'h'
+                | 'V'
+                | 'v'
+                | 'C'
+                | 'c'
+                | 'S'
+                | 's'
+                | 'Q'
+                | 'q'
+                | 'T'
+                | 't'
+                | 'A'
+                | 'a'
+        );
+        let numeric =
+            character.is_ascii_digit() || matches!(character, '.' | ',' | '-' | '+' | 'e' | 'E');
+
+        if !(command || numeric || character.is_ascii_whitespace()) {
+            return false;
+        }
+    }
+
+    has_digit
 }
 
 /// Extract the motion config map from resolved component props.
@@ -166,6 +307,105 @@ pub fn initial_style(config: &BTreeMap<String, Value>) -> Option<String> {
     style_string(values)
 }
 
+/// Build the deterministic inline style for initial values and path presets.
+///
+/// Declaration order is initial `opacity`/`transform`, then the draw preset
+/// custom property (`--insular-motion-dash-to`), then the follow preset
+/// `offset-path`, initial `offset-distance`, and final
+/// `--insular-motion-path-to` custom property. The client `motionVNode` builder
+/// emits the same declarations in the same order for hydration parity.
+pub fn motion_style(config: &BTreeMap<String, Value>, tag: &str) -> Option<String> {
+    let mut declarations = Vec::new();
+
+    if let Some(initial) = initial_style(config) {
+        declarations.push(initial);
+    }
+
+    if is_svg_motion_shape_tag(tag)
+        && let Some(draw) = parse_path_draw(config)
+    {
+        declarations.push(format!(
+            "--insular-motion-dash-to:{}",
+            format_number(1.0 - draw.to)
+        ));
+    }
+
+    if let Some(follow) = parse_path_follow(config) {
+        declarations.push(format!("offset-path:path('{}')", follow.path));
+        declarations.push(format!(
+            "offset-distance:{}%",
+            format_number(follow.from * 100.0)
+        ));
+        declarations.push(format!(
+            "--insular-motion-path-to:{}%",
+            format_number(follow.to * 100.0)
+        ));
+    }
+
+    if declarations.is_empty() {
+        None
+    } else {
+        Some(declarations.join(";"))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct PathDraw {
+    from: f64,
+    to: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct PathFollow {
+    path: String,
+    from: f64,
+    to: f64,
+}
+
+fn path_range(values: &BTreeMap<String, Value>) -> Option<(f64, f64)> {
+    let from = match values.get("from") {
+        Some(value) => number_value(Some(value))?,
+        None => 0.0,
+    };
+    let to = match values.get("to") {
+        Some(value) => number_value(Some(value))?,
+        None => 1.0,
+    };
+
+    if (0.0..=1.0).contains(&from) && (0.0..=1.0).contains(&to) {
+        Some((from, to))
+    } else {
+        None
+    }
+}
+
+fn parse_path_draw(config: &BTreeMap<String, Value>) -> Option<PathDraw> {
+    let values = resolve_values(config, "pathDraw")?;
+    let (from, to) = path_range(values)?;
+
+    Some(PathDraw { from, to })
+}
+
+fn parse_path_follow(config: &BTreeMap<String, Value>) -> Option<PathFollow> {
+    let values = resolve_values(config, "pathFollow")?;
+    let Some(Value::Str(raw)) = values.get("path") else {
+        return None;
+    };
+    let path = raw.trim();
+
+    if !is_valid_svg_path_data(path) {
+        return None;
+    }
+
+    let (from, to) = path_range(values)?;
+
+    Some(PathFollow {
+        path: path.to_string(),
+        from,
+        to,
+    })
+}
+
 /// Build the deterministic inline style from a motion values map.
 ///
 /// Supported values are `opacity` and the transform fields `x`, `y`, `scale`,
@@ -234,7 +474,7 @@ pub fn render_element(
         attributes.push(mrk::attr("data-insular-motion").value(config_json(&config)));
     }
 
-    let style = merged_style(&config, forwarded);
+    let style = merged_style(&tag, &config, forwarded);
 
     if let Some(style) = style {
         attributes.push(mrk::attr("style").value(style));
@@ -243,7 +483,7 @@ pub fn render_element(
     let mut element = mrk::Element::new(tag.clone()).append_attrs(attributes);
 
     for (name, attribute) in forwarded {
-        if !is_forwarded_attr(name) {
+        if !is_forwarded_motion_attr(name, &tag) {
             continue;
         }
 
@@ -261,6 +501,8 @@ pub fn render_element(
         }
     }
 
+    apply_path_preset_attributes(&mut element, &tag, &config);
+
     if !VOID_TAGS.contains(&tag.as_str()) {
         element.children = children;
     }
@@ -268,11 +510,35 @@ pub fn render_element(
     mrk::Node::Element(element)
 }
 
+fn apply_path_preset_attributes(
+    element: &mut mrk::Element,
+    tag: &str,
+    config: &BTreeMap<String, Value>,
+) {
+    if is_svg_motion_shape_tag(tag)
+        && let Some(draw) = parse_path_draw(config)
+    {
+        set_element_attribute(element, "data-insular-motion-draw", Some(String::new()));
+        set_element_attribute(element, "pathLength", Some("1".to_string()));
+        set_element_attribute(element, "stroke-dasharray", Some("1".to_string()));
+        set_element_attribute(
+            element,
+            "stroke-dashoffset",
+            Some(format_number(1.0 - draw.from)),
+        );
+    }
+
+    if parse_path_follow(config).is_some() {
+        set_element_attribute(element, "data-insular-motion-follow", Some(String::new()));
+    }
+}
+
 fn merged_style(
+    tag: &str,
     config: &BTreeMap<String, Value>,
     forwarded: &[(&str, Option<mrk::Attribute>)],
 ) -> Option<String> {
-    let mut style = initial_style(config);
+    let mut style = motion_style(config, tag);
 
     for (name, attribute) in forwarded {
         if *name != "style" {

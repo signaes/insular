@@ -230,3 +230,128 @@ fn builtin_motion_import_validates_alias_tags() {
         );
     }
 }
+
+#[test]
+fn motion_svg_targets_forward_svg_attributes() {
+    let source = r#"<link rel="insular-import" href="insular:motion"><motion as="svg" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Icon" focusable="false" class="icon"><path d="M0 0 L10 10" stroke="currentColor" stroke-width="2" fill="none"></path></motion><motion as="path" d="M0 0 L10 10" stroke="black" path-draw="{{ { from: 0, to: 1 } }}"></motion>"#;
+    let template = analyze_motion(source).expect("SVG motion targets should analyze");
+    let motion_calls: Vec<_> = template
+        .roots
+        .iter()
+        .filter_map(|node| match node {
+            Node::Component(call) => Some(call),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(motion_calls.len(), 2);
+    assert!(
+        motion_calls[0]
+            .forwarded
+            .iter()
+            .any(|attr| attr.name == "viewBox")
+    );
+    assert!(
+        motion_calls[1]
+            .forwarded
+            .iter()
+            .any(|attr| attr.name == "d")
+    );
+    assert!(motion_calls[1].props.contains_key("path_draw"));
+}
+
+#[test]
+fn motion_svg_attributes_require_a_static_svg_target() {
+    for source in [
+        "<link rel=\"insular-import\" href=\"insular:motion\">\n<motion d=\"M0 0\"></motion>",
+        "<link rel=\"insular-import\" href=\"insular:motion\">\n<motion as=\"div\" viewBox=\"0 0 1 1\"></motion>",
+        "<link rel=\"insular-import\" href=\"insular:motion\">\n<motion as=\"{{ tag }}\" viewBox=\"0 0 1 1\"></motion>",
+        "<link rel=\"insular-import\" href=\"insular:motion\">\n<motion as=\"script\" stroke=\"black\"></motion>",
+    ] {
+        let error = analyze_motion(source).expect_err("SVG attr needs SVG target");
+        let diagnostic = error
+            .diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.message.contains("requires an SVG `as` target"))
+            .unwrap_or_else(|| panic!("expected SVG target diagnostic: {error:?}"));
+        assert_eq!(diagnostic.path, Path::new("page.html"));
+        assert_eq!(diagnostic.line, 2);
+    }
+}
+
+#[test]
+fn motion_path_presets_validate_shapes_ranges_and_path_data() {
+    let valid = analyze_motion(
+        r#"<link rel="insular-import" href="insular:motion"><motion as="path" path-draw="{{ { from: 0, to: 0.5 } }}" path-follow="{{ { path: 'M0 0 L10 10', from: 0.25, to: 1 } }}"></motion><motion as="circle" path-draw="{{ dyn }}"></motion><motion as="path" path-draw="{{ { from: x, to: y } }}"></motion><motion as="path" path-follow="{{ { path: p } }}"></motion><motion path-follow="go" variants="{{ { go: { path: 'M0 0' } } }}"></motion>"#,
+    )
+    .expect("valid and dynamic path presets should analyze");
+    assert_eq!(valid.roots.len(), 5);
+
+    let shape_error = analyze_motion(
+        r#"<link rel="insular-import" href="insular:motion"><motion path-draw="{{ { from: 0 } }}"></motion>"#,
+    )
+    .expect_err("pathDraw needs a shape target");
+    assert!(
+        shape_error
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message.contains("requires a static SVG shape")),
+        "{shape_error:?}"
+    );
+
+    for (source, expected) in [
+        (
+            r#"<motion as="svg" path-draw="{{ { from: 0 } }}"></motion>"#,
+            "requires a static SVG shape",
+        ),
+        (
+            r#"<motion as="{{ tag }}" path-draw="{{ { from: 0 } }}"></motion>"#,
+            "requires a static SVG shape",
+        ),
+        (
+            r#"<motion as="path" path-draw="{{ { from: 2 } }}"></motion>"#,
+            "`from` must be a number between 0 and 1",
+        ),
+        (
+            r#"<motion as="path" path-draw="{{ { to: 1.5 } }}"></motion>"#,
+            "`to` must be a number between 0 and 1",
+        ),
+        (
+            r#"<motion as="path" path-draw="{{ { from: 'a' } }}"></motion>"#,
+            "`from` must be a number between 0 and 1",
+        ),
+        (
+            r#"<motion as="path" path-draw="{{ { to: true } }}"></motion>"#,
+            "`to` must be a number between 0 and 1",
+        ),
+        (
+            r#"<motion as="path" path-follow="{{ { from: 0 } }}"></motion>"#,
+            "requires a `path` string",
+        ),
+        (
+            r#"<motion as="path" path-follow="{{ { path: 'not a path' } }}"></motion>"#,
+            "requires valid SVG path data",
+        ),
+        (
+            r#"<motion as="path" path-follow="{{ { path: 3 } }}"></motion>"#,
+            "`path` must be a string",
+        ),
+        (
+            r#"<motion as="path" path-follow="{{ { path: 'M0 0', to: 1.5 } }}"></motion>"#,
+            "`to` must be a number between 0 and 1",
+        ),
+        (
+            r#"<motion path-morph="{{ { d: 'M0 0' } }}"></motion>"#,
+            "deferred motion slice",
+        ),
+    ] {
+        let source = format!("<link rel=\"insular-import\" href=\"insular:motion\">{source}");
+        let error = analyze_motion(&source).expect_err("invalid path preset");
+        assert!(
+            error
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains(expected)),
+            "{source}: {error:?}"
+        );
+    }
+}

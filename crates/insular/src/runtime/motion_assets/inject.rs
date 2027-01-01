@@ -1,6 +1,7 @@
 use super::*;
 
-const MOTION_STYLES: &str = "<style>@media (prefers-reduced-motion: reduce){[data-insular-motion]:not([data-insular-motion-ready]){opacity:1!important;transform:none!important}}</style><noscript><style>[data-insular-motion]{opacity:1!important;transform:none!important}</style></noscript>";
+const MOTION_REDUCED_STYLE: &str = "@media (prefers-reduced-motion: reduce){[data-insular-motion]:not([data-insular-motion-ready]){opacity:1!important;transform:none!important}[data-insular-motion][data-insular-motion-draw]:not([data-insular-motion-ready]){stroke-dashoffset:var(--insular-motion-dash-to,0)!important}[data-insular-motion][data-insular-motion-follow]:not([data-insular-motion-ready]){offset-distance:var(--insular-motion-path-to,100%)!important}}";
+const MOTION_NOSCRIPT_STYLE: &str = "[data-insular-motion]{opacity:1!important;transform:none!important}[data-insular-motion][data-insular-motion-draw]{stroke-dashoffset:var(--insular-motion-dash-to,0)!important}[data-insular-motion][data-insular-motion-follow]{offset-distance:var(--insular-motion-path-to,100%)!important}";
 
 /// Inject the reduced-motion and no-JavaScript safety style block into a page.
 ///
@@ -9,11 +10,14 @@ const MOTION_STYLES: &str = "<style>@media (prefers-reduced-motion: reduce){[dat
 /// or the visitor prefers reduced motion.
 pub fn inject_motion_styles(html: &str) -> String {
     let mut result = html.to_string();
+    let styles = format!(
+        "<style>{MOTION_REDUCED_STYLE}</style><noscript><style>{MOTION_NOSCRIPT_STYLE}</style></noscript>"
+    );
 
     if let Some(pos) = result.to_ascii_lowercase().find("</head>") {
-        result.insert_str(pos, MOTION_STYLES);
+        result.insert_str(pos, &styles);
     } else {
-        result.insert_str(0, MOTION_STYLES);
+        result.insert_str(0, &styles);
     }
 
     result
@@ -38,19 +42,13 @@ pub fn inject_motion_styles_nodes(nodes: &[mrk::Node]) -> Vec<mrk::Node> {
     let style = mrk::Node::Element(
         mrk::Element::new("style")
             .append_attrs(vec![mrk::attr("data-insular-motion-styles")])
-            .set_children(vec![mrk::Node::Raw(
-                "@media (prefers-reduced-motion: reduce){[data-insular-motion]:not([data-insular-motion-ready]){opacity:1!important;transform:none!important}}"
-                    .into(),
-            )]),
+            .set_children(vec![mrk::Node::Raw(MOTION_REDUCED_STYLE.into())]),
     );
-    let noscript =
-        mrk::Node::Element(
-            mrk::Element::new("noscript").set_children(vec![mrk::Node::Element(
-                mrk::Element::new("style").set_children(vec![mrk::Node::Raw(
-                    "[data-insular-motion]{opacity:1!important;transform:none!important}".into(),
-                )]),
-            )]),
-        );
+    let noscript = mrk::Node::Element(mrk::Element::new("noscript").set_children(
+        vec![mrk::Node::Element(mrk::Element::new("style").set_children(
+            vec![mrk::Node::Raw(MOTION_NOSCRIPT_STYLE.into())],
+        ))],
+    ));
     let mut result = nodes.to_vec();
 
     if !insert_into_head(&mut result, &[style.clone(), noscript.clone()]) {

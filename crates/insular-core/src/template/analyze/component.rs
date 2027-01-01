@@ -108,9 +108,17 @@ pub(super) fn analyze_component_call(
     let mut prop_names_seen = BTreeSet::new();
     let is_motion = def.builtin == Some(BuiltinComponent::Motion);
 
-    for attr in attributes {
-        if is_forwarded_attribute(&attr.name) {
-            forwarded.push(attr);
+    for attr in &attributes {
+        let is_svg_motion_attr =
+            is_motion && super::motion::is_forwarded_svg_attr(&attributes, &attr.name);
+
+        if is_forwarded_attribute(&attr.name) || is_svg_motion_attr {
+            forwarded.push(attr.clone());
+            continue;
+        }
+
+        if is_motion && crate::template::motion::is_svg_motion_attr(&attr.name) {
+            super::motion::report_svg_attr_without_svg_target(analyzer, el, &attr.name);
             continue;
         }
 
@@ -134,8 +142,8 @@ pub(super) fn analyze_component_call(
             ));
         }
 
-        prop_attrs.push((prop_name.clone(), attr.name));
-        props.insert(prop_name, attr.value);
+        prop_attrs.push((prop_name.clone(), attr.name.clone()));
+        props.insert(prop_name, attr.value.clone());
     }
 
     let schema = analyzer.aliases.prop_schema(&def.path).cloned();
@@ -144,19 +152,7 @@ pub(super) fn analyze_component_call(
     }
 
     if is_motion {
-        let mut reported = BTreeSet::new();
-
-        for prop in props.keys() {
-            if crate::template::motion::is_deferred_prop(prop) && reported.insert(prop.clone()) {
-                analyzer.diagnostics.push(analyzer.diagnostic(
-                    &el.span,
-                    &format!(
-                        "motion prop `{}` is not supported yet (deferred motion slice)",
-                        prop
-                    ),
-                ));
-            }
-        }
+        super::motion::validate_motion_props(analyzer, el, &props, &prop_attrs, &attributes);
     }
 
     let (default_slot, named_slots) = extract_slots(analyzer, &el.children)?;
@@ -223,7 +219,10 @@ fn is_motion_prop(prop_name: &str) -> bool {
     prop_name == "as" || crate::template::motion::canonical_prop_name(prop_name).is_some()
 }
 
-fn attribute_name_span(el: &mrk_parse_html::Element, name: &str) -> mrk_parse_html::Span {
+pub(super) fn attribute_name_span(
+    el: &mrk_parse_html::Element,
+    name: &str,
+) -> mrk_parse_html::Span {
     el.attributes
         .iter()
         .find(|attribute| attribute.name == name)

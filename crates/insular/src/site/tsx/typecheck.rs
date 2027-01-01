@@ -46,6 +46,8 @@ const RUNTIME_EXPORTS: &[&str] = &[
     "LifecycleHooks",
     "LifecycleName",
     "Motion",
+    "MotionPathDraw",
+    "MotionPathFollow",
     "MotionProps",
     "MotionTransition",
     "MotionValues",

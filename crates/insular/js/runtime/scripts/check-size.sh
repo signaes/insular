@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Budgets for the runtime modules that ship to the browser.
-RAW_BUDGET=38912      # 38 KiB (island runtime modules, minified at build time)
-GZIP_BUDGET=15360     # 15 KiB
+RAW_BUDGET=40960      # 40 KiB (island runtime modules, minified at build time)
+GZIP_BUDGET=16384     # 16 KiB
 
 MODULES=(
   dist/runtime.js
@@ -56,8 +56,8 @@ fi
 
 # The standalone motion bundle is generated tree-shaken per page; this
 # measures the worst case when every motion feature module is included.
-MOTION_RAW_BUDGET=12288  # 12 KiB
-MOTION_GZIP_BUDGET=5120  # 5 KiB
+MOTION_RAW_BUDGET=16384  # 16 KiB
+MOTION_GZIP_BUDGET=7168  # 7 KiB
 MOTION_MODULES=(
   dist/motion/style.js
   dist/motion/state.js
@@ -65,6 +65,7 @@ MOTION_MODULES=(
   dist/motion/spring.js
   dist/motion/gesture.js
   dist/motion/presence.js
+  dist/motion/path.js
   dist/motion/core.js
 )
 
