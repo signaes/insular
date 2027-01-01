@@ -398,41 +398,103 @@ fn extract_props(
 pub(super) fn find_descriptor<'a>(
     program: &'a Program<'a>,
 ) -> Result<(String, &'a ObjectExpression<'a>), TsxError> {
+    match find_exported_call(program, "defineComponent", false) {
+        Ok(call) => Ok((call.export, call.options)),
+        Err(TsxError::Manifest(message)) if message.starts_with("no exported defineComponent") => {
+            Err(TsxError::Manifest(
+                "no exported defineComponent component found".to_string(),
+            ))
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// An exported `define*` descriptor call and its options object.
+pub(super) struct DescriptorCall<'a> {
+    pub(super) export: String,
+    pub(super) options: &'a ObjectExpression<'a>,
+    pub(super) call_span: u32,
+}
+
+/// Find an exported call to `helper` with an object-literal options argument.
+///
+/// Named exports (`export const X = helper({...})`) are always accepted.
+/// Default exports (`export default helper({...})`) are accepted when
+/// `allow_default` is true.
+pub(super) fn find_exported_call<'a>(
+    program: &'a Program<'a>,
+    helper: &str,
+    allow_default: bool,
+) -> Result<DescriptorCall<'a>, TsxError> {
     for statement in &program.body {
-        let Statement::ExportNamedDeclaration(export) = statement else {
-            continue;
-        };
-        let Some(Declaration::VariableDeclaration(declaration)) = &export.declaration else {
-            continue;
-        };
-        for declarator in &declaration.declarations {
-            let oxc_ast::ast::BindingPatternKind::BindingIdentifier(ident) = &declarator.id.kind
-            else {
-                continue;
-            };
-            let Some(initializer) = &declarator.init else {
-                continue;
-            };
-            let Expression::CallExpression(call) = unwrap_expression(initializer) else {
-                continue;
-            };
-            let Expression::Identifier(callee) = &call.callee else {
-                continue;
-            };
-            if callee.name != "defineComponent" {
-                continue;
+        match statement {
+            Statement::ExportNamedDeclaration(export) => {
+                let Some(Declaration::VariableDeclaration(declaration)) = &export.declaration
+                else {
+                    continue;
+                };
+                for declarator in &declaration.declarations {
+                    let oxc_ast::ast::BindingPatternKind::BindingIdentifier(ident) =
+                        &declarator.id.kind
+                    else {
+                        continue;
+                    };
+                    let Some(initializer) = &declarator.init else {
+                        continue;
+                    };
+                    let Some(call) = descriptor_call(initializer, helper) else {
+                        continue;
+                    };
+                    return descriptor_options(call, helper, ident.name.to_string());
+                }
             }
-            let Some(Argument::ObjectExpression(options)) = call.arguments.first() else {
-                return Err(TsxError::Manifest(
-                    "defineComponent options must be an object literal".to_string(),
-                ));
-            };
-            return Ok((ident.name.to_string(), options));
+            Statement::ExportDefaultDeclaration(export) if allow_default => {
+                let Some(Expression::CallExpression(call)) = export.declaration.as_expression()
+                else {
+                    continue;
+                };
+                if !callee_is(call, helper) {
+                    continue;
+                }
+                return descriptor_options(call, helper, "default".to_string());
+            }
+            _ => {}
         }
     }
-    Err(TsxError::Manifest(
-        "no exported defineComponent component found".to_string(),
-    ))
+    Err(TsxError::Manifest(format!(
+        "no exported {helper} descriptor found"
+    )))
+}
+
+fn descriptor_call<'a>(
+    expression: &'a Expression<'a>,
+    helper: &str,
+) -> Option<&'a oxc_ast::ast::CallExpression<'a>> {
+    let Expression::CallExpression(call) = unwrap_expression(expression) else {
+        return None;
+    };
+    callee_is(call, helper).then_some(call)
+}
+
+fn callee_is(call: &oxc_ast::ast::CallExpression<'_>, helper: &str) -> bool {
+    matches!(&call.callee, Expression::Identifier(callee) if callee.name == helper)
+}
+
+fn descriptor_options<'a>(
+    call: &'a oxc_ast::ast::CallExpression<'a>,
+    helper: &str,
+    export: String,
+) -> Result<DescriptorCall<'a>, TsxError> {
+    let Some(Argument::ObjectExpression(options)) = call.arguments.first() else {
+        return Err(TsxError::Manifest(format!(
+            "{helper} options must be an object literal"
+        )));
+    };
+    Ok(DescriptorCall {
+        export,
+        options,
+        call_span: call.span.start,
+    })
 }
 
 fn transitions_property<'a>(

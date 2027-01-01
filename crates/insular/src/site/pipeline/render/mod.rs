@@ -17,6 +17,7 @@ mod content_body;
 mod helpers;
 mod html;
 mod markdown_page;
+mod tsx_page;
 pub(crate) use self::content_body::analyze_content_body;
 pub(crate) use self::markdown_page::select_markdown_layout;
 
@@ -25,6 +26,9 @@ pub(crate) use self::markdown_page::select_markdown_layout;
 pub enum RenderSource {
     /// A `.html` page or dynamic route template.
     Html,
+
+    /// A `.tsx` page or dynamic route template.
+    Tsx,
 
     /// A `.md` or `.mdx` content page; the template path points to the source.
     Markdown,
@@ -91,6 +95,7 @@ pub fn render_pages(
 
         let (page, mut page_diagnostics) = match task.source {
             RenderSource::Html => html::render_html_page(site, task, &ctx, asset_functions),
+            RenderSource::Tsx => tsx_page::render_tsx_page(site, task, &ctx, asset_functions),
             RenderSource::Markdown => {
                 markdown_page::render_markdown_page(site, task, &ctx, asset_functions)
             }

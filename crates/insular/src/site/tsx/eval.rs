@@ -473,6 +473,18 @@ pub(super) fn evaluate_state_spec_in_program(
     state_spec_from_options(program, source, path, state_value).map(Some)
 }
 
+pub(super) fn evaluate_value_expression(
+    program: &Program<'_>,
+    source: &str,
+    path: &Path,
+    expression: &Expression<'_>,
+) -> Result<TsxValue, TsxError> {
+    let mut evaluator = Evaluator::new(program, source, path);
+    evaluator
+        .eval_expression(expression)
+        .map_err(|error| located_error(path, source, error))
+}
+
 pub(super) fn state_spec_from_options(
     program: &Program<'_>,
     source: &str,

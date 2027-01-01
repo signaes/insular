@@ -1,4 +1,4 @@
-use super::util::{is_dotfile, is_valid_identifier, strip_prefix, walk_sorted};
+use super::util::{is_dotfile, is_valid_identifier, strip_prefix, walk_sorted, warn_shadowed};
 use super::*;
 
 pub(super) fn index_layouts(root: &Path, site: &mut SiteIndex) {
@@ -8,17 +8,33 @@ pub(super) fn index_layouts(root: &Path, site: &mut SiteIndex) {
         return;
     }
 
+    let mut html_layouts: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut tsx_layouts: BTreeMap<String, PathBuf> = BTreeMap::new();
+
     for entry in walk_sorted(&layouts_dir) {
         let path = entry.path();
-
-        if path.extension().and_then(|e| e.to_str()) != Some("html") {
-            continue;
-        }
-
-        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-            site.layouts.insert(stem.to_string(), path);
+        let stem = path.file_stem().and_then(|s| s.to_str()).map(String::from);
+        let extension = path.extension().and_then(|e| e.to_str());
+        match (stem, extension) {
+            (Some(stem), Some("html")) => {
+                html_layouts.insert(stem, path);
+            }
+            (Some(stem), Some("tsx")) => {
+                tsx_layouts.insert(stem, path);
+            }
+            _ => {}
         }
     }
+
+    for (stem, path) in tsx_layouts {
+        if let Some(html_path) = html_layouts.get(&stem) {
+            warn_shadowed(html_path, &path);
+            continue;
+        }
+        html_layouts.insert(stem, path);
+    }
+
+    site.layouts = html_layouts;
 }
 
 pub(super) fn index_data(root: &Path, site: &mut SiteIndex) -> Result<(), IndexError> {

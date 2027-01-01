@@ -9,6 +9,7 @@ mod error;
 mod metadata;
 mod page;
 mod render;
+mod tsx;
 
 use std::fs;
 use std::path::{Path, PathBuf};

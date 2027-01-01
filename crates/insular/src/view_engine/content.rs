@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use insular_core::{Diagnostic, Props, Template};
+use insular_core::{Diagnostic, Props};
 
 use super::{RenderMetadata, ViewEngine, ViewEngineError, metadata_from_nodes};
 
@@ -135,22 +135,7 @@ impl ViewEngine {
         }
 
         let nodes = if let Some(name) = layout_name {
-            let layout_path = self.root.join("layouts").join(format!("{name}.html"));
-            let layout = match Template::parse_file_with_aliases(&layout_path, &self.config.aliases)
-            {
-                Ok(layout) => layout,
-                Err(err) => {
-                    let mut diagnostics = vec![Diagnostic::new(
-                        &content_relative,
-                        1,
-                        1,
-                        format!("missing layout `{name}` at `{}`", layout_path.display()),
-                    )];
-                    diagnostics.extend(err.diagnostics);
-                    return Err(ViewEngineError::Diagnostics(diagnostics));
-                }
-            };
-
+            let layout = self.layout_template(&content_relative, &name)?;
             let mut named = BTreeMap::new();
 
             for name in named_slot_names {

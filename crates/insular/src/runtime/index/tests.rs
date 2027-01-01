@@ -148,6 +148,7 @@ fn index_skips_irrelevant_and_dot_files() {
     let dir = make_temp();
     write_file(&dir, "pages/.hidden.html", "<p>x</p>");
     write_file(&dir, "pages/index.html", "<p>ok</p>");
+    write_file(&dir, "pages/notes.txt", "ignored");
     write_file(&dir, "content/.hidden.md", "# x");
     write_file(&dir, "layouts/notes.txt", "x");
     write_file(&dir, "layouts/base.html", "<html></html>");
@@ -170,6 +171,57 @@ fn index_skips_irrelevant_and_dot_files() {
     assert!(
         site.static_files
             .contains_key(Path::new("static/style.css"))
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn indexes_tsx_pages_layouts_dynamic_routes_and_sidecars_with_html_precedence() {
+    let dir = make_temp();
+    write_file(&dir, "pages/about.tsx", "export const Page = 1;");
+    write_file(&dir, "pages/about.json", r#"{"title":"About"}"#);
+    write_file(&dir, "pages/shadow.html", "<p>HTML</p>");
+    write_file(&dir, "pages/shadow.tsx", "<p>TSX</p>");
+    write_file(&dir, "pages/blog/[slug].tsx", "export const Page = 1;");
+    write_file(
+        &dir,
+        "pages/blog/[slug].json",
+        r#"[{"params":{"slug":"a"}}]"#,
+    );
+    write_file(&dir, "layouts/base.tsx", "<html></html>");
+    write_file(&dir, "layouts/both.html", "<html></html>");
+    write_file(&dir, "layouts/both.tsx", "<html></html>");
+
+    let site = index(&dir).unwrap();
+    assert_eq!(
+        site.pages[Path::new("pages/about.tsx")].source_path,
+        dir.join("pages/about.tsx")
+    );
+    assert!(
+        site.pages[Path::new("pages/about.tsx")]
+            .sidecar
+            .as_deref()
+            .is_some_and(|source| source.contains("About"))
+    );
+    assert!(site.pages.contains_key(Path::new("pages/shadow.html")));
+    assert!(!site.pages.contains_key(Path::new("pages/shadow.tsx")));
+    assert_eq!(
+        site.dynamic_pages[Path::new("pages/blog/[slug].tsx")].source_path,
+        dir.join("pages/blog/[slug].tsx")
+    );
+    assert!(
+        site.dynamic_pages[Path::new("pages/blog/[slug].tsx")]
+            .sidecar
+            .contains("slug")
+    );
+    assert_eq!(
+        site.layouts.get("base"),
+        Some(&dir.join("layouts/base.tsx"))
+    );
+    assert_eq!(
+        site.layouts.get("both"),
+        Some(&dir.join("layouts/both.html"))
     );
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -206,6 +258,11 @@ fn index_skips_broken_symlinks_and_non_utf8_names() {
     let weird_collection_dir = dir.join("collections").join(OsString::from_vec(vec![0xff]));
     let _ = std::fs::create_dir_all(&weird_collection_dir);
     let _ = std::fs::write(weird_collection_dir.join("a.json"), "{}");
+    let weird_layout = dir
+        .join("layouts")
+        .join(OsString::from_vec(vec![0xff, b'.', b'h', b't', b'm', b'l']));
+    let _ = std::fs::create_dir_all(dir.join("layouts"));
+    let _ = std::fs::write(weird_layout, "<html></html>");
     write_file(&dir, "collections/blog/a.json", "{}");
 
     let site = index(&dir).unwrap();

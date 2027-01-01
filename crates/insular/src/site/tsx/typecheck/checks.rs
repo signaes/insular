@@ -88,7 +88,7 @@ pub(super) fn check_component(
 ) {
     check_state(program, source, path, options, aliases, diagnostics);
     check_transitions(program, source, path, options, aliases, diagnostics);
-    check_render(program, source, path, options, site_root, diagnostics);
+    check_render(program, source, path, path, options, site_root, diagnostics);
 }
 
 fn check_state(
@@ -340,10 +340,11 @@ enum ComponentBinding {
     Any,
 }
 
-fn check_render(
+pub(super) fn check_render(
     program: &Program<'_>,
     source: &str,
-    path: &Path,
+    origin: &Path,
+    display: &Path,
     options: &ObjectExpression<'_>,
     site_root: Option<&Path>,
     diagnostics: &mut Vec<Diagnostic>,
@@ -366,8 +367,8 @@ fn check_render(
     else {
         return;
     };
-    let bindings = component_bindings(program, path, site_root);
-    walk_body(&arrow.body, &bindings, source, path, diagnostics);
+    let bindings = component_bindings(program, origin, site_root);
+    walk_body(&arrow.body, &bindings, source, display, diagnostics);
 }
 
 fn component_bindings(

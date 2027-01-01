@@ -19,6 +19,7 @@ impl Site {
         page_path: &Path,
         entry: &PageEntry,
         sidecar_value: &SidecarValue,
+        defaults: &BTreeMap<String, Value>,
     ) -> Result<insular_core::Props, PropError> {
         let _ = sidecar_value;
         let url = page_url(page_path, self.config.url_style, &self.config.site);
@@ -28,10 +29,11 @@ impl Site {
         let page = Value::Map(page_map);
 
         let sidecar_source = entry.sidecar.as_deref();
-        prop_ops::merge(
+        prop_ops::merge_with_defaults(
             &self.config.site,
             &self.index.data,
             &self.collections,
+            defaults,
             sidecar_source,
             page,
             page_path,

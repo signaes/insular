@@ -2,8 +2,8 @@ use super::*;
 
 /// Merge props for a page.
 ///
-/// Precedence, lowest to highest: `site`, data files, collections, page sidecar,
-/// injected `page`.
+/// Precedence, lowest to highest: `defaults`, `site`, data files, collections,
+/// page sidecar, injected `page`.
 pub fn merge(
     site: &Value,
     data: &BTreeMap<String, String>,
@@ -12,7 +12,38 @@ pub fn merge(
     page: Value,
     page_path: &Path,
 ) -> Result<BTreeMap<String, Value>, PropError> {
+    merge_with_defaults(
+        site,
+        data,
+        collections,
+        &BTreeMap::new(),
+        sidecar,
+        page,
+        page_path,
+    )
+}
+
+/// Merge props for a page with descriptor defaults at the lowest precedence.
+pub fn merge_with_defaults(
+    site: &Value,
+    data: &BTreeMap<String, String>,
+    collections: &BTreeMap<String, Vec<Value>>,
+    defaults: &BTreeMap<String, Value>,
+    sidecar: Option<&str>,
+    page: Value,
+    page_path: &Path,
+) -> Result<BTreeMap<String, Value>, PropError> {
     let mut props = BTreeMap::new();
+
+    for (key, value) in defaults {
+        if RESERVED_PROPS.contains(&key.as_str()) {
+            return Err(PropError::ReservedName {
+                path: format!("defaults `{}`", page_path.display()),
+                name: key.clone(),
+            });
+        }
+        props.insert(key.clone(), value.clone());
+    }
 
     props.insert("site".to_string(), site.clone());
 

@@ -225,6 +225,54 @@ export function defineComponent<Props, State>(options: {
   readonly events?: ComponentEvents;
 }): TsxComponent<Props, State>;
 
+export type PageRender<Props> = (ctx: {
+  readonly props: Props;
+}) => VNode;
+
+export type LayoutRender<Props> = (ctx: {
+  readonly props: Props;
+}) => VNode;
+
+export interface PageOptions<Props> {
+  readonly defaults?: Partial<Props>;
+  readonly document?: boolean;
+  readonly render: PageRender<Props>;
+}
+
+export interface LayoutOptions<Props> {
+  readonly document?: boolean;
+  readonly render: LayoutRender<Props>;
+}
+
+export interface PageDescriptor<Props> {
+  readonly kind: "page";
+  readonly document?: boolean;
+  readonly defaults?: Partial<Props>;
+  readonly render: PageRender<Props>;
+}
+
+export interface LayoutDescriptor<Props> {
+  readonly kind: "layout";
+  readonly document?: boolean;
+  readonly render: LayoutRender<Props>;
+}
+
+export interface PageContext<Props> {
+  readonly props: Props;
+}
+
+export interface LayoutContext<Props> {
+  readonly props: Props;
+}
+
+export function definePage<Props = Record<string, unknown>>(
+  options: PageOptions<Props>,
+): PageDescriptor<Props>;
+
+export function defineLayout<Props = Record<string, unknown>>(
+  options: LayoutOptions<Props>,
+): LayoutDescriptor<Props>;
+
 export type ComponentTag =
   | string
   | typeof fragment
@@ -337,7 +385,7 @@ const TSCONFIG_JSON: &str = r#"{
       "@insular/runtime": ["./.insular/runtime.d.ts"]
     }
   },
-  "include": ["components/**/*.tsx", ".insular/**/*.d.ts"]
+  "include": ["components/**/*.tsx", "pages/**/*.tsx", "layouts/**/*.tsx", ".insular/**/*.d.ts"]
 }
 "#;
 

@@ -339,6 +339,60 @@ export const Card = defineComponent({ name: "card", transitions: {}, render });
     }
 
     #[test]
+    fn analyze_document_typechecks_tsx_pages_and_layouts() {
+        let dir = temp_dir_with("tsx-pages");
+        std::fs::create_dir_all(dir.join("pages")).unwrap();
+        std::fs::create_dir_all(dir.join("layouts")).unwrap();
+        std::fs::write(dir.join("insular.json"), "{}").unwrap();
+
+        let page = dir.join("pages/about.tsx");
+        let clean = r#"import { definePage } from "@insular/runtime";
+export type Props = { title: string };
+const render = ({ props }: { props: Props }) => <h1>{props.title}</h1>;
+export const Page = definePage<Props>({ defaults: { title: "Hi" }, render });
+"#;
+        let clean_diagnostics = analyze_document(clean, &page);
+        assert!(clean_diagnostics.is_empty(), "{clean_diagnostics:?}");
+
+        let bad = r#"import { definePage } from "@insular/runtime";
+const render = () => <p>Bad</p>;
+export const Page = definePage({ transitions: {}, render });
+"#;
+        let diagnostics = analyze_document(bad, &page);
+        let located = diagnostics
+            .iter()
+            .find(|item| {
+                item.message
+                    .contains("does not support option `transitions`")
+            })
+            .expect("page option diagnostic");
+        assert_eq!(located.path, page);
+        assert_eq!(located.line, 3);
+        assert!(located.column > 1);
+
+        let layout = dir.join("layouts/base.tsx");
+        let clean_layout = r#"import { defineLayout } from "@insular/runtime";
+const render = () => <main><slot></slot></main>;
+export const Base = defineLayout({ render });
+"#;
+        let layout_diagnostics = analyze_document(clean_layout, &layout);
+        assert!(layout_diagnostics.is_empty(), "{layout_diagnostics:?}");
+
+        let bad_layout = r#"import { defineLayout } from "@insular/runtime";
+const render = () => <main><slot></slot></main>;
+export const Base = defineLayout({ defaults: {}, render });
+"#;
+        let diagnostics = analyze_document(bad_layout, &layout);
+        assert!(
+            diagnostics.iter().any(|item| item.path == layout
+                && item.line == 3
+                && item.message.contains("does not support option `defaults`")),
+            "{diagnostics:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn analyze_document_ignores_broken_tsx_components_while_loading_aliases() {
         let dir = temp_dir_with("mdx-broken-tsx");
         std::fs::create_dir_all(dir.join("components")).unwrap();

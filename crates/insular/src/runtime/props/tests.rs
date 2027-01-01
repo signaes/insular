@@ -27,6 +27,58 @@ fn merge_applies_precedence() {
 }
 
 #[test]
+fn merge_with_defaults_stays_below_site_data_and_sidecar_and_rejects_reserved() {
+    let mut data = BTreeMap::new();
+    data.insert("data_only".to_string(), r#""from data""#.to_string());
+    let mut defaults = BTreeMap::new();
+    defaults.insert("title".to_string(), Value::from("Default"));
+    defaults.insert("data_only".to_string(), Value::from("default"));
+    defaults.insert("also_default".to_string(), Value::from("kept"));
+
+    let props = merge_with_defaults(
+        &value!({ "title" => "Site" }),
+        &data,
+        &BTreeMap::new(),
+        &defaults,
+        Some(r#"{"title":"Sidecar"}"#),
+        value!({ "path" => "pages/about.tsx" }),
+        Path::new("pages/about.tsx"),
+    )
+    .unwrap();
+    assert_eq!(props["title"], Value::from("Sidecar"));
+    assert_eq!(props["data_only"], Value::from("from data"));
+    assert_eq!(props["also_default"], Value::from("kept"));
+
+    let props = merge_with_defaults(
+        &value!({ "title" => "Site" }),
+        &data,
+        &BTreeMap::new(),
+        &defaults,
+        None,
+        value!({}),
+        Path::new("pages/about.tsx"),
+    )
+    .unwrap();
+    assert_eq!(props["title"], Value::from("Default"));
+    assert_eq!(props["data_only"], Value::from("from data"));
+    assert_eq!(props["site"], value!({ "title" => "Site" }));
+
+    let mut reserved = BTreeMap::new();
+    reserved.insert("site".to_string(), Value::Null);
+    let err = merge_with_defaults(
+        &Value::Map(BTreeMap::new()),
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+        &reserved,
+        None,
+        value!({}),
+        Path::new("pages/about.tsx"),
+    )
+    .unwrap_err();
+    assert!(matches!(err, PropError::ReservedName { .. }));
+}
+
+#[test]
 fn sidecar_wins_over_data() {
     let mut data = BTreeMap::new();
     data.insert("nav".to_string(), r#"{"from":"data"}"#.to_string());

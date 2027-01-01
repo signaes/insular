@@ -1,6 +1,6 @@
 //! Markdown page checks.
 
-use insular_core::{Diagnostic, Template};
+use insular_core::Diagnostic;
 
 use super::RenderTask;
 use crate::site::config::PropCheck;
@@ -89,34 +89,12 @@ impl Site {
         if let Some(layout_name) =
             self.strict_markdown_layout_name(&parsed, &sidecar_value, &md_path)
         {
-            let layout_path = self
-                .root
-                .join("layouts")
-                .join(format!("{layout_name}.html"));
-            let layout_relative = self.strip_root(&layout_path);
-
-            match Template::parse_file_with_aliases(&layout_path, &self.config.aliases) {
-                Ok(layout) => {
-                    diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
-                }
-                Err(err) => {
-                    diagnostics.push(Diagnostic::new(
-                        &task.logical_path,
-                        1,
-                        1,
-                        format!(
-                            "missing layout `{}` at `{}`",
-                            layout_name,
-                            layout_relative.display()
-                        ),
-                    ));
-                    diagnostics.extend(
-                        err.diagnostics
-                            .into_iter()
-                            .map(|d| self.strip_root_diagnostic(d)),
-                    );
-                }
-            }
+            let Some((layout, layout_relative)) =
+                self.load_layout_template(&layout_name, &task.logical_path, diagnostics)
+            else {
+                return;
+            };
+            diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
         }
     }
 

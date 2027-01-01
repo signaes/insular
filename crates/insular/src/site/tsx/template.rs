@@ -6,7 +6,7 @@ use std::path::Path;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, ArrowFunctionExpression, BindingPatternKind, Declaration, Expression, FunctionBody,
+    Argument, ArrowFunctionExpression, BindingPatternKind, Expression, FunctionBody,
     ImportDeclarationSpecifier, JSXAttributeItem, JSXAttributeName, JSXAttributeValue, JSXChild,
     JSXElement, JSXElementName, JSXExpression, JSXExpressionContainer, ModuleExportName,
     ObjectExpression, ObjectPropertyKind, PropertyKey, PropertyKind, Statement,
@@ -21,6 +21,28 @@ type Locals = BTreeMap<String, String>;
 
 const COMPONENT_PREFIX: &str = "\u{1e}component:";
 
+/// Which exported `define*` descriptor a TSX module is lowered from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TemplateDescriptor {
+    Component,
+    Page,
+    Layout,
+}
+
+impl TemplateDescriptor {
+    fn helper(self) -> &'static str {
+        match self {
+            Self::Component => "defineComponent",
+            Self::Page => "definePage",
+            Self::Layout => "defineLayout",
+        }
+    }
+
+    fn allow_default(self) -> bool {
+        !matches!(self, Self::Component)
+    }
+}
+
 #[derive(Debug, Clone)]
 struct ComponentImport {
     tag: String,
@@ -29,13 +51,24 @@ struct ComponentImport {
 
 /// Lower the `render` function of a TSX component into an Insular HTML template.
 pub fn lower_template(source: &str, path: &Path) -> Result<String, TsxError> {
+    lower_descriptor_template(source, path, TemplateDescriptor::Component)
+}
+
+/// Lower the `render` function of a TSX component, page, or layout descriptor
+/// into an Insular HTML template.
+pub(crate) fn lower_descriptor_template(
+    source: &str,
+    path: &Path,
+    descriptor: TemplateDescriptor,
+) -> Result<String, TsxError> {
     super::resolution::validate_source_imports(source, path, None)?;
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, SourceType::tsx()).parse();
-    let options = find_component_options(&parsed.program, path)?;
+    let options = find_component_options(&parsed.program, path, descriptor)?;
+    let helper = descriptor.helper();
     let Some(render_value) = property_value(options, "render") else {
         return Err(TsxError::Template(format!(
-            "{}: defineComponent requires render",
+            "{}: {helper} requires render",
             path.display()
         )));
     };
@@ -238,40 +271,19 @@ fn lower_fragment(
 fn find_component_options<'a>(
     program: &'a oxc_ast::ast::Program<'a>,
     path: &Path,
+    descriptor: TemplateDescriptor,
 ) -> Result<&'a ObjectExpression<'a>, TsxError> {
-    for statement in &program.body {
-        let Statement::ExportNamedDeclaration(export) = statement else {
-            continue;
-        };
-        let Some(Declaration::VariableDeclaration(declaration)) = &export.declaration else {
-            continue;
-        };
-        for declarator in &declaration.declarations {
-            let Some(initializer) = &declarator.init else {
-                continue;
-            };
-            let Expression::CallExpression(call) = unwrap_expression(initializer) else {
-                continue;
-            };
-            let Expression::Identifier(callee) = &call.callee else {
-                continue;
-            };
-            if callee.name != "defineComponent" {
-                continue;
-            }
-            let Some(Argument::ObjectExpression(options)) = call.arguments.first() else {
-                return Err(TsxError::Template(format!(
-                    "{}: defineComponent options must be an object literal",
-                    path.display()
-                )));
-            };
-            return Ok(options);
+    let helper = descriptor.helper();
+    match super::manifest::find_exported_call(program, helper, descriptor.allow_default()) {
+        Ok(call) => Ok(call.options),
+        Err(error) => {
+            let message = error.to_string();
+            let core = message
+                .strip_prefix("TSX manifest error: ")
+                .unwrap_or(&message);
+            Err(TsxError::Template(format!("{}: {core}", path.display())))
         }
     }
-    Err(TsxError::Template(format!(
-        "{}: no exported defineComponent component found",
-        path.display()
-    )))
 }
 
 fn function_return<'a>(

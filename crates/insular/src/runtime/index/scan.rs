@@ -1,5 +1,5 @@
 use super::layouts_data::{index_collections, index_data, index_layouts, index_static};
-use super::util::{is_dotfile, is_dynamic_path, strip_prefix, walk_sorted};
+use super::util::{is_dotfile, is_dynamic_path, strip_prefix, walk_sorted, warn_shadowed};
 use super::*;
 
 /// Index a site root directory.
@@ -23,8 +23,9 @@ fn index_pages(root: &Path, site: &mut SiteIndex) -> Result<(), IndexError> {
         return Ok(());
     }
 
-    let mut sidecars: BTreeMap<PathBuf, String> = BTreeMap::new();
-    let mut pages: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+    let mut sidecars: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+    let mut html_sources: BTreeMap<PathBuf, (PathBuf, PathBuf)> = BTreeMap::new();
+    let mut tsx_sources: BTreeMap<PathBuf, (PathBuf, PathBuf)> = BTreeMap::new();
 
     for entry in walk_sorted(&pages_dir) {
         let path = entry.path();
@@ -34,45 +35,61 @@ fn index_pages(root: &Path, site: &mut SiteIndex) -> Result<(), IndexError> {
             continue;
         }
 
-        if path.extension().and_then(|e| e.to_str()) == Some("html") {
-            pages.insert(relative.clone(), path);
-        } else if path.extension().and_then(|e| e.to_str()) == Some("json") {
-            let html_relative = relative.with_extension("html");
-            sidecars.insert(html_relative, path.to_string_lossy().into_owned());
+        let stem = relative.with_extension("");
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("html") => {
+                html_sources.insert(stem, (relative, path));
+            }
+            Some("tsx") => {
+                tsx_sources.insert(stem, (relative, path));
+            }
+            Some("json") => {
+                sidecars.insert(stem, path);
+            }
+            _ => {}
         }
     }
 
-    for (relative, html_path) in pages {
+    for (stem, (relative, path)) in tsx_sources {
+        if let Some((_, html_path)) = html_sources.get(&stem) {
+            warn_shadowed(html_path, &path);
+            continue;
+        }
+        html_sources.insert(stem, (relative, path));
+    }
+
+    for (stem, (relative, source_path)) in html_sources {
+        let sidecar = sidecars
+            .remove(&stem)
+            .map(|path| std::fs::read_to_string(&path).unwrap_or_default());
         if is_dynamic_path(&relative) {
-            let sidecar_source = match sidecars.remove(&relative) {
-                Some(path) => std::fs::read_to_string(&path).unwrap_or_default(),
-                None => {
-                    return Err(IndexError::MissingDynamicSidecar {
-                        path: relative.clone(),
-                    });
-                }
+            let Some(sidecar_source) = sidecar else {
+                return Err(IndexError::MissingDynamicSidecar {
+                    path: relative.clone(),
+                });
             };
 
             site.dynamic_pages.insert(
                 relative,
                 DynamicPageEntry {
-                    html_path,
+                    source_path,
                     sidecar: sidecar_source,
                 },
             );
         } else {
-            let sidecar = sidecars
-                .remove(&relative)
-                .map(|path| std::fs::read_to_string(&path).unwrap_or_default());
-
-            site.pages
-                .insert(relative, PageEntry { html_path, sidecar });
+            site.pages.insert(
+                relative,
+                PageEntry {
+                    source_path,
+                    sidecar,
+                },
+            );
         }
     }
 
-    if let Some(html_relative) = sidecars.keys().next() {
+    if let Some(stem) = sidecars.keys().next() {
         return Err(IndexError::OrphanSidecar {
-            path: html_relative.with_extension("json"),
+            path: stem.with_extension("json"),
         });
     }
 

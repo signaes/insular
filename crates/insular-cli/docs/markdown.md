@@ -103,7 +103,9 @@ A `.mdx` file under `content/` is a content page like `.md`, with JSX and
 leading ESM component imports lowered to an Insular template before analysis.
 The rendered output goes through the same layouts, props, slots, islands,
 asset scan, `markdown_output` companion, and deterministic build order as a
-markdown page.
+markdown page. Selected layouts may be `layouts/<name>.html` or
+`layouts/<name>.tsx` (see
+[TSX pages and layouts](./components.md#tsx-pages-and-layouts)).
 
 ```mdx
 ---
