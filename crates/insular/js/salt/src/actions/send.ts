@@ -5,6 +5,11 @@
  * @module
  */
 
+import {
+  logActionError,
+  readNonEmptyStringArg,
+  readRequiredTargetArg,
+} from "../core.ts";
 import { resolveTargets } from "../targets.ts";
 
 /**
@@ -14,7 +19,16 @@ import { resolveTargets } from "../targets.ts";
  * Arguments: `[target, kind, ...payload]`.
  */
 export function send(event: Event, args: unknown[]): void {
-  const [target, kind, ...payload] = args as [unknown, string, ...unknown[]];
+  const errors: string[] = [];
+  const target = readRequiredTargetArg(args, 0, "target", errors);
+  const kind = readNonEmptyStringArg(args, 1, "kind", errors);
+
+  if (errors.length > 0 || kind === undefined) {
+    logActionError("send", errors);
+    return;
+  }
+
+  const payload = args.slice(2);
 
   for (const el of resolveTargets(target, event)) {
     el.dispatchEvent(

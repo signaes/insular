@@ -1,15 +1,7 @@
 /** Salt target resolution. @module */
 
-import { isObject } from "./core.ts";
+import { isObject, isScopeTarget } from "./core.ts";
 import type { ScopeTarget } from "./scopes.ts";
-
-function isScopeTarget(value: unknown): value is ScopeTarget {
-  return (
-    isObject(value) &&
-    isObject(value._salt_scope) &&
-    typeof value._salt_scope.kind === "string"
-  );
-}
 
 /** Query deduplicated selector matches. */
 export function queryTargets(selector: unknown): Element[] {

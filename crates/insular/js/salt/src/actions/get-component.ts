@@ -5,7 +5,8 @@
  * @module
  */
 
-import { bridgeRequest } from "../bridge.ts";
+import { bridgeRequest, parseBridgeActionArgs } from "../bridge.ts";
+import { logActionError } from "../core.ts";
 
 /**
  * Perform a GET request for a component fragment.
@@ -13,7 +14,14 @@ import { bridgeRequest } from "../bridge.ts";
  * Arguments: `[url, target?, swap?]`.
  */
 export function getComponent(event: Event, args: unknown[]): void {
-  const [url, target, swap] = args as [string, unknown?, string?];
+  const parsed = parseBridgeActionArgs(args);
+
+  if (!parsed.ok) {
+    logActionError("get-component", [parsed.error]);
+    return;
+  }
+
+  const { url, target, swap } = parsed.value;
 
   bridgeRequest({
     method: "GET",

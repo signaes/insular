@@ -4,6 +4,11 @@
  * @module
  */
 
+import {
+  logActionError,
+  readNonEmptyStringArg,
+  readRequiredTargetArg,
+} from "../core.ts";
 import { resolveTargets } from "../targets.ts";
 
 /**
@@ -15,14 +20,19 @@ import { resolveTargets } from "../targets.ts";
  * Arguments: `[group, target, className]`.
  */
 export function toggleExclusive(event: Event, args: unknown[]): void {
-  const [group, target, className] = args as [unknown, unknown, unknown];
+  const errors: string[] = [];
+  const group = readRequiredTargetArg(args, 0, "group", errors);
+  const groupBad = errors.length > 0;
+  const targetErrors = errors.length;
+  const target = readRequiredTargetArg(args, 1, "target", errors);
+  const targetBad = errors.length > targetErrors;
+  const classErrors = errors.length;
+  const className = readNonEmptyStringArg(args, 2, "className", errors);
+  const classBad = errors.length > classErrors;
 
-  if (typeof className !== "string" || className.length === 0) {
-    console.error(
-      `insular: toggle-exclusive requires a non-empty class name: ${String(className)}`,
-    );
-    return;
-  }
+  if (errors.length > 0) logActionError("toggle-exclusive", errors);
+
+  if (targetBad || classBad || className === undefined) return;
 
   const item = resolveTargets(target, event)[0];
 
@@ -33,7 +43,9 @@ export function toggleExclusive(event: Event, args: unknown[]): void {
     return;
   }
 
-  for (const member of resolveTargets(group, event)) {
+  const groupTarget = groupBad ? [] : group;
+
+  for (const member of resolveTargets(groupTarget, event)) {
     if (member !== item) member.classList.remove(className);
   }
 

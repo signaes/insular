@@ -1,1 +1,1 @@
-import{resolveTargets}from"../targets.js";export function addClass(t,n){let[r,i]=n;for(let n of resolveTargets(r,t))n.classList.add(i)}
+import{logActionError,readNonEmptyStringArg,readRequiredTargetArg}from"../core.js";import{resolveTargets}from"../targets.js";export function addClass(i,a){let o=[],s=readRequiredTargetArg(a,0,`target`,o),c=readNonEmptyStringArg(a,1,`className`,o);if(o.length>0||c===void 0){logActionError(`add-class`,o);return}for(let e of resolveTargets(s,i))e.classList.add(c)}
