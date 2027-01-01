@@ -6,26 +6,30 @@ use std::path::Path;
 use insular::site::island_assets;
 use insular_core::Template;
 
+use crate::error::CliError;
+
 /// A cached asset: file name, bytes, and HTTP content type.
 type CachedAsset = (String, Vec<u8>, &'static str);
 
-/// Read a file from disk into bytes, returning a diagnostic on failure.
-fn read_asset(path: &std::path::Path) -> Result<Vec<u8>, String> {
-    std::fs::read(path).map_err(|err| format!("cannot read `{}`: {err}", path.display()))
+/// Read a file from disk into bytes, keeping the I/O failure as a typed CLI error.
+pub(super) fn read_asset(path: &Path) -> Result<Vec<u8>, CliError> {
+    std::fs::read(path).map_err(|err| CliError::read(path, err))
 }
 
 /// Read a JavaScript file verbatim, or compile a TypeScript sibling to JS first.
-fn compile_or_read_js(
+pub(super) fn compile_or_read_js(
     asset: &insular::site::component_assets::SiblingJs,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, CliError> {
     match asset {
         insular::site::component_assets::SiblingJs::JavaScript(path) => read_asset(path),
         insular::site::component_assets::SiblingJs::TypeScript(path) => {
-            let source = std::fs::read_to_string(path)
-                .map_err(|err| format!("cannot read `{}`: {err}", path.display()))?;
+            let source = std::fs::read_to_string(path).map_err(|err| CliError::read(path, err))?;
+
             insular::ts_compile::compile_typescript_to_javascript(&source, path)
                 .map(|js| js.into_bytes())
-                .map_err(|err| format!("cannot compile `{}`: {err}", path.display()))
+                .map_err(|err| {
+                    CliError::with_source(format!("cannot compile `{}`", path.display()), err)
+                })
         }
     }
 }
@@ -75,14 +79,14 @@ pub(super) fn plan_island_assets(
         if let Some(css_asset) = css {
             match read_asset(&css_asset) {
                 Ok(bytes) => sibling_assets.push((name.clone(), bytes, "text/css")),
-                Err(err) => diagnostics.push(err),
+                Err(err) => diagnostics.push(err.to_string()),
             }
         }
 
         if let Some(js_asset) = js {
             match compile_or_read_js(&js_asset) {
                 Ok(bytes) => sibling_assets.push((name.clone(), bytes, "application/javascript")),
-                Err(err) => diagnostics.push(err),
+                Err(err) => diagnostics.push(err.to_string()),
             }
         }
     }
@@ -118,7 +122,7 @@ pub(super) fn collect_self_island_assets(
     if let Some(css_asset) = css {
         match read_asset(&css_asset) {
             Ok(bytes) => sibling_assets.push((name.to_string(), bytes, "text/css")),
-            Err(err) => asset_diagnostics.push(err),
+            Err(err) => asset_diagnostics.push(err.to_string()),
         }
     }
 
@@ -127,7 +131,7 @@ pub(super) fn collect_self_island_assets(
             Ok(bytes) => {
                 sibling_assets.push((name.to_string(), bytes, "application/javascript"));
             }
-            Err(err) => asset_diagnostics.push(err),
+            Err(err) => asset_diagnostics.push(err.to_string()),
         }
     }
 }
