@@ -30,9 +30,12 @@ crates.io; run the full gate by hand before handing off work.
 
 ## Rust-only TSX checks
 
-`insular check`, `insular build`, `insular test`, and the LSP analyze, evaluate,
-and type-check TSX components with Rust crates only (`oxc` plus the in-crate
-semantic pass and deterministic evaluator). They do not spawn Node.js, Deno,
+`insular check`, `insular build`, `insular test`, `ViewEngine`, and the LSP
+analyze, evaluate, and type-check TSX components, pages, and layouts with Rust
+crates only (`oxc` plus the in-crate semantic pass and deterministic evaluator).
+TSX pages export `definePage` from `pages/` and layouts export `defineLayout`
+from `layouts/`; descriptors, `defaults`, and unsupported options are checked
+with located `file:line:column` diagnostics. They do not spawn Node.js, Deno,
 `npm`, or `tsc`, and TSX imports are limited to `@insular/runtime` and relative
 files inside the site; bare package specifiers, `node_modules`, URLs, and
 absolute paths fail with a located diagnostic. `insular email render` loads

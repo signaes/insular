@@ -18,6 +18,7 @@ mod assets;
 mod collections;
 mod content;
 mod error;
+mod layout;
 mod page;
 mod props;
 mod render;
@@ -96,6 +97,34 @@ impl ViewEngine {
                 .collect();
         let collections =
             collections::parse_collections(root, &index, config.url_style, &config.site)?;
+        #[cfg(feature = "site")]
+        let config = {
+            let mut config = config;
+            let components_root = root.join("components");
+            if components_root.is_dir()
+                && let Ok(compiled) =
+                    crate::site::tsx::compile_components_in_site(&components_root, root)
+            {
+                for component in compiled {
+                    config.aliases = config
+                        .aliases
+                        .with_precompiled(component.source.clone(), component.template);
+                    if let Some(state) = &component.manifest.state {
+                        config.aliases = config.aliases.with_precompiled_state(
+                            component.source,
+                            state.initial.to_template_value(),
+                        );
+                    }
+                }
+            }
+            let (aliases, _) = crate::site::mdx::precompile_components(
+                root,
+                config.aliases.clone(),
+                &root.join(".insular"),
+            );
+            config.aliases = aliases;
+            config
+        };
 
         Ok(Self {
             root: root.to_path_buf(),

@@ -1926,6 +1926,22 @@ fn writes_authoring_types_and_preserves_existing_tsconfig() {
         runtime.contains("readonly fragment: typeof fragment"),
         "{runtime}"
     );
+    for declaration in [
+        "export function definePage<Props = Record<string, unknown>>(",
+        "export function defineLayout<Props = Record<string, unknown>>(",
+        "export interface PageDescriptor<Props>",
+        "export interface LayoutDescriptor<Props>",
+        "export interface PageContext<Props>",
+        "export interface LayoutContext<Props>",
+        "export type PageRender<Props>",
+        "export type LayoutRender<Props>",
+        "readonly defaults?: Partial<Props>;",
+    ] {
+        assert!(
+            runtime.contains(declaration),
+            "missing {declaration} in {runtime}"
+        );
+    }
     let components =
         std::fs::read_to_string(dir.join(".insular/components.d.ts")).expect("components dts");
     assert!(
@@ -1947,6 +1963,8 @@ fn writes_authoring_types_and_preserves_existing_tsconfig() {
         "{tsconfig}"
     );
     assert!(tsconfig.contains("components/**/*.tsx"), "{tsconfig}");
+    assert!(tsconfig.contains("pages/**/*.tsx"), "{tsconfig}");
+    assert!(tsconfig.contains("layouts/**/*.tsx"), "{tsconfig}");
 
     std::fs::write(dir.join("tsconfig.json"), "{}\n").expect("custom tsconfig");
     write_authoring_types(&dir).expect("refresh should work");

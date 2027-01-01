@@ -1,9 +1,9 @@
 //! Page rendering on `ViewEngine`.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use insular_core::{Diagnostic, Props, Template};
+use insular_core::{Diagnostic, PageAnalysis, Props, Template, Value};
 
 use super::{RenderMetadata, ViewEngine, ViewEngineError, metadata_from_nodes};
 
@@ -11,9 +11,10 @@ impl ViewEngine {
     /// Render a page by logical name to an HTML string.
     ///
     /// `name` is the page stem relative to `pages/`, e.g. `"about"` maps to
-    /// `pages/about.html`. The page is rendered through the selected layout
-    /// unless it is a full document or `layout` is explicitly `Some(None)`.
-    /// `layout` overrides the configured default layout when provided.
+    /// `pages/about.html` or `pages/about.tsx`. The page is rendered through
+    /// the selected layout unless it is a full document or `layout` is
+    /// explicitly `Some(None)`. `layout` overrides the configured default
+    /// layout when provided.
     pub fn render_page(
         &self,
         name: &str,
@@ -55,29 +56,8 @@ impl ViewEngine {
         props: &Props,
         layout: Option<Option<&str>>,
     ) -> Result<(Vec<mrk::Node>, RenderMetadata), ViewEngineError> {
-        let page_relative = PathBuf::from(format!("pages/{name}.html"));
-        let page_path = self.root.join(&page_relative);
-
-        if !page_path.is_file() {
-            return Err(ViewEngineError::NotFound {
-                kind: "page",
-                name: name.to_string(),
-            });
-        }
-
-        let source = std::fs::read_to_string(&page_path).map_err(|err| {
-            ViewEngineError::Diagnostics(vec![Diagnostic::new(
-                &page_relative,
-                1,
-                1,
-                format!("cannot read page: {err}"),
-            )])
-        })?;
-
-        let page_analysis =
-            Template::parse_page_with_aliases(&source, &page_path, &self.config.aliases)?;
-
-        let page_props = self.page_props(&page_relative, props)?;
+        let (page_relative, page_analysis, defaults) = self.load_page(name)?;
+        let page_props = self.page_props(&page_relative, props, &defaults)?;
 
         let layout_name: Option<String> = match layout {
             Some(Some(name)) => Some(String::from(name)),
@@ -106,22 +86,7 @@ impl ViewEngine {
         }
 
         let nodes = if let Some(name) = layout_name {
-            let layout_path = self.root.join("layouts").join(format!("{name}.html"));
-            let layout = match Template::parse_file_with_aliases(&layout_path, &self.config.aliases)
-            {
-                Ok(layout) => layout,
-                Err(err) => {
-                    let mut diagnostics = vec![Diagnostic::new(
-                        &page_relative,
-                        1,
-                        1,
-                        format!("missing layout `{name}` at `{}`", layout_path.display()),
-                    )];
-                    diagnostics.extend(err.diagnostics);
-                    return Err(ViewEngineError::Diagnostics(diagnostics));
-                }
-            };
-
+            let layout = self.layout_template(&page_relative, &name)?;
             let body = page_analysis.template.nodes_with_context(
                 &page_props,
                 &insular_core::Slots::default(),
@@ -150,6 +115,102 @@ impl ViewEngine {
 
         let meta = metadata_from_nodes(&nodes);
         Ok((nodes, meta))
+    }
+
+    fn load_page(
+        &self,
+        name: &str,
+    ) -> Result<(PathBuf, PageAnalysis, BTreeMap<String, Value>), ViewEngineError> {
+        let html_relative = PathBuf::from(format!("pages/{name}.html"));
+        let tsx_relative = PathBuf::from(format!("pages/{name}.tsx"));
+        let (page_relative, page_path) = if let Some(entry) = self.pages.get(&html_relative) {
+            (html_relative, entry.source_path.clone())
+        } else if let Some(entry) = self.pages.get(&tsx_relative) {
+            (tsx_relative, entry.source_path.clone())
+        } else {
+            return Err(ViewEngineError::NotFound {
+                kind: "page",
+                name: name.to_string(),
+            });
+        };
+        let source = std::fs::read_to_string(&page_path).map_err(|err| {
+            ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                &page_relative,
+                1,
+                1,
+                format!("cannot read page: {err}"),
+            )])
+        })?;
+        if crate::runtime::paths::is_tsx_source(&page_path) {
+            return self.load_tsx_page(&page_relative, &page_path, &source);
+        }
+        let analysis =
+            Template::parse_page_with_aliases(&source, &page_path, &self.config.aliases)?;
+        Ok((page_relative, analysis, BTreeMap::new()))
+    }
+
+    #[cfg(feature = "site")]
+    fn load_tsx_page(
+        &self,
+        page_relative: &Path,
+        page_path: &Path,
+        source: &str,
+    ) -> Result<(PathBuf, PageAnalysis, BTreeMap<String, Value>), ViewEngineError> {
+        let lowered = crate::site::tsx::lower_page(source, page_path, page_relative, &self.root)
+            .map_err(ViewEngineError::Diagnostics)?;
+        let analysis = match Template::parse_page_with_aliases(
+            &lowered.template,
+            page_path,
+            &self.config.aliases,
+        ) {
+            Ok(analysis) => analysis,
+            Err(err) => {
+                let diagnostics = err
+                    .diagnostics
+                    .into_iter()
+                    .map(|diagnostic| {
+                        if diagnostic.path == page_path {
+                            let mut relocated = Diagnostic::new(
+                                page_relative,
+                                diagnostic.line,
+                                diagnostic.column,
+                                diagnostic.message,
+                            );
+                            relocated.line = lowered.descriptor_line;
+                            relocated.column = lowered.descriptor_column;
+                            relocated
+                        } else {
+                            diagnostic
+                        }
+                    })
+                    .collect();
+                return Err(ViewEngineError::Diagnostics(diagnostics));
+            }
+        };
+        if !lowered.document && crate::runtime::paths::is_full_document(&analysis.template) {
+            return Err(ViewEngineError::Diagnostics(vec![Diagnostic::new(
+                page_relative,
+                lowered.descriptor_line,
+                lowered.descriptor_column,
+                "page renders a full document; set `document: true` in definePage",
+            )]));
+        }
+        Ok((page_relative.to_path_buf(), analysis, lowered.defaults))
+    }
+
+    #[cfg(not(feature = "site"))]
+    fn load_tsx_page(
+        &self,
+        page_relative: &Path,
+        _page_path: &Path,
+        _source: &str,
+    ) -> Result<(PathBuf, PageAnalysis, BTreeMap<String, Value>), ViewEngineError> {
+        Err(ViewEngineError::Diagnostics(vec![Diagnostic::new(
+            page_relative,
+            1,
+            1,
+            "TSX pages require the `site` feature",
+        )]))
     }
 }
 

@@ -45,12 +45,22 @@ flowchart TB
     root --> content[content/]
 
     pages --> page_html[*.html]
+    pages --> page_tsx[*.tsx]
     pages --> page_json[*.json sidecars]
+    layouts --> layout_html[*.html]
+    layouts --> layout_tsx[*.tsx]
     components --> comp_html[*.html]
+    components --> comp_tsx[*.tsx]
     components --> comp_dir[directory components]
     content --> md[*.md]
+    content --> mdx[*.mdx]
     content --> collections[collection subdirs]
 ```
+
+When both `<stem>.html` and `<stem>.tsx` exist under `pages/` or `layouts/`,
+the `.html` file is indexed and a warning is printed to stderr; sidecars match
+the chosen stem. `pages/**/*.tsx` and `layouts/**/*.tsx` are page and layout
+sources, while only `components/**/*.tsx` are compiled component artifacts.
 
 ## 3. Analyze templates
 
@@ -69,6 +79,73 @@ HTML: the analyzer sees that HTML, and
 each diagnostic is mapped back to its markdown file and line. Imports, props,
 slots, directives and code-literal handling are described in
 [Components in markdown](./markdown.md).
+
+### TSX pages and layouts
+
+A `.tsx` page under `pages/` exports `definePage` from `@insular/runtime`; a
+`.tsx` layout under `layouts/` exports `defineLayout`. The Rust-only TSX pass
+validates the descriptor options and module boundary, lowers `render` to the
+same Insular template the analyzer consumes, and prepends `<!doctype html>`
+when the descriptor sets `document: true`.
+
+```tsx
+// pages/about.tsx
+import { definePage } from "@insular/runtime";
+
+export type Props = { title: string };
+
+const render = ({ props }: { props: Props }) => <h1>{props.title}</h1>;
+
+export const Page = definePage<Props>({
+  defaults: { title: "About" },
+  render,
+});
+```
+
+```tsx
+// layouts/base.tsx
+import { defineLayout } from "@insular/runtime";
+
+const render = () => (
+  <html><body><header><slot name="header">Fallback</slot></header><main><slot></slot></main></body></html>
+);
+
+export const Base = defineLayout({ render });
+```
+
+- **Props and defaults:** `definePage` accepts a deterministic `defaults`
+  object (evaluated by the same Rust evaluator as component state, including
+  top-level constants and relative `.json` imports). Defaults sit at the lowest
+  precedence below `site`, `data/*`, sidecars, and the injected `page` prop.
+  `pages/<stem>.json` sidecars and dynamic `[param].tsx` sidecars work like
+  their HTML counterparts; `page.path` keeps the `.tsx` source path while
+  `page.url` and output paths follow the `.html` rules (`/about/`,
+  `/about.html`, `404.html`).
+- **Fragments and documents:** a page is a fragment by default. Rendering an
+  `<html>` root without `document: true` reports a located diagnostic at the
+  descriptor; `document: true` marks a full-document page, adds the doctype,
+  and cannot be combined with a layout. Layouts may also set `document: true`
+  for a doctype.
+- **Slots:** a TSX layout uses `<slot>` and `<slot name="...">` with fallback
+  children. Pages fill named layout slots with top-level
+  `<template slot="name">` elements, matching HTML pages; pages without a
+  layout and with named slot fillers get the same orphan-slot diagnostic.
+- **Components, islands, and effects:** imported TSX/HTML/SVG/markdown
+  components, `island="name"` islands, salt/bridge attributes, and `<Motion>`
+  lower through the shared template pipeline. Pages and layouts themselves are
+  stateless: `state`, `transitions`, `lifecycle`, and `events` are rejected
+  with located `file:line:col` diagnostics; interactive state and effects live
+  in `defineComponent` islands.
+- **Precedence and artifacts:** `.html` wins over `.tsx` for the same page or
+  layout stem with a stderr warning; sources that still map to the same output
+  (for example `pages/same.tsx` and `content/same.md`) fail with a
+  deterministic output-collision diagnostic before anything is written. TSX
+  pages and layouts are never emitted under `out/tsx/`; only component TSX
+  compiles there.
+- **Integration:** `Site::check`, `Site::build`, `ViewEngine` with the `site`
+  feature, the LSP, authoring types/`tsconfig.json`, and `insular test` (which
+  tests components in a site containing TSX pages/layouts) all share the same
+  lowering and diagnostics.
 
 ```mermaid
 sequenceDiagram
@@ -109,10 +186,13 @@ Where:
 - `data/*` comes from JSON files in `data/`.
 - `sidecar` is the page-specific `pages/<name>.json`.
 - `page` is injected automatically with `path` and `url`.
+- `definePage({ defaults })` sits below `site` at the lowest precedence.
 
 For a markdown content page the frontmatter fills the sidecar layer together
 with the optional `content/<name>.json` sidecar, and `page` also carries
-`content` (the rendered body HTML) and `markdown` (the body source).
+`content` (the rendered body HTML) and `markdown` (the body source). A TSX
+page or layout is selected the same way as `.html`; layouts may be either
+format and a TSX layout is lowered before analysis.
 
 ## 5. Process assets
 
@@ -146,6 +226,10 @@ dist/
 │   ├── counter.js
 │   ├── counter.view.js
 │   └── counter.css
+├── tsx/                  # compiled components only (never pages/layouts)
+│   ├── counter.js
+│   ├── counter.html
+│   └── components.json
 └── salt-<hash>.js
 ```
 

@@ -109,15 +109,15 @@ impl ComponentCheck<'_> {
                 diagnostics,
             );
         }
-        check_render(
-            self.program,
-            self.source,
-            self.path,
-            self.options,
-            self.site_root,
-            self.mode,
-            diagnostics,
-        );
+        RenderCheck {
+            program: self.program,
+            source: self.source,
+            origin: self.path,
+            display: self.path,
+            options: self.options,
+            site_root: self.site_root,
+        }
+        .run(self.mode, diagnostics);
     }
 }
 
@@ -371,35 +371,44 @@ enum ComponentBinding {
     Any,
 }
 
-fn check_render(
-    program: &Program<'_>,
-    source: &str,
-    path: &Path,
-    options: &ObjectExpression<'_>,
-    site_root: Option<&Path>,
-    mode: super::Mode<'_>,
-    diagnostics: &mut Vec<Diagnostic>,
-) {
-    let Some(render_value) = manifest::property_value(options, "render") else {
-        return;
-    };
-    let render_init = match manifest::unwrap_expression(render_value) {
-        Expression::Identifier(identifier) => {
-            let Some(initializer) =
-                manifest::variable_initializer(program, identifier.name.as_str())
-            else {
-                return;
-            };
-            initializer
-        }
-        other => other,
-    };
-    let Expression::ArrowFunctionExpression(arrow) = manifest::unwrap_expression(render_init)
-    else {
-        return;
-    };
-    let bindings = component_bindings(program, path, site_root, mode);
-    walk_body(&arrow.body, &bindings, source, path, diagnostics);
+pub(super) struct RenderCheck<'a> {
+    pub(super) program: &'a Program<'a>,
+    pub(super) source: &'a str,
+    pub(super) origin: &'a Path,
+    pub(super) display: &'a Path,
+    pub(super) options: &'a ObjectExpression<'a>,
+    pub(super) site_root: Option<&'a Path>,
+}
+
+impl RenderCheck<'_> {
+    pub(super) fn run(&self, mode: super::Mode<'_>, diagnostics: &mut Vec<Diagnostic>) {
+        let Some(render_value) = manifest::property_value(self.options, "render") else {
+            return;
+        };
+        let render_init = match manifest::unwrap_expression(render_value) {
+            Expression::Identifier(identifier) => {
+                let Some(initializer) =
+                    manifest::variable_initializer(self.program, identifier.name.as_str())
+                else {
+                    return;
+                };
+                initializer
+            }
+            other => other,
+        };
+        let Expression::ArrowFunctionExpression(arrow) = manifest::unwrap_expression(render_init)
+        else {
+            return;
+        };
+        let bindings = component_bindings(self.program, self.origin, self.site_root, mode);
+        walk_body(
+            &arrow.body,
+            &bindings,
+            self.source,
+            self.display,
+            diagnostics,
+        );
+    }
 }
 
 fn component_bindings(

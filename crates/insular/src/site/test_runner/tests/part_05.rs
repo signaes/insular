@@ -99,6 +99,45 @@ fn markdown_component_discovery_reports_lower_parse_and_read_errors() {
 }
 
 #[test]
+fn run_in_site_with_tsx_pages_and_layouts_ignores_them_and_tests_components() {
+    let site = temp_dir();
+    write_file(&site.join("insular.json"), r#"{"layout":"base"}"#);
+    write_file(
+        &site.join("layouts/base.tsx"),
+        r#"import { defineLayout } from "@insular/runtime";
+const render = () => <main><slot></slot></main>;
+export const Base = defineLayout({ render });
+"#,
+    );
+    write_file(
+        &site.join("pages/index.tsx"),
+        r#"import { definePage } from "@insular/runtime";
+const render = () => <h1>Home</h1>;
+export const Page = definePage({ render });
+"#,
+    );
+    write_file(
+        &site.join("components/badge.tsx"),
+        r#"import { defineComponent } from "@insular/runtime";
+export type Props = { label: string };
+const render = ({ props }: { props: Props }) => <span>{props.label}</span>;
+export const Badge = defineComponent({ name: "badge", transitions: {}, render });
+"#,
+    );
+    write_file(
+        &site.join("components/tests/badge/default.test.json"),
+        r#"{"props":{"label":"Hi"},"js":false}"#,
+    );
+    let result = run(&site.join("components"), true).unwrap();
+    assert!(result.failures.is_empty(), "{:?}", result.failures);
+    assert_eq!(
+        fs::read_to_string(site.join("components/tests/badge/default.snapshot.html")).unwrap(),
+        "<span>Hi</span>"
+    );
+    let _ = fs::remove_dir_all(&site);
+}
+
+#[test]
 fn run_resolves_scoped_components_imports_from_components_root() {
     let dir = temp_dir();
     write_file(&dir.join("note.mdx"), "# Note {title}\n");

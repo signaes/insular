@@ -26,6 +26,13 @@ pub(crate) fn is_full_document(template: &Template) -> bool {
     false
 }
 
+/// Return true when `path` has the `.tsx` source extension.
+pub(crate) fn is_tsx_source(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("tsx"))
+}
+
 /// Return the public URL path for a page source path.
 pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
     let relative = strip_page_source_prefix(page_path);
@@ -34,15 +41,15 @@ pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
         .file_name()
         .and_then(|s| s.to_str());
 
-    if relative_str == "404.html" {
+    if is_not_found_page(&relative_str) {
         return "/404.html".to_string();
     }
 
     match url_style {
         UrlStyle::Pretty => {
-            if file_name == Some("index.html") {
-                format!("/{}", relative_str.strip_suffix("index.html").unwrap_or(""))
-            } else if let Some(stem) = relative_str.strip_suffix(".html") {
+            if is_index_page(file_name) {
+                format!("/{}", strip_index_name(&relative_str))
+            } else if let Some(stem) = strip_html_or_tsx(&relative_str) {
                 format!("/{stem}/")
             } else if let Some(stem) = doc_stem(&relative_str) {
                 format!("/{stem}/")
@@ -51,10 +58,12 @@ pub(crate) fn url_for_page(page_path: &Path, url_style: UrlStyle) -> String {
             }
         }
         UrlStyle::File => {
-            if relative_str == "index.html" {
+            if is_index_page(file_name) {
                 "/".to_string()
             } else if relative_str.ends_with(".html") {
                 format!("/{relative_str}")
+            } else if let Some(stem) = strip_tsx(&relative_str) {
+                format!("/{stem}.html")
             } else if let Some(stem) = doc_stem(&relative_str) {
                 format!("/{stem}.html")
             } else {
@@ -79,15 +88,15 @@ pub(crate) fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> Pat
     let relative_str = relative_str.trim_start_matches('/');
     let file_name = Path::new(relative_str).file_name().and_then(|s| s.to_str());
 
-    if relative_str == "404.html" {
+    if is_not_found_page(relative_str) {
         return PathBuf::from("404.html");
     }
 
     match url_style {
         UrlStyle::Pretty => {
-            if file_name == Some("index.html") {
-                PathBuf::from(relative_str)
-            } else if let Some(stem) = relative_str.strip_suffix(".html") {
+            if is_index_page(file_name) {
+                PathBuf::from(relative_str).with_extension("html")
+            } else if let Some(stem) = strip_html_or_tsx(relative_str) {
                 PathBuf::from(stem).join("index.html")
             } else if let Some(stem) = doc_stem(relative_str) {
                 PathBuf::from(stem).join("index.html")
@@ -96,10 +105,12 @@ pub(crate) fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> Pat
             }
         }
         UrlStyle::File => {
-            if relative_str == "index.html" {
+            if is_index_page(file_name) {
                 PathBuf::from("index.html")
             } else if relative_str.ends_with(".html") {
                 PathBuf::from(relative_str)
+            } else if let Some(stem) = strip_tsx(relative_str) {
+                PathBuf::from(stem).with_extension("html")
             } else if let Some(stem) = doc_stem(relative_str) {
                 PathBuf::from(stem).with_extension("html")
             } else {
@@ -107,6 +118,31 @@ pub(crate) fn output_path_for_page(page_path: &Path, url_style: UrlStyle) -> Pat
             }
         }
     }
+}
+
+fn is_not_found_page(relative_str: &str) -> bool {
+    relative_str == "404.html" || relative_str == "404.tsx"
+}
+
+fn is_index_page(file_name: Option<&str>) -> bool {
+    matches!(file_name, Some("index.html" | "index.tsx"))
+}
+
+fn strip_index_name(relative_str: &str) -> &str {
+    relative_str
+        .strip_suffix("index.html")
+        .or_else(|| relative_str.strip_suffix("index.tsx"))
+        .unwrap_or("")
+}
+
+fn strip_html_or_tsx(relative_str: &str) -> Option<&str> {
+    relative_str
+        .strip_suffix(".html")
+        .or_else(|| relative_str.strip_suffix(".tsx"))
+}
+
+fn strip_tsx(relative_str: &str) -> Option<&str> {
+    relative_str.strip_suffix(".tsx")
 }
 
 fn doc_stem(relative_str: &str) -> Option<&str> {

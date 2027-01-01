@@ -88,30 +88,11 @@ pub(super) fn render_markdown_page(
 
     let (html, nodes) = match layout_name {
         Some(name) => {
-            let layout_path = site.root().join("layouts").join(format!("{name}.html"));
-            let layout_relative = site.strip_root(&layout_path);
-            let layout =
-                match Template::parse_file_with_aliases(&layout_path, &site.config().aliases) {
-                    Ok(layout) => layout,
-                    Err(err) => {
-                        diagnostics.push(Diagnostic::new(
-                            &task.logical_path,
-                            1,
-                            1,
-                            format!(
-                                "missing layout `{}` at `{}`",
-                                name,
-                                layout_relative.display()
-                            ),
-                        ));
-                        diagnostics.extend(
-                            err.diagnostics
-                                .into_iter()
-                                .map(|d| site.strip_root_diagnostic(d)),
-                        );
-                        return (None, diagnostics);
-                    }
-                };
+            let Some((layout, layout_relative)) =
+                site.load_layout_template(&name, &task.logical_path, &mut diagnostics)
+            else {
+                return (None, diagnostics);
+            };
 
             let (layout_island_defs, layout_regular_defs) =
                 component_assets::collect_component_defs(layout.analyzed());

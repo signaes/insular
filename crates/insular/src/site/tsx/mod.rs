@@ -2,6 +2,7 @@
 
 mod authoring;
 mod client_imports;
+pub(crate) mod document;
 mod email;
 mod eval;
 mod import_scanner;
@@ -15,6 +16,9 @@ mod typecheck;
 pub use self::authoring::write_authoring_types;
 pub(crate) use self::client_imports::{
     ClientImports, compile_html_client_module, relative_url, rewrite_client_imports,
+};
+pub(crate) use self::document::{
+    DocumentKind, ModuleKind, error_to_diagnostic, lower_layout, lower_page, module_kind_for_path,
 };
 pub use self::email::{CompiledEmailTsx, compile_email_tsx};
 pub use self::eval::{TransitionOutcome, evaluate_state_spec, evaluate_transition};
@@ -30,12 +34,18 @@ pub use self::pipeline::{
     island_module_with_features,
 };
 pub use self::template::lower_template;
+pub(crate) use self::typecheck::typecheck_document_source;
 pub use self::typecheck::{typecheck_components, typecheck_source};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 // Tests fail fast by panicking; production paths deny both lints.
 mod tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+// Tests fail fast by panicking; production paths deny both lints.
+mod document_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

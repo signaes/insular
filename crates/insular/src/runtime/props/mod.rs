@@ -15,4 +15,4 @@ mod tests;
 
 pub use self::check::{check, valid_data_stems};
 pub use self::error::{PropError, RESERVED_PROPS};
-pub use self::merge::merge;
+pub use self::merge::{merge, merge_with_defaults};

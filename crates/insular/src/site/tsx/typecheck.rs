@@ -38,6 +38,9 @@ const RUNTIME_EXPORTS: &[&str] = &[
     "EmitEffect",
     "FocusEffect",
     "HistoryEffect",
+    "LayoutContext",
+    "LayoutDescriptor",
+    "LayoutOptions",
     "LifecycleCleanup",
     "LifecycleContext",
     "LifecycleHooks",
@@ -47,6 +50,11 @@ const RUNTIME_EXPORTS: &[&str] = &[
     "MotionTransition",
     "MotionValues",
     "MotionVariants",
+    "PageContext",
+    "PageDescriptor",
+    "PageOptions",
+    "PageRender",
+    "LayoutRender",
     "RequestEffect",
     "RequestEffectOptions",
     "ScrollIntoViewEffect",
@@ -62,6 +70,8 @@ const RUNTIME_EXPORTS: &[&str] = &[
     "animationEnd",
     "broadcast",
     "defineComponent",
+    "defineLayout",
+    "definePage",
     "emitEvent",
     "fragment",
     "focusOn",
@@ -93,10 +103,21 @@ pub(super) enum Mode<'a> {
     Email { builtins: &'a [&'a str] },
 }
 
-/// Type-check one TSX component source, returning every finding in stable
-/// source order.
+/// Type-check one TSX source, returning every finding in stable source order.
+///
+/// The path selects the descriptor contract: files under `pages/` expect
+/// `definePage`, files under `layouts/` expect `defineLayout`, and everything
+/// else expects a `defineComponent` component.
 pub fn typecheck_source(source: &str, path: &Path, site_root: Option<&Path>) -> Vec<Diagnostic> {
-    typecheck_with_mode(source, path, site_root, Mode::Component)
+    match super::module_kind_for_path(path, site_root) {
+        super::ModuleKind::Component => typecheck_component_source(source, path, path, site_root),
+        super::ModuleKind::Page => {
+            typecheck_document_source(source, path, path, site_root, super::DocumentKind::Page)
+        }
+        super::ModuleKind::Layout => {
+            typecheck_document_source(source, path, path, site_root, super::DocumentKind::Layout)
+        }
+    }
 }
 
 /// Type-check one email TSX source in the email-safe subset.
@@ -105,50 +126,15 @@ pub(super) fn typecheck_email_source(
     path: &Path,
     builtins: &[&str],
 ) -> Vec<Diagnostic> {
-    typecheck_with_mode(source, path, None, Mode::Email { builtins })
-}
-
-fn typecheck_with_mode(
-    source: &str,
-    path: &Path,
-    site_root: Option<&Path>,
-    mode: Mode<'_>,
-) -> Vec<Diagnostic> {
+    let mode = Mode::Email { builtins };
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, source, source_type(path)).parse();
     if !parsed.errors.is_empty() {
-        let message = parsed
-            .errors
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join("; ");
-        return vec![Diagnostic::new(
-            path,
-            1,
-            1,
-            format!("TSX parse error: {message}"),
-        )];
+        return parse_diagnostics(&parsed.errors, path);
     }
     let program = &parsed.program;
-    let mut diagnostics = Vec::new();
-    if matches!(mode, Mode::Component) {
-        for finding in super::resolution::check_program_imports(program, source, path, site_root) {
-            diagnostics.push(Diagnostic::new(
-                path,
-                finding.line,
-                finding.column,
-                finding.message,
-            ));
-        }
-        diagnostics.extend(check_runtime_exports(program, source, path));
-    }
-    diagnostics.extend(check_props(program, source, path));
-    let descriptor = match mode {
-        Mode::Component => super::manifest::find_descriptor(program),
-        Mode::Email { .. } => super::manifest::find_descriptor_for(program, "defineEmail"),
-    };
-    match descriptor {
+    let mut diagnostics = check_common(program, source, path, path, None, mode);
+    match super::manifest::find_descriptor_for(program, "defineEmail") {
         Ok((_export, options)) => {
             let aliases = types::collect_aliases(program);
             checks::ComponentCheck {
@@ -157,7 +143,7 @@ fn typecheck_with_mode(
                 path,
                 options,
                 aliases: &aliases,
-                site_root,
+                site_root: None,
                 mode,
             }
             .run(&mut diagnostics);
@@ -169,23 +155,136 @@ fn typecheck_with_mode(
             );
         }
     }
-    let lowered = match mode {
-        Mode::Component => super::template::lower_template(source, path),
-        Mode::Email { .. } => Ok(String::new()),
-    };
-    if let Err(error) = lowered {
+    diagnostics
+}
+
+fn parse_diagnostics<T: std::fmt::Display>(errors: &[T], display: &Path) -> Vec<Diagnostic> {
+    let message = errors
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("; ");
+    vec![Diagnostic::new(
+        display,
+        1,
+        1,
+        format!("TSX parse error: {message}"),
+    )]
+}
+
+fn check_common(
+    program: &Program<'_>,
+    source: &str,
+    origin: &Path,
+    display: &Path,
+    site_root: Option<&Path>,
+    mode: Mode<'_>,
+) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    if matches!(mode, Mode::Component) {
+        for finding in super::resolution::check_program_imports(program, source, origin, site_root)
+        {
+            diagnostics.push(Diagnostic::new(
+                display,
+                finding.line,
+                finding.column,
+                finding.message,
+            ));
+        }
+        diagnostics.extend(check_runtime_exports(program, source, display));
+    }
+    diagnostics.extend(check_props(program, source, display));
+    diagnostics
+}
+
+fn typecheck_component_source(
+    source: &str,
+    origin: &Path,
+    display: &Path,
+    site_root: Option<&Path>,
+) -> Vec<Diagnostic> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, source_type(origin)).parse();
+    if !parsed.errors.is_empty() {
+        return parse_diagnostics(&parsed.errors, display);
+    }
+    let program = &parsed.program;
+    let mut diagnostics =
+        check_common(program, source, origin, display, site_root, Mode::Component);
+    match super::manifest::find_descriptor(program) {
+        Ok((_export, options)) => {
+            let aliases = types::collect_aliases(program);
+            checks::ComponentCheck {
+                program,
+                source,
+                path: origin,
+                options,
+                aliases: &aliases,
+                site_root,
+                mode: Mode::Component,
+            }
+            .run(&mut diagnostics);
+        }
+        Err(error) => {
+            push_unique(
+                &mut diagnostics,
+                Diagnostic::new(display, 1, 1, error.to_string()),
+            );
+        }
+    }
+    if let Err(error) = super::template::lower_template(source, origin) {
         push_unique(
             &mut diagnostics,
-            Diagnostic::new(path, 1, 1, error.to_string()),
+            Diagnostic::new(display, 1, 1, error.to_string()),
         );
     }
-
-    if matches!(mode, Mode::Component)
-        && let Err(error) = super::manifest::extract_manifest(source, path)
-    {
+    if let Err(error) = super::manifest::extract_manifest(source, origin) {
         push_unique(
             &mut diagnostics,
-            Diagnostic::new(path, 1, 1, error.to_string()),
+            Diagnostic::new(display, 1, 1, error.to_string()),
+        );
+    }
+    diagnostics
+}
+
+/// Type-check a TSX page or layout source against its descriptor contract.
+pub(crate) fn typecheck_document_source(
+    source: &str,
+    origin: &Path,
+    display: &Path,
+    site_root: Option<&Path>,
+    kind: super::DocumentKind,
+) -> Vec<Diagnostic> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, source, source_type(origin)).parse();
+    if !parsed.errors.is_empty() {
+        return parse_diagnostics(&parsed.errors, display);
+    }
+    let program = &parsed.program;
+    let mut diagnostics =
+        check_common(program, source, origin, display, site_root, Mode::Component);
+    let (mut document_diagnostics, _) =
+        super::document::inspect_descriptor(program, source, origin, display, kind);
+    diagnostics.append(&mut document_diagnostics);
+    let descriptor = super::manifest::find_exported_call(program, kind.helper(), true);
+    if let Ok(call) = &descriptor {
+        checks::RenderCheck {
+            program,
+            source,
+            origin,
+            display,
+            options: call.options,
+            site_root,
+        }
+        .run(Mode::Component, &mut diagnostics);
+    }
+    if let Err(error) =
+        super::template::lower_descriptor_template(source, origin, kind.template_descriptor())
+    {
+        let fallback_offset = descriptor.ok().map(|call| call.call_span as usize);
+        push_unique(
+            &mut diagnostics,
+            super::error_to_diagnostic(display, origin, source, &error, fallback_offset),
         );
     }
     diagnostics

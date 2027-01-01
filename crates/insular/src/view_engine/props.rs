@@ -97,6 +97,7 @@ impl ViewEngine {
         &self,
         page_path: &Path,
         caller_props: &Props,
+        defaults: &BTreeMap<String, Value>,
     ) -> Result<Props, ViewEngineError> {
         reject_reserved_props(page_path, caller_props)?;
 
@@ -111,10 +112,11 @@ impl ViewEngine {
 
         let sidecar_source = self.pages.get(page_path).and_then(|e| e.sidecar.as_deref());
 
-        let mut props = crate::runtime::props::merge(
+        let mut props = crate::runtime::props::merge_with_defaults(
             &self.config.site,
             &self.data,
             &self.collections,
+            defaults,
             sidecar_source,
             page.clone(),
             page_path,

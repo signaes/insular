@@ -8,10 +8,10 @@ Binary: `insular`. The site model is the v0.1 product; the CLI is its user inter
 ```
 site/
 ├── insular.json          # config, optional (defaults apply)
-├── pages/                # one .html per page, optional <stem>.json sidecar
+├── pages/                # pages: .html or .tsx, optional <stem>.json sidecar
 │   ├── index.html
 │   └── about.html
-├── layouts/              # layouts/<name>.html
+├── layouts/              # layouts/<name>.html or layouts/<name>.tsx
 │   └── base.html
 ├── components/           # imported with relative paths
 │   └── card.html
@@ -23,7 +23,8 @@ site/
 
 - Only `pages/` is required. A directory containing `insular.json` **or** `pages/` is a site; `insular check` uses that to auto-detect.
 - Where components live is a convention, not a rule. Imports are relative paths, so a component may sit anywhere. `components/` is what `insular new` scaffolds and what the docs use.
-- Files under `pages/` other than `*.html` and `<stem>.json` are ignored. Dotfiles are always ignored.
+- Files under `pages/` other than `*.html`, `*.tsx`, and `<stem>.json` are ignored. Dotfiles are always ignored.
+- When `<stem>.html` and `<stem>.tsx` both exist, `.html` wins with a stderr warning; sidecars match the chosen stem.
 - Symlinks are not followed, which keeps builds free of cycles.
 
 ### 7.2 `insular.json`
@@ -58,9 +59,9 @@ site/
 
 ### 7.3 Pages
 
-- Every `.html` file under `pages/` is a page. Nested directories are allowed and map into the URL.
-- `pages/about.html` may have `pages/about.json`: a JSON object whose keys are page props.
-- A `*.json` under `pages/` with no matching `.html` is an error (catches typos and half-renames).
+- Every `.html` or `.tsx` file under `pages/` is a page. Nested directories are allowed and map into the URL. A `.tsx` page exports `definePage<Props>({ render, defaults?, document? })` from `@insular/runtime`; `defaults` is evaluated deterministically and merged below `site`/`data`/sidecar, `render` is lowered with the Rust-only TSX toolchain, and `document: true` prepends `<!doctype html>` and marks a full-document page. A fragment page whose render has an `<html>` root reports a located error asking for `document: true`. `.tsx` pages are stateless: `state`/`transitions`/`lifecycle`/`events` options are rejected with located diagnostics; interactive behavior belongs in island components.
+- `pages/about.html` or `pages/about.tsx` may have `pages/about.json`: a JSON object whose keys are page props.
+- A `*.json` under `pages/` with no matching `.html` or `.tsx` is an error (catches typos and half-renames).
 - A page is parsed in **page mode**: it may import components and use every directive and interpolation, but `<slot>` is an error because a page has no caller.
 - A page may be a fragment or a full document. A full-document page cannot use a layout (§7.5).
 - Props visible to a page, lowest precedence first:
@@ -84,15 +85,16 @@ site/
 
 ### 7.5 Layouts
 
-- `layouts/<name>.html` is a layout. `<name>` is the file stem; nested directories are not supported.
+- `layouts/<name>.html` or `layouts/<name>.tsx` is a layout. `<name>` is the file stem; nested directories are not supported. When both formats exist, `.html` wins with a stderr warning. A `.tsx` layout exports `defineLayout<Props>({ render, document? })` and lowers `render`; `document: true` prepends `<!doctype html>`.
 - Selection: the page sidecar's `"layout"` key wins, then the config `layout`, then no layout.
 - `layout` is a reserved sidecar key: it is consumed for layout selection and is **not** a page prop.
 - `"layout": null` in a sidecar opts that page out of the config default. An absent key inherits the default.
 - The layout renders with the page's merged props plus `page`, so shared data such as nav menus is available in both.
-- Page content fills the layout's default slot. A top-level `<template slot="name">` in the page fills the layout's named slot `name`; everything else fills the default slot. This is the ordinary component-slot machinery, so layout slot fallbacks work too.
+- Page content fills the layout's default slot. A top-level `<template slot="name">` in the page fills the layout's named slot `name`; everything else fills the default slot. This is the ordinary component-slot machinery, so layout slot fallbacks work too. In TSX layouts `<slot>` and `<slot name="name">` use the same syntax, and TSX pages fill named slots with `<template slot="name">`.
 - Layouts are parsed in **layout mode**: slots are allowed and imports are relative to the layout file.
 - A layout may be a full document, which is the common case.
 - A missing layout is a build error naming both the page and the expected path.
+- Pages and layouts are stateless; imported components, islands, salt/bridge bindings, and motion work through the shared template pipeline. TSX page/layout sources never emit `out/tsx/` component artifacts.
 
 ### 7.6 URL mapping and output
 

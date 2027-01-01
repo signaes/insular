@@ -28,6 +28,9 @@ An HTML and TSX component library for Rust.
   sidecars checked in templates, TSX child props, editor declarations, test
   fixtures, and versioned component packages; see
   [Typed prop sidecars](./crates/insular-cli/docs/components.md#typed-prop-sidecars-typests).
+- **TSX pages and layouts**: author `pages/**/*.tsx` with `definePage` and
+  `layouts/*.tsx` with `defineLayout`, alongside `.html`, `.md`, and `.mdx`;
+  see [TSX pages and layouts](#tsx-pages-and-layouts).
 
 ## Documentation
 
@@ -162,10 +165,10 @@ A site is a directory with this layout:
 ```
 my-site/
 ├── insular.json          # optional config
-├── pages/                # one .html per page
+├── pages/                # one .html or .tsx per page
 │   ├── index.html
 │   └── about.html
-├── layouts/              # optional layout wrappers
+├── layouts/              # optional layout wrappers (.html or .tsx)
 │   └── base.html
 ├── components/           # reusable components, imported per page
 │   ├── card.html         # flat component
@@ -216,16 +219,114 @@ directory are optional.
 
 ### Pages, sidecars, content, and data
 
-- `pages/index.html` becomes a page.
-- `pages/index.json` is the optional sidecar with page-specific props.
+- `pages/index.html` or `pages/index.tsx` becomes a page. Pages use `.tsx` with
+  `definePage`; see [TSX pages and layouts](#tsx-pages-and-layouts).
+- `pages/index.json` is the optional sidecar with page-specific props for both
+  `.html` and `.tsx` pages, including dynamic `[param]` route sidecars.
 - `content/posts/hello.md` (or `.mdx`) becomes a page rendered through the
   configured layout; markdown and MDX pages can import and use components like
   HTML pages, and `.md`/`.mdx` files can also be imported as components (see
   the [Components in markdown and MDX guide](./crates/insular-cli/docs/markdown.md)).
 - `data/nav.json` is exposed as the `nav` prop on every page and layout.
-- Props are merged: `site` < `data/*` < sidecar < injected `page`.
+- Props are merged: `definePage` defaults < `site` < `data/*` < sidecar <
+  injected `page`.
 
-The `page` prop is `{ "path": "pages/about.html", "url": "/about/" }`.
+The `page` prop is `{ "path": "pages/about.html", "url": "/about/" }`
+(`pages/about.tsx` keeps its `.tsx` source path and maps to the same URL).
+
+#### TSX pages and layouts
+
+Underlying the site with TypeScript, a page is a `.tsx` file under `pages/`
+exporting `definePage` from `@insular/runtime`:
+
+```tsx
+// pages/about.tsx
+import { definePage } from "@insular/runtime";
+import Counter from "../components/counter.tsx";
+
+export type Props = { title: string; subtitle?: string };
+
+const render = ({ props }: { props: Props }) => (
+  <>
+    <template slot="header"><strong>{props.title}</strong></template>
+    <h1>{props.title}</h1>
+    <p>{props.subtitle ?? "No subtitle"}</p>
+    <Counter label="Clicks" island="counter" />
+  </>
+);
+
+export const Page = definePage<Props>({
+  defaults: { title: "Untitled", subtitle: null },
+  render,
+});
+```
+
+`export default definePage<Props>({ render })` is also accepted. `defaults`
+is an evaluated static object (top-level constants and relative `.json`
+imports work) kept at the lowest prop precedence, so `site`, `data/*`,
+sidecars, and backend props override it. Sidecars use the same
+`pages/<stem>.json` convention as HTML pages, and a dynamic
+`pages/blog/[slug].tsx` uses `pages/blog/[slug].json` route entries exactly
+like `[slug].html`.
+
+Pages are fragments by default. A full-document page opts in explicitly:
+
+```tsx
+export const Page = definePage({ document: true, render: () => <html>…</html> });
+```
+
+`document: true` prepends `<!doctype html>` and marks the output as a full
+document, which cannot be wrapped in a layout. A fragment page whose render
+returns an `<html>` root reports a located error telling you to set
+`document: true`.
+
+Layouts are `.tsx` files under `layouts/` exporting `defineLayout`. They
+receive the merged page props and use the ordinary slot syntax, including
+named slots and fallbacks; pages fill named layout slots with top-level
+`<template slot="name">` elements:
+
+```tsx
+// layouts/base.tsx
+import { defineLayout } from "@insular/runtime";
+
+export type Props = { title: string };
+
+const render = ({ props }: { props: Props }) => (
+  <html>
+    <head><title>{props.title}</title></head>
+    <body>
+      <header><slot name="header"><span>Default</span></slot></header>
+      <main><slot></slot></main>
+    </body>
+  </html>
+);
+
+export const Base = defineLayout<Props>({ render });
+```
+
+Imported components, `.html`/`.svg`/`.md`/`.mdx` components, islands (adding
+`island="name"` to a TSX component), salt bindings, and `<Motion>` all lower
+through the same template pipeline inside pages and layouts. Pages and layouts
+are stateless: `state`, `transitions`, `lifecycle`, and `events` are rejected
+with a located `file:line:col` diagnostic. Put interactive state and effects
+in an island component and render it from the page or layout.
+
+Discovery precedence is deterministic: when `pages/about.html` and
+`pages/about.tsx` (or `layouts/base.html` and `layouts/base.tsx`) both exist,
+the `.html` file wins and a warning is printed to stderr. Two sources that map
+to the same output (for example `pages/same.tsx` and `content/same.md`) are
+reported as an output collision before anything is written. Page and layout
+TSX files are never compiled into `out/tsx/` component artifacts; only
+`components/**/*.tsx` emits those.
+
+The whole path is Rust-only: `insular check`, `insular build`, `insular test`,
+`ViewEngine` (with the `site` feature), and the LSP lower, evaluate, and
+type-check TSX pages and layouts with the bundled `oxc` crates. Diagnostics for
+unsupported options, descriptor mismatches, invalid defaults, imports, and
+render errors carry the TSX file and line/column. Generated authoring types
+declare `definePage`, `defineLayout`, `PageDescriptor`, `LayoutDescriptor`,
+`PageContext`, `LayoutContext`, `PageOptions`, and `LayoutOptions`, and the
+generated `tsconfig.json` includes `pages/**/*.tsx` and `layouts/**/*.tsx`.
 
 ### Asset helpers
 
@@ -287,8 +388,11 @@ to scaffold a TypeScript sibling.
 
 ### TSX components
 
-A `.tsx` file under `components/` is a component written as a declarative TSX
-module. Import the runtime helpers explicitly from `@insular/runtime`:
+A `.tsx` file under `pages/` can also be a page (`definePage`) and a `.tsx`
+file under `layouts/` can be a layout (`defineLayout`); see
+[TSX pages and layouts](#tsx-pages-and-layouts). A `.tsx` file under
+`components/` is a component written as a declarative TSX module. Import the
+runtime helpers explicitly from `@insular/runtime`:
 
 ```tsx
 import { defineComponent, state } from "@insular/runtime";
@@ -403,10 +507,12 @@ malformed props are logged and skipped. The browser runtime requires ES2022
 and `.insular/components.d.ts` in the site root and create a `tsconfig.json` with
 the `@insular/runtime` path mapping when the site has none (an existing
 `tsconfig.json` is left untouched). Editors use that config to type-check
-`state`, `defineComponent`, transition effects and their constructors,
-lifecycle hooks, event declarations, channels (`subscribe`, `publish`,
-`broadcast`), JSX elements, fragments (`h.fragment`), and `.html` component
-imports. `insular check` and the LSP also enforce the Insular TSX contract with
+`state`, `defineComponent`, `definePage`, `defineLayout`, their page/layout
+descriptor types, transition effects and their constructors, lifecycle hooks,
+event declarations, channels (`subscribe`, `publish`, `broadcast`), JSX
+elements, fragments (`h.fragment`), and `.html` component imports. The
+generated `tsconfig.json` includes `components/**/*.tsx`, `pages/**/*.tsx`, and
+`layouts/**/*.tsx`. `insular check` and the LSP also enforce the Insular TSX contract with
 the Rust semantic pass, so no `tsc` or `npm` is needed for checking. The browser
 resolves the same `@insular/runtime` specifier through the page import map.
 
@@ -641,7 +747,10 @@ Values are HTML-escaped by default. Use `:html` for raw output.
 
 ### Layouts
 
-A layout wraps a page. The page's content fills the layout's default slot:
+A layout wraps a page. Layouts may be `layouts/<name>.html` or
+`layouts/<name>.tsx` (using `defineLayout`; see
+[TSX pages and layouts](#tsx-pages-and-layouts)). The page's content fills the
+layout's default slot:
 
 `layouts/base.html`:
 ```html
@@ -662,7 +771,8 @@ Set the default layout in `insular.json` or per-page via the sidecar:
 { "title": "About", "layout": "base" }
 ```
 
-A full-document page (`<!DOCTYPE html>`) cannot use a layout.
+A full-document page (`<!DOCTYPE html>` in HTML, or `definePage({ document: true })`
+in TSX) cannot use a layout.
 
 ## Design-system theming and white-labeling
 

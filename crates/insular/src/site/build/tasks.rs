@@ -17,7 +17,7 @@ impl Site {
                 logical_path: page_path.clone(),
                 template_path: page_path.clone(),
                 sidecar: entry.sidecar.clone(),
-                source: RenderSource::Html,
+                source: source_for_path(entry.source_path.as_path()),
             });
         }
 
@@ -50,11 +50,19 @@ impl Site {
                     logical_path,
                     template_path: page_path.clone(),
                     sidecar: Some(build_synthetic_sidecar(&route)),
-                    source: RenderSource::Html,
+                    source: source_for_path(entry.source_path.as_path()),
                 });
             }
         }
 
         Ok(tasks)
+    }
+}
+
+fn source_for_path(path: &std::path::Path) -> RenderSource {
+    if crate::runtime::paths::is_tsx_source(path) {
+        RenderSource::Tsx
+    } else {
+        RenderSource::Html
     }
 }

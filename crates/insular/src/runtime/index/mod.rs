@@ -48,8 +48,8 @@ pub struct SiteIndex {
 /// A static page and its optional sidecar file.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PageEntry {
-    /// Root-relative path to the `.html` file.
-    pub html_path: PathBuf,
+    /// Root-relative path keyed by the `.html` or `.tsx` source file.
+    pub source_path: PathBuf,
 
     /// Contents of the optional `<stem>.json` sidecar, if present.
     pub sidecar: Option<String>,
@@ -68,8 +68,8 @@ pub struct ContentEntry {
 /// A dynamic page template and its required sidecar.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DynamicPageEntry {
-    /// Root-relative path to the `.html` file.
-    pub html_path: PathBuf,
+    /// Root-relative path to the `.html` or `.tsx` file.
+    pub source_path: PathBuf,
 
     /// Contents of the matching `<stem>.json` sidecar.
     pub sidecar: String,

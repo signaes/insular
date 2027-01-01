@@ -55,6 +55,14 @@ fn is_identifier_continue(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
+pub(super) fn warn_shadowed(html: &Path, tsx: &Path) {
+    eprintln!(
+        "warning: both `{}` and `{}` exist; using HTML",
+        html.display(),
+        tsx.display()
+    );
+}
+
 pub(super) fn is_dynamic_path(path: &Path) -> bool {
     path.components().any(is_dynamic_component)
 }

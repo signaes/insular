@@ -867,13 +867,17 @@ templates propagate from `insular check` and `insular build` with
 `.insular/components.d.ts` next to the site config and create a `tsconfig.json`
 with the `@insular/runtime` path mapping when the site has none (an existing
 `tsconfig.json` is left untouched). Text editors use that config to resolve the
-helpers, lifecycle hooks (`LifecycleHooks`, `LifecycleContext`), event
-declarations (`ComponentEvents`, `ComponentEventSpec`), channels (`subscribe`,
-`publish`, `broadcast`), effects, JSX elements, fragments (`h.fragment`), and
-`.html` component imports; the project's own Rust semantic pass (used by
-`insular check` and the LSP) enforces the same Insular contract without needing
-`tsc` or `npm`, as described under TSX components above. The browser resolves
-the same specifier through the page import map.
+helpers, page and layout descriptors (`definePage`, `defineLayout`,
+`PageDescriptor`, `LayoutDescriptor`, `PageContext`, `LayoutContext`),
+lifecycle hooks (`LifecycleHooks`, `LifecycleContext`), event declarations
+(`ComponentEvents`, `ComponentEventSpec`), channels (`subscribe`, `publish`,
+`broadcast`), effects, JSX elements, fragments (`h.fragment`), and `.html`
+component imports; the generated `tsconfig.json` includes
+`components/**/*.tsx`, `pages/**/*.tsx`, and `layouts/**/*.tsx`. The project's
+own Rust semantic pass (used by `insular check` and the LSP) enforces the same
+Insular contract without needing `tsc` or `npm`, as described under TSX
+components above. The browser resolves the same specifier through the page
+import map.
 
 ### Distributing TSX components
 
@@ -884,6 +888,77 @@ clone` writes the editable `<name>.tsx` fork (renaming it with `--as`). Versione
 TSX components are rendered through their precompiled templates and support the
 default manifest version and `:version`. See
 [Component distribution](./distribution.md) for the full workflow.
+
+### TSX pages and layouts
+
+Pages under `pages/` and layouts under `layouts/` can be authored in `.tsx` in
+addition to `.html` (and `.md`/`.mdx` content pages). They use the same
+`@insular/runtime` contract and Rust-only toolchain as TSX components:
+
+```tsx
+// pages/about.tsx
+import { definePage } from "@insular/runtime";
+import Counter from "../components/counter.tsx";
+
+export type Props = { title: string };
+
+const render = ({ props }: { props: Props }) => (
+  <>
+    <template slot="header"><strong>{props.title}</strong></template>
+    <h1>{props.title}</h1>
+    <Counter label="Clicks" island="counter" />
+  </>
+);
+
+export const Page = definePage<Props>({
+  defaults: { title: "About" },
+  render,
+});
+```
+
+```tsx
+// layouts/base.tsx
+import { defineLayout } from "@insular/runtime";
+
+const render = () => (
+  <html>
+    <body>
+      <header><slot name="header">Fallback</slot></header>
+      <main><slot></slot></main>
+    </body>
+  </html>
+);
+
+export const Base = defineLayout({ render });
+```
+
+- `definePage<Props>({ render, defaults?, document? })` lowers `render` to a
+  page template. `defaults` is a deterministic static object evaluated at build
+  time and merged below `site`, `data/*`, sidecars, and injected `page`.
+  Sidecars (`pages/<stem>.json`) and dynamic `[param].tsx` route sidecars follow
+  the HTML page rules; `page.path` keeps the `.tsx` path while URLs and output
+  paths follow the `.html` rules.
+- `defineLayout<Props>({ render, document? })` lowers to a layout template.
+  Layouts use `<slot>` and `<slot name="name">` with fallback children; pages
+  fill named slots with top-level `<template slot="name">` elements. Layouts
+  may be full documents, and `document: true` prepends `<!doctype html>`.
+- Pages are fragments by default. Setting `document: true` marks a full
+  document (prepending `<!doctype html>`) and rejects configured or sidecar
+  layouts. A fragment whose lowered render has an `<html>` root reports a
+  located diagnostic asking for `document: true`.
+- Imported components, islands (`island="name"` on a TSX component), salt and
+  bridge bindings, and `<Motion>` work as in HTML pages. Pages and layouts are
+  stateless: `state`, `transitions`, `lifecycle`, and `events` are rejected
+  with located diagnostics; put interactive behavior in an island component.
+- `.html` takes precedence over `.tsx` for the same page or layout stem (with a
+  stderr warning). Distinct sources mapping to the same output (for example a
+  TSX page and a markdown content page) fail with an output-collision
+  diagnostic. TSX pages and layouts are never emitted as `out/tsx/` component
+  artifacts.
+- `insular check`, `insular build`, `ViewEngine`, the LSP, and generated
+  authoring types (`definePage`, `defineLayout`, descriptor/context types, and
+  `tsconfig.json` includes for `pages/**/*.tsx` and `layouts/**/*.tsx`) support
+  these files. See the build pipeline guide for the lowering and check order.
 
 ## When to scope
 

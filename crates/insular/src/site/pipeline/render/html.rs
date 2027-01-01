@@ -14,16 +14,17 @@ pub(super) fn render_html_page(
     let mut diagnostics = Vec::new();
 
     let entry = PageEntry {
-        html_path: site.root().join(&task.template_path),
+        source_path: site.root().join(&task.template_path),
         sidecar: task.sidecar.clone(),
     };
+    let empty_defaults = BTreeMap::new();
 
     let sidecar_value = match site.parse_sidecar_layout(&task.logical_path, &entry) {
         Ok(value) => value,
         Err(err) => return (None, vec![err]),
     };
 
-    let props = match site.page_props(&task.logical_path, &entry, &sidecar_value) {
+    let props = match site.page_props(&task.logical_path, &entry, &sidecar_value, &empty_defaults) {
         Ok(props) => props,
         Err(err) => {
             return (
@@ -86,36 +87,15 @@ pub(super) fn render_html_page(
                 ));
             }
 
-            let layout_path = site.root().join("layouts").join(format!("{name}.html"));
-            let layout_relative = site.strip_root(&layout_path);
-            let layout =
-                match Template::parse_file_with_aliases(&layout_path, &site.config().aliases) {
-                    Ok(layout) => {
-                        let (layout_island_defs, layout_regular_defs) =
-                            component_assets::collect_component_defs(layout.analyzed());
-                        page_island_defs.extend(layout_island_defs);
-                        page_regular_defs.extend(layout_regular_defs);
-                        layout
-                    }
-                    Err(err) => {
-                        diagnostics.push(Diagnostic::new(
-                            &task.logical_path,
-                            1,
-                            1,
-                            format!(
-                                "missing layout `{}` at `{}`",
-                                name,
-                                layout_relative.display()
-                            ),
-                        ));
-                        diagnostics.extend(
-                            err.diagnostics
-                                .into_iter()
-                                .map(|d| site.strip_root_diagnostic(d)),
-                        );
-                        return (None, diagnostics);
-                    }
-                };
+            let Some((layout, layout_relative)) =
+                site.load_layout_template(name, &task.logical_path, &mut diagnostics)
+            else {
+                return (None, diagnostics);
+            };
+            let (layout_island_defs, layout_regular_defs) =
+                component_assets::collect_component_defs(layout.analyzed());
+            page_island_defs.extend(layout_island_defs);
+            page_regular_defs.extend(layout_regular_defs);
 
             if site.config().prop_check == PropCheck::Strict {
                 diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));

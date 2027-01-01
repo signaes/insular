@@ -1,5 +1,7 @@
 //! HTML page checks.
 
+use std::collections::BTreeMap;
+
 use insular_core::{Diagnostic, Template};
 
 use super::RenderTask;
@@ -17,9 +19,10 @@ fn has_orphan_named_slots(layout_name: Option<&String>, has_named_slots: bool) -
 impl Site {
     pub(super) fn check_html_page(&self, task: &RenderTask, diagnostics: &mut Vec<Diagnostic>) {
         let entry = PageEntry {
-            html_path: self.root.join(&task.template_path),
+            source_path: self.root.join(&task.template_path),
             sidecar: task.sidecar.clone(),
         };
+        let empty_defaults = BTreeMap::new();
 
         let sidecar_value = match self.parse_sidecar_layout(&task.logical_path, &entry) {
             Ok(value) => value,
@@ -29,13 +32,14 @@ impl Site {
             }
         };
 
-        let props = match self.page_props(&task.logical_path, &entry, &sidecar_value) {
-            Ok(props) => props,
-            Err(err) => {
-                diagnostics.push(self.prop_error_diagnostic(&task.logical_path, err));
-                return;
-            }
-        };
+        let props =
+            match self.page_props(&task.logical_path, &entry, &sidecar_value, &empty_defaults) {
+                Ok(props) => props,
+                Err(err) => {
+                    diagnostics.push(self.prop_error_diagnostic(&task.logical_path, err));
+                    return;
+                }
+            };
 
         let page_source = match self.read_file(&self.root.join(&task.template_path)) {
             Ok(source) => source,
@@ -100,32 +104,13 @@ impl Site {
             return;
         }
 
-        let layout_path = self.root.join("layouts").join(format!("{name}.html"));
-        let layout_relative = self.strip_root(&layout_path);
-
-        match Template::parse_file_with_aliases(&layout_path, &self.config.aliases) {
-            Ok(layout) => {
-                if self.config.prop_check == PropCheck::Strict {
-                    diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
-                }
-            }
-            Err(err) => {
-                diagnostics.push(Diagnostic::new(
-                    &task.logical_path,
-                    1,
-                    1,
-                    format!(
-                        "missing layout `{}` at `{}`",
-                        name,
-                        layout_relative.display()
-                    ),
-                ));
-                diagnostics.extend(
-                    err.diagnostics
-                        .into_iter()
-                        .map(|d| self.strip_root_diagnostic(d)),
-                );
-            }
+        let Some((layout, layout_relative)) =
+            self.load_layout_template(name, &task.logical_path, diagnostics)
+        else {
+            return;
+        };
+        if self.config.prop_check == PropCheck::Strict {
+            diagnostics.extend(prop_ops::check(&layout, &props, &layout_relative));
         }
     }
 }
