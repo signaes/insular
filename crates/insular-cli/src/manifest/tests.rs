@@ -104,6 +104,60 @@ fn version_manifest_parse_reports_each_field_error() {
 }
 
 #[test]
+fn root_manifest_collects_all_field_errors_in_stable_order() {
+    let cases = [
+        (
+            "{}",
+            "manifest is missing `name`; manifest is missing `version`",
+        ),
+        (
+            r#"{"name":1,"version":false,"dependencies":"x"}"#,
+            "manifest `name` must be a string; manifest `version` must be a string; manifest `dependencies` must be an array",
+        ),
+        (
+            r#"{"version":1,"dependencies":[1,"b",2]}"#,
+            "manifest is missing `name`; manifest `version` must be a string; dependency at index 0 must be a string; dependency at index 2 must be a string",
+        ),
+        (
+            r#"{"name":"a","dependencies":[null,1]}"#,
+            "manifest is missing `version`; dependency at index 0 must be a string; dependency at index 1 must be a string",
+        ),
+    ];
+
+    for (source, expected) in cases {
+        let err = Manifest::parse(source).err().unwrap();
+        assert_eq!(err.to_string(), expected, "for {source}");
+    }
+}
+
+#[test]
+fn version_manifest_collects_all_field_and_entry_errors_in_stable_order() {
+    let cases = [
+        (
+            "{}",
+            "manifest is missing `name`; manifest is missing `version`; manifest is missing `hash`; manifest is missing `files`",
+        ),
+        (
+            r#"{"name":1,"version":2,"hash":[],"files":{},"dependencies":{}}"#,
+            "manifest `name` must be a string; manifest `version` must be a string; manifest `hash` must be a string; manifest `dependencies` must be an array",
+        ),
+        (
+            r#"{"name":"a","version":"1","hash":"h","files":[],"dependencies":[1,"b",true]}"#,
+            "manifest `files` must be an object; dependency at index 0 must be a string; dependency at index 2 must be a string",
+        ),
+        (
+            r#"{"name":"a","version":"1","hash":"h","files":{"b.html":1,"../escape.html":"x","a.html":2,"/abs":3,"ok.html":"h"}}"#,
+            "manifest file name `../escape.html` must be a relative path without `..`; manifest file name `/abs` must be a relative path without `..`; hash for `/abs` must be a string; hash for `a.html` must be a string; hash for `b.html` must be a string",
+        ),
+    ];
+
+    for (source, expected) in cases {
+        let err = VersionManifest::parse(source).err().unwrap();
+        assert_eq!(err.to_string(), expected, "for {source}");
+    }
+}
+
+#[test]
 fn version_manifest_rejects_unsafe_file_names() {
     let cases = [
         "../escape.html",

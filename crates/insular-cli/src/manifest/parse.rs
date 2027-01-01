@@ -19,84 +19,91 @@ pub(super) fn parse_object(source: &str, noun: &str) -> Result<BTreeMap<String, 
 pub(super) fn required_string(
     map: &BTreeMap<String, Value>,
     field: &str,
-) -> Result<String, CliError> {
+    findings: &mut Vec<String>,
+) -> Option<String> {
     match map.get(field) {
-        Some(Value::Str(value)) => Ok(value.to_string()),
-        Some(_) => Err(CliError::message(format!(
-            "manifest `{field}` must be a string"
-        ))),
-        None => Err(CliError::message(format!("manifest is missing `{field}`"))),
+        Some(Value::Str(value)) => Some(value.to_string()),
+        Some(_) => {
+            findings.push(format!("manifest `{field}` must be a string"));
+            None
+        }
+        None => {
+            findings.push(format!("manifest is missing `{field}`"));
+            None
+        }
     }
 }
 
-pub(super) fn parse_dependencies(map: &BTreeMap<String, Value>) -> Result<Vec<String>, CliError> {
+pub(super) fn parse_dependencies(
+    map: &BTreeMap<String, Value>,
+    findings: &mut Vec<String>,
+) -> Option<Vec<String>> {
     let list = match map.get("dependencies") {
         Some(Value::List(list)) => list,
         Some(_) => {
-            return Err(CliError::message(
-                "manifest `dependencies` must be an array",
-            ));
+            findings.push("manifest `dependencies` must be an array".to_string());
+            return None;
         }
-        None => return Ok(Vec::new()),
+        None => return Some(Vec::new()),
     };
 
+    let before = findings.len();
     let mut dependencies = Vec::new();
 
     for (index, item) in list.iter().enumerate() {
         match item {
             Value::Str(value) => dependencies.push(value.to_string()),
-            _ => {
-                return Err(CliError::message(format!(
-                    "dependency at index {index} must be a string"
-                )));
-            }
+            _ => findings.push(format!("dependency at index {index} must be a string")),
         }
     }
 
-    Ok(dependencies)
+    (findings.len() == before).then_some(dependencies)
 }
 
 pub(super) fn parse_files(
     map: &BTreeMap<String, Value>,
-) -> Result<BTreeMap<String, String>, CliError> {
+    findings: &mut Vec<String>,
+) -> Option<BTreeMap<String, String>> {
     let files = match map.get("files") {
         Some(Value::Map(files)) => files,
-        Some(_) => return Err(CliError::message("manifest `files` must be an object")),
-        None => return Err(CliError::message("manifest is missing `files`")),
+        Some(_) => {
+            findings.push("manifest `files` must be an object".to_string());
+            return None;
+        }
+        None => {
+            findings.push("manifest is missing `files`".to_string());
+            return None;
+        }
     };
 
+    let before = findings.len();
     let mut out = BTreeMap::new();
 
     for (name, value) in files {
-        validate_manifest_file_name(name)?;
+        let is_safe_name = is_safe_relative_path(name);
+
+        if !is_safe_name {
+            findings.push(format!(
+                "manifest file name `{name}` must be a relative path without `..`"
+            ));
+        }
 
         match value {
-            Value::Str(hash) => {
+            Value::Str(hash) if is_safe_name => {
                 out.insert(name.clone(), hash.to_string());
             }
-            _ => {
-                return Err(CliError::message(format!(
-                    "hash for `{name}` must be a string"
-                )));
-            }
+            Value::Str(_) => {}
+            _ => findings.push(format!("hash for `{name}` must be a string")),
         }
     }
 
-    Ok(out)
+    (findings.len() == before).then_some(out)
 }
 
-fn validate_manifest_file_name(name: &str) -> Result<(), CliError> {
-    let is_safe_relative_path = !name.is_empty()
+fn is_safe_relative_path(name: &str) -> bool {
+    !name.is_empty()
         && !name.contains('\\')
         && Path::new(name)
             .components()
-            .all(|component| matches!(component, Component::Normal(_)));
-
-    if is_safe_relative_path {
-        return Ok(());
-    }
-
-    Err(CliError::message(format!(
-        "manifest file name `{name}` must be a relative path without `..`"
-    )))
+            .all(|component| matches!(component, Component::Normal(_)))
 }

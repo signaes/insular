@@ -503,6 +503,16 @@ fn manifest_validation_reports_object_and_type_errors() {
         .unwrap_err();
         assert!(err.to_string().contains(expected), "{manifest}: {err}");
     }
+
+    write_file(&dir, "button/manifest.json", r#"{"name":1,"version":2}"#);
+    let err = analyze(
+        &std::fs::read_to_string(dir.join("page.html")).unwrap(),
+        &dir.join("page.html"),
+    )
+    .unwrap_err();
+    let text = err.to_string();
+    assert!(text.contains("`name` must be a string"), "{text}");
+    assert!(text.contains("`version` must be a string"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

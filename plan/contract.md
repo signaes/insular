@@ -208,6 +208,7 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `insular component add https://example.com/components/button/v2.0.0` runs | command completes | `components/button/dist/v2.0.0/*` are created and root manifest version is updated to `2.0.0` |
 | `insular component add` downloads a version whose local hash already matches | command completes | files are not overwritten; reported as already present |
 | `insular component add` downloads a version whose local hash differs for the same version | command runs | error: version collision / hash mismatch |
+| a root or version `manifest.json` is missing or wrong-types several fields or entries | parsed by the analyzer or a component command | one error naming every missing/wrong-typed field and entry in stable field order |
 
 ### 9.16 Component scaffolding (`insular component generate`)
 

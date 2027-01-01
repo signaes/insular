@@ -24,6 +24,11 @@ components/button/
         └── types.ts       # optional sidecar, copied and hashed
 ```
 
+Manifests are validated in one pass: every missing or wrong-typed field and
+entry is reported together, in stable field order, naming each field. Root
+manifests require `name` and `version` (plus optional `dependencies`); version
+manifests also require `hash` and `files`.
+
 ### TSX component layout
 
 A TSX component directory uses `<name>.tsx` as its template source. The
