@@ -1,9 +1,8 @@
 +++
 id = "insular-0189"
 title = "Support @insular/components/ scoped imports in MDX"
-state = "in_progress"
+state = "done"
 owner = "pi"
-claimed_at = "2027-01-01T00:28:44Z"
 attempts = 1
 created = "2027-01-01T00:28:26Z"
 +++
@@ -21,3 +20,7 @@ Scope:
 - Tests: MDX import unit matrix for scoped html/svg/tsx/md/mdx + nested path + error matrix; site build coverage for content page and components/*.mdx importing @insular/components/...; LSP/test-runner path covered or verified via shared lowering.
 
 Acceptance: tests pass, docs updated, ./scripts/check.sh green.
+
+## Done evidence
+
+Support @insular/components/ scoped MDX imports
