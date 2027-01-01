@@ -76,7 +76,7 @@ page will reload automatically.
   watch loop without binding a port, for frameworks that serve their own app.
 - `insular gallery [components-dir] [--port <port>] [--open]` — serve a gallery
   of standalone components with optional `.preview.json` props and named
-  variants.
+  variants; malformed preview JSON is reported as a diagnostic with its path.
 - `insular test [components-dir] [--update] [--verify]` — run snapshot tests for
   components, comparing rendered HTML, generated JS views, and salt bundles to
   committed `.snapshot.{html,js,salt.js}` files.
