@@ -334,5 +334,15 @@ Per the styleguide, every behavior below is written as executable acceptance cri
 | `content/blog/hello.md` has malformed YAML frontmatter | `insular check` runs | error with `file:line:col` pointing at the frontmatter |
 | `content/blog/hello.md` has a top-level HTML block | `insular build` runs | the HTML is preserved in `page.content`; it is not escaped |
 
+### 9.26 MDX content imports and `{{ content() }}` helper
+
+| Given | When | Then |
+|---|---|---|
+| `content/guide.md` and `content/blog/post.mdx` exist and an MDX file imports them with `@insular/content/guide.md` and `@insular/content/blog/post.mdx` | `insular check` and `insular build` run | the content documents resolve against the site's `content/` root independent of the MDX file's depth and render with props |
+| `pages/index.html`, a layout, or a component imports `<link rel="insular-import" href="{{ content('shared/snippet.md') }}" as="snippet">` | `insular build` runs | the markdown document resolves against the site's `content/` root and renders as tag `snippet` |
+| a markdown content page uses `<link rel="insular-import" href="{{ content('shared/snippet.md') }}">` in raw HTML | `insular build` runs | the markdown document resolves and renders as a component |
+| a content import is missing, has a non-markdown extension, escapes the content root, or no content root is configured | analysis runs | a located `file:line:col` diagnostic names the problem |
+| relative imports, `@insular/components/...` MDX imports, and bare-package rejection are used alongside `@insular/content/...` | `insular check` runs | existing resolution and rejection rules are unchanged |
+
 ---
 

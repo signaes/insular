@@ -36,15 +36,18 @@ pub use self::names::{STANDARD_HTML_ELEMENTS, TagNameError, validate_tag_name};
 pub use self::page::{PageAnalysis, analyze_page, analyze_page_with_aliases};
 
 /// Resolved global aliases for component imports plus the site's components
-/// root.
+/// and content roots.
 ///
 /// Keys are the alias names used in `href` attributes; values are absolute
 /// component paths resolved by the site loader. `components_root` is the
-/// directory that `{{ components('...') }}` import paths resolve against.
+/// directory that `{{ components('...') }}` import paths resolve against and
+/// `content_root` is the directory that `{{ content('...') }}` import paths
+/// resolve against.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Aliases {
     aliases: BTreeMap<String, PathBuf>,
     components_root: Option<PathBuf>,
+    content_root: Option<PathBuf>,
     precompiled: BTreeMap<PathBuf, String>,
     precompiled_states: BTreeMap<PathBuf, Value>,
 }
@@ -97,6 +100,18 @@ impl Aliases {
         self.components_root.as_deref()
     }
 
+    /// Set the site's content root: the directory `content('...')` import
+    /// paths are relative to.
+    pub fn with_content_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.content_root = Some(root.into());
+        self
+    }
+
+    /// The configured site content root, when one is set.
+    pub fn content_root(&self) -> Option<&Path> {
+        self.content_root.as_deref()
+    }
+
     /// Register a precompiled HTML template for a non-HTML component source
     /// (for example a `.tsx` file lowered by the site compiler).
     pub fn with_precompiled(
@@ -144,11 +159,21 @@ impl Aliases {
     /// Resolve the argument of `{{ components('...') }}`: an alias name wins,
     /// otherwise the path is taken relative to the components root.
     pub fn resolve_component(&self, path: &str) -> Option<PathBuf> {
+        self.resolve_scoped(path, self.components_root.as_ref())
+    }
+
+    /// Resolve the argument of `{{ content('...') }}`: an alias name wins,
+    /// otherwise the path is taken relative to the content root.
+    pub fn resolve_content(&self, path: &str) -> Option<PathBuf> {
+        self.resolve_scoped(path, self.content_root.as_ref())
+    }
+
+    fn resolve_scoped(&self, path: &str, root: Option<&PathBuf>) -> Option<PathBuf> {
         if let Some(aliased) = self.aliases.get(path) {
             return Some(aliased.clone());
         }
 
-        let root = self.components_root.as_ref()?;
+        let root = root?;
         Some(root.join(path))
     }
 }

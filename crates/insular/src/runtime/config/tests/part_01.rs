@@ -4,10 +4,16 @@ use super::*;
 fn missing_config_uses_defaults() {
     let config = load(Path::new("/nonexistent")).unwrap();
     let expected = SiteConfig {
-        aliases: Aliases::new().with_components_root(PathBuf::from("/nonexistent/components")),
+        aliases: Aliases::new()
+            .with_components_root(PathBuf::from("/nonexistent/components"))
+            .with_content_root(PathBuf::from("/nonexistent/content")),
         ..SiteConfig::default()
     };
     assert_eq!(config, expected);
+    assert_eq!(
+        config.aliases.content_root(),
+        Some(Path::new("/nonexistent/content"))
+    );
 }
 
 #[test]
@@ -84,6 +90,14 @@ fn load_resolves_alias_paths_relative_to_root() {
     let alias = config.aliases.get("shadcn-button").unwrap();
     assert!(alias.is_absolute());
     assert!(alias.starts_with(&dir));
+    assert_eq!(
+        config.aliases.content_root(),
+        Some(dir.join("content").as_path())
+    );
+    assert_eq!(
+        config.aliases.components_root(),
+        Some(dir.join("components").as_path())
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }

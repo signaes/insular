@@ -359,6 +359,31 @@ fn analyze_resolves_components_in_a_markdown_document() {
 }
 
 #[test]
+fn analyze_resolves_content_imports_in_a_markdown_document() {
+    let dir = markdown_temp_dir("analyze-content");
+    write_markdown_file(
+        &dir,
+        "content/note.md",
+        "---\ntitle: Note\n---\n\n# {{ title }}\n",
+    );
+    let path = dir.join("content/post.md");
+    let aliases = Aliases::new()
+        .with_content_root(dir.join("content"))
+        .with_precompiled(
+            dir.join("content/note.md"),
+            "<article><h2>{{ title }}</h2></article>",
+        );
+    let source = "# Hi\n\n\
+        <link rel=\"insular-import\" href=\"{{ content('note.md') }}\" as=\"note-card\">\n\n\
+        <note-card title=\"From markdown\"></note-card>\n";
+
+    let template = analyze(source, &path, &aliases).unwrap();
+    assert!(template.analyzed().imports.contains_key("note-card"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn analyze_reports_frontmatter_and_body_errors_at_markdown_lines() {
     let dir = markdown_temp_dir("analyze-errors");
     let path = dir.join("content/post.md");

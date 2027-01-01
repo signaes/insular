@@ -47,8 +47,10 @@ component tags inside raw HTML blocks and imported MDX component tags.
 
 The server walks up from the open file looking for `insular.json`. That
 directory is treated as the project root: aliases declared in the config and
-the site's `components/` directory (`{{ components('...') }}` imports) are used
-when resolving imports and analyzing pages and markdown content files.
+the site's `components/` and `content/` directories (`{{ components('...') }}`
+and `{{ content('...') }}` imports, plus `@insular/components/...` and
+`@insular/content/...` MDX specifiers) are used when resolving imports and
+analyzing pages and markdown/MDX content files.
 
 ## Editor setup examples
 

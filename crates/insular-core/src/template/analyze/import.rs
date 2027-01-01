@@ -86,7 +86,10 @@ enum ImportHref {
     /// The argument of `{{ components('...') }}`, resolved against the site's
     /// components root (or an alias name).
     Component(String),
-    /// A template expression that is not a single `components('...')` call.
+    /// The argument of `{{ content('...') }}`, resolved against the site's
+    /// content root (or an alias name).
+    Content(String),
+    /// A template expression that is not a single import helper call.
     Invalid(&'static str),
 }
 
@@ -107,7 +110,15 @@ fn parse_import_href(href: &str) -> ImportHref {
                 "import `href` must be `components('path')` with one string literal",
             ),
         },
-        Ok(_) => ImportHref::Invalid("import `href` expression must be `components('path')`"),
+        Ok(Expr::Call { name, args }) if name == "content" => match args.as_slice() {
+            [Expr::Literal(Value::Str(path))] => ImportHref::Content(path.to_string()),
+            _ => ImportHref::Invalid(
+                "import `href` must be `content('path')` with one string literal",
+            ),
+        },
+        Ok(_) => ImportHref::Invalid(
+            "import `href` expression must be `components('path')` or `content('path')`",
+        ),
         Err(_) => ImportHref::Invalid("import `href` expression is not a valid expression"),
     }
 }
@@ -118,6 +129,29 @@ fn is_safe_component_path(path: &str) -> bool {
         && !path.starts_with('/')
         && !path.contains('\\')
         && !path.split('/').any(|segment| segment == "..")
+}
+
+/// Only relative document paths without empty, dot, or traversal segments are
+/// accepted for content-helper imports.
+fn is_safe_content_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && !path.contains('\'')
+        && !path.contains('"')
+        && !path.contains('{')
+        && !path.contains('}')
+        && !path.chars().any(char::is_control)
+        && !path
+            .split('/')
+            .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+}
+
+fn is_markdown_document(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("md" | "mdx")
+    )
 }
 
 pub(super) fn register_import(
@@ -150,9 +184,10 @@ pub(super) fn register_import(
         return Ok(());
     }
 
-    let (href, component_path) = match parse_import_href(href) {
-        ImportHref::Literal(text) => (text, None),
-        ImportHref::Component(path) => (path.clone(), Some(path)),
+    let (href, component_path, content_path) = match parse_import_href(href) {
+        ImportHref::Literal(text) => (text, None, None),
+        ImportHref::Component(path) => (path.clone(), Some(path), None),
+        ImportHref::Content(path) => (path.clone(), None, Some(path)),
         ImportHref::Invalid(message) => {
             analyzer
                 .diagnostics
@@ -173,26 +208,15 @@ pub(super) fn register_import(
 
     let is_alias = analyzer.aliases.contains_key(&href);
     let target = if let Some(path) = &component_path {
-        if !is_safe_component_path(path) {
-            analyzer.diagnostics.push(analyzer.diagnostic(
-                &href_attr.name_span,
-                &format!(
-                    "invalid component path `{path}`: must be relative to the components root"
-                ),
-            ));
+        let Some(resolved) = resolve_component_import(analyzer, el, href_attr, path) else {
             return Ok(());
-        }
-
-        match analyzer.aliases.resolve_component(path) {
-            Some(resolved) => resolved,
-            None => {
-                analyzer.diagnostics.push(analyzer.diagnostic(
-                    &el.span,
-                    &format!("unknown component `{path}`: no components root is configured"),
-                ));
-                return Ok(());
-            }
-        }
+        };
+        resolved
+    } else if let Some(path) = &content_path {
+        let Some(resolved) = resolve_content_import(analyzer, el, href_attr, path) else {
+            return Ok(());
+        };
+        resolved
     } else if let Some(aliased) = analyzer.aliases.get(&href) {
         aliased.clone()
     } else {
@@ -202,13 +226,6 @@ pub(super) fn register_import(
             .unwrap_or(Path::new(""))
             .join(&href)
     };
-
-    if component_path.is_some() && !target.exists() {
-        analyzer
-            .diagnostics
-            .push(analyzer.diagnostic(&el.span, &format!("unknown component `{href}`")));
-        return Ok(());
-    }
 
     if is_versioned_component_dir(&target) {
         return register_versioned_import(analyzer, el, &target, as_name, &href, is_alias);
@@ -231,13 +248,98 @@ pub(super) fn register_import(
     }
 
     if has_unsupported_extension(&target) && analyzer.aliases.precompiled(&target).is_none() {
+        let kind = if content_path.is_some() {
+            "content"
+        } else {
+            "component"
+        };
         analyzer
             .diagnostics
-            .push(analyzer.diagnostic(&el.span, &format!("unknown component `{href}`")));
+            .push(analyzer.diagnostic(&el.span, &format!("unknown {kind} `{href}`")));
         return Ok(());
     }
 
     register_file_import(analyzer, el, &target, as_name, &href, is_alias)
+}
+
+fn resolve_component_import(
+    analyzer: &mut Analyzer<'_, '_>,
+    el: &mrk_parse_html::Element,
+    href_attr: &mrk_parse_html::Attribute,
+    path: &str,
+) -> Option<PathBuf> {
+    if !is_safe_component_path(path) {
+        analyzer.diagnostics.push(analyzer.diagnostic(
+            &href_attr.name_span,
+            &format!("invalid component path `{path}`: must be relative to the components root"),
+        ));
+        return None;
+    }
+
+    let resolved = match analyzer.aliases.resolve_component(path) {
+        Some(resolved) => resolved,
+        None => {
+            analyzer.diagnostics.push(analyzer.diagnostic(
+                &el.span,
+                &format!("unknown component `{path}`: no components root is configured"),
+            ));
+            return None;
+        }
+    };
+
+    if !resolved.exists() {
+        analyzer
+            .diagnostics
+            .push(analyzer.diagnostic(&el.span, &format!("unknown component `{path}`")));
+        return None;
+    }
+
+    Some(resolved)
+}
+
+fn resolve_content_import(
+    analyzer: &mut Analyzer<'_, '_>,
+    el: &mrk_parse_html::Element,
+    href_attr: &mrk_parse_html::Attribute,
+    path: &str,
+) -> Option<PathBuf> {
+    if !is_safe_content_path(path) {
+        analyzer.diagnostics.push(analyzer.diagnostic(
+            &href_attr.name_span,
+            &format!("invalid content path `{path}`: must be relative to the content root"),
+        ));
+        return None;
+    }
+
+    let resolved = match analyzer.aliases.resolve_content(path) {
+        Some(resolved) => resolved,
+        None => {
+            analyzer.diagnostics.push(analyzer.diagnostic(
+                &el.span,
+                &format!("unknown content `{path}`: no content root is configured"),
+            ));
+            return None;
+        }
+    };
+
+    if !is_markdown_document(&resolved) {
+        analyzer.diagnostics.push(analyzer.diagnostic(
+            &el.span,
+            &format!(
+                "unsupported content import `{path}`: only .md and .mdx documents are supported"
+            ),
+        ));
+        return None;
+    }
+
+    if !resolved.exists() {
+        analyzer
+            .diagnostics
+            .push(analyzer.diagnostic(&el.span, &format!("unknown content `{path}`")));
+        return None;
+    }
+
+    Some(resolved)
 }
 
 fn has_unsupported_extension(path: &Path) -> bool {

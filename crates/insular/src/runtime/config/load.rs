@@ -7,7 +7,10 @@ pub fn load(root: &Path) -> Result<SiteConfig, ConfigError> {
 
     if !path.exists() {
         let mut config = SiteConfig::default();
-        config.aliases = config.aliases.with_components_root(root.join("components"));
+        config.aliases = config
+            .aliases
+            .with_components_root(root.join("components"))
+            .with_content_root(root.join("content"));
         return Ok(config);
     }
 
@@ -44,7 +47,9 @@ fn resolve_aliases(root: &Path, aliases: &Aliases) -> Result<Aliases, ConfigErro
         }
         out.insert(key.clone(), resolved);
     }
-    Ok(out.with_components_root(root.join("components")))
+    Ok(out
+        .with_components_root(root.join("components"))
+        .with_content_root(root.join("content")))
 }
 
 /// Normalize a path by resolving `.` and `..` segments without touching the

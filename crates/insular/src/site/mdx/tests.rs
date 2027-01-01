@@ -1004,7 +1004,7 @@ import Snippet from "@insular/components/snippet.mdx";
 
 <Snippet title="S" />
 "#;
-    let lowered = lower_with_components_root(source, &path, Some(&root)).unwrap();
+    let lowered = lower_with_roots(source, &path, Some(&root), None).unwrap();
     for expected in [
         "components('card.html')",
         "components('icons/icon.svg')",
@@ -1026,7 +1026,7 @@ import Snippet from "@insular/components/snippet.mdx";
 
 <Counter label="C" />
 "#;
-    let tsx_lowered = lower_with_components_root(tsx_source, &path, Some(&root)).unwrap();
+    let tsx_lowered = lower_with_roots(tsx_source, &path, Some(&root), None).unwrap();
     assert!(
         tsx_lowered.template.contains("components('counter.tsx')"),
         "{}",
@@ -1101,7 +1101,7 @@ fn scoped_components_import_errors_are_located() {
     ];
     for (statement, expected) in cases {
         let source = format!("\n\n{statement}\n");
-        let errors = error_messages(lower_with_components_root(&source, &path, Some(&root)));
+        let errors = error_messages(lower_with_roots(&source, &path, Some(&root), None));
         assert!(
             errors.iter().any(|message| message.contains(expected)),
             "{statement:?}: {errors:?}"
@@ -1110,12 +1110,145 @@ fn scoped_components_import_errors_are_located() {
 
     let source = r#"import Card from "@insular/components/card.html";
 "#;
-    let errors = error_messages(lower_with_components_root(source, &path, None));
+    let errors = error_messages(lower_with_roots(source, &path, None, None));
     assert!(
         errors
             .iter()
             .any(|message| message.contains("no components root is configured")),
         "{errors:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn scoped_content_imports_resolve_against_content_root() {
+    let dir = temp_dir("scoped-content");
+    write(
+        &dir.join("content/note.md"),
+        "---\ntitle: Default\n---\n\n# {{ title }}\n",
+    );
+    write(&dir.join("content/guide.mdx"), "# Guide {title}\n");
+    write(&dir.join("content/blog/post.mdx"), "# Post {title}\n");
+    let content_root = dir.join("content");
+    let path = dir.join("content/nested/deep/page.mdx");
+    let source = r#"import Intro from "@insular/content/note.md";
+import Guide from "@insular/content/guide.mdx";
+import Post from "@insular/content/blog/post.mdx";
+
+<Intro title="N" />
+
+<Guide title="G" />
+
+<Post title="P" />
+"#;
+    let lowered = lower_with_roots(source, &path, None, Some(&content_root)).unwrap();
+    for expected in [
+        "content('note.md')",
+        "content('guide.mdx')",
+        "content('blog/post.mdx')",
+        r#"as="intro""#,
+        r#"as="guide""#,
+        r#"as="post""#,
+    ] {
+        assert!(
+            lowered.template.contains(expected),
+            "{expected}: {}",
+            lowered.template
+        );
+    }
+
+    let (aliases, diagnostics) = precompile_components(
+        &dir,
+        Aliases::new().with_content_root(content_root.clone()),
+        &dir.join(".insular"),
+    );
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let body = analyze_body(source, &path, &aliases).unwrap();
+    for tag in ["intro", "guide", "post"] {
+        assert!(
+            body.template().analyzed().imports.contains_key(tag),
+            "{tag}: {source}"
+        );
+    }
+    let rendered = render_mdx_at(source, &path, &aliases, Props::new());
+    assert!(rendered.contains("N"), "{rendered}");
+    assert!(rendered.contains("Guide G"), "{rendered}");
+    assert!(rendered.contains("Post P"), "{rendered}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn scoped_content_import_errors_are_located() {
+    let dir = temp_dir("scoped-content-errors");
+    write(&dir.join("content/note.md"), "# Note\n");
+    write(&dir.join("content/data.json"), "{}");
+    write(&dir.join("secret.md"), "# Secret\n");
+    let content_root = dir.join("content");
+    let path = dir.join("content/page.mdx");
+    let cases = [
+        (
+            r#"import Note from "@insular/content/missing.md";"#,
+            "unknown content import `@insular/content/missing.md`",
+        ),
+        (
+            r#"import Note from "@insular/content/data.json";"#,
+            "unsupported MDX content import `@insular/content/data.json`",
+        ),
+        (
+            r#"import Note from "@insular/content/card.html";"#,
+            "unsupported MDX content import `@insular/content/card.html`",
+        ),
+        (
+            r#"import Note from "@insular/content/../secret.md";"#,
+            "invalid MDX content import `@insular/content/../secret.md`",
+        ),
+        (
+            r#"import Note from "@insular/content/blog//post.md";"#,
+            "invalid MDX content import `@insular/content/blog//post.md`",
+        ),
+        (
+            r#"import Note from "@insular/content/";"#,
+            "invalid MDX content import `@insular/content/`",
+        ),
+        (
+            r#"import Note from "@insular/content/note";"#,
+            "unknown content import `@insular/content/note`",
+        ),
+        (
+            r#"import { Note } from "@insular/content/note.md";"#,
+            "named imports are only supported for .tsx components",
+        ),
+        (
+            r#"import Note from "@other/content/note.md";"#,
+            "MDX imports must be relative paths",
+        ),
+        (
+            r#"import Note from "@insular/components/../secret.html";"#,
+            "invalid MDX component import `@insular/components/../secret.html`",
+        ),
+    ];
+    for (statement, expected) in cases {
+        let source = format!("\n\n{statement}\n");
+        let error = lower_with_roots(&source, &path, None, Some(&content_root)).unwrap_err();
+        assert!(
+            error
+                .diagnostics
+                .iter()
+                .any(|diag| diag.path == path && diag.line == 3 && diag.message.contains(expected)),
+            "{statement:?}: {:?}",
+            error.diagnostics
+        );
+    }
+
+    let source = r#"import Note from "@insular/content/note.md";
+"#;
+    let error = lower_with_roots(source, &path, None, None).unwrap_err();
+    assert!(
+        error.diagnostics.iter().any(|diag| diag.path == path
+            && diag.line == 1
+            && diag.message.contains("no content root is configured")),
+        "{:?}",
+        error.diagnostics
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

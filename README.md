@@ -465,6 +465,19 @@ depth (pages, layouts, components, and markdown content pages all resolve it):
 `{{ components('...') }}` resolves against the site's `components/` directory
 or an alias name from `insular.json`; the relative form above still works.
 
+Markdown and MDX content documents under `content/` can be imported with the
+matching helper:
+
+```html
+<link rel="insular-import" href="{{ content('guide.md') }}" as="guide">
+
+<guide title="Getting started"></guide>
+```
+
+`{{ content('...') }}` resolves `.md` and `.mdx` documents against the site's
+`content/` directory (or an alias name), independent of the importing file's
+depth; other extensions and paths that leave the content root are errors.
+
 Markdown and MDX documents can be imported as components too; their content is
 server-rendered and a `.mdx` component accepts props, slots, and frontmatter
 defaults:
@@ -477,7 +490,10 @@ defaults:
 
 MDX files can import from the site's `components/` root independent of their
 own location with `import Card from "@insular/components/card.html";` (also
-valid for `.svg`, `.tsx`, `.md`, `.mdx` targets and nested paths).
+valid for `.svg`, `.tsx`, `.md`, `.mdx` targets and nested paths). They can
+also import content documents from the site's `content/` root with
+`import Guide from "@insular/content/guide.md";` (`.md` and `.mdx` targets
+only, nested paths allowed).
 
 TSX components import `.md`/`.mdx` files with a default import and use the
 local name as a PascalCase tag (see the [Components in markdown and MDX
