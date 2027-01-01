@@ -29,6 +29,9 @@ plans live in the [`plan/`](../../../plan/) directory.
 - [Patterns cookbook](./patterns.md) — practical recipes for layouts,
   components, data, salt, islands, backends, and email.
 - [Salt](./salt.md) — the lightweight sprinkle interactivity layer.
+- [Bridge requests, fragments, and streams](./bridge.md) — `:bridge` links and
+  forms, Salt bridge actions, SSE updates, TSX bridge outcomes/effects, and Rust
+  backend integration.
 - [ViewEngine](./view-engine.md) — rendering the same components from a Rust
   backend.
 - [Component distribution](./distribution.md) — packaging, adding, cloning, and

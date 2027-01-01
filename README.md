@@ -20,6 +20,10 @@ An HTML and TSX component library for Rust.
 - **MDX interop**: `.mdx` content pages and `.md`/`.mdx` files imported as
   server-rendered components from HTML, markdown, and TSX; see
   [Components in markdown and MDX](./crates/insular-cli/docs/markdown.md).
+- **Bridge**: partial navigation and server-rendered fragments with `:bridge`
+  links/forms, Salt bridge actions, `:bridge-stream` SSE, and TSX bridge
+  outcomes/effects; see
+  [Bridge requests, fragments, and streams](./crates/insular-cli/docs/bridge.md).
 
 ## Documentation
 
@@ -237,9 +241,13 @@ rewritten automatically.
 
 ## Authoring components
 
-Components are plain `.html` files or `.tsx` components. Their file stem becomes
-the tag name. `components/user-card.html` or `components/user-card.tsx` is used as
-`<user-card>`. You can also group a component and its assets in a directory:
+Components are `.html`, `.svg`, or `.tsx` files. For `.html` and `.svg` components
+the file stem becomes the tag name (`components/user-card.html` is used as
+`<user-card>`). TSX components declare their tag name with the required static
+`name` property in `defineComponent({ name: "user-card", ... })`; the name must
+use lowercase letters, digits, and hyphens and is also the emitted artifact stem,
+so the source filename and tag can differ (keeping them aligned is recommended).
+You can also group a component and its assets in a directory:
 
 ```
 components/
@@ -567,7 +575,7 @@ Directive attributes are consumed at compile time and never appear in output.
 | `:html` | `<div :html="trusted"></div>` | Replaces children with raw HTML. |
 | `:island` | `<card :island="user-card">` | Stamps `data-insular-island` and `data-insular-props` for JS hydration. |
 | `:version` | `<button :version="2.0.0">` | Uses a pinned version of a versioned component. |
-| `:bridge` | `<a href="/about" :bridge>` | Turns the link/form into a salt bridge request (link or form only). |
+| `:bridge` | `<a href="/about" :bridge>` | Turns the link/form into a bridge request (link or form only); see the [Bridge guide](./crates/insular-cli/docs/bridge.md). |
 | `:bridge-stream` | `<div :bridge-stream="/events">` | Enables Server-Sent Events on the element. |
 
 `:each` also supports an index: `:each="(item, i) in items"`.
@@ -801,10 +809,11 @@ Salt actions include `toggle`, `toggle-exclusive`, `show`, `hide`, `add-class`,
 `Insular.salt:{kind}` with `{kind, payload: [...]}` to the matched elements;
 other salt handlers can listen for those events.
 
-Bridge actions (`get`, `post`, `put`, `delete`, `patch`, `request`) fetch HTML
-or JSON from the server and swap the response into a target. Use them in salt
-bindings or mark an anchor or form with `:bridge` so normal navigation submits
-via fetch instead:
+Bridge actions (`get`, `post`, `put`, `request`, and the component-fragment
+shortcuts `get.component`, `post.component`, `put.component`) fetch HTML from
+the server and swap the response into a target. Use them in salt bindings or
+mark an anchor or form with `:bridge` so normal navigation submits via fetch
+instead:
 
 ```html
 <a href="/about" :bridge>About</a>
@@ -817,7 +826,7 @@ via fetch instead:
 `target`, and `swap`. All bridge requests send the `X-Insular-Bridge: 1` header
 so backends can optimize insular-specific responses.
 
-For server-sent events, use `:bridge-stream` or `stream(url, target?, swap?)`:
+For server-sent events, use `:bridge-stream`:
 
 ```html
 <div :bridge-stream="/events">Waiting for events…</div>
@@ -841,6 +850,30 @@ only modifiers and no action is valid.
 
 The build emits a tree-shaken `salt-<hash>.js` bundle containing only the
 features used on that page.
+
+### Bridge
+
+Bridge requests fetch server-rendered fragments and swap them into a target
+without a full page reload. Mark an anchor or form with `:bridge`, use Salt
+bridge actions (`get`, `post`, `put`, `request`, and the `.component`
+shortcuts), or stream server-sent fragments with `:bridge-stream`. Every bridge
+request sends `X-Insular-Bridge: 1`; component-fragment requests also send
+`X-Insular-Component: true` so backends using `ViewEngine` can return fragment
+HTML.
+
+```html
+<a href="/about" :bridge='{"target":"#main","history":"push"}'>About</a>
+
+<button @click="get.component('/card', '.slot', 'innerHTML')">
+  Load card
+</button>
+```
+
+Swapped content dispatches `insular:render` so islands, salt, and motion remount;
+failed requests dispatch `insular:bridge-error` and leave the target/URL
+unchanged. See [Bridge requests, fragments, and streams](./crates/insular-cli/docs/bridge.md)
+for the full guide, including SSE payloads, TSX bridge outcomes/effects, and
+Rust backend integration.
 
 ## Snapshot testing
 

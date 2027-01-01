@@ -143,7 +143,9 @@ referenced by its arguments.
 ## Bridge actions
 
 Bridge actions fetch from the server. They send `X-Insular-Bridge: 1` so the
-backend can return a fragment instead of a full page.
+backend can return a fragment instead of a full page. See the
+[Bridge requests, fragments, and streams guide](./bridge.md) for the full
+contract, headers, events, TSX bridge effects and backend integration.
 
 ```html
 <a href="/about" :bridge>About</a>
@@ -157,9 +159,10 @@ backend can return a fragment instead of a full page.
 | `get` | `get(url, target?, swap?)` | GET a URL and swap the response. |
 | `post` | `post(url, target?, swap?)` | POST a form or body. |
 | `put` | `put(url, target?, swap?)` | PUT request. |
-| `delete` | `delete(url, target?, swap?)` | DELETE request. |
-| `patch` | `patch(url, target?, swap?)` | PATCH request. |
-| `request` | `request({method, url, ...})` | Full control over the fetch. |
+| `request` | `request({method, url, ...})` | Full control over the fetch (any HTTP method, headers and body). |
+| `get.component` | `get.component(url, target?, swap?)` | GET a server-rendered component fragment (sends `X-Insular-Component: true`). |
+| `post.component` | `post.component(url, target?, swap?)` | POST a form to a component-fragment endpoint. |
+| `put.component` | `put.component(url, target?, swap?)` | PUT a form to a component-fragment endpoint. |
 
 `swap` can be `innerHTML`, `outerHTML`, `append`, `prepend`, or `none`.
 
@@ -193,11 +196,12 @@ On `popstate` (back/forward), the bridge re-requests the URL now in the address
 bar with the `X-Insular-Bridge: 1` header and swaps using the `target`/`swap`
 recorded in `history.state` for that entry (or the defaults when none was
 recorded), without pushing a new entry. A target that no longer exists is a
-no-op instead of an error.
+no-op instead of an error. See the [Bridge guide](./bridge.md) for target
+resolution, SSE payloads, TSX bridge effects and backend metadata.
 
 ## Server-Sent Events
 
-Use `:bridge-stream` or the `stream` action to consume SSE endpoints:
+Use `:bridge-stream` to consume SSE endpoints:
 
 ```html
 <div :bridge-stream="/events">Waiting…</div>
