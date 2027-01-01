@@ -435,67 +435,27 @@ fn reports_dist_creation_and_write_errors() {
 }
 
 #[test]
-fn manifest_parser_reports_each_field_error() {
-    use super::manifest::parse_manifest;
-
-    let cases = [
-        ("[]", "must be a JSON object"),
-        (r#"{"version":"1"}"#, "missing `name`"),
-        (r#"{"name":1,"version":"1"}"#, "`name` must be a string"),
-        (r#"{"name":"a"}"#, "missing `version`"),
-        (r#"{"name":"a","version":1}"#, "`version` must be a string"),
-        (
-            r#"{"name":"a","version":"1","dependencies":"x"}"#,
-            "`dependencies` must be an array",
-        ),
-        (
-            r#"{"name":"a","version":"1","dependencies":[1]}"#,
-            "dependency at index 0 must be a string",
-        ),
-    ];
-
-    for (source, expected) in cases {
-        let err = parse_manifest(source).unwrap_err();
-        assert!(
-            err.to_string().contains(expected),
-            "expected `{expected}` in `{err}` for {source}"
-        );
-    }
-
-    let (name, version, deps) =
-        parse_manifest(r#"{"name":"a","version":"1","dependencies":["b"]}"#).unwrap();
-    assert_eq!(name, "a");
-    assert_eq!(version, "1");
-    assert_eq!(deps, vec!["b".to_string()]);
-}
-
-#[test]
-fn version_manifest_serializes_dependencies() {
-    use super::manifest::VersionManifest;
-
-    let manifest = VersionManifest {
-        name: "a".to_string(),
-        version: "1".to_string(),
-        hash: "h".to_string(),
-        files: BTreeMap::from([("a.html".to_string(), "x".to_string())]),
-        dependencies: vec!["b".to_string()],
-    };
-    let json = manifest.to_json();
-    assert!(json.contains("\"dependencies\":[\"b\"]"));
-    assert!(json.contains("\"files\":{\"a.html\":\"x\"}"));
-}
-
-#[test]
 fn write_bumped_manifest_covers_dry_run_and_write_error() {
     use super::bump::write_bumped_manifest;
+    use crate::manifest::Manifest;
 
     let dir = temp_dir();
     let path = dir.join("manifest.json");
-    write_bumped_manifest(&path, "a", "2", &[], true).unwrap();
+    let dry_run = Manifest {
+        name: "a".to_string(),
+        version: "2".to_string(),
+        dependencies: Vec::new(),
+    };
+    write_bumped_manifest(&path, &dry_run, true).unwrap();
     assert!(!path.exists());
 
     std::fs::create_dir_all(&path).unwrap();
-    let err = write_bumped_manifest(&path, "a", "2", &["b".to_string()], false).unwrap_err();
+    let with_deps = Manifest {
+        name: "a".to_string(),
+        version: "2".to_string(),
+        dependencies: vec!["b".to_string()],
+    };
+    let err = write_bumped_manifest(&path, &with_deps, false).unwrap_err();
     assert!(err.to_string().contains("cannot write"));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -33,6 +33,7 @@ mod generate;
 mod git;
 mod health;
 mod lock;
+mod manifest;
 mod new;
 mod output;
 mod package;

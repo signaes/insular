@@ -284,106 +284,6 @@ fn source_helpers_cover_git_and_non_git_variants() {
 }
 
 #[test]
-fn parse_manifest_and_version_manifest_report_errors() {
-    let cases = [
-        ("[]", "manifest must be a JSON object"),
-        (r#"{"version":"1"}"#, "missing `name`"),
-        (r#"{"name":1,"version":"1"}"#, "`name` must be a string"),
-        (r#"{"name":"a"}"#, "missing `version`"),
-        (r#"{"name":"a","version":1}"#, "`version` must be a string"),
-        (
-            r#"{"name":"a","version":"1","dependencies":"x"}"#,
-            "`dependencies` must be an array",
-        ),
-        (
-            r#"{"name":"a","version":"1","dependencies":[1]}"#,
-            "dependency at index 0 must be a string",
-        ),
-    ];
-    for (source, expected) in cases {
-        let err = parse_manifest(source).unwrap_err();
-        assert!(err.to_string().contains(expected), "{err}");
-    }
-
-    let version_cases = [
-        ("[]", "version manifest must be a JSON object"),
-        (r#"{"version":"1","hash":"h","files":{}}"#, "missing `name`"),
-        (
-            r#"{"name":1,"version":"1","hash":"h","files":{}}"#,
-            "`name` must be a string",
-        ),
-        (r#"{"name":"a","hash":"h","files":{}}"#, "missing `version`"),
-        (
-            r#"{"name":"a","version":1,"hash":"h","files":{}}"#,
-            "`version` must be a string",
-        ),
-        (r#"{"name":"a","version":"1","files":{}}"#, "missing `hash`"),
-        (
-            r#"{"name":"a","version":"1","hash":1,"files":{}}"#,
-            "`hash` must be a string",
-        ),
-        (
-            r#"{"name":"a","version":"1","hash":"h"}"#,
-            "missing `files`",
-        ),
-        (
-            r#"{"name":"a","version":"1","hash":"h","files":[]}"#,
-            "`files` must be an object",
-        ),
-        (
-            r#"{"name":"a","version":"1","hash":"h","files":{"a":1}}"#,
-            "hash for `a` must be a string",
-        ),
-        (
-            r#"{"name":"a","version":"1","hash":"h","files":{},"dependencies":"x"}"#,
-            "`dependencies` must be an array",
-        ),
-        (
-            r#"{"name":"a","version":"1","hash":"h","files":{},"dependencies":[1]}"#,
-            "dependency at index 0 must be a string",
-        ),
-    ];
-    for (source, expected) in version_cases {
-        let err = parse_version_manifest(source).err().unwrap();
-        assert!(err.to_string().contains(expected), "{err}");
-    }
-
-    let resolved = parse_version_manifest(
-        r#"{"name":"a","version":"1","hash":"h","files":{"a.html":"x"},"dependencies":["b"]}"#,
-    )
-    .unwrap();
-    assert_eq!(resolved.name, "a");
-    assert_eq!(resolved.version, "1");
-    assert_eq!(resolved.component_hash, "h");
-    assert_eq!(resolved.files.get("a.html").map(String::as_str), Some("x"));
-    assert_eq!(resolved.dependencies, vec!["b".to_string()]);
-}
-
-#[test]
-fn version_manifest_rejects_unsafe_file_names() {
-    let cases = [
-        "../escape.html",
-        "a/../../escape.html",
-        "/etc/passwd",
-        "a\\b.html",
-        "",
-        ".",
-        "./button.html",
-    ];
-
-    for file_name in cases {
-        let encoded = serde_json::to_string(file_name).unwrap();
-        let source =
-            format!(r#"{{"name":"a","version":"1","hash":"h","files":{{{encoded}:"x"}}}}"#);
-        let err = parse_version_manifest(&source).err().unwrap();
-        assert!(
-            err.to_string().contains("must be a relative path"),
-            "unexpected error for {file_name:?}: {err}"
-        );
-    }
-}
-
-#[test]
 fn resolve_manifests_rejects_version_mismatch() {
     let dir = temp_dir();
     write_file(
@@ -736,9 +636,7 @@ fn parent_not_in_dependents_covers_all_branches() {
 
 #[test]
 fn add_lock_helpers_cover_matching_dependents_and_manifests() {
-    use crate::add::lock::{
-        ExistingEntry, VersionManifest, add_dependent, find_existing_by_source,
-    };
+    use crate::add::lock::{ExistingEntry, add_dependent, find_existing_by_source};
 
     let mut lock = LockFile::empty();
     let source = Source::parse("./components/button").unwrap();
@@ -764,16 +662,6 @@ fn add_lock_helpers_cover_matching_dependents_and_manifests() {
     add_dependent(&mut lock, "button@1.0.0", "parent@1.0.0");
     add_dependent(&mut lock, "button@1.0.0", "parent@1.0.0");
     assert_eq!(lock.components["button@1.0.0"].dependents.len(), 1);
-
-    let manifest = VersionManifest {
-        name: "a".to_string(),
-        version: "1".to_string(),
-        hash: "h".to_string(),
-        files: BTreeMap::from([("a.html".to_string(), "x".to_string())]),
-        dependencies: vec!["b".to_string()],
-    };
-    let json = manifest.to_json();
-    assert!(json.contains("\"dependencies\":[\"b\"]"));
 
     let entry = ExistingEntry {
         key: "button@1.0.0".to_string(),

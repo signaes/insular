@@ -3,8 +3,7 @@
 use std::path::Path;
 
 use crate::error::CliError;
-
-use super::manifest::dependencies_json;
+use crate::manifest::Manifest;
 
 pub(super) fn resolve_bump_version(
     component_dir: &Path,
@@ -82,20 +81,14 @@ fn is_version_dir(name: &str, new_version: &str) -> bool {
 
 pub(super) fn write_bumped_manifest(
     manifest_path: &Path,
-    name: &str,
-    version: &str,
-    dependencies: &[String],
+    manifest: &Manifest,
     dry_run: bool,
 ) -> Result<(), CliError> {
     if dry_run {
         return Ok(());
     }
 
-    let updated_manifest = format!(
-        "{{\"name\":{name:?},\"version\":{version:?}{deps}}}",
-        deps = dependencies_json(dependencies)
-    );
-    std::fs::write(manifest_path, updated_manifest)
+    std::fs::write(manifest_path, manifest.to_json())
         .map_err(|err| CliError::write(manifest_path, err))?;
     Ok(())
 }
