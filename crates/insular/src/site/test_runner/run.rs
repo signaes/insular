@@ -248,7 +248,8 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
         entries.push((entry, template, None));
     }
 
-    {        let mut taken: std::collections::BTreeSet<String> = entries
+    {
+        let mut taken: std::collections::BTreeSet<String> = entries
             .iter()
             .map(|(entry, _, _)| entry.name.clone())
             .collect();
