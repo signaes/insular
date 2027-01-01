@@ -77,12 +77,13 @@ before serving it to a browser.
 ## Importing a component
 
 A page, a layout, a markdown content file or another component imports a
-component with a `<link rel="insular-import">` tag on its own line. Three `href`
+component with a `<link rel="insular-import">` tag on its own line. Four `href`
 forms are accepted:
 
 | `href` | Resolved against | Example |
 | --- | --- | --- |
 | `{{ components('path') }}` (recommended) | the site's `components/` directory, or an alias name | `<link rel="insular-import" href="{{ components('card/card.html') }}">` |
+| `{{ content('path.md') }}` | the site's `content/` directory, or an alias name; `.md`/`.mdx` documents only | `<link rel="insular-import" href="{{ content('guide.md') }}" as="guide">` |
 | alias name | `aliases` in `insular.json` | `<link rel="insular-import" href="my-card">` |
 | relative path (compatibility) | the importing file's directory | `<link rel="insular-import" href="../components/card/card.html">` |
 

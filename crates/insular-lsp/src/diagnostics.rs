@@ -31,7 +31,9 @@ pub fn find_project_root(start: &Path) -> PathBuf {
 /// Load global aliases from `insular.json` in the project root, together with
 /// the site's components root for `{{ components('...') }}` imports.
 pub fn load_aliases(root: &Path) -> Aliases {
-    let mut aliases = Aliases::new().with_components_root(root.join("components"));
+    let mut aliases = Aliases::new()
+        .with_components_root(root.join("components"))
+        .with_content_root(root.join("content"));
     let components_root = root.join("components");
 
     if let Ok(contents) = std::fs::read_to_string(root.join("insular.json"))
@@ -48,18 +50,17 @@ pub fn load_aliases(root: &Path) -> Aliases {
         }
     }
 
-    if components_root.is_dir() {
-        if let Ok(compiled) = insular::site::tsx::compile_components(&components_root) {
-            for component in compiled {
-                aliases = aliases.with_precompiled(component.source, component.template);
-            }
+    if components_root.is_dir()
+        && let Ok(compiled) = insular::site::tsx::compile_components(&components_root)
+    {
+        for component in compiled {
+            aliases = aliases.with_precompiled(component.source, component.template);
         }
-        let (updated, _) =
-            insular::site::mdx::precompile_components(root, aliases, &root.join(".insular"));
-        aliases = updated;
     }
 
-    aliases
+    let (updated, _) =
+        insular::site::mdx::precompile_components(root, aliases, &root.join(".insular"));
+    updated
 }
 
 /// Analyze a document and return its diagnostics.
@@ -213,6 +214,11 @@ mod tests {
             aliases.get("ui-button"),
             Some(&dir.join("components/button"))
         );
+        assert_eq!(
+            aliases.components_root(),
+            Some(dir.join("components").as_path())
+        );
+        assert_eq!(aliases.content_root(), Some(dir.join("content").as_path()));
     }
 
     type AliasCase<'a> = (&'a str, Option<&'a str>, &'a [(&'a str, &'a str)]);
@@ -384,6 +390,41 @@ export const Card = defineComponent({ name: "card", transitions: {}, render });
         );
         assert_eq!(diagnostics[0].line, 5);
         assert!(parse_document(invalid, &path).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn analyze_document_resolves_content_imports_and_helper() {
+        let dir = temp_dir_with("content");
+        std::fs::create_dir_all(dir.join("content/blog")).unwrap();
+        std::fs::write(dir.join("insular.json"), "{}").unwrap();
+        std::fs::write(dir.join("content/note.md"), "# Note\n").unwrap();
+        std::fs::write(dir.join("content/blog/post.mdx"), "# Post\n").unwrap();
+
+        let mdx_path = dir.join("content/nested/page.mdx");
+        let scoped = "---\ntitle: Hi\n---\n\nimport Note from \"@insular/content/note.md\";\nimport Post from \"@insular/content/blog/post.mdx\";\n\n<Note />\n\n<Post />\n";
+        assert!(analyze_document(scoped, &mdx_path).is_empty());
+        assert!(parse_document(scoped, &mdx_path).is_some());
+
+        let missing = "import Note from \"@insular/content/missing.md\";\n\n<Note />\n";
+        let diagnostics = analyze_document(missing, &mdx_path);
+        assert!(
+            diagnostics.iter().any(|d| d
+                .message
+                .contains("unknown content import `@insular/content/missing.md`")
+                && d.line == 1),
+            "{diagnostics:?}"
+        );
+
+        let page_path = dir.join("pages/index.html");
+        let helper = "<link rel=\"insular-import\" href=\"{{ content('note.md') }}\" as=\"note\">\n<note></note>";
+        assert!(analyze_document(helper, &page_path).is_empty());
+        assert!(parse_document(helper, &page_path).is_some());
+
+        let supported =
+            "<link rel=\"insular-import\" href=\"{{ content('blog/post.mdx') }}\">\n<post></post>";
+        assert!(analyze_document(supported, &page_path).is_empty());
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

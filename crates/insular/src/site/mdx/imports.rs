@@ -15,6 +15,7 @@ use crate::runtime::markdown::line_column_at;
 use crate::site::tsx::{PropSpec, TsxError, extract_manifest};
 
 const COMPONENTS_SPECIFIER_PREFIX: &str = "@insular/components/";
+const CONTENT_SPECIFIER_PREFIX: &str = "@insular/content/";
 
 /// Resolved information about one imported MDX component binding.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +71,7 @@ pub(crate) fn extract_imports(
     source: &str,
     path: &Path,
     components_root: Option<&Path>,
+    content_root: Option<&Path>,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> ExtractedImports {
     let mut table = ImportTable::default();
@@ -105,6 +107,7 @@ pub(crate) fn extract_imports(
                 source,
                 body_base,
                 components_root,
+                content_root,
             };
             resolve_import_statement(&statement, statement_start, &ctx, &mut table, diagnostics);
             cursor = statement_end;
@@ -251,6 +254,7 @@ struct ImportContext<'a> {
     source: &'a str,
     body_base: usize,
     components_root: Option<&'a Path>,
+    content_root: Option<&'a Path>,
 }
 
 fn resolve_import_statement(
@@ -278,15 +282,17 @@ fn resolve_import_statement(
         ));
         return;
     }
-    let (href, resolved) = if let Some(rest) = specifier.strip_prefix(COMPONENTS_SPECIFIER_PREFIX) {
-        if !is_safe_components_path(rest) {
+    let (href, resolved, content_import) = if let Some(rest) =
+        specifier.strip_prefix(COMPONENTS_SPECIFIER_PREFIX)
+    {
+        if !is_safe_scoped_path(rest) {
             push_at(
                 diagnostics,
                 ctx.path,
                 ctx.source,
                 diag_offset,
                 format!(
-                    "invalid MDX component import `{specifier}`: ctx.path must stay inside the components root"
+                    "invalid MDX component import `{specifier}`: path must stay inside the components root"
                 ),
             );
             return;
@@ -303,10 +309,36 @@ fn resolve_import_statement(
         };
         let resolved = root.join(rest);
         let href = format!("{{{{ components('{rest}') }}}}");
-        (href, resolved)
+        (href, resolved, false)
+    } else if let Some(rest) = specifier.strip_prefix(CONTENT_SPECIFIER_PREFIX) {
+        if !is_safe_scoped_path(rest) {
+            push_at(
+                diagnostics,
+                ctx.path,
+                ctx.source,
+                diag_offset,
+                format!(
+                    "invalid MDX content import `{specifier}`: path must stay inside the content root"
+                ),
+            );
+            return;
+        }
+        let Some(root) = ctx.content_root else {
+            push_at(
+                diagnostics,
+                ctx.path,
+                ctx.source,
+                diag_offset,
+                format!("unknown content import `{specifier}`: no content root is configured"),
+            );
+            return;
+        };
+        let resolved = root.join(rest);
+        let href = format!("{{{{ content('{rest}') }}}}");
+        (href, resolved, true)
     } else if specifier.starts_with("./") || specifier.starts_with("../") {
         let resolved = ctx.path.parent().unwrap_or(Path::new("")).join(specifier);
-        (specifier.to_string(), resolved)
+        (specifier.to_string(), resolved, false)
     } else {
         push_at(
             diagnostics,
@@ -314,7 +346,7 @@ fn resolve_import_statement(
             ctx.source,
             diag_offset,
             format!(
-                "MDX imports must be relative paths or `@insular/components/...`: `{specifier}`"
+                "MDX imports must be relative paths, `@insular/components/...`, or `@insular/content/...`: `{specifier}`"
             ),
         );
         return;
@@ -326,10 +358,23 @@ fn resolve_import_statement(
             ctx.path,
             ctx.source,
             diag_offset,
-            format!("unknown component import `{specifier}`"),
+            unknown_import_message(content_import, specifier),
         );
         return;
     };
+
+    if content_import && !matches!(extension, "md" | "mdx") {
+        push_at(
+            diagnostics,
+            ctx.path,
+            ctx.source,
+            diag_offset,
+            format!(
+                "unsupported MDX content import `{specifier}`: only .md and .mdx documents are supported"
+            ),
+        );
+        return;
+    }
 
     let info = match extension {
         "html" | "svg" | "md" | "mdx" => {
@@ -339,7 +384,7 @@ fn resolve_import_statement(
                     ctx.path,
                     ctx.source,
                     diag_offset,
-                    format!("unknown component import `{specifier}`"),
+                    unknown_import_message(content_import, specifier),
                 );
                 return;
             }
@@ -471,7 +516,7 @@ fn tsx_import_info(
     }
 }
 
-fn is_safe_components_path(rest: &str) -> bool {
+fn is_safe_scoped_path(rest: &str) -> bool {
     !rest.is_empty()
         && !rest.starts_with('/')
         && !rest.contains('\\')
@@ -483,6 +528,15 @@ fn is_safe_components_path(rest: &str) -> bool {
         && !rest
             .split('/')
             .any(|segment| segment.is_empty() || segment == "." || segment == "..")
+}
+
+fn unknown_import_message(content_import: bool, specifier: &str) -> String {
+    let kind = if content_import {
+        "content"
+    } else {
+        "component"
+    };
+    format!("unknown {kind} import `{specifier}`")
 }
 
 fn push_at(
@@ -508,6 +562,7 @@ mod tests {
             source: "const x = 1;",
             body_base: 0,
             components_root: None,
+            content_root: None,
         };
         resolve_import_statement("const x = 1;", 0, &ctx, &mut table, &mut diagnostics);
         assert!(table.by_local.is_empty());

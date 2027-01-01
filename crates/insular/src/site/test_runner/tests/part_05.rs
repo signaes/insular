@@ -121,3 +121,37 @@ fn run_resolves_scoped_components_imports_from_components_root() {
     assert!(matched.failures.is_empty(), "{:?}", matched.failures);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn run_resolves_content_scoped_imports() {
+    let dir = temp_dir();
+    write_file(&dir.join("insular.json"), "{}");
+    write_file(
+        &dir.join("content/note.md"),
+        "---\ntitle: Default\n---\n\n# {{ title }}\n",
+    );
+    write_file(&dir.join("content/blog/post.mdx"), "# Post {title}\n");
+    write_file(
+        &dir.join("components/card.mdx"),
+        r#"import Note from "@insular/content/note.md";
+import Post from "@insular/content/blog/post.mdx";
+
+<Note title="One" />
+
+<Post title="Two" />
+"#,
+    );
+    write_file(
+        &dir.join("components/tests/card/default.test.json"),
+        r#"{"props":{},"js":false}"#,
+    );
+    let components = dir.join("components");
+    let created = run(&components, true).unwrap();
+    assert!(created.failures.is_empty(), "{:?}", created.failures);
+    let card = fs::read_to_string(dir.join("components/tests/card/default.snapshot.html")).unwrap();
+    assert!(card.contains("One"), "{card}");
+    assert!(card.contains("Two"), "{card}");
+    let matched = run(&components, false).unwrap();
+    assert!(matched.failures.is_empty(), "{:?}", matched.failures);
+    let _ = fs::remove_dir_all(&dir);
+}

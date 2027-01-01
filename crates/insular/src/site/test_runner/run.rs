@@ -216,8 +216,10 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
                     messages: error.to_string(),
                 }
             })?;
-        let mut aliases =
-            insular_core::template::Aliases::new().with_components_root(root.to_path_buf());
+        let content_root = site_root.join("content");
+        let mut aliases = insular_core::template::Aliases::new()
+            .with_components_root(root.to_path_buf())
+            .with_content_root(content_root.clone());
         for component in &compiled {
             aliases =
                 aliases.with_precompiled(component.source.clone(), component.template.clone());
@@ -230,6 +232,8 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
         }
         let (aliases, _) =
             crate::site::mdx::precompile_components(root, aliases, &root.join(".insular"));
+        let (aliases, _) =
+            crate::site::mdx::precompile_components(&content_root, aliases, &root.join(".insular"));
         let mut taken: std::collections::BTreeSet<String> = entries
             .iter()
             .map(|(entry, _, _)| entry.name.clone())
@@ -243,10 +247,11 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
                     path: path.clone(),
                     messages: error.to_string(),
                 })?;
-            let lowered = crate::site::mdx::lower_component_with_components_root(
+            let lowered = crate::site::mdx::lower_component_with_roots(
                 &source,
                 &path,
                 aliases.components_root(),
+                aliases.content_root(),
             )
             .map_err(|error| TestRunnerError::TemplateParse {
                 path: path.clone(),

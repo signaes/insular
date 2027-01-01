@@ -49,11 +49,15 @@ their `islands/` assets and script tags.
 
 - Put `<link rel="insular-import" href="...">` lines on their own lines at the
   top of the markdown body, before the content. Prefer the build-time path
-  helper `href="{{ components('card/card.html') }}"`: the path is relative to
-  the site's `components/` directory (or an alias from `insular.json`), so the
-  page can move to any depth without breaking the import. The relative form
-  (`href="../components/card/card.html"`) still works but depends on where the
-  markdown file sits.
+  helpers: `href="{{ components('card/card.html') }}"` resolves a component
+  relative to the site's `components/` directory (or an alias from
+  `insular.json`), and `href="{{ content('guide.md') }}"` resolves a `.md` /
+  `.mdx` content document relative to the site's `content/` directory (or an
+  alias), so the page can move to any depth without breaking the import. The
+  content helper accepts only `.md` and `.mdx` targets and rejects paths that
+  leave the content root; `as` renames the imported tag as usual. The relative
+  form (`href="../components/card/card.html"`) still works but depends on where
+  the markdown file sits.
 - Write component tags as raw HTML, with the opening tag on its own line when
   the component is a block:
 
@@ -147,8 +151,10 @@ import Counter from "../components/counter.tsx";
 ### Imports
 
 ESM imports must be leading statements and resolve to `.html`, `.svg`, `.md`,
-`.mdx`, or `.tsx` files. Use a path relative to the MDX file or a scoped
-`@insular/components/...` path resolved against the site's `components/` root:
+`.mdx`, or `.tsx` files. Use a path relative to the MDX file, an
+`@insular/components/...` path resolved against the site's `components/` root,
+or an `@insular/content/...` path resolved against the site's `content/` root
+(restricted to `.md` and `.mdx` content documents):
 
 - `import Card from "../components/card.html";` imports an HTML (or SVG)
   component.
@@ -157,6 +163,12 @@ ESM imports must be leading statements and resolve to `.html`, `.svg`, `.md`,
   for `.html`, `.svg`, `.tsx`, `.md`, and `.mdx` targets and nested paths such
   as `@insular/components/icons/arrow.svg`; paths that escape the components
   root are rejected with a diagnostic.
+- `import Guide from "@insular/content/guide.md";` imports a `.md` or `.mdx`
+  content document from the site's `content/` root, independent of the MDX
+  file's directory. Nested paths such as `@insular/content/blog/post.mdx` are
+  allowed, the local import name becomes the component tag, and missing
+  targets, non-markdown extensions, escaping paths, or a missing content root
+  are reported with located diagnostics.
 - `import Counter from "../components/counter.tsx";` imports a TSX component.
   Its `Props` type is read from the component manifest at build time: missing
   required props and unknown props are diagnostics at the MDX line; `class`,
@@ -219,7 +231,7 @@ the analyzer can resolve it like any other component.
 - From HTML or markdown raw HTML:
 
   ```html
-  <link rel="insular-import" href="../components/guide.mdx">
+  <link rel="insular-import" href="{{ components('guide.mdx') }}" as="guide">
   <guide title="Hi"><p>Default slot child</p></guide>
   ```
 
@@ -228,7 +240,11 @@ the analyzer can resolve it like any other component.
   prop defaults and its `components` mapping; a `.md` component uses Insular
   template syntax (`{{ prop }}`, `:if`, `:each`) and its own `components`
   mapping. Imports inside the markdown component resolve relative to the
-  document file.
+  document file. The `{{ content('...') }}` helper resolves a `.md`/`.mdx`
+  content document (for example
+  `<link rel="insular-import" href="{{ content('guide.md') }}" as="guide">`)
+  against the site's `content/` root, independent of the importing file's
+  depth.
 - From TSX:
 
   ```tsx
