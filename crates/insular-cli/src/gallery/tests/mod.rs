@@ -71,7 +71,7 @@ fn list_variants_finds_default_and_named() {
         r#"{"label":"disabled"}"#,
     );
 
-    let variants = insular::site::components::list_preview_variants(&component);
+    let variants = insular::site::components::list_preview_variants(&component).unwrap();
     assert_eq!(variants.len(), 3);
     assert!(variants[0].name.is_none());
     assert_eq!(variants[1].name.as_deref(), Some("disabled"));

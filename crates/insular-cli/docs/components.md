@@ -80,9 +80,14 @@ and snapshot fixtures next to its template:
 | `card.css` | Styles linked when the component is used on a page. |
 | `card.js` / `card.ts` | Behavior for the component or its island runtime. |
 | `types.ts` | Optional type-only `Props` sidecar for HTML components. |
-| `card.preview.json` | Props for the gallery preview page. |
+| `card.preview.json` | Props for the gallery preview page; must be a JSON object. |
 | `tests/*.test.json` | Snapshot-test fixtures. |
 | `tests/*.snapshot.html` | Committed rendering snapshots. |
+
+Preview props files are `<name>.preview.json` (default variant) and
+`<name>.preview.<variant>.json` (named variants). A missing preview file is
+fine; an unreadable file, invalid JSON, or a non-object root is reported as a
+gallery diagnostic naming the file instead of rendering empty props.
 
 TypeScript siblings are transpiled to JavaScript at build time. If both `.js`
 and `.ts` exist, `.ts` wins and a warning is printed.

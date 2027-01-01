@@ -207,7 +207,7 @@ README.md           # the three commands
 - Renders every preview variant: `<stem>.preview.json` is the default, and `<stem>.preview.<name>.json` renders additional named variants.
 - Raw source view per component.
 - Watches `.html` and `*.preview.json`; reloads via SSE.
-- Shows diagnostics in the UI when a file fails to parse.
+- Shows diagnostics in the UI when a template fails to parse or a preview JSON file is unreadable, invalid JSON, or not a JSON object (the diagnostic names the file path).
 - Does **not** execute arbitrary Rust or application logic.
 
 Preview file format:
@@ -219,7 +219,7 @@ Preview file format:
 }
 ```
 
-Preview props are parsed with `insular_core::json`, the same zero-dependency parser used for site data and islands. There is one JSON implementation in the project, and it lives in the core (§7.4).
+Preview props are parsed with `insular_core::json`, the same zero-dependency parser used for site data and islands. There is one JSON implementation in the project, and it lives in the core (§7.4). Preview files must be JSON objects; an unreadable, invalid, or non-object preview file is reported in the gallery diagnostics with its path rather than rendered as empty props.
 
 #### Directory components
 

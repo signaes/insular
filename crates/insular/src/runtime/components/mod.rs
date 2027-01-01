@@ -19,7 +19,7 @@ mod preview;
 mod tests;
 
 pub use self::discover::{component_group, discover, relative_path};
-pub use self::preview::list_preview_variants;
+pub use self::preview::{PreviewError, list_preview_variants};
 
 /// A discovered component, either flat or inside a directory.
 #[derive(Debug, Clone)]
