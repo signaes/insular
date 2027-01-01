@@ -716,8 +716,9 @@ effects: [broadcast("selection", { id: state.selected })];
 ### Declarative motion
 
 Insular ships one generic built-in motion component with an `as` target for
-both HTML templates and TSX components. It requires no npm package or
-`node_modules` import.
+both HTML templates and TSX components, including lowercase SVG targets and
+declarative path animations (stroke draw and motion along a path). It requires
+no npm package or `node_modules` import.
 
 **HTML templates.** Import the built-in namespace explicitly, then use
 `<motion>` like any component:
@@ -743,8 +744,8 @@ both HTML templates and TSX components. It requires no npm package or
 **TSX components.** Import `Motion` from `@insular/runtime`. The server
 template lowering maps it to the same built-in component, the client lowering
 emits `h(Motion, …)`, and the generated `.insular/runtime.d.ts` declares
-`Motion`, `MotionProps`, `MotionValues`, `MotionVariants`, and
-`MotionTransition`:
+`Motion`, `MotionProps`, `MotionValues`, `MotionVariants`, `MotionTransition`,
+`MotionPathDraw`, and `MotionPathFollow`:
 
 ```tsx
 import { defineComponent, Motion, state } from "@insular/runtime";
@@ -768,15 +769,56 @@ const render = ({ props, state }: { props: Props; state: State }) => (
 );
 ```
 
+**SVG and path animations.** Point `as` at a lowercase SVG element and forward
+SVG geometry/presentation attributes directly. `path-draw` draws or erases a
+stroke without measuring the path; `path-follow` moves the element along an SVG
+path with CSS motion paths:
+
+```html
+<link rel="insular-import" href="insular:motion">
+<motion as="svg" viewBox="0 0 120 40" width="120" height="40" role="img" aria-label="Progress">
+  <title>Progress</title>
+  <motion
+    as="path"
+    d="M4 20 H116"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    path-draw="{{ { from: 0, to: 1 } }}"
+    transition="{{ { duration: 0.2, easing: 'ease-out' } }}"
+  ></motion>
+  <motion
+    as="circle"
+    cx="4"
+    cy="20"
+    r="4"
+    path-follow="{{ { path: 'M0 0 L112 0', from: 0, to: 1 } }}"
+    transition="{{ { duration: 0.2, easing: 'ease-out' } }}"
+  ></motion>
+</motion>
+```
+
+```tsx
+<Motion
+  as="path"
+  d="M4 20 H116"
+  fill="none"
+  stroke="currentColor"
+  pathDraw={{ from: 0, to: 1 }}
+  transition={{ duration: 0.2, easing: "ease-out" }}
+/>
+```
+
 The HTML and TSX surfaces are equivalent: both resolve the same prop aliases
-(`whileHover` / `while-hover`), the same deterministically sorted config JSON
-in `data-insular-motion`, and the same initial inline style.
+(`whileHover` / `while-hover`, `pathDraw` / `path-draw`), the same
+deterministically sorted config JSON in `data-insular-motion`, and the same
+initial inline style and path attributes.
 
 #### Motion props
 
 | Prop | Value | Meaning |
 |---|---|---|
-| `as` | lowercase tag name (default `div`) | Target HTML element. Invalid or document-level/script tags fall back to `div`. Void tags (`img`, `input`, …) ignore children. |
+| `as` | lowercase tag name (default `div`) | Target HTML or lowercase SVG element (`svg`, `g`, `path`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `rect`, `text`, …). Invalid or document-level/script tags fall back to `div`. Void HTML tags (`img`, `input`, …) ignore children. |
 | `initial` | values map, variant name, or `false` | Starting values for the enter animation; also rendered as a deterministic inline `style` on the server. |
 | `animate` | values map, variant name, or array of variant names | Target values after mount. |
 | `exit` | values map or variant name | Target values before an island patch removes the element. |
@@ -785,21 +827,37 @@ in `data-insular-motion`, and the same initial inline style.
 | `whileHover` | values map or variant name | Gesture target while the pointer is over the element (`pointerenter`/`pointerleave`). |
 | `whileTap` | values map or variant name | Gesture target while pressed (`pointerdown`/`pointerup`/`pointercancel`). |
 | `whileFocus` | values map or variant name | Gesture target while focused (`focus`/`blur`). |
+| `pathDraw` | `{ from?, to? }` or variant name | SVG stroke draw preset. `from`/`to` are progress numbers in `[0, 1]` (default `0` → `1`; `{ from: 1, to: 0 }` draws off). Requires a static SVG shape `as` target (`path`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `rect`). |
+| `pathFollow` | `{ path, from?, to? }` or variant name | Motion along an SVG path using `offset-path: path('…')` and `offset-distance`; `path` must be safe SVG path data starting with `M`/`m`, and `from`/`to` are progress numbers in `[0, 1]` (default `0` → `1`). Works on HTML and SVG targets. |
 
 Motion values are numeric `opacity` and the compositor-friendly transform
 fields `x` (translateX px), `y` (translateY px), `scale`, `scaleX`, `scaleY`,
 and `rotate` (degrees). `style` remains a string; arbitrary `style` objects are
 still rejected in TSX. Forwarded `class`, `id`, `style`, `data-*`, and `aria-*`
 attributes apply to the target element; component style (initial motion values)
-merges before the caller's style string. The SSR element builder and the
-client `motionVNode` accept the same forwarded set: any other attribute (for
-example `href` or `title`) is rejected during analysis with a located
-diagnostic instead of being silently dropped, and `key` remains client VNode
-metadata rather than a DOM attribute. The import supports `as="name"` aliases
-with the same tag-name validation as file imports (empty, whitespace/separator,
-`insular-`-prefixed, reserved, and standard HTML names report an
-`invalid import name` diagnostic). Analysis errors in lowered TSX motion
-templates propagate from `insular check` and `insular build` with
+merges before the caller's style string. When `as` statically targets an SVG
+element, the fixed SVG allowlist is also forwarded: geometry (`d`, `cx`, `cy`,
+`r`, `rx`, `ry`, `x`, `y`, `x1`, `y1`, `x2`, `y2`, `width`, `height`, `points`,
+`viewBox`, `pathLength`, `preserveAspectRatio`, `xmlns`), presentation (`fill`,
+`fill-opacity`, `fill-rule`, `stroke`, `stroke-width`, `stroke-linecap`,
+`stroke-linejoin`, `stroke-miterlimit`, `stroke-dasharray`, `stroke-dashoffset`,
+`stroke-opacity`, `vector-effect`, `clip-path`, `clip-rule`, `mask`, `filter`,
+`marker-start`, `marker-mid`, `marker-end`), and accessibility (`role`,
+`focusable`, `tabindex`). Using an SVG attribute on a non-SVG target, or with a
+dynamic `as` expression, reports a located diagnostic; other attributes (for
+example `href` or `title`) are rejected with a located diagnostic instead of
+being silently dropped, and `key` remains client VNode metadata rather than a
+DOM attribute. CamelCase SVG elements (`clipPath`, `linearGradient`) are
+authored as literal children of `as="svg"`; motion `as` targets stay lowercase.
+`pathDraw` and `pathFollow` ignore non-numeric/out-of-range values and invalid
+path data deterministically at runtime; static `pathFollow` path strings and
+`pathDraw` ranges are validated during analysis with `file:line:col`
+diagnostics. Announced SVGs should use `role="img"` with `aria-label` or a
+`<title>` child; decorative SVGs should use `aria-hidden="true"`. The import
+supports `as="name"` aliases with the same tag-name validation as file imports
+(empty, whitespace/separator, `insular-`-prefixed, reserved, and standard HTML
+names report an `invalid import name` diagnostic). Analysis errors in lowered
+TSX motion templates propagate from `insular check` and `insular build` with
 `file:line:col` locations.
 
 #### Runtime, SSR, and tree-shaking
@@ -808,15 +866,25 @@ templates propagate from `insular check` and `insular build` with
   `data-insular-motion` (canonical sorted JSON config) and the initial inline
   style, e.g.
   `<div data-insular-motion="{&quot;animate&quot;:{&quot;opacity&quot;:1,&quot;y&quot;:0},&quot;initial&quot;:{&quot;opacity&quot;:0,&quot;y&quot;:12}}" style="opacity:0;transform:translateY(12px)">…</div>`.
-  The client VNode builder produces byte-identical attributes for the same
-  motion props and forwarded set, so hydration is clean and there is no layout
-  shift. No npm package or `node_modules` dependency is required.
+  Path presets add deterministic declarations after the initial
+  `opacity`/`transform` style: `--insular-motion-dash-to` for `pathDraw`, and
+  `offset-path:path('…')`, initial `offset-distance` and
+  `--insular-motion-path-to` for `pathFollow`. `pathDraw` also emits
+  `data-insular-motion-draw`, `pathLength="1"`, `stroke-dasharray="1"` and the
+  initial `stroke-dashoffset` (`1 - from`); `pathFollow` emits
+  `data-insular-motion-follow`. The client VNode builder produces
+  byte-identical attributes and declarations for the same motion props and
+  forwarded set, so hydration is clean and there is no layout shift. The
+  client patcher creates SVG elements in the SVG namespace. No npm package or
+  `node_modules` dependency is required.
 - **Progressive enhancement.** Pages with motion get a small safety `<style>`
   and `<noscript><style>` block: it overrides the initial hide with
   `opacity: 1; transform: none` when scripting is unavailable or
   `prefers-reduced-motion: reduce` matches before the runtime marks the element
-  ready. Under reduced motion the runtime applies the final target state
-  immediately and does not animate gestures or exits.
+  ready, and jumps `stroke-dashoffset`/`offset-distance` to the final
+  `--insular-motion-dash-to`/`--insular-motion-path-to` values for path
+  presets. Under reduced motion the runtime applies the final target state
+  immediately and does not animate gestures, path presets or exits.
 - **Enter and exit.** Mounting resolves `initial` → `animate` with the tween or
   spring driver. Native Web Animations API (`element.animate`) runs tween
   transitions when available, with a small JavaScript interpolation fallback;
@@ -826,6 +894,14 @@ templates propagate from `insular check` and `insular build` with
   `data-insular-motion-exiting`, ignored by the next patch, animated to `exit`,
   and removed when the animation finishes. Exit requires a rendered `exit`
   config so the `presence` feature is included in the page bundle.
+- **Path presets.** `pathDraw` and `pathFollow` run in the optional `path`
+  feature module with the same transition object (`duration`, `easing`,
+  `delay`, `stagger`, tween or spring) and share the mount lifecycle: the
+  element is marked ready after both enter and path work finish, gestures
+  still compose over the base target, `insular:render` swaps mount new path
+  elements, and unmount cancels in-flight path work. The runtime never measures
+  paths or parses path geometry; stroke drawing uses `pathLength="1"`
+  normalization and path following uses CSS motion paths.
 - **Salt, bridge, and `insular:render` swaps.** The motion bundle listens for
   `insular:render` and mounts newly inserted `[data-insular-motion]` elements
   after salt/bridge swaps or island re-renders, just like salt. Already-mounted
@@ -834,7 +910,8 @@ templates propagate from `insular check` and `insular build` with
   `data-insular-motion` configs and emits one content-hashed
   `motion-<hash>.js` per identical feature set. The base bundle includes the
   tween driver; optional modules are `spring`, `gesture` (`whileHover`,
-  `whileTap`, `whileFocus`), and `presence` (`exit`). Pages with identical
+  `whileTap`, `whileFocus`), `presence` (`exit`), and `path` (`pathDraw`,
+  `pathFollow`). Pages with identical
   features share a bundle; pages without motion emit no motion script, no
   motion style block, and no motion bundle. The motion bundle is standalone and
   does not import the island runtime. Pages with HTML islands compile motion
@@ -847,9 +924,9 @@ templates propagate from `insular check` and `insular build` with
   direct runtime module files (`./vdom.js`, `./expr.js`, `./component.js`, …),
   and the page bootstrap imports `mountAll` from `/islands/island.js`. A page
   therefore fetches only the dependency closure of the modules its islands
-  use: a plain HTML island loads 7 modules (27,429 B raw / 10,837 B gzip), a TSX
-  island with lifecycle/events/effects loads 10 modules (36,699 B raw /
-  14,556 B gzip), while the full barrel (12 modules, 37,970 B raw / 15,149 B
+  use: a plain HTML island loads 7 modules (29,371 B raw / 11,703 B gzip), a TSX
+  island with lifecycle/events/effects loads 10 modules (38,641 B raw /
+  15,422 B gzip), while the full barrel (12 modules, 39,912 B raw / 16,015 B
   gzip) remains emitted as `islands/runtime.js` and mapped to
   `@insular/runtime` as the fallback for user imports, host-rendered pages,
   gallery previews, and namespace/default imports that cannot be rewritten.
@@ -859,28 +936,35 @@ templates propagate from `insular check` and `insular build` with
   by a generated HTML island view, read from a fixture that the Rust test suite
   keeps equal to the actual generated view; an unknown imported runtime module
   fails the report instead of being silently ignored.
-- **Budgets.** The island runtime stays within its 38 KiB raw / 15 KiB gzip
-  budget (observed 37,970 B raw / 15,149 B gzip) and the per-usage budgets of
-  27 KiB / 11 KiB for HTML islands and 36 KiB / 15 KiB for TSX islands. Motion
-  feature modules have a worst-case budget of 12 KiB raw / 5 KiB gzip in
-  `crates/insular/js/runtime/scripts/check-size.sh` (observed 11,686 B raw /
-  5,040 B gzip; a tween-only bundle is 9,178 B raw / 3,774 B gzip).
+- **Budgets.** The island runtime stays within its 40 KiB raw / 16 KiB gzip
+  budget (observed 39,912 B raw / 16,015 B gzip) and the per-usage budgets of
+  30 KiB / 12 KiB for HTML islands and 39 KiB / 16 KiB for TSX islands. Motion
+  feature modules have a worst-case budget of 16 KiB raw / 7 KiB gzip in
+  `crates/insular/js/runtime/scripts/check-size.sh` (observed 15,920 B raw /
+  6,741 B gzip; a tween-only bundle is 9,484 B raw / 3,876 B gzip and a
+  tween+path bundle is 13,412 B raw / 5,475 B gzip).
 - **Deferred motion slices.** Drag and momentum (`drag`, `whileDrag`),
-  scroll-linked progress (`scroll`), and layout/shared-layout FLIP (`layout`)
-  are explicitly deferred follow-up slices in `PLAN.md` §18; passing them now
-  reports a located "deferred motion slice" diagnostic instead of silently
-  ignoring the prop. Scroll-linked and FLIP work can build on the existing
-  keyed patch and gesture infrastructure without changing the component
-  surface above.
+  scroll-linked progress (`scroll`), layout/shared-layout FLIP (`layout`), and
+  SVG path morphing (`pathMorph`) are explicitly deferred follow-up slices in
+  `PLAN.md` §18; passing them now reports a located "deferred motion slice"
+  diagnostic instead of silently ignoring the prop. Scroll-linked and FLIP
+  work can build on the existing keyed patch and gesture infrastructure, and
+  path morphing needs a normalized path parser/interpolator shared by SSR
+  validation and the client runtime, without changing the component surface
+  above.
 - **Manifest and snapshots.** Compiled TSX component manifests include the
   detected motion features under `usage.motion`; component HTML snapshots and
   the gallery fixture include the deterministic motion markup and style.
   Browser API support: WAAPI tweening when `element.animate` exists (modern
   Chromium, WebKit, Firefox), with the JavaScript fallback for other
   environments; transforms and opacity only, so animations stay on the
-  compositor where the browser can promote them. Accessibility: motion is
+  compositor where the browser can promote them. SVG path presets rely on
+  `pathLength` stroke normalization and CSS `offset-path: path(…)`/
+  `offset-distance` support (modern Chromium, WebKit and Firefox); older
+  browsers keep the deterministic initial SVG markup. Accessibility: motion is
   non-essential enhancement, respects reduced motion, and never replaces
-  content or focus semantics.
+  content or focus semantics; announced SVGs use `role="img"` with a label or
+  `<title>`, decorative ones use `aria-hidden="true"`.
 
 ### Authoring types
 

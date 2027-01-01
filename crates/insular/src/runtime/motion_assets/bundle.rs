@@ -27,6 +27,10 @@ pub fn generate_bundle(usage: &MotionUsage) -> String {
         parts.push(include_motion_module("presence.js"));
     }
 
+    if has_feature(usage, MotionFeature::Path) {
+        parts.push(include_motion_module("path.js"));
+    }
+
     parts.push(include_motion_module("core.js"));
     parts.push(mount_script(usage));
 
@@ -41,6 +45,7 @@ pub(super) fn include_motion_module(name: &str) -> String {
         "spring.js" => include_str!("../../../js/runtime/dist/motion/spring.js"),
         "gesture.js" => include_str!("../../../js/runtime/dist/motion/gesture.js"),
         "presence.js" => include_str!("../../../js/runtime/dist/motion/presence.js"),
+        "path.js" => include_str!("../../../js/runtime/dist/motion/path.js"),
         "core.js" => include_str!("../../../js/runtime/dist/motion/core.js"),
         _ => return String::new(),
     };

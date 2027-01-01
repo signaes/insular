@@ -26,6 +26,8 @@ fn collect_usage_scans_rendered_html_for_configs_and_features() {
         <div data-insular-motion='{"transition":{"damping":12}}'></div>
         <div data-insular-motion='{"transition":{"mass":2}}'></div>
         <div data-insular-motion='{"transition":{"duration":0.3}}'></div>
+        <div data-insular-motion='{"pathDraw":{"from":0}}'></div>
+        <div data-insular-motion='{"pathFollow":{"path":"M0 0"}}'></div>
         <div data-insular-motion='[1,2]'></div>
     "#;
     let parsed = collect_usage(html);
@@ -36,6 +38,7 @@ fn collect_usage_scans_rendered_html_for_configs_and_features() {
             MotionFeature::Spring,
             MotionFeature::Gesture,
             MotionFeature::Presence,
+            MotionFeature::Path,
         ])
     );
 }
@@ -73,7 +76,7 @@ fn collect_usage_from_template_scans_props_and_nested_components() {
     .unwrap();
     std::fs::write(
         dir.join("page.html"),
-        r#"<link rel="insular-import" href="./card.html"><link rel="insular-import" href="insular:motion"><card></card><motion transition="{{ { type: 'spring', stiffness: 120 } }}"></motion><motion transition="{{ { duration: 0.2 } }}"></motion><motion while-tap="{{ { scale: 0.9 } }}"></motion><motion while-focus="{{ { rotate: 2 } }}"></motion><motion transition="{{ dyn }}"></motion>"#,
+        r#"<link rel="insular-import" href="./card.html"><link rel="insular-import" href="insular:motion"><card></card><motion transition="{{ { type: 'spring', stiffness: 120 } }}"></motion><motion transition="{{ { duration: 0.2 } }}"></motion><motion while-tap="{{ { scale: 0.9 } }}"></motion><motion while-focus="{{ { rotate: 2 } }}"></motion><motion transition="{{ dyn }}"></motion><motion as="path" path-draw="{{ { from: 0 } }}"></motion><motion path-follow="{{ { path: 'M0 0' } }}"></motion>"#,
     )
     .unwrap();
     let source = std::fs::read_to_string(dir.join("page.html")).unwrap();
@@ -87,6 +90,7 @@ fn collect_usage_from_template_scans_props_and_nested_components() {
             MotionFeature::Spring,
             MotionFeature::Gesture,
             MotionFeature::Presence,
+            MotionFeature::Path,
         ])
     );
 
@@ -125,6 +129,7 @@ fn usage_names_hash_and_feature_strings_are_deterministic() {
     assert_eq!(MotionFeature::Spring.as_str(), "spring");
     assert_eq!(MotionFeature::Gesture.as_str(), "gesture");
     assert_eq!(MotionFeature::Presence.as_str(), "presence");
+    assert_eq!(MotionFeature::Path.as_str(), "path");
     assert!(usage(&[]).is_empty());
     assert_eq!(
         usage(&[MotionFeature::Tween, MotionFeature::Spring])
@@ -156,19 +161,26 @@ fn bundle_generation_includes_only_used_feature_modules() {
     assert!(!tween.contains("function springAnimate"), "{tween}");
     assert!(!tween.contains("function bindMotionGestures"), "{tween}");
     assert!(!tween.contains("function installMotionExitHook"), "{tween}");
+    assert!(!tween.contains("function mountMotionPath"), "{tween}");
     assert!(!tween.contains("import"), "{tween}");
     assert!(!tween.contains("export"), "{tween}");
+
+    let path = generate_bundle(&usage(&[MotionFeature::Tween, MotionFeature::Path]));
+    assert!(path.contains("function mountMotionPath"), "{path}");
+    assert!(!path.contains("function springAnimate"), "{path}");
 
     let full = generate_bundle(&usage(&[
         MotionFeature::Tween,
         MotionFeature::Spring,
         MotionFeature::Gesture,
         MotionFeature::Presence,
+        MotionFeature::Path,
     ]));
     assert!(full.contains("function springAnimate"), "{full}");
     assert!(full.contains("function bindMotionGestures"), "{full}");
     assert!(full.contains("function installMotionExitHook"), "{full}");
     assert!(full.contains("installMotionExitHook();"), "{full}");
+    assert!(full.contains("function mountMotionPath"), "{full}");
     assert_eq!(super::bundle::include_motion_module("missing.js"), "");
 }
 
@@ -177,6 +189,9 @@ fn inject_motion_styles_and_scripts_handle_document_and_fragments() {
     let with_head = "<html><head><title>x</title></head><body></body></html>";
     let styled = inject_motion_styles(with_head);
     assert!(styled.contains("prefers-reduced-motion"), "{styled}");
+    assert!(styled.contains("data-insular-motion-draw"), "{styled}");
+    assert!(styled.contains("data-insular-motion-follow"), "{styled}");
+    assert!(styled.contains("offset-distance"), "{styled}");
     assert!(styled.contains("<noscript>"), "{styled}");
     assert!(
         styled.find("<style>").unwrap() < styled.find("</head>").unwrap(),
@@ -212,6 +227,11 @@ fn inject_motion_nodes_cover_head_body_and_fragments() {
     let rendered = crate::render_nodes(&styled);
     assert!(
         rendered.contains("<head><style data-insular-motion-styles>"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("data-insular-motion-draw"), "{rendered}");
+    assert!(
+        rendered.contains("data-insular-motion-follow"),
         "{rendered}"
     );
     assert!(rendered.contains("<noscript><style>"), "{rendered}");

@@ -18,6 +18,19 @@ export type VNode =
 /** Motion values: numeric transform fields and opacity. */
 export type MotionValues = Record<string, number>;
 
+/** SVG stroke draw preset range for `pathDraw`. */
+export interface MotionPathDraw {
+  readonly from?: number;
+  readonly to?: number;
+}
+
+/** SVG motion-along-path preset for `pathFollow`. */
+export interface MotionPathFollow {
+  readonly path: string;
+  readonly from?: number;
+  readonly to?: number;
+}
+
 /** Motion variant targets keyed by variant name. */
 export type MotionVariants = Record<string, MotionValues>;
 
@@ -47,6 +60,9 @@ export interface MotionProps extends Record<string, unknown> {
   readonly whileDrag?: MotionValues | string;
   readonly drag?: boolean | "x" | "y";
   readonly layout?: boolean;
+  readonly pathDraw?: MotionPathDraw | string;
+  readonly pathFollow?: MotionPathFollow | string;
+  readonly pathMorph?: MotionValues | string;
   readonly class?: unknown;
   readonly style?: string;
   readonly children?: unknown;
@@ -56,7 +72,7 @@ export interface MotionProps extends Record<string, unknown> {
 export type MotionFactory = (props: MotionProps) => VNode;
 
 const MOTION_KEYS =
-  "initial animate exit variants transition whileHover whileTap whileFocus whileDrag drag layout scroll".split(
+  "initial animate exit variants transition whileHover whileTap whileFocus whileDrag drag layout scroll pathDraw pathFollow pathMorph".split(
     " ",
   );
 const FORBIDDEN_MOTION_TAGS =
@@ -64,15 +80,82 @@ const FORBIDDEN_MOTION_TAGS =
     " ",
   );
 const MOTION_TRANSFORM_KEYS = ["x", "y", "scale", "scaleX", "scaleY", "rotate"];
+const SVG_MOTION_TAGS =
+  "svg g path circle ellipse line polyline polygon rect text tspan use defs symbol mask pattern marker desc filter switch view metadata".split(
+    " ",
+  );
+const SVG_MOTION_SHAPE_TAGS =
+  "path circle ellipse line polyline polygon rect".split(" ");
+const SVG_MOTION_ATTRS = [
+  "d",
+  "cx",
+  "cy",
+  "r",
+  "rx",
+  "ry",
+  "x",
+  "y",
+  "x1",
+  "y1",
+  "x2",
+  "y2",
+  "width",
+  "height",
+  "points",
+  "viewBox",
+  "pathLength",
+  "preserveAspectRatio",
+  "xmlns",
+  "fill",
+  "fill-opacity",
+  "fill-rule",
+  "stroke",
+  "stroke-width",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-miterlimit",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "stroke-opacity",
+  "vector-effect",
+  "clip-path",
+  "clip-rule",
+  "mask",
+  "filter",
+  "marker-start",
+  "marker-mid",
+  "marker-end",
+  "role",
+  "focusable",
+  "tabindex",
+];
+const SVG_ELEMENT_TAGS = new Set([
+  ...SVG_MOTION_TAGS,
+  "clippath",
+  "lineargradient",
+  "radialgradient",
+  "stop",
+  "foreignobject",
+  "animate",
+  "animatemotion",
+  "animatetransform",
+  "set",
+]);
 
-function isForwardedMotionAttr(name: string): boolean {
+/** Whether a tag name is created in the SVG namespace by the patcher. */
+export function isSvgTag(tag: string): boolean {
+  return SVG_ELEMENT_TAGS.has(tag.toLowerCase());
+}
+
+function isForwardedMotionAttr(name: string, svg: boolean): boolean {
   return (
     name === "class" ||
     name === "id" ||
     name === "style" ||
     name === "key" ||
     name.startsWith("data-") ||
-    name.startsWith("aria-")
+    name.startsWith("aria-") ||
+    (svg && SVG_MOTION_ATTRS.includes(name))
   );
 }
 
@@ -193,6 +276,97 @@ function mergeMotionStyle(base: string | null, value: unknown): string | null {
   return base ? `${base}; ${text}` : text;
 }
 
+function formatMotionNumber(value: number): string {
+  return value === 0 ? "0" : String(value);
+}
+
+function isValidMotionPath(path: string): boolean {
+  return (
+    /^[Mm][MmZzLlHhVvCcSsQqTtAa0-9.,+\-eE \t\n\r\f\v]*$/.test(path) &&
+    /\d/.test(path)
+  );
+}
+
+function pathRange(
+  values: Record<string, unknown> | null,
+): { from: number; to: number } | null {
+  if (!values) {
+    return null;
+  }
+
+  const from = values.from === undefined ? 0 : motionNumber(values.from);
+  const to = values.to === undefined ? 1 : motionNumber(values.to);
+
+  if (
+    from === null ||
+    to === null ||
+    from < 0 ||
+    from > 1 ||
+    to < 0 ||
+    to > 1
+  ) {
+    return null;
+  }
+
+  return { from, to };
+}
+
+function pathFollowRange(
+  values: Record<string, unknown> | null,
+): { path: string; from: number; to: number } | null {
+  if (!values || typeof values.path !== "string") {
+    return null;
+  }
+
+  const path = values.path.trim();
+  const range = pathRange(values);
+
+  if (!isValidMotionPath(path) || range === null) {
+    return null;
+  }
+
+  return { path, from: range.from, to: range.to };
+}
+
+function motionPathPreset(
+  config: Record<string, unknown>,
+  svgShape: boolean,
+): { style: string | null; attrs: Record<string, unknown> } {
+  const declarations: string[] = [];
+  const attrs: Record<string, unknown> = {};
+  const draw = svgShape
+    ? pathRange(resolveMotionValues(config, "pathDraw"))
+    : null;
+
+  if (draw) {
+    declarations.push(
+      `--insular-motion-dash-to:${formatMotionNumber(1 - draw.to)}`,
+    );
+    attrs["data-insular-motion-draw"] = true;
+    attrs.pathLength = "1";
+    attrs["stroke-dasharray"] = "1";
+    attrs["stroke-dashoffset"] = formatMotionNumber(1 - draw.from);
+  }
+
+  const follow = pathFollowRange(resolveMotionValues(config, "pathFollow"));
+
+  if (follow) {
+    declarations.push(`offset-path:path('${follow.path}')`);
+    declarations.push(
+      `offset-distance:${formatMotionNumber(follow.from * 100)}%`,
+    );
+    declarations.push(
+      `--insular-motion-path-to:${formatMotionNumber(follow.to * 100)}%`,
+    );
+    attrs["data-insular-motion-follow"] = true;
+  }
+
+  return {
+    style: declarations.length > 0 ? declarations.join(";") : null,
+    attrs,
+  };
+}
+
 /** Build the motion element VNode matching server-rendered motion markup. */
 export function motionVNode(
   props: Record<string, unknown> | null | undefined,
@@ -201,16 +375,15 @@ export function motionVNode(
   const source = props ?? {};
   const config: Record<string, unknown> = {};
   const forwarded: Record<string, unknown> = {};
-  let tag = "div";
+  const tag = motionTag(source.as);
+  const svg = SVG_MOTION_TAGS.includes(tag);
 
   for (const key of Object.keys(source)) {
-    const value = source[key];
-
     if (key === "as") {
-      tag = motionTag(value);
       continue;
     }
 
+    const value = source[key];
     const canonical = key.replace(/[-_]([a-z])/g, (_, letter: string) =>
       letter.toUpperCase(),
     );
@@ -223,7 +396,7 @@ export function motionVNode(
       continue;
     }
 
-    if (isForwardedMotionAttr(key)) {
+    if (isForwardedMotionAttr(key, svg)) {
       forwarded[key] = value;
     }
   }
@@ -236,6 +409,14 @@ export function motionVNode(
 
   const initial = resolveMotionValues(config, "initial");
   let style = initial ? motionStyle(initial) : null;
+  const pathPreset = motionPathPreset(
+    config,
+    SVG_MOTION_SHAPE_TAGS.includes(tag),
+  );
+
+  if (pathPreset.style !== null) {
+    style = style ? `${style};${pathPreset.style}` : pathPreset.style;
+  }
 
   if (Object.hasOwn(forwarded, "style")) {
     style = mergeMotionStyle(style, forwarded.style);
@@ -247,6 +428,7 @@ export function motionVNode(
   }
 
   Object.assign(attrs, forwarded);
+  Object.assign(attrs, pathPreset.attrs);
 
   return h(tag, attrs, children);
 }

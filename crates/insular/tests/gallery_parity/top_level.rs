@@ -69,6 +69,17 @@ fn motion_card() {
 }
 
 #[test]
+fn svg_motion_card() {
+    let rel = "svg-motion-card/svg-motion-card.html";
+    let props = preview_with(rel, []);
+    let expected = interpreter_render(rel, props.clone(), &default_slots());
+    assert_eq!(
+        crate::gallery::svg_motion_card::SvgMotionCard::from_parts(props, default_slots()).render(),
+        expected
+    );
+}
+
+#[test]
 fn feedback_alert() {
     let rel = "feedback/alert.html";
     let props = preview_with(rel, []);

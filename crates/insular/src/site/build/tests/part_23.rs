@@ -631,3 +631,109 @@ export default Parent;
     );
     let _ = std::fs::remove_dir_all(&html_dir);
 }
+
+#[test]
+fn build_emits_svg_path_motion_bundle_and_deterministic_markup() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="insular:motion"><svg viewBox="0 0 100 20"><motion as="path" d="M0 0 L100 0" stroke="currentColor" path-draw="{{ { from: 0, to: 1 } }}" transition="{{ { duration: 0.2 } }}"></motion></svg><motion as="circle" cx="5" cy="5" r="3" fill="red" path-follow="{{ { path: 'M0 0 L100 0', from: 0, to: 1 } }}"></motion>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let html = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(
+        html.contains(r#"<path data-insular-motion="{&quot;pathDraw&quot;:{&quot;from&quot;:0,&quot;to&quot;:1},&quot;transition&quot;:{&quot;duration&quot;:0.2}}" style="--insular-motion-dash-to:0" d="M0 0 L100 0" stroke="currentColor" data-insular-motion-draw="" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"></path>"#),
+        "{html}"
+    );
+    assert!(
+        html.contains(r#"<circle data-insular-motion="{&quot;pathFollow&quot;:{&quot;from&quot;:0,&quot;path&quot;:&quot;M0 0 L100 0&quot;,&quot;to&quot;:1}}" style="offset-path:path('M0 0 L100 0');offset-distance:0%;--insular-motion-path-to:100%" cx="5" cy="5" r="3" fill="red" data-insular-motion-follow=""></circle>"#),
+        "{html}"
+    );
+    assert!(html.contains("data-insular-motion-draw"), "{html}");
+    let bundle_path = std::fs::read_dir(&report.out)
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            name.starts_with("motion-") && name.ends_with(".js")
+        })
+        .map(|entry| entry.path())
+        .unwrap();
+    let bundle = std::fs::read_to_string(bundle_path).unwrap();
+    assert!(bundle.contains("function mountMotionPath"), "{bundle}");
+    assert!(!bundle.contains("function springAnimate"), "{bundle}");
+    let first_html = html.clone();
+    let first_bundle = bundle.clone();
+    site.build(&BuildOptions::default()).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(report.out.join("index.html")).unwrap(),
+        first_html
+    );
+    assert_eq!(
+        std::fs::read_to_string(
+            std::fs::read_dir(&report.out)
+                .unwrap()
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .find(|path| path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("motion-")))
+                .unwrap()
+        )
+        .unwrap(),
+        first_bundle
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn build_renders_tsx_svg_path_motion_island_and_reports_manifest_usage() {
+    let dir = make_temp();
+    write_file(
+        &dir,
+        "components/path-motion.tsx",
+        r##"import { defineComponent, Motion } from "@insular/runtime";
+const render = () => (
+  <svg viewBox="0 0 100 20">
+    <Motion
+      as="path"
+      d="M0 0 L100 0"
+      stroke="currentColor"
+      pathDraw={{ from: 0, to: 1 }}
+      pathFollow={{ path: "M0 0 L100 0", from: 0, to: 1 }}
+      transition={{ duration: 0.2 }}
+    />
+  </svg>
+);
+export const PathMotion = defineComponent({ name: "path-motion", transitions: {}, render });
+export default PathMotion;
+"##,
+    );
+    write_file(
+        &dir,
+        "pages/index.html",
+        r#"<link rel="insular-import" href="../components/path-motion.tsx"><path-motion :island="path-motion"></path-motion>"#,
+    );
+    let site = Site::load(&dir).unwrap();
+    assert!(site.check().is_empty(), "{:?}", site.check());
+    let report = site.build(&BuildOptions::default()).unwrap();
+    let output = std::fs::read_to_string(report.out.join("index.html")).unwrap();
+    assert!(
+        output.contains(r#"style="--insular-motion-dash-to:0;offset-path:path('M0 0 L100 0');offset-distance:0%;--insular-motion-path-to:100%""#),
+        "{output}"
+    );
+    assert!(output.contains("data-insular-motion-draw"), "{output}");
+    assert!(output.contains("data-insular-motion-follow"), "{output}");
+    let manifest = std::fs::read_to_string(report.out.join("tsx/components.json")).unwrap();
+    assert!(
+        manifest.contains(r#""motion":["path","tween"]"#),
+        "{manifest}"
+    );
+    let component_js = std::fs::read_to_string(report.out.join("tsx/path-motion.js")).unwrap();
+    assert!(component_js.contains("h(Motion"), "{component_js}");
+    assert!(component_js.contains("pathDraw"), "{component_js}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

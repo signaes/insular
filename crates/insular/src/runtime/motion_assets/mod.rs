@@ -48,6 +48,10 @@ fn collect_config_usage(
         usage.features.insert(MotionFeature::Gesture);
     }
 
+    if config.contains_key("pathDraw") || config.contains_key("pathFollow") {
+        usage.features.insert(MotionFeature::Path);
+    }
+
     if let Some(Value::Map(transition)) = config.get("transition") {
         let spring = matches!(
             transition.get("type"),

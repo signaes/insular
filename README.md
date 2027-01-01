@@ -14,8 +14,9 @@ An HTML and TSX component library for Rust.
 - **v0.2**: typed Rust builders compiled from the same templates, and the same
   components rendered from inside a Rust backend through `ViewEngine`.
 - **Motion**: built-in declarative `<motion>` / `<Motion>` components with
-  tween and spring transitions, gestures, enter/exit animations, reduced-motion
-  support, and tree-shaken per-page motion bundles; see
+  tween and spring transitions, gestures, enter/exit animations, SVG targets
+  with stroke draw and motion-along-path presets, reduced-motion support, and
+  tree-shaken per-page motion bundles; see
   [Declarative motion](./crates/insular-cli/docs/components.md#declarative-motion).
 - **MDX interop**: `.mdx` content pages and `.md`/`.mdx` files imported as
   server-rendered components from HTML, markdown, and TSX; see

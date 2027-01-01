@@ -33,12 +33,23 @@ import {
   exitMotionElement,
   installMotionExitHook,
 } from "../src/motion/presence.ts";
-import { h, Motion, motionVNode } from "../src/vdom.ts";
+import {
+  finishMotionPath,
+  isValidSvgPathData,
+  mountMotionPath,
+  stopMotionPath,
+} from "../src/motion/path.ts";
+import { h, isSvgTag, Motion, motionVNode } from "../src/vdom.ts";
 import { create, patchChildren } from "../src/diffpatch.ts";
 import { MockDocument, MockElement, MockEvent } from "./dom-mock.ts";
 
 type StyledElement = MockElement & {
-  style?: { opacity?: string; transform?: string };
+  style?: {
+    opacity?: string;
+    transform?: string;
+    offsetPath?: string;
+    offsetDistance?: string;
+  };
   animate?: (
     frames: Record<string, string>[],
     options: Record<string, unknown>,
@@ -61,7 +72,12 @@ function setView(doc: MockDocument, reduced: boolean): void {
 
 function styled(el: MockElement): StyledElement {
   const target = el as StyledElement;
-  target.style = { opacity: "", transform: "" };
+  target.style = {
+    opacity: "",
+    transform: "",
+    offsetPath: "",
+    offsetDistance: "",
+  };
   return target;
 }
 
@@ -1044,4 +1060,490 @@ test("diffpatch leaves non-motion nodes untouched with exit hook installed", () 
     delete (globalThis as unknown as { __insularMotionExit?: unknown })
       .__insularMotionExit;
   }
+});
+
+test("motionVNode supports svg targets, svg attributes and path presets", () => {
+  const svg = motionVNode({
+    as: "svg",
+    viewBox: "0 0 24 24",
+    role: "img",
+    "aria-label": "Icon",
+    class: "icon",
+    d: "M0 0",
+    initial: { opacity: 0 },
+  });
+  assertEquals(svg.tag, "svg");
+  assertEquals(svg.props.viewBox, "0 0 24 24");
+  assertEquals(svg.props.role, "img");
+  assertEquals(svg.props["aria-label"], "Icon");
+  assertEquals(svg.props.class, "icon");
+  assertEquals(svg.props.d, "M0 0");
+  assertEquals(svg.props.style, "opacity:0");
+
+  const path = motionVNode({
+    as: "path",
+    d: "M0 0 L10 0",
+    stroke: "black",
+    class: "line",
+    initial: { opacity: 0 },
+    pathDraw: { from: 0.25, to: 0.75 },
+  });
+  assertEquals(path.tag, "path");
+  assertEquals(path.props.d, "M0 0 L10 0");
+  assertEquals(path.props.stroke, "black");
+  assertEquals(
+    path.props["data-insular-motion"],
+    '{"initial":{"opacity":0},"pathDraw":{"from":0.25,"to":0.75}}',
+  );
+  assertEquals(path.props.style, "opacity:0;--insular-motion-dash-to:0.25");
+  assertEquals(path.props["data-insular-motion-draw"], true);
+  assertEquals(path.props.pathLength, "1");
+  assertEquals(path.props["stroke-dasharray"], "1");
+  assertEquals(path.props["stroke-dashoffset"], "0.75");
+  assertEquals(Object.keys(path.props), [
+    "data-insular-motion",
+    "style",
+    "d",
+    "stroke",
+    "class",
+    "data-insular-motion-draw",
+    "pathLength",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+  ]);
+
+  const follow = motionVNode({
+    as: "svg",
+    viewBox: "0 0 100 100",
+    pathFollow: { path: "M0 0 L100 0", from: 0.5 },
+    style: "color: red",
+  });
+  assertEquals(
+    follow.props.style,
+    "offset-path:path('M0 0 L100 0');offset-distance:50%;--insular-motion-path-to:100%; color: red",
+  );
+  assertEquals(follow.props.viewBox, "0 0 100 100");
+  assertEquals(follow.props["data-insular-motion-follow"], true);
+
+  const div = motionVNode({
+    as: "div",
+    d: "M0 0",
+    pathDraw: { from: 0 },
+    pathFollow: { path: "M0 0" },
+  });
+  assertEquals(div.props.d, undefined);
+  assertEquals(div.props["data-insular-motion-draw"], undefined);
+  assertEquals(
+    div.props.style,
+    "offset-path:path('M0 0');offset-distance:0%;--insular-motion-path-to:100%",
+  );
+  assertEquals(div.props["data-insular-motion-follow"], true);
+
+  const variant = motionVNode({
+    as: "path",
+    variants: {
+      go: { from: 0.5, to: 1 },
+    },
+    pathDraw: "go",
+  });
+  assertEquals(variant.props["stroke-dashoffset"], "0.5");
+  assertEquals(variant.props["--insular-motion-dash-to"], undefined);
+  assertEquals(variant.props.style, "--insular-motion-dash-to:0");
+
+  const invalid = motionVNode({
+    as: "path",
+    pathDraw: { from: 2 },
+    pathFollow: { path: "not a path" },
+  });
+  assertEquals(invalid.props["data-insular-motion-draw"], undefined);
+  assertEquals(invalid.props["data-insular-motion-follow"], undefined);
+  assertEquals(invalid.props.style, undefined);
+
+  const invalidFollow = motionVNode({
+    as: "div",
+    pathFollow: { path: 3 },
+  });
+  assertEquals(invalidFollow.props.style, undefined);
+
+  const invalidRange = motionVNode({
+    as: "div",
+    pathFollow: { path: "M0 0", to: 1.5 },
+  });
+  assertEquals(invalidRange.props.style, undefined);
+
+  const morph = motionVNode({ pathMorph: { opacity: 0 } });
+  assertEquals(
+    morph.props["data-insular-motion"],
+    '{"pathMorph":{"opacity":0}}',
+  );
+});
+
+test("isSvgTag and path validation cover svg and path matrices", () => {
+  assertEquals(isSvgTag("svg"), true);
+  assertEquals(isSvgTag("path"), true);
+  assertEquals(isSvgTag("clipPath"), true);
+  assertEquals(isSvgTag("div"), false);
+
+  for (const [path, expected] of [
+    ["M0 0 L10 10", true],
+    ["  m 1,2 c 3 4 5 6 7 8 z ", true],
+    ["M0.5 -1e2 A 2 2 0 0 1 4 4", true],
+    ["", false],
+    ["L0 0", false],
+    ["M", false],
+    ["M0 0 ' ; drop", false],
+  ] as const) {
+    assertEquals(isValidSvgPathData(path), expected, path);
+  }
+});
+
+test("finishMotionPath applies final draw and follow state and validates configs", () => {
+  const doc = new MockDocument();
+  const path = styled(doc.createElement("path"));
+  finishMotionPath(asElement(path), {
+    pathDraw: { from: 0.25, to: 0.75 },
+  });
+  assertEquals(path.getAttribute("pathLength"), "1");
+  assertEquals(path.getAttribute("stroke-dasharray"), "1");
+  assertEquals(path.getAttribute("stroke-dashoffset"), "0.25");
+
+  const follow = styled(doc.createElement("div"));
+  finishMotionPath(asElement(follow), {
+    pathFollow: { path: "M0 0 L10 0", from: 0.5, to: 1 },
+  });
+  assertEquals(follow.style?.offsetPath, "path('M0 0 L10 0')");
+  assertEquals(follow.style?.offsetDistance, "100%");
+
+  const plain = doc.createElement("div");
+  plain.setAttribute("style", "color: red; offset-distance: 5%");
+  finishMotionPath(asElement(plain), {
+    pathFollow: { path: "M0 0", from: 0, to: 1 },
+  });
+  assertEquals(
+    plain.getAttribute("style"),
+    "color: red;offset-path:path('M0 0');offset-distance:100%",
+  );
+
+  const wrongShape = doc.createElement("div");
+  finishMotionPath(asElement(wrongShape), {
+    pathDraw: { from: 0, to: 1 },
+  });
+  assertEquals(wrongShape.getAttribute("pathLength"), null);
+
+  const invalid = doc.createElement("div");
+  finishMotionPath(asElement(invalid), {
+    pathDraw: { from: 2 },
+    pathFollow: { path: "bad" },
+  });
+  assertEquals(invalid.getAttribute("style"), null);
+
+  const defaults = styled(doc.createElement("path"));
+  finishMotionPath(asElement(defaults), { pathDraw: {} });
+  assertEquals(defaults.getAttribute("stroke-dashoffset"), "0");
+
+  const followDefaults = styled(doc.createElement("div"));
+  finishMotionPath(asElement(followDefaults), {
+    pathFollow: { path: "M0 0" },
+  });
+  assertEquals(followDefaults.style?.offsetDistance, "100%");
+});
+
+test("mountMotionPath animates tween channels and finishes at targets", () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const path = styled(doc.createElement("path"));
+  doc.body.appendChild(path);
+  const circle = styled(doc.createElement("circle"));
+  doc.body.appendChild(circle);
+  vi.useFakeTimers();
+  try {
+    let done = 0;
+    const started = mountMotionPath(
+      asElement(path),
+      { pathDraw: { from: 0, to: 1 } },
+      transitionFor({
+        transition: { duration: 0.032, delay: 0.01, easing: "linear" },
+      }),
+      () => {
+        done += 1;
+      },
+    );
+    assertEquals(started, true);
+    assertEquals(path.getAttribute("stroke-dashoffset"), "1");
+    vi.advanceTimersByTime(10);
+    vi.advanceTimersByTime(16);
+    assertEquals(path.getAttribute("stroke-dashoffset") !== "1", true);
+    vi.advanceTimersByTime(100);
+    assertEquals(done, 1);
+    assertEquals(path.getAttribute("stroke-dashoffset"), "0");
+
+    let followDone = 0;
+    const followStarted = mountMotionPath(
+      asElement(circle),
+      { pathFollow: { path: "M0 0 L10 0", from: 0, to: 1 } },
+      transitionFor({ transition: { duration: 0.032, easing: "linear" } }),
+      () => {
+        followDone += 1;
+      },
+    );
+    assertEquals(followStarted, true);
+    assertEquals(circle.style?.offsetPath, "path('M0 0 L10 0')");
+    vi.advanceTimersByTime(16);
+    assertEquals(circle.style?.offsetDistance !== "0%", true);
+    vi.advanceTimersByTime(100);
+    assertEquals(followDone, 1);
+    assertEquals(circle.style?.offsetDistance, "100%");
+
+    let immediateDone = 0;
+    const immediate = styled(doc.createElement("path"));
+    const immediateStarted = mountMotionPath(
+      asElement(immediate),
+      { pathDraw: { from: 0, to: 1 } },
+      transitionFor({ transition: { duration: 0 } }),
+      () => {
+        immediateDone += 1;
+      },
+    );
+    assertEquals(immediateStarted, false);
+    assertEquals(immediateDone, 0);
+    assertEquals(immediate.getAttribute("stroke-dashoffset"), "0");
+
+    let equalDone = 0;
+    const equal = styled(doc.createElement("path"));
+    assertEquals(
+      mountMotionPath(
+        asElement(equal),
+        { pathDraw: { from: 0.5, to: 0.5 } },
+        transitionFor({ transition: { duration: 0.1 } }),
+        () => {
+          equalDone += 1;
+        },
+      ),
+      false,
+    );
+    assertEquals(equalDone, 0);
+    assertEquals(equal.getAttribute("stroke-dashoffset"), "0.5");
+
+    let delayedDone = 0;
+    const delayed = styled(doc.createElement("path"));
+    assertEquals(
+      mountMotionPath(
+        asElement(delayed),
+        { pathDraw: { from: 0, to: 1 } },
+        transitionFor({ transition: { duration: 0, delay: 0.01 } }),
+        () => {
+          delayedDone += 1;
+        },
+      ),
+      true,
+    );
+    vi.advanceTimersByTime(10);
+    assertEquals(delayedDone, 1);
+    assertEquals(delayed.getAttribute("stroke-dashoffset"), "0");
+
+    const none = styled(doc.createElement("div"));
+    assertEquals(
+      mountMotionPath(
+        asElement(none),
+        { pathDraw: { from: 0 } },
+        transitionFor({}),
+        () => {},
+      ),
+      false,
+    );
+    assertEquals(
+      mountMotionPath(asElement(none), {}, transitionFor({}), () => {}),
+      false,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("mountMotionPath spring, cancellation and unmount stop work", () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const path = styled(doc.createElement("path"));
+  doc.body.appendChild(path);
+  vi.useFakeTimers();
+  try {
+    let springDone = 0;
+    assertEquals(
+      mountMotionPath(
+        asElement(path),
+        { pathDraw: { from: 0, to: 1 } },
+        transitionFor({
+          transition: { type: "spring", stiffness: 150, damping: 15 },
+        }),
+        () => {
+          springDone += 1;
+        },
+      ),
+      true,
+    );
+    vi.advanceTimersByTime(2000);
+    assertEquals(springDone, 1);
+    assertEquals(path.getAttribute("stroke-dashoffset"), "0");
+
+    let delayedSpringDone = 0;
+    const delayedSpring = styled(doc.createElement("path"));
+    assertEquals(
+      mountMotionPath(
+        asElement(delayedSpring),
+        { pathDraw: { from: 0, to: 1 } },
+        transitionFor({ transition: { type: "spring", delay: 0.01 } }),
+        () => {
+          delayedSpringDone += 1;
+        },
+      ),
+      true,
+    );
+    vi.advanceTimersByTime(5);
+    stopMotionPath(asElement(delayedSpring));
+    vi.advanceTimersByTime(2000);
+    assertEquals(delayedSpringDone, 0);
+
+    let lateSpringDone = 0;
+    const lateSpring = styled(doc.createElement("path"));
+    mountMotionPath(
+      asElement(lateSpring),
+      { pathDraw: { from: 0, to: 1 } },
+      transitionFor({ transition: { type: "spring", delay: 0.01 } }),
+      () => {
+        lateSpringDone += 1;
+      },
+    );
+    vi.advanceTimersByTime(2000);
+    assertEquals(lateSpringDone, 1);
+
+    let cappedDone = 0;
+    const capped = styled(doc.createElement("path"));
+    mountMotionPath(
+      asElement(capped),
+      { pathDraw: { from: 0, to: 1 } },
+      {
+        ...transitionFor({ transition: { type: "spring" } }),
+        stiffness: 0,
+        damping: 0,
+        mass: 1,
+      },
+      () => {
+        cappedDone += 1;
+      },
+    );
+    vi.advanceTimersByTime(1000);
+    assertEquals(cappedDone, 0);
+    vi.advanceTimersByTime(20000);
+    assertEquals(cappedDone, 1);
+
+    let tweenDone = 0;
+    const cancelled = styled(doc.createElement("path"));
+    mountMotionPath(
+      asElement(cancelled),
+      { pathDraw: { from: 0, to: 1 } },
+      transitionFor({ transition: { duration: 0.1 } }),
+      () => {
+        tweenDone += 1;
+      },
+    );
+    vi.advanceTimersByTime(16);
+    stopMotionPath(asElement(cancelled));
+    stopMotionPath(asElement(cancelled));
+    vi.advanceTimersByTime(200);
+    assertEquals(tweenDone, 0);
+
+    let delayedTweenDone = 0;
+    const delayedTween = styled(doc.createElement("path"));
+    mountMotionPath(
+      asElement(delayedTween),
+      { pathDraw: { from: 0, to: 1 } },
+      transitionFor({ transition: { duration: 0.1, delay: 0.01 } }),
+      () => {
+        delayedTweenDone += 1;
+      },
+    );
+    vi.advanceTimersByTime(5);
+    stopMotionPath(asElement(delayedTween));
+    vi.advanceTimersByTime(200);
+    assertEquals(delayedTweenDone, 0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("mountMotion integrates path presets, reduced motion and unmount", () => {
+  const doc = new MockDocument();
+  setView(doc, false);
+  const path = styled(doc.createElement("path"));
+  for (const [name, value] of Object.entries({
+    "data-insular-motion": configAttr({
+      pathDraw: { from: 0, to: 1 },
+      pathFollow: { path: "M0 0 L10 0", from: 0, to: 1 },
+      transition: { duration: 0.032 },
+    }),
+  })) {
+    path.setAttribute(name, value);
+  }
+  doc.body.appendChild(path);
+  vi.useFakeTimers();
+  try {
+    mountMotion(asDoc(doc));
+    assertEquals(path.getAttribute("data-insular-motion-ready"), null);
+    vi.advanceTimersByTime(100);
+    assertEquals(path.getAttribute("data-insular-motion-ready"), "");
+    assertEquals(path.getAttribute("stroke-dashoffset"), "0");
+    assertEquals(path.style?.offsetDistance, "100%");
+
+    const reducedDoc = new MockDocument();
+    setView(reducedDoc, true);
+    const reduced = styled(reducedDoc.createElement("path"));
+    reduced.setAttribute(
+      "data-insular-motion",
+      configAttr({
+        pathDraw: { from: 0, to: 1 },
+        pathFollow: { path: "M0 0 L10 0", from: 0, to: 1 },
+        transition: { duration: 1 },
+      }),
+    );
+    reducedDoc.body.appendChild(reduced);
+    mountMotion(asDoc(reducedDoc));
+    assertEquals(reduced.getAttribute("data-insular-motion-ready"), "");
+    assertEquals(reduced.getAttribute("stroke-dashoffset"), "0");
+    assertEquals(reduced.style?.offsetDistance, "100%");
+
+    const stopped = styled(doc.createElement("path"));
+    stopped.setAttribute(
+      "data-insular-motion",
+      configAttr({
+        pathDraw: { from: 0, to: 1 },
+        transition: { duration: 1 },
+      }),
+    );
+    doc.body.appendChild(stopped);
+    mountMotion(asDoc(doc));
+    unmountMotion(asElement(stopped));
+    vi.advanceTimersByTime(2000);
+    assertEquals(stopped.getAttribute("stroke-dashoffset"), "1");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("diffpatch creates SVG elements in the SVG namespace", () => {
+  const doc = new MockDocument();
+  const svg = create(
+    h("svg", { viewBox: "0 0 10 10" }, h("path", { d: "M0 0 L10 10" })),
+    asDoc(doc),
+  ) as unknown as MockElement;
+  assertEquals(svg.namespaceURI, "http://www.w3.org/2000/svg");
+  const path = svg.childNodes[0] as unknown as MockElement;
+  assertEquals(path.namespaceURI, "http://www.w3.org/2000/svg");
+
+  const motionPath = create(
+    motionVNode({ as: "path", d: "M0 0", pathDraw: { from: 0 } }),
+    asDoc(doc),
+  ) as unknown as MockElement;
+  assertEquals(motionPath.namespaceURI, "http://www.w3.org/2000/svg");
+  assertEquals(motionPath.getAttribute("data-insular-motion-draw"), "");
+  assertEquals(motionPath.getAttribute("stroke-dashoffset"), "1");
 });

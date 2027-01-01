@@ -102,12 +102,12 @@ island views, TSX modules and island scripts import runtime symbols from direct
 module files (`islands/vdom.js`, `islands/expr.js`, `islands/component.js`, …)
 instead of the full barrel, and the page bootstrap imports `mountAll` from
 `/islands/island.js`. A page fetches only the dependency closure of the modules
-its islands use: a plain HTML island loads 7 runtime modules (27,429 B raw /
-10,837 B gzip), and a TSX island with lifecycle, events and effects loads 10
-(36,699 B raw / 14,556 B gzip). The complete `islands/runtime.js` barrel is
+its islands use: a plain HTML island loads 7 runtime modules (29,371 B raw /
+11,703 B gzip), and a TSX island with lifecycle, events and effects loads 10
+(38,641 B raw / 15,422 B gzip). The complete `islands/runtime.js` barrel is
 still emitted and mapped to `@insular/runtime` in the import map so hand-written
 modules, host-rendered pages, gallery previews, and namespace/default imports
-fall back to every runtime module (37,970 B raw / 15,149 B gzip). All module
+fall back to every runtime module (39,912 B raw / 16,015 B gzip). All module
 files remain served from `/islands/`; only the import specifiers inside
 generated modules change, and `scripts/usage-report.mjs` reports and budgets the
 per-usage footprints.

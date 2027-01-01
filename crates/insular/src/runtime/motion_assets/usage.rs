@@ -16,6 +16,9 @@ pub enum MotionFeature {
 
     /// Exit animations coordinated with DOM removal.
     Presence,
+
+    /// SVG stroke drawing and motion along a path.
+    Path,
 }
 
 impl MotionFeature {
@@ -26,6 +29,7 @@ impl MotionFeature {
             Self::Spring => "spring",
             Self::Gesture => "gesture",
             Self::Presence => "presence",
+            Self::Path => "path",
         }
     }
 }

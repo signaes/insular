@@ -404,3 +404,232 @@ fn render_motion_element_ignores_unsupported_forwarded_attributes() {
     assert!(html.contains(r#"data-x="1""#), "{html}");
     assert!(html.contains(r#"aria-label="Hi""#), "{html}");
 }
+
+#[test]
+fn motion_svg_helpers_classify_tags_attributes_and_path_data() {
+    for (tag, expected) in [
+        ("svg", true),
+        ("g", true),
+        ("path", true),
+        ("circle", true),
+        ("polygon", true),
+        ("rect", true),
+        ("div", false),
+        ("clipPath", false),
+        ("", false),
+    ] {
+        assert_eq!(
+            crate::template::motion::is_svg_motion_tag(tag),
+            expected,
+            "{tag}"
+        );
+    }
+
+    for (tag, expected) in [
+        ("path", true),
+        ("circle", true),
+        ("ellipse", true),
+        ("line", true),
+        ("polyline", true),
+        ("polygon", true),
+        ("rect", true),
+        ("svg", false),
+        ("g", false),
+        ("div", false),
+    ] {
+        assert_eq!(
+            crate::template::motion::is_svg_motion_shape_tag(tag),
+            expected,
+            "{tag}"
+        );
+    }
+
+    for (name, expected) in [
+        ("d", true),
+        ("viewBox", true),
+        ("pathLength", true),
+        ("stroke-width", true),
+        ("role", true),
+        ("href", false),
+        ("title", false),
+    ] {
+        assert_eq!(
+            crate::template::motion::is_svg_motion_attr(name),
+            expected,
+            "{name}"
+        );
+    }
+
+    assert!(crate::template::motion::is_forwarded_motion_attr(
+        "d", "path"
+    ));
+    assert!(!crate::template::motion::is_forwarded_motion_attr(
+        "d", "div"
+    ));
+    assert!(crate::template::motion::is_forwarded_motion_attr(
+        "class", "div"
+    ));
+
+    for (path, expected) in [
+        ("M0 0 L10 10", true),
+        ("  m 1,2 c 3 4 5 6 7 8 z ", true),
+        ("M0.5 -1e2 A 2 2 0 0 1 4 4", true),
+        ("", false),
+        ("L0 0", false),
+        ("M", false),
+        ("M0 0 ' ; drop", false),
+        ("M0 0 \\", false),
+    ] {
+        assert_eq!(
+            crate::template::motion::is_valid_svg_path_data(path),
+            expected,
+            "{path:?}"
+        );
+    }
+}
+
+#[test]
+fn renders_svg_motion_path_draw_with_normalized_attributes() {
+    let dir = make_temp();
+    let template = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="insular:motion"><motion as="path" d="M0 0 L10 0" stroke="black" path-draw="{{ { from: 0.25, to: 0.75 } }}" initial="{{ { opacity: 0 } }}" class="line"></motion>"#,
+    );
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert_eq!(
+        output,
+        r#"<path data-insular-motion="{&quot;initial&quot;:{&quot;opacity&quot;:0},&quot;pathDraw&quot;:{&quot;from&quot;:0.25,&quot;to&quot;:0.75}}" style="opacity:0;--insular-motion-dash-to:0.25" d="M0 0 L10 0" stroke="black" class="line" data-insular-motion-draw="" pathLength="1" stroke-dasharray="1" stroke-dashoffset="0.75"></path>"#
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn renders_svg_motion_path_follow_style_and_variants() {
+    let dir = make_temp();
+    let template = analyze_page(
+        &dir,
+        r#"<link rel="insular-import" href="insular:motion"><motion as="svg" viewBox="0 0 100 100" role="img" aria-label="Move" path-follow="{{ { path: 'M0 0 L100 0', from: 0.5 } }}"><circle cx="5" cy="5" r="2" fill="red"></circle></motion><motion as="path" path-follow="go" variants="{{ { go: { path: 'M0 0 L10 0', from: 0.25, to: 0.5 } } }}"></motion><motion path-follow="{{ { path: 'M0 0 L1 1' } }}" style="color: red"></motion>"#,
+    );
+    let output = render(&template, &BTreeMap::new(), &AnalyzedSlots::default());
+    assert_eq!(
+        output,
+        r#"<svg data-insular-motion="{&quot;pathFollow&quot;:{&quot;from&quot;:0.5,&quot;path&quot;:&quot;M0 0 L100 0&quot;}}" style="offset-path:path('M0 0 L100 0');offset-distance:50%;--insular-motion-path-to:100%" viewBox="0 0 100 100" role="img" aria-label="Move" data-insular-motion-follow=""><circle cx="5" cy="5" r="2" fill="red"></circle></svg><path data-insular-motion="{&quot;pathFollow&quot;:&quot;go&quot;,&quot;variants&quot;:{&quot;go&quot;:{&quot;from&quot;:0.25,&quot;path&quot;:&quot;M0 0 L10 0&quot;,&quot;to&quot;:0.5}}}" style="offset-path:path('M0 0 L10 0');offset-distance:25%;--insular-motion-path-to:50%" data-insular-motion-follow=""></path><div data-insular-motion="{&quot;pathFollow&quot;:{&quot;path&quot;:&quot;M0 0 L1 1&quot;}}" style="offset-path:path('M0 0 L1 1');offset-distance:0%;--insular-motion-path-to:100%; color: red" data-insular-motion-follow=""></div>"#
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn path_presets_ignore_invalid_values_and_non_shape_draw() {
+    let invalid_draw = map(&[
+        ("as", Value::from("path")),
+        ("pathDraw", Value::Map(numbers(&[("from", 2.0)]))),
+    ]);
+    let rendered = crate::template::motion::render_element(&invalid_draw, Vec::new(), &[]);
+    let html = mrk::Renderable::render(&rendered);
+    assert!(!html.contains("pathLength"), "{html}");
+    assert!(!html.contains("data-insular-motion-draw"), "{html}");
+
+    let wrong_shape = map(&[
+        ("as", Value::from("div")),
+        ("pathDraw", Value::Map(numbers(&[("from", 0.0)]))),
+    ]);
+    let rendered = crate::template::motion::render_element(&wrong_shape, Vec::new(), &[]);
+    let html = mrk::Renderable::render(&rendered);
+    assert!(!html.contains("pathLength"), "{html}");
+    assert!(!html.contains("--insular-motion-dash-to"), "{html}");
+
+    let draw_off = map(&[
+        ("as", Value::from("path")),
+        (
+            "pathDraw",
+            Value::Map(numbers(&[("from", 1.0), ("to", 0.0)])),
+        ),
+    ]);
+    let rendered = crate::template::motion::render_element(&draw_off, Vec::new(), &[]);
+    let html = mrk::Renderable::render(&rendered);
+    assert!(html.contains("--insular-motion-dash-to:1"), "{html}");
+    assert!(html.contains(r#"stroke-dashoffset="0""#), "{html}");
+
+    let defaults = map(&[
+        ("as", Value::from("path")),
+        ("pathDraw", Value::Map(BTreeMap::new())),
+    ]);
+    let rendered = crate::template::motion::render_element(&defaults, Vec::new(), &[]);
+    let html = mrk::Renderable::render(&rendered);
+    assert!(html.contains("--insular-motion-dash-to:0"), "{html}");
+    assert!(html.contains(r#"stroke-dashoffset="1""#), "{html}");
+
+    for follow in [
+        map(&[("pathFollow", Value::Map(BTreeMap::new()))]),
+        map(&[(
+            "pathFollow",
+            Value::Map(BTreeMap::from([(
+                "path".to_string(),
+                Value::from("not a path"),
+            )])),
+        )]),
+        map(&[(
+            "pathFollow",
+            Value::Map(BTreeMap::from([
+                ("path".to_string(), Value::from("M0 0")),
+                ("from".to_string(), Value::Int(2)),
+            ])),
+        )]),
+        map(&[(
+            "pathFollow",
+            Value::Map(BTreeMap::from([("path".to_string(), Value::Int(1))])),
+        )]),
+    ] {
+        let rendered = crate::template::motion::render_element(&follow, Vec::new(), &[]);
+        let html = mrk::Renderable::render(&rendered);
+        assert!(!html.contains("offset-path"), "{html}");
+        assert!(!html.contains("data-insular-motion-follow"), "{html}");
+    }
+
+    let invalid_initial = map(&[
+        ("initial", Value::Map(numbers(&[("opacity", 0.0)]))),
+        (
+            "pathDraw",
+            Value::Map(numbers(&[("from", 0.5), ("to", 0.5)])),
+        ),
+    ]);
+    assert_eq!(
+        crate::template::motion::motion_style(&invalid_initial, "path").as_deref(),
+        Some("opacity:0;--insular-motion-dash-to:0.5")
+    );
+}
+
+#[test]
+fn render_svg_motion_forwards_svg_attrs_only_on_svg_targets() {
+    let props = map(&[
+        ("as", Value::from("path")),
+        ("pathDraw", Value::Map(numbers(&[("from", 0.0)]))),
+    ]);
+    let rendered = crate::template::motion::render_element(
+        &props,
+        Vec::new(),
+        &[
+            ("d", Some(mrk::attr("d").value("M0 0"))),
+            ("stroke-width", Some(mrk::attr("stroke-width").value("2"))),
+            (
+                "stroke-dashoffset",
+                Some(mrk::attr("stroke-dashoffset").value("0.5")),
+            ),
+            ("href", Some(mrk::attr("href").value("/x"))),
+        ],
+    );
+    let html = mrk::Renderable::render(&rendered);
+    assert!(html.contains(r#"d="M0 0""#), "{html}");
+    assert!(html.contains(r#"stroke-width="2""#), "{html}");
+    assert!(html.contains(r#"stroke-dashoffset="1""#), "{html}");
+    assert!(!html.contains("href"), "{html}");
+
+    let div = map(&[("as", Value::from("div"))]);
+    let rendered = crate::template::motion::render_element(
+        &div,
+        Vec::new(),
+        &[("d", Some(mrk::attr("d").value("M0 0")))],
+    );
+    let html = mrk::Renderable::render(&rendered);
+    assert!(!html.contains("M0 0"), "{html}");
+}

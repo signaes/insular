@@ -13,6 +13,7 @@ mod import_file;
 mod import_versioned;
 mod literal;
 mod manifest;
+mod motion;
 mod names;
 mod page;
 mod salt;

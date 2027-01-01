@@ -8,6 +8,7 @@
 import { animateValues, transitionFor, stopMotionAnimation } from "./driver.ts";
 import type { MotionTransition } from "./driver.ts";
 import { bindMotionGestures } from "./gesture.ts";
+import { finishMotionPath, mountMotionPath, stopMotionPath } from "./path.ts";
 import {
   applyMotionStyle,
   mergeValues,
@@ -59,6 +60,7 @@ function animateToTarget(
   state: MotionState,
   target: Record<string, unknown>,
   transition: MotionTransition,
+  done?: () => void,
 ): void {
   animateValues(
     el,
@@ -70,7 +72,12 @@ function animateToTarget(
     },
     () => {
       state.current = { ...target };
-      markReady(el);
+
+      if (done) {
+        done();
+      } else {
+        markReady(el);
+      }
     },
   );
 }
@@ -109,22 +116,46 @@ function mountElement(el: Element, doc: Document): void {
   if (reduced) {
     state.current = { ...state.base };
     applyMotionStyle(el, state.current);
+
+    if (typeof finishMotionPath === "function") {
+      finishMotionPath(el, config);
+    }
+
     markReady(el);
     return;
   }
 
+  let pending = 0;
+  const complete = () => {
+    pending -= 1;
+
+    if (pending <= 0) {
+      markReady(el);
+    }
+  };
+
   if (initial) {
     state.current = { ...initial };
     applyMotionStyle(el, state.current);
-
-    if (animate) {
-      animateToTarget(el, state, animate, transition);
-    } else {
-      markReady(el);
-    }
   } else {
     state.current = { ...state.base };
     applyMotionStyle(el, state.current);
+  }
+
+  const pathStarted =
+    typeof mountMotionPath === "function" &&
+    mountMotionPath(el, config, transition, complete);
+
+  if (pathStarted) {
+    pending += 1;
+  }
+
+  if (initial && animate) {
+    pending += 1;
+    animateToTarget(el, state, animate, transition, complete);
+  }
+
+  if (pending === 0) {
     markReady(el);
   }
 
@@ -166,4 +197,8 @@ export function mountMotion(scope: ParentNode = document): void {
 
 export function unmountMotion(el: Element): void {
   stopMotionAnimation(el);
+
+  if (typeof stopMotionPath === "function") {
+    stopMotionPath(el);
+  }
 }

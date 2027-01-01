@@ -159,8 +159,16 @@ fn authoring_types_declare_motion_component_and_props() {
     let types = std::fs::read_to_string(dir.join(".insular/runtime.d.ts")).unwrap();
     assert!(types.contains("export const Motion"), "{types}");
     assert!(types.contains("export interface MotionProps"), "{types}");
+    assert!(types.contains("export interface MotionPathDraw"), "{types}");
+    assert!(
+        types.contains("export interface MotionPathFollow"),
+        "{types}"
+    );
     assert!(types.contains("whileHover"), "{types}");
     assert!(types.contains("stiffness"), "{types}");
+    assert!(types.contains("pathDraw"), "{types}");
+    assert!(types.contains("pathFollow"), "{types}");
+    assert!(types.contains("pathMorph"), "{types}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -203,6 +211,26 @@ fn compile_components_propagates_motion_template_diagnostics() {
             "<Motion as=\"a\" href=\"/x\">Hi</Motion>",
             "motion component does not support attribute `href`",
         ),
+        (
+            "path-shape",
+            "<Motion pathDraw={{ from: 0 }}>Hi</Motion>",
+            "requires a static SVG shape",
+        ),
+        (
+            "path-data",
+            "<Motion pathFollow={{ path: \"bad\" }}>Hi</Motion>",
+            "requires valid SVG path data",
+        ),
+        (
+            "path-morph",
+            "<Motion pathMorph={{ opacity: 0 }}>Hi</Motion>",
+            "deferred motion slice",
+        ),
+        (
+            "svg-attr",
+            "<Motion as=\"div\" d=\"M0 0\">Hi</Motion>",
+            "requires an SVG `as` target",
+        ),
     ];
 
     for (name, markup, expected) in cases {
@@ -229,4 +257,65 @@ fn compile_components_propagates_motion_template_diagnostics() {
         assert!(message.contains("bad.tsx:"), "{name}: {message}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+#[test]
+fn lowers_svg_motion_path_presets_with_server_and_client_parity() {
+    let template = lower_template(
+        &component(
+            r#"import { Motion } from "@insular/runtime";
+const render = () => (
+  <svg viewBox="0 0 100 100">
+    <Motion as="path" d="M0 0 L100 0" stroke="currentColor" pathDraw={{ from: 0.25, to: 0.75 }} initial={{ opacity: 0 }} transition={{ duration: 0.2 }} />
+    <Motion as="circle" cx="5" cy="5" r="3" pathFollow={{ path: "M0 0 L100 0", from: 0.5 }} />
+  </svg>
+);"#,
+        ),
+        Path::new("components/svg-motion.tsx"),
+    )
+    .expect("SVG motion template should lower");
+    assert!(template.contains("pathDraw=\"{{ {"), "{template}");
+    assert!(template.contains("pathFollow=\"{{ {"), "{template}");
+
+    let analyzed = insular_core::template::analyze::analyze(
+        &template,
+        Path::new("components/svg-motion.html"),
+    )
+    .expect("lowered SVG motion should analyze");
+    let output = insular_core::template::render::render(
+        &analyzed,
+        &BTreeMap::new(),
+        &insular_core::template::ast::AnalyzedSlots::default(),
+    );
+    assert!(
+        output.contains(r#"style="opacity:0;--insular-motion-dash-to:0.25""#),
+        "{output}"
+    );
+    assert!(
+        output.contains(r#"data-insular-motion-draw="""#),
+        "{output}"
+    );
+    assert!(output.contains(r#"pathLength="1""#), "{output}");
+    assert!(output.contains(r#"stroke-dashoffset="0.75""#), "{output}");
+    assert!(
+        output.contains(
+            r#"style="offset-path:path('M0 0 L100 0');offset-distance:50%;--insular-motion-path-to:100%""#
+        ),
+        "{output}"
+    );
+    assert!(
+        output.contains(r#"data-insular-motion-follow="""#),
+        "{output}"
+    );
+
+    let js = lower_tsx(
+        &component(
+            r#"import { Motion } from "@insular/runtime";
+const render = () => <Motion as="path" pathDraw={{ from: 0, to: 1 }} d="M0 0" />;"#,
+        ),
+        Path::new("components/svg-motion.tsx"),
+    )
+    .expect("SVG motion client code should lower");
+    assert!(js.contains("h(Motion"), "{js}");
+    assert!(js.contains("pathDraw"), "{js}");
 }
