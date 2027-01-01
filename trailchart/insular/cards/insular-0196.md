@@ -1,7 +1,9 @@
 +++
 id = "insular-0196"
 title = "Research: tiny TypeScript runtime — Deno building blocks and Bun architecture"
-state = "idle"
+state = "blocked"
+blocked_on = "human"
+blocked_reason = "Backlog: deferred research (tiny TS runtime: Deno building blocks and Bun architecture); not scheduled for 0.6.0-alpha.14"
 created = "2027-01-01T02:48:25Z"
 +++
 
