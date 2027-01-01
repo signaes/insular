@@ -100,16 +100,13 @@ pub(crate) fn extract_imports(
                 first_offset = Some(statement_start);
             }
             blank_range(&mut blanked, statement_start, statement_end);
-            resolve_import_statement(
-                &statement,
-                statement_start,
-                body_base,
+            let ctx = ImportContext {
                 path,
-                components_root,
                 source,
-                &mut table,
-                diagnostics,
-            );
+                body_base,
+                components_root,
+            };
+            resolve_import_statement(&statement, statement_start, &ctx, &mut table, diagnostics);
             cursor = statement_end;
             continue;
         }
@@ -249,13 +246,17 @@ fn blank_range(blanked: &mut [u8], start: usize, end: usize) {
     }
 }
 
+struct ImportContext<'a> {
+    path: &'a Path,
+    source: &'a str,
+    body_base: usize,
+    components_root: Option<&'a Path>,
+}
+
 fn resolve_import_statement(
     statement: &str,
     statement_offset: usize,
-    body_base: usize,
-    path: &Path,
-    components_root: Option<&Path>,
-    source: &str,
+    ctx: &ImportContext<'_>,
     table: &mut ImportTable,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -265,12 +266,12 @@ fn resolve_import_statement(
         return;
     };
     let specifier = import.source.value.as_str();
-    let diag_offset = body_base + statement_offset;
+    let diag_offset = ctx.body_base + statement_offset;
 
     if import.import_kind.is_type() {
-        let (line, column) = line_column_at(source, diag_offset);
+        let (line, column) = line_column_at(ctx.source, diag_offset);
         diagnostics.push(Diagnostic::new(
-            path,
+            ctx.path,
             line,
             column,
             "type-only MDX imports are not supported",
@@ -281,20 +282,20 @@ fn resolve_import_statement(
         if !is_safe_components_path(rest) {
             push_at(
                 diagnostics,
-                path,
-                source,
+                ctx.path,
+                ctx.source,
                 diag_offset,
                 format!(
-                    "invalid MDX component import `{specifier}`: path must stay inside the components root"
+                    "invalid MDX component import `{specifier}`: ctx.path must stay inside the components root"
                 ),
             );
             return;
         }
-        let Some(root) = components_root else {
+        let Some(root) = ctx.components_root else {
             push_at(
                 diagnostics,
-                path,
-                source,
+                ctx.path,
+                ctx.source,
                 diag_offset,
                 format!("unknown component import `{specifier}`: no components root is configured"),
             );
@@ -304,13 +305,13 @@ fn resolve_import_statement(
         let href = format!("{{{{ components('{rest}') }}}}");
         (href, resolved)
     } else if specifier.starts_with("./") || specifier.starts_with("../") {
-        let resolved = path.parent().unwrap_or(Path::new("")).join(specifier);
+        let resolved = ctx.path.parent().unwrap_or(Path::new("")).join(specifier);
         (specifier.to_string(), resolved)
     } else {
         push_at(
             diagnostics,
-            path,
-            source,
+            ctx.path,
+            ctx.source,
             diag_offset,
             format!(
                 "MDX imports must be relative paths or `@insular/components/...`: `{specifier}`"
@@ -322,8 +323,8 @@ fn resolve_import_statement(
     let Some(extension) = resolved.extension().and_then(|ext| ext.to_str()) else {
         push_at(
             diagnostics,
-            path,
-            source,
+            ctx.path,
+            ctx.source,
             diag_offset,
             format!("unknown component import `{specifier}`"),
         );
@@ -335,8 +336,8 @@ fn resolve_import_statement(
             if !resolved.is_file() {
                 push_at(
                     diagnostics,
-                    path,
-                    source,
+                    ctx.path,
+                    ctx.source,
                     diag_offset,
                     format!("unknown component import `{specifier}`"),
                 );
@@ -359,8 +360,8 @@ fn resolve_import_statement(
                 &href,
                 specifier,
                 diagnostics,
-                path,
-                source,
+                ctx.path,
+                ctx.source,
                 diag_offset,
             ) {
                 Some(info) => info,
@@ -370,8 +371,8 @@ fn resolve_import_statement(
         _ => {
             push_at(
                 diagnostics,
-                path,
-                source,
+                ctx.path,
+                ctx.source,
                 diag_offset,
                 format!("unsupported MDX import `{specifier}`"),
             );
@@ -396,8 +397,8 @@ fn resolve_import_statement(
                 if !matches!(extension, "tsx") {
                     push_at(
                         diagnostics,
-                        path,
-                        source,
+                        ctx.path,
+                        ctx.source,
                         diag_offset,
                         format!(
                             "named imports are only supported for .tsx components: `{specifier}`"
@@ -412,8 +413,8 @@ fn resolve_import_statement(
         if table.by_local.contains_key(&local) {
             push_at(
                 diagnostics,
-                path,
-                source,
+                ctx.path,
+                ctx.source,
                 diag_offset,
                 format!("duplicate MDX import binding `{local}`"),
             );
@@ -502,16 +503,13 @@ mod tests {
     fn resolve_import_statement_ignores_non_import_statements() {
         let mut table = ImportTable::default();
         let mut diagnostics = Vec::new();
-        resolve_import_statement(
-            "const x = 1;",
-            0,
-            0,
-            Path::new("page.mdx"),
-            None,
-            "const x = 1;",
-            &mut table,
-            &mut diagnostics,
-        );
+        let ctx = ImportContext {
+            path: Path::new("page.mdx"),
+            source: "const x = 1;",
+            body_base: 0,
+            components_root: None,
+        };
+        resolve_import_statement("const x = 1;", 0, &ctx, &mut table, &mut diagnostics);
         assert!(table.by_local.is_empty());
         assert!(diagnostics.is_empty());
     }
