@@ -26,6 +26,7 @@ mod dir;
 mod docs_cmd;
 #[cfg(feature = "email")]
 mod email_cmd;
+mod environment;
 mod error;
 #[cfg(feature = "server")]
 mod gallery;

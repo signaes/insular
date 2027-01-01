@@ -1162,7 +1162,7 @@ For a local checkout of this repository, use
 use insular::{Site, BuildOptions};
 
 let site = Site::load(std::path::Path::new("my-site"))?;
-site.build(&BuildOptions { out: None, clean: true })?;
+site.build(&BuildOptions { out: None, clean: true, ..Default::default() })?;
 ```
 
 ### Backend rendering with `ViewEngine`

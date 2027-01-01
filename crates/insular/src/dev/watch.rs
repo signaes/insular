@@ -103,7 +103,8 @@ pub(super) async fn watch_with(
     options: DevOptions,
     create_watcher: WatcherFactory,
 ) -> Result<DevWatch, DevError> {
-    let initial = build_site(root, &options.out).map_err(DevError::Build)?;
+    let initial =
+        build_site(root, &options.out, options.home.as_deref()).map_err(DevError::Build)?;
     let (notify_tx, notify_rx) = mpsc::channel(NOTIFY_CHANNEL_CAPACITY);
     let mut watcher = create_watcher(notify_tx).map_err(watcher_error)?;
     watch_paths(&mut watcher, root);
@@ -112,6 +113,7 @@ pub(super) async fn watch_with(
     let state = LoopState {
         root: root.to_path_buf(),
         out: options.out,
+        home: options.home,
         debounce: options.debounce,
         _watcher: watcher,
         notify_rx,
@@ -159,6 +161,7 @@ fn watch_paths(watcher: &mut RecommendedWatcher, root: &Path) {
 struct LoopState {
     root: PathBuf,
     out: PathBuf,
+    home: Option<PathBuf>,
     debounce: Duration,
     _watcher: RecommendedWatcher,
     notify_rx: mpsc::Receiver<notify::Result<notify::Event>>,
@@ -169,6 +172,7 @@ async fn run_loop(state: LoopState, mut shutdown: oneshot::Receiver<()>) {
     let LoopState {
         root,
         out,
+        home,
         debounce,
         _watcher,
         mut notify_rx,
@@ -181,7 +185,16 @@ async fn run_loop(state: LoopState, mut shutdown: oneshot::Receiver<()>) {
             _ = &mut shutdown => break,
             res = notify_rx.recv() => {
                 let Some(res) = res else { break };
-                handle_notify(res, &root, &out, debounce, &mut last_build, &events).await;
+                handle_notify(
+                    res,
+                    &root,
+                    &out,
+                    home.as_deref(),
+                    debounce,
+                    &mut last_build,
+                    &events,
+                )
+                .await;
             }
         }
     }
@@ -191,6 +204,7 @@ pub(super) async fn handle_notify(
     res: notify::Result<notify::Event>,
     root: &Path,
     out: &Path,
+    home: Option<&Path>,
     debounce: Duration,
     last_build: &mut Option<Instant>,
     events: &mpsc::Sender<BuildEvent>,
@@ -208,7 +222,7 @@ pub(super) async fn handle_notify(
     }
 
     *last_build = Some(Instant::now());
-    let event = match build_site(root, out) {
+    let event = match build_site(root, out, home) {
         Ok(report) => BuildEvent::Built(report),
         Err(failure) => BuildEvent::Failed(failure),
     };

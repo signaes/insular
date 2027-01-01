@@ -69,12 +69,17 @@ fn format_diagnostic(diagnostic: &Diagnostic) -> String {
     )
 }
 
-pub(super) fn build_site(root: &Path, out: &Path) -> Result<BuildReport, BuildFailure> {
+pub(super) fn build_site(
+    root: &Path,
+    out: &Path,
+    home: Option<&Path>,
+) -> Result<BuildReport, BuildFailure> {
     let site = Site::load(root).map_err(BuildFailure::from_error)?;
     let options = BuildOptions {
         out: Some(out.strip_prefix(root).unwrap_or(out).to_path_buf()),
         clean: true,
         dry_run: false,
+        home: home.map(Path::to_path_buf),
     };
 
     site.build(&options).map_err(BuildFailure::from_error)

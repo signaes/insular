@@ -14,6 +14,7 @@ use insular::BuildReport;
 use insular::dev::{BuildEvent, DevError, DevOptions, DevWatch, watch};
 use tokio::sync::{RwLock, broadcast};
 
+use crate::environment::home_dir;
 use crate::output::Output;
 
 use handlers::{overlay_script_handler, sse_handler, static_handler};
@@ -83,7 +84,11 @@ fn print_initial_build(report: &BuildReport, output: Output) {
 }
 
 async fn run_async(dir: &Path, port: u16, open: bool, no_serve: bool, output: Output) -> ExitCode {
-    let watch = match watch(dir, DevOptions::default()).await {
+    let options = DevOptions {
+        home: home_dir(),
+        ..DevOptions::default()
+    };
+    let watch = match watch(dir, options).await {
         Ok(watch) => watch,
         Err(err) => return report_watch_error(err, output),
     };

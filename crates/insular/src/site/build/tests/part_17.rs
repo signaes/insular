@@ -175,21 +175,15 @@ fn theme_write_reports_read_and_write_errors() {
 }
 
 #[test]
-fn output_validation_covers_home_relative_and_absolute_paths() {
+fn output_validation_covers_relative_absolute_and_safety_guards() {
     let dir = make_temp();
-    let site = Site::load(&dir).unwrap();
-    let _ = site;
+    let root = dir.canonicalize().unwrap();
+    let home = root.join("home");
 
-    validate_out(&dir, Path::new("./dist")).unwrap();
-    validate_out(&dir, &dir.canonicalize().unwrap().join("nested/out")).unwrap();
-
-    let err = validate_out(&dir, Path::new("../outside")).unwrap_err();
-    assert!(err.to_string().contains("outside the site root"));
-    let err = validate_out(&dir, Path::new(".")).unwrap_err();
-    assert!(err.to_string().contains("site root"));
-    std::fs::create_dir_all(dir.join("dist/.git")).unwrap();
-    let err = validate_out(&dir, Path::new("dist")).unwrap_err();
-    assert!(err.to_string().contains(".git"));
+    validate_out(&dir, Path::new("./dist"), None).unwrap();
+    validate_out(&dir, &root.join("nested/out"), Some(&home)).unwrap();
+    validate_out(&dir, Path::new("home"), None).unwrap();
+    validate_out(&dir, Path::new("home"), Some(&root.join("other"))).unwrap();
 
     assert_eq!(normalize_output_path(Path::new("./x")), PathBuf::from("x"));
     assert_eq!(
@@ -197,14 +191,53 @@ fn output_validation_covers_home_relative_and_absolute_paths() {
         PathBuf::from("b")
     );
 
-    let err = validate_out(Path::new("/nonexistent-insular-root"), Path::new("dist")).unwrap_err();
+    std::fs::create_dir_all(dir.join("dist/.git")).unwrap();
+    let cases = [
+        (
+            PathBuf::from("../outside"),
+            Some(home.clone()),
+            "outside the site root",
+        ),
+        (PathBuf::from("."), Some(home.clone()), "site root"),
+        (PathBuf::from("dist"), Some(home.clone()), ".git"),
+        (PathBuf::from("home"), Some(home.clone()), "home directory"),
+    ];
+
+    for (out, home, expected) in &cases {
+        let err = validate_out(&dir, out, home.as_deref()).unwrap_err();
+        assert!(
+            err.to_string().contains(expected),
+            "{out:?} expected `{expected}`, got {err}"
+        );
+    }
+
+    let err = validate_out(
+        Path::new("/nonexistent-insular-root"),
+        Path::new("dist"),
+        None,
+    )
+    .unwrap_err();
     assert!(err.to_string().contains("cannot canonicalize root"));
 
-    if let Some(home) = std::env::var_os("HOME") {
-        let home = PathBuf::from(home);
-        let err = validate_out(Path::new("/"), &home).unwrap_err();
-        assert!(err.to_string().contains("home directory"), "{err}");
-    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn build_honors_injected_home_directory() {
+    let dir = make_temp();
+    write_file(&dir, "pages/index.html", "<p>Hi</p>");
+    let home = dir.canonicalize().unwrap().join("home");
+    let site = Site::load(&dir).unwrap();
+    let options = BuildOptions {
+        out: Some(PathBuf::from("home")),
+        dry_run: true,
+        home: Some(home),
+        ..Default::default()
+    };
+
+    let err = site.build(&options).unwrap_err();
+    assert!(err.to_string().contains("home directory"), "{err}");
+    assert!(!dir.join("home").exists());
 
     let _ = std::fs::remove_dir_all(&dir);
 }

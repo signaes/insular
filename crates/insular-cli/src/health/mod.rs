@@ -16,6 +16,7 @@ use std::process::ExitCode;
 
 use serde::Serialize;
 
+use crate::environment::home_dir;
 use crate::output::Output;
 
 use checks::check_health;
@@ -54,7 +55,9 @@ pub(super) struct HealthResult {
 
 /// Run `insular health` against a directory.
 pub fn run(dir: &Path, output: Output) -> ExitCode {
-    match check_health(dir) {
+    let home = home_dir();
+
+    match check_health(dir, home.as_deref()) {
         Ok(result) => {
             let text = format_health(&result);
             output.print(&text, &result);

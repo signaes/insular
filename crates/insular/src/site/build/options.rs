@@ -13,6 +13,10 @@ pub struct BuildOptions {
     /// When `true`, no files are written and the build report is returned as
     /// if the build had succeeded.
     pub dry_run: bool,
+
+    /// The user's home directory, supplied by the caller so output validation
+    /// stays pure. `None` disables the home-directory guard.
+    pub home: Option<PathBuf>,
 }
 
 impl Default for BuildOptions {
@@ -21,6 +25,7 @@ impl Default for BuildOptions {
             out: None,
             clean: true,
             dry_run: false,
+            home: None,
         }
     }
 }

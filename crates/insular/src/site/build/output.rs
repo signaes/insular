@@ -14,7 +14,7 @@ pub(super) fn has_output_path(paths: &BTreeSet<PathBuf>, path: &Path) -> bool {
     paths.contains(&normalize_path(path))
 }
 
-pub(super) fn validate_out(root: &Path, out: &Path) -> Result<(), SiteError> {
+pub(super) fn validate_out(root: &Path, out: &Path, home: Option<&Path>) -> Result<(), SiteError> {
     let absolute_root = normalize_path(
         &root
             .canonicalize()
@@ -48,9 +48,7 @@ pub(super) fn validate_out(root: &Path, out: &Path) -> Result<(), SiteError> {
         )));
     }
 
-    let home = std::env::var_os("HOME");
-
-    if is_home_dir(&absolute_out, home.as_deref()) {
+    if is_home_dir(&absolute_out, home) {
         return Err(SiteError::Io(
             "out resolves to the home directory".to_string(),
         ));
@@ -59,8 +57,8 @@ pub(super) fn validate_out(root: &Path, out: &Path) -> Result<(), SiteError> {
     Ok(())
 }
 
-fn is_home_dir(path: &Path, home: Option<&std::ffi::OsStr>) -> bool {
-    home.is_some_and(|home| path == Path::new(home))
+fn is_home_dir(path: &Path, home: Option<&Path>) -> bool {
+    home.is_some_and(|home| path == home)
 }
 
 pub(super) fn normalize_path(path: &Path) -> PathBuf {

@@ -9,7 +9,7 @@ use insular::site::{components, config};
 use super::components::check_component_health;
 use super::{CheckStatus, HealthCheck, HealthResult};
 
-pub(super) fn check_health(dir: &Path) -> Result<HealthResult, CliError> {
+pub(super) fn check_health(dir: &Path, home: Option<&Path>) -> Result<HealthResult, CliError> {
     let root = std::fs::canonicalize(dir)
         .map_err(|err| CliError::io(format!("cannot resolve `{}`", dir.display()), err))?;
 
@@ -102,6 +102,7 @@ pub(super) fn check_health(dir: &Path) -> Result<HealthResult, CliError> {
                     out: Some(cfg.out.clone()),
                     clean: true,
                     dry_run: true,
+                    home: home.map(Path::to_path_buf),
                 };
 
                 match site.build(&options) {

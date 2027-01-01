@@ -31,7 +31,7 @@ pub(super) struct BuildPlan {
 pub(super) fn prepare_build(site: &Site, options: &BuildOptions) -> Result<BuildPlan, SiteError> {
     let out = options.out.as_ref().unwrap_or(&site.config.out);
 
-    validate_out(&site.root, out)?;
+    validate_out(&site.root, out, options.home.as_deref())?;
 
     let out = site.root.join(out);
 

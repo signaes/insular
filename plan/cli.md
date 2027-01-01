@@ -140,6 +140,10 @@ site/
 - `out` contains a `.git` directory;
 - `out` is the filesystem root or the user's home directory.
 
+The CLI reads `HOME` once per invocation and passes it in `BuildOptions.home`;
+the library never reads the environment during a build, and `home: None`
+disables only the home-directory guard.
+
 `--no-clean` skips removal and writes over existing files. `--out <dir>` overrides the config value and is subject to the same checks.
 
 Analysis runs to completion before `out` is cleaned, so a template error leaves the previous site intact. A mid-build I/O failure can leave a partial tree; the next default build repairs it by cleaning.
