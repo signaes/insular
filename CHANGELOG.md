@@ -3,6 +3,61 @@
 All notable changes to insular are recorded here. Releases are pre-release
 alpha versions until 1.0.
 
+## 0.6.0-alpha.13 (2027-01-01)
+
+Scoped component/content imports, TSX pages and layouts, TSX email authoring,
+typed HTML prop sidecars, a dependency refresh and bridge/docs coverage.
+
+- **Scoped MDX imports and content helper:** MDX import declarations accept
+  `@insular/components/<path>` and `@insular/content/<path>`, resolved against
+  the site components root or content root independent of the MDX file's
+  location; component targets include `.html`/`.svg`/`.tsx`/`.md`/`.mdx`,
+  content targets are `.md`/`.mdx` only, nested paths are allowed, and
+  missing/unsupported/escaping targets or missing roots report located
+  diagnostics. HTML imports accept `{{ content('path.md') }}` as an import
+  helper mirroring `{{ components('...') }}` (alias or content-root relative,
+  `.md`/`.mdx` only, never a general expression function). Relative imports and
+  bare-package rejection are unchanged.
+- **TSX pages and layouts:** `pages/**/*.tsx` export `definePage` and
+  `layouts/*.tsx` export `defineLayout` from `@insular/runtime` (named or
+  default export). `defaults` merge below `site`/`data/*`/sidecar/`page`;
+  pages are fragments by default while `document: true` emits a full document
+  and rejects layouts; layouts expose default/named `<slot>` definitions and
+  TSX pages fill them with `<template slot="name">`. Sidecars and dynamic
+  `[param].tsx` routes match HTML rules; `.html` wins over `.tsx` for the same
+  stem with a stderr warning; pages/layouts are stateless while imported
+  components, islands, salt/bridge and motion work through the template
+  pipeline. Site check/build, ViewEngine, LSP, authoring types and `insular
+  test` cover TSX pages/layouts; no `out/tsx/` artifacts are emitted for them.
+- **TSX email authoring:** `insular-email` accepts static `.tsx` templates and
+  components using `defineEmail` from `@insular/email`; built-in `email-*`
+  components work directly or as `@insular/email` named imports; local
+  `.tsx`/`.html`/`.json` imports, props, slots, conditionals and `.map()` lists
+  are supported. The email-safe validator rejects controls/web-only elements,
+  islands, salt/bridge, event handlers, unsupported descriptors and value
+  imports with located diagnostics. `EmailTemplate::load/render` and `insular
+  email render` accept `.tsx`, and new `insular email types` emits ambient
+  `@insular/email` declarations; existing HTML email behavior and sanitization
+  are unchanged.
+- **Typed HTML component props (`types.ts`):** optional type-only `Props`
+  sidecars (`<name>.types.ts` for flat components; `types.ts` for directory and
+  versioned components). `insular check`/LSP/test-runner extract prop metadata
+  with oxc, validate template and TSX child props and fixture presets, emit
+  `<name>.d.html.ts` editor declarations, and reject value imports/exports or
+  invalid `Props` with located diagnostics; absent sidecars stay permissive.
+  `component package` validates and copies/hashes the sidecar into version
+  manifests, `add`/`update`/`downgrade` install/verify it, and `clone` fetches
+  or normalizes it.
+- **Dependencies and docs:** `mrk-css` updated to 0.3.0 (CSS scoping maps
+  `parse_stylesheet_fallible` errors via Display; `mrk-style` is not a
+  dependency of insular); added a dedicated bridge guide
+  (`docs/bridge.md`) with README Bridge feature/section and corrected stale Salt
+  action lists (removed unsupported `delete`/`patch`/`stream` claims); corrected
+  TSX tag-naming docs to distinguish required static `defineComponent({ name })`
+  from HTML/SVG/directory stems; updated distribution layouts for HTML/TSX
+  components and typed sidecars; README and docs updated for scoped imports,
+  TSX pages/layouts, TSX email and typed HTML props.
+
 ## 0.6.0-alpha.12 (2026-12-31)
 
 Declarative TSX bindings, effects and lifecycle, component VNodes, motion
