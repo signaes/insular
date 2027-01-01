@@ -1264,3 +1264,164 @@ fn expression_type_inference_and_aliases_cover_subset() {
     assert_eq!(infer("x[0]"), SemType::Unknown);
     assert_eq!(infer("(a, b)"), SemType::Unknown);
 }
+
+#[test]
+fn checks_html_child_props_from_a_types_sidecar() {
+    let root = temp_dir("html-sidecar");
+    let components = root.join("components");
+    std::fs::create_dir_all(&components).expect("components");
+    write(
+        &components,
+        "type-tag.html",
+        "<span>{{ label }} {{ tone }}</span>",
+    );
+    write(
+        &components,
+        "type-tag.types.ts",
+        r#"export type Props = {
+  label: string;
+  tone?: "neutral" | "accent";
+  count?: number;
+  disabled?: boolean;
+  extra?: { nested: string };
+};"#,
+    );
+    let parent = write(
+        &components,
+        "badge.tsx",
+        r##"import { defineComponent } from "@insular/runtime";
+import TypeTag from "./type-tag.html";
+export type Props = { label: string; tone?: string };
+const render = ({ props }: { props: Props }) => (
+  <div>
+    <TypeTag label={props.label} tone={props.tone} count={1} disabled data-id="1" class="x" />
+    <TypeTag label="Ok" tone="accent" count={2} extra={{ nested: "x" }} />
+    <TypeTag label={/* keep */ "ok"} />
+  </div>
+);
+export const Badge = defineComponent<Props, {}>({ name: "badge", transitions: {}, render });
+export default Badge;
+"##,
+    );
+    let source = std::fs::read_to_string(&parent).expect("source");
+    let diagnostics = typecheck_source(&source, &parent, Some(&root));
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+    let bad = write(
+        &components,
+        "bad.tsx",
+        r##"import { defineComponent } from "@insular/runtime";
+import TypeTag from "./type-tag.html";
+const render = () => (
+  <div>
+    <TypeTag tone="loud" other="no" bogus={1} count="many" disabled="yes" label={123} />
+    <TypeTag label="ok" extra="any" />
+    <TypeTag />
+    <TypeTag label />
+    <TypeTag label={/* comment */} />
+  </div>
+);
+export const Bad = defineComponent({ name: "bad", transitions: {}, render });
+export default Bad;
+"##,
+    );
+    let source = std::fs::read_to_string(&bad).expect("source");
+    let diagnostics = typecheck_source(&source, &bad, Some(&root));
+    for expected in [
+        "missing required prop `label` on component `<TypeTag>`",
+        "unknown prop `other` on component `<TypeTag>`",
+        "unknown prop `bogus` on component `<TypeTag>`",
+        "prop `tone` on component `<TypeTag>` must be one of neutral, accent",
+        "prop `count` on component `<TypeTag>` must be a number",
+        "prop `disabled` on component `<TypeTag>` must be a boolean",
+        "prop `label` on component `<TypeTag>` must be a string",
+    ] {
+        assert!(
+            has(&diagnostics, expected),
+            "missing `{expected}` in {diagnostics:?}"
+        );
+    }
+    assert!(
+        diagnostics
+            .iter()
+            .all(|item| item.path == bad && item.line >= 1 && item.column >= 1)
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn sidecar_child_props_treat_jsx_element_attributes_as_unknown() {
+    let root = temp_dir("html-sidecar-jsx-elem");
+    let components = root.join("components");
+    std::fs::create_dir_all(&components).expect("components");
+    write(&components, "type-tag.html", "<span>{{ tone }}</span>");
+    write(
+        &components,
+        "type-tag.types.ts",
+        r#"export type Props = { tone?: "neutral" | "accent" };"#,
+    );
+    let parent = write(
+        &components,
+        "badge.tsx",
+        r#"import { defineComponent } from "@insular/runtime";
+import TypeTag from "./type-tag.html";
+const render = () => <TypeTag tone=<span /> />;
+export const Badge = defineComponent({ name: "badge", transitions: {}, render });
+export default Badge;
+"#,
+    );
+    let source = std::fs::read_to_string(&parent).expect("source");
+    let diagnostics = typecheck_source(&source, &parent, Some(&root));
+    assert!(
+        diagnostics
+            .iter()
+            .any(|item| item.message.contains("unsupported attribute value")),
+        "{diagnostics:?}"
+    );
+    assert!(
+        !diagnostics
+            .iter()
+            .any(|item| item.message.contains("must be one of neutral, accent")),
+        "{diagnostics:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn sidecar_child_props_allow_spread_to_skip_required_checks() {
+    let root = temp_dir("html-sidecar-spread");
+    let components = root.join("components");
+    std::fs::create_dir_all(&components).expect("components");
+    write(&components, "type-tag.html", "<span>{{ label }}</span>");
+    write(
+        &components,
+        "type-tag.types.ts",
+        r#"export type Props = { label: string };"#,
+    );
+    let parent = write(
+        &components,
+        "badge.tsx",
+        r#"import { defineComponent } from "@insular/runtime";
+import TypeTag from "./type-tag.html";
+const render = (props: { label: string }) => <TypeTag {...props} />;
+export const Badge = defineComponent({ name: "badge", transitions: {}, render });
+export default Badge;
+"#,
+    );
+    let source = std::fs::read_to_string(&parent).expect("source");
+    let diagnostics = typecheck_source(&source, &parent, Some(&root));
+    assert!(
+        diagnostics
+            .iter()
+            .any(|item| item.message.contains("spread attributes are not supported")),
+        "{diagnostics:?}"
+    );
+    assert!(
+        !diagnostics
+            .iter()
+            .any(|item| item.message.contains("missing required prop")),
+        "{diagnostics:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

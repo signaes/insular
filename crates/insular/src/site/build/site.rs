@@ -18,6 +18,7 @@ pub struct Site {
     pub(super) index: SiteIndex,
     pub(super) collections: BTreeMap<String, Vec<Value>>,
     pub(super) markdown_component_diagnostics: Vec<Diagnostic>,
+    pub(super) component_sidecar_diagnostics: Vec<Diagnostic>,
 }
 
 impl Site {
@@ -30,6 +31,9 @@ impl Site {
     pub fn load(root: &Path) -> Result<Self, SiteError> {
         let mut config = crate::site::config::load(root)?;
         let components_root = root.join("components");
+        let (aliases, component_sidecar_diagnostics) =
+            crate::site::types_sidecar::load_sidecars(root, &components_root, config.aliases);
+        config.aliases = aliases;
         if components_root.is_dir()
             && let Ok(compiled) =
                 crate::site::tsx::compile_components_in_site(&components_root, root)
@@ -59,6 +63,7 @@ impl Site {
             index,
             collections,
             markdown_component_diagnostics,
+            component_sidecar_diagnostics,
         })
     }
 

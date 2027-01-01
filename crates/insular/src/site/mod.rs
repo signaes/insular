@@ -11,6 +11,7 @@ pub mod pipeline;
 mod runtime_imports;
 pub mod test_runner;
 pub mod tsx;
+pub mod types_sidecar;
 
 pub use crate::runtime::{
     component_assets, components, config, index, island_assets, js_view_codegen, markdown,

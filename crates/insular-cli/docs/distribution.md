@@ -10,13 +10,42 @@ components/button/
 ├── button.html            # current development source (or button.tsx)
 ├── button.css
 ├── button.js              # or button.ts; package compiles TS to JS
+├── types.ts               # optional type-only Props sidecar for HTML
 └── dist/
     └── v1.0.0/
         ├── manifest.json  # includes SHA-256 hashes
         ├── button.html    # or button.tsx
         ├── button.css
-        └── button.js
+        ├── button.js
+        └── types.ts       # optional sidecar, copied and hashed
 ```
+
+## Optional prop sidecar (`types.ts`)
+
+An HTML component can opt into typed props with a type-only sidecar. A
+directory component (including a versioned component) keeps it at
+`types.ts` beside `<name>.html`; a flat site component uses
+`<name>.types.ts` beside `<name>.html`. The sidecar exports only `Props`
+(plus optional local type helpers); value imports and value exports are
+rejected with located diagnostics.
+
+```ts
+// components/type-tag/types.ts
+export type Props = {
+  label: string;
+  tone?: "neutral" | "accent";
+};
+```
+
+`insular component package` validates the sidecar and copies it into
+`dist/v<version>/types.ts`, recording its hash in the version manifest so
+`component add`, `update`, and `downgrade` install it and verify it like any
+other component file. `component clone` fetches the root `types.ts` (or a
+flat `<name>.types.ts`) and writes it as `types.ts` in the cloned directory
+component. The component hash and `insular.lock.json` entry therefore cover
+the sidecar contract too. See
+[Components — Typed prop sidecars](./components.md#typed-prop-sidecars-typests)
+for the template, TSX, and fixture behavior.
 
 ## Packaging a version
 
@@ -97,8 +126,8 @@ insular component add git@github.com:acme/ui.git --path packages/button
 ### Adding TSX components from a URL or git
 
 `insular component add` verifies hashes for every file listed in the version
-manifest, so a `.tsx` component is installed from a registry URL, local path, or
-git repository the same way as an HTML component:
+manifest, so a `.tsx` component and an HTML component's `types.ts` sidecar are
+installed from a registry URL, local path, or git repository the same way:
 
 ```sh
 insular component add https://example.com/components/counter
@@ -134,9 +163,10 @@ insular component clone git@github.com:acme/ui.git --as my-ui
 ```
 
 Root development files copied by clone include `<name>.html`, `<name>.css`,
-`<name>.tsx`, and the TypeScript/JavaScript behavior sibling (`<name>.ts` or
-`<name>.js`). The fork is written under the local name; files and the `.tsx`
-source are renamed when `--as` is given.
+`<name>.tsx`, the optional type-only `types.ts` sidecar (or a flat
+`<name>.types.ts` normalized to `types.ts`), and the TypeScript/JavaScript
+behavior sibling (`<name>.ts` or `<name>.js`). The fork is written under the
+local name; files and the `.tsx` source are renamed when `--as` is given.
 
 ## Updating
 

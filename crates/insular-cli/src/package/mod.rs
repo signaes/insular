@@ -47,6 +47,34 @@ pub fn run(
     ExitCode::SUCCESS
 }
 
+fn find_sidecar(component_dir: &Path, name: &str) -> Option<std::path::PathBuf> {
+    let directory_sidecar = component_dir.join("types.ts");
+
+    if directory_sidecar.is_file() {
+        return Some(directory_sidecar);
+    }
+
+    let flat_sidecar = component_dir.join(format!("{name}.types.ts"));
+
+    flat_sidecar.is_file().then_some(flat_sidecar)
+}
+
+fn format_sidecar_diagnostics(diagnostics: &[insular_core::Diagnostic]) -> String {
+    diagnostics
+        .iter()
+        .map(|diagnostic| {
+            format!(
+                "{}:{}:{}: {}",
+                diagnostic.path.display(),
+                diagnostic.line,
+                diagnostic.column,
+                diagnostic.message
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn package_component(
     component_dir: &Path,
     bump: Option<Option<String>>,
@@ -62,6 +90,18 @@ fn package_component(
         version = resolve_bump_version(component_dir, &version, bump_arg)?;
         write_bumped_manifest(&manifest_path, &name, &version, &dependencies, dry_run)?;
     }
+
+    let sidecar = match find_sidecar(component_dir, &name) {
+        Some(path) => {
+            let source =
+                std::fs::read_to_string(&path).map_err(|err| CliError::read(&path, err))?;
+            if let Err(diagnostics) = insular::site::types_sidecar::parse_source(&source, &path) {
+                return Err(CliError::message(format_sidecar_diagnostics(&diagnostics)));
+            }
+            Some(source)
+        }
+        None => None,
+    };
 
     let mut files = BTreeMap::new();
     let mut copied = 0;
@@ -105,6 +145,16 @@ fn package_component(
     let ts_source = component_dir.join(&ts_name);
     let js_source = component_dir.join(&js_name);
 
+    if let Some(source) = &sidecar {
+        let content = source.as_bytes();
+        let hash = sha256_hex(content);
+        let target = version_dir.join("types.ts");
+        write_if_not_dry_run(&target, content, dry_run)?;
+
+        files.insert("types.ts".to_string(), hash);
+        copied += 1;
+    }
+
     if ts_source.is_file() {
         warn_ts_shadow(&ts_source, &js_source, out);
 
@@ -134,7 +184,7 @@ fn package_component(
 
     if copied == 0 {
         return Err(CliError::message(format!(
-            "component `{name}` has no files to package (expected one of {html_name}, {css_name}, {tsx_name}, {js_name}, {ts_name})"
+            "component `{name}` has no files to package (expected one of {html_name}, {css_name}, {tsx_name}, {js_name}, {ts_name}, types.ts)"
         )));
     }
 

@@ -13,6 +13,7 @@ mod import_duplicates;
 mod manifest;
 mod motion;
 mod page;
+mod props;
 mod salt;
 mod salt_actions;
 mod svg_import;

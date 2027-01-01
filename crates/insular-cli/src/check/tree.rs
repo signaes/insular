@@ -34,6 +34,33 @@ pub(super) fn collect_component_diagnostics(
 ) -> Vec<insular_core::Diagnostic> {
     let mut diagnostics = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    let mut aliases =
+        insular_core::template::Aliases::new().with_components_root(dir.to_path_buf());
+
+    for entry in entries {
+        let sidecar = insular::site::types_sidecar::sidecar_path(&entry.html_path);
+
+        if !sidecar.is_file() {
+            continue;
+        }
+
+        match insular::site::types_sidecar::parse_file(&sidecar) {
+            Ok(schema) => {
+                aliases = aliases.with_prop_schema(&entry.html_path, schema);
+            }
+            Err(errs) => {
+                let relative = sidecar.strip_prefix(dir).unwrap_or(&sidecar);
+
+                for mut diagnostic in errs {
+                    diagnostic.path = relative.to_path_buf();
+
+                    if seen.insert(diagnostic_key(&diagnostic)) {
+                        diagnostics.push(diagnostic);
+                    }
+                }
+            }
+        }
+    }
 
     for entry in entries {
         let relative = entry
@@ -41,7 +68,7 @@ pub(super) fn collect_component_diagnostics(
             .strip_prefix(dir)
             .unwrap_or(&entry.html_path);
 
-        match Template::parse_file(&entry.html_path) {
+        match Template::parse_file_with_aliases(&entry.html_path, &aliases) {
             Ok(_) => {}
             Err(TemplateError { diagnostics: errs }) => {
                 for mut diagnostic in errs {

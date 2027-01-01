@@ -20,6 +20,10 @@ An HTML and TSX component library for Rust.
 - **MDX interop**: `.mdx` content pages and `.md`/`.mdx` files imported as
   server-rendered components from HTML, markdown, and TSX; see
   [Components in markdown and MDX](./crates/insular-cli/docs/markdown.md).
+- **Typed HTML props**: optional type-only `types.ts` / `<name>.types.ts`
+  sidecars checked in templates, TSX child props, editor declarations, test
+  fixtures, and versioned component packages; see
+  [Typed prop sidecars](./crates/insular-cli/docs/components.md#typed-prop-sidecars-typests).
 
 ## Documentation
 
@@ -503,6 +507,28 @@ Inside `components/greeting.html`:
 - `active` (bare) → boolean prop `active` with value `true`.
 - `count="{{ n }}"` → passes the value of `n` without stringifying.
 - `my-prop="x"` → prop `my_prop` (kebab-case becomes snake_case).
+
+#### Typed props with a `types.ts` sidecar
+
+An HTML component can opt into typed props with a type-only sidecar beside
+`<name>.html`: `<name>.types.ts` for a flat component, or `types.ts` inside a
+directory component.
+
+```ts
+// components/greeting/types.ts
+export type Props = {
+  name: string;
+  tone?: "neutral" | "accent";
+};
+```
+
+With a valid sidecar, `insular check`/`build` reports missing or unknown props
+and static literal violations at the invocation, TSX imports of the component
+are checked against `Props` and get a generated editor declaration, and
+`insular test` validates fixture props before rendering. Absent sidecars stay
+permissive; sidecars are packaged, cloned, hashed, and verified with versioned
+components. See the
+[typed prop sidecar guide](./crates/insular-cli/docs/components.md#typed-prop-sidecars-typests).
 
 ### Slots
 

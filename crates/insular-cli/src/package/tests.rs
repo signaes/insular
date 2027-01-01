@@ -625,3 +625,99 @@ fn bump_prompt_covers_inputs_and_io_errors() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn packages_directory_sidecar_and_normalizes_flat_sidecar_to_types_ts() {
+    let dir = temp_dir();
+    write_file(
+        &dir,
+        "manifest.json",
+        r#"{"name":"button","version":"1.0.0"}"#,
+    );
+    write_file(&dir, "button.html", "<button>Hi</button>");
+    write_file(&dir, "types.ts", "export type Props = { label: string };\n");
+
+    package_component(&dir, None, false, Output::Text).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("dist/v1.0.0/types.ts")).unwrap(),
+        "export type Props = { label: string };\n"
+    );
+    let manifest = std::fs::read_to_string(dir.join("dist/v1.0.0/manifest.json")).unwrap();
+    assert!(manifest.contains("\"types.ts\""), "{manifest}");
+
+    let flat_dir = temp_dir();
+    write_file(
+        &flat_dir,
+        "manifest.json",
+        r#"{"name":"button","version":"1.0.0"}"#,
+    );
+    write_file(&flat_dir, "button.html", "<button>Hi</button>");
+    write_file(
+        &flat_dir,
+        "button.types.ts",
+        "export type Props = { label: string };\n",
+    );
+    package_component(&flat_dir, None, false, Output::Text).unwrap();
+    assert!(flat_dir.join("dist/v1.0.0/types.ts").is_file());
+    assert!(!flat_dir.join("dist/v1.0.0/button.types.ts").exists());
+
+    let dry = temp_dir();
+    write_file(
+        &dry,
+        "manifest.json",
+        r#"{"name":"button","version":"1.0.0"}"#,
+    );
+    write_file(&dry, "button.html", "<button>Hi</button>");
+    write_file(&dry, "types.ts", "export type Props = { label: string };\n");
+    package_component(&dry, None, true, Output::Text).unwrap();
+    assert!(!dry.join("dist").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&flat_dir);
+    let _ = std::fs::remove_dir_all(&dry);
+}
+
+#[test]
+fn rejects_invalid_sidecar_with_located_diagnostics() {
+    let dir = temp_dir();
+    write_file(
+        &dir,
+        "manifest.json",
+        r#"{"name":"button","version":"1.0.0"}"#,
+    );
+    write_file(&dir, "button.html", "<button>Hi</button>");
+    write_file(&dir, "types.ts", "export type Props = string;\n");
+
+    let err = package_component(&dir, None, false, Output::Text).unwrap_err();
+    let text = err.to_string();
+    assert!(text.contains("types.ts:1:"), "{text}");
+    assert!(text.contains("must be an object type literal"), "{text}");
+    assert!(!dir.join("dist").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn reports_sidecar_read_errors() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = temp_dir();
+    write_file(
+        &dir,
+        "manifest.json",
+        r#"{"name":"button","version":"1.0.0"}"#,
+    );
+    write_file(&dir, "button.html", "<button>Hi</button>");
+    write_file(&dir, "types.ts", "export type Props = { label: string };\n");
+    let mut permissions = std::fs::metadata(dir.join("types.ts"))
+        .unwrap()
+        .permissions();
+    permissions.set_mode(0o000);
+    std::fs::set_permissions(dir.join("types.ts"), permissions).unwrap();
+    let err = package_component(&dir, None, false, Output::Text).unwrap_err();
+    assert!(err.to_string().contains("cannot read"), "{err}");
+    let mut permissions = std::fs::metadata(dir.join("types.ts"))
+        .unwrap()
+        .permissions();
+    permissions.set_mode(0o644);
+    std::fs::set_permissions(dir.join("types.ts"), permissions).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -28,10 +28,20 @@ pub fn run_with_options(root: &Path, options: &RunOptions) -> Result<RunResult, 
     let write_missing = !options.verify;
 
     let entries = collect_test_components(root)?;
+    let mut prepared = Vec::with_capacity(entries.len());
+    let mut findings = Vec::new();
 
     for (entry, template, state) in entries {
         let fixtures = discover_fixtures(root, &entry)?;
+        validate_component_fixtures(&entry, &fixtures, &mut findings);
+        prepared.push((entry, template, state, fixtures));
+    }
 
+    if !findings.is_empty() {
+        return Err(TestRunnerError::PropValidation { findings });
+    }
+
+    for (entry, template, state, fixtures) in prepared {
         for fixture in fixtures {
             let states: Vec<Option<Value>> = match &state {
                 Some(list) => list.iter().cloned().map(Some).collect(),
@@ -202,34 +212,39 @@ type TestComponent = (
 fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunnerError> {
     let mut entries = Vec::new();
 
+    if !root.is_dir() {
+        return Ok(entries);
+    }
+
+    let site_root = test_site_root(root);
+    let compiled =
+        crate::site::tsx::compile_components_in_site(root, &site_root).map_err(|error| {
+            TestRunnerError::TemplateParse {
+                path: root.to_path_buf(),
+                messages: error.to_string(),
+            }
+        })?;
+    let mut aliases =
+        insular_core::template::Aliases::new().with_components_root(root.to_path_buf());
+    for component in &compiled {
+        aliases = aliases.with_precompiled(component.source.clone(), component.template.clone());
+        if let Some(state) = &component.manifest.state {
+            aliases = aliases.with_precompiled_state(
+                component.source.clone(),
+                state.initial.to_template_value(),
+            );
+        }
+    }
+    let (aliases, _) =
+        crate::site::mdx::precompile_components(root, aliases, &root.join(".insular"));
+    let (aliases, _) = crate::site::types_sidecar::load_sidecars(root, root, aliases);
+
     for entry in crate::site::components::discover(root) {
-        let template = Template::parse_file(&entry.html_path)?;
+        let template = Template::parse_file_with_aliases(&entry.html_path, &aliases)?;
         entries.push((entry, template, None));
     }
 
-    if root.is_dir() {
-        let site_root = test_site_root(root);
-        let compiled =
-            crate::site::tsx::compile_components_in_site(root, &site_root).map_err(|error| {
-                TestRunnerError::TemplateParse {
-                    path: root.to_path_buf(),
-                    messages: error.to_string(),
-                }
-            })?;
-        let mut aliases =
-            insular_core::template::Aliases::new().with_components_root(root.to_path_buf());
-        for component in &compiled {
-            aliases =
-                aliases.with_precompiled(component.source.clone(), component.template.clone());
-            if let Some(state) = &component.manifest.state {
-                aliases = aliases.with_precompiled_state(
-                    component.source.clone(),
-                    state.initial.to_template_value(),
-                );
-            }
-        }
-        let (aliases, _) =
-            crate::site::mdx::precompile_components(root, aliases, &root.join(".insular"));
+    {
         let mut taken: std::collections::BTreeSet<String> = entries
             .iter()
             .map(|(entry, _, _)| entry.name.clone())
@@ -302,6 +317,79 @@ fn collect_test_components(root: &Path) -> Result<Vec<TestComponent>, TestRunner
     }
 
     Ok(entries)
+}
+
+fn validate_component_fixtures(
+    entry: &crate::site::components::ComponentEntry,
+    fixtures: &[Fixture],
+    findings: &mut Vec<String>,
+) {
+    let extension = entry.html_path.extension().and_then(|ext| ext.to_str());
+
+    if !matches!(extension, Some("html" | "svg")) {
+        return;
+    }
+
+    let sidecar = crate::site::types_sidecar::sidecar_path(&entry.html_path);
+
+    if !sidecar.is_file() {
+        return;
+    }
+
+    let schema = match crate::site::types_sidecar::parse_file(&sidecar) {
+        Ok(schema) => schema,
+        Err(diagnostics) => {
+            for diagnostic in diagnostics {
+                findings.push(format!(
+                    "{}:{}:{}: {}",
+                    diagnostic.path.display(),
+                    diagnostic.line,
+                    diagnostic.column,
+                    diagnostic.message
+                ));
+            }
+            return;
+        }
+    };
+
+    for fixture in fixtures {
+        for message in validate_fixture_props(&schema, &fixture.props) {
+            findings.push(format!("{}: {message}", fixture.test_path.display()));
+        }
+    }
+}
+
+fn validate_fixture_props(
+    schema: &insular_core::template::prop_schema::ComponentProps,
+    props: &Props,
+) -> Vec<String> {
+    let mut findings = Vec::new();
+
+    for prop in schema.props() {
+        match props.get(&prop.name) {
+            None => {
+                if !prop.optional {
+                    findings.push(format!(
+                        "missing required prop `{}` ({})",
+                        prop.name, prop.type_text
+                    ));
+                }
+            }
+            Some(value) => {
+                if let Some(message) = prop.check_fixture_value(value) {
+                    findings.push(message);
+                }
+            }
+        }
+    }
+
+    for name in props.keys() {
+        if schema.prop(name).is_none() {
+            findings.push(format!("unknown prop `{name}`"));
+        }
+    }
+
+    findings
 }
 
 fn test_site_root(root: &Path) -> PathBuf {
