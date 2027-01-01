@@ -19,6 +19,12 @@ pub enum EmailError {
         message: String,
     },
 
+    /// TSX email validation or lowering reported located diagnostics.
+    Diagnostics {
+        /// One formatted `path:line:column: message` entry per finding.
+        messages: Vec<String>,
+    },
+
     /// The props JSON could not be decoded.
     Props {
         /// Underlying error message.
@@ -55,6 +61,9 @@ impl std::fmt::Display for EmailError {
                 write!(f, "cannot read `{}`: {message}", path.display())
             }
             EmailError::Template { message } => write!(f, "template error: {message}"),
+            EmailError::Diagnostics { messages } => {
+                write!(f, "email TSX error: {}", messages.join("; "))
+            }
             EmailError::Props { message } => write!(f, "props error: {message}"),
             EmailError::NotFound { kind, name } => write!(f, "{kind} `{name}` not found"),
             EmailError::Builtin { message } => write!(f, "built-in component error: {message}"),
@@ -87,6 +96,15 @@ mod tests {
                     message: "bad tag".to_string(),
                 },
                 "template error: bad tag",
+            ),
+            (
+                EmailError::Diagnostics {
+                    messages: vec![
+                        "a.tsx:1:2: first".to_string(),
+                        "a.tsx:3:4: second".to_string(),
+                    ],
+                },
+                "email TSX error: a.tsx:1:2: first; a.tsx:3:4: second",
             ),
             (
                 EmailError::Props {

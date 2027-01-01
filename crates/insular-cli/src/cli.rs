@@ -183,6 +183,49 @@ pub(crate) fn run() -> ExitCode {
     dispatch::run(cli.command, output)
 }
 
+#[cfg(all(test, feature = "email"))]
+#[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
+mod email_tests {
+    use super::*;
+
+    #[test]
+    fn email_command_parses_render_and_types() {
+        let cli = Cli::try_parse_from([
+            "insular",
+            "email",
+            "render",
+            "emails/welcome.tsx",
+            "--props",
+            r#"{"name":"Ada"}"#,
+            "--out",
+            "dist/welcome.html",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Email {
+                subcommand: EmailCommand::Render {
+                    ref file,
+                    ref props,
+                    ref out,
+                }
+            } if file.as_path() == std::path::Path::new("emails/welcome.tsx")
+                && props.as_deref() == Some(r#"{"name":"Ada"}"#)
+                && out.as_deref() == Some(std::path::Path::new("dist/welcome.html"))
+        ));
+
+        let cli =
+            Cli::try_parse_from(["insular", "email", "types", "--out", ".insular/email.d.ts"])
+                .unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Email {
+                subcommand: EmailCommand::Types { ref out }
+            } if out.as_deref() == Some(std::path::Path::new(".insular/email.d.ts"))
+        ));
+    }
+}
+
 #[cfg(all(test, feature = "server"))]
 #[allow(clippy::unwrap_used, clippy::expect_used)] // Tests fail fast by panicking; production paths deny both lints.
 mod tests {

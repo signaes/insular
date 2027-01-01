@@ -20,7 +20,8 @@ plans live in the [`plan/`](../../../plan/) directory.
   watch-only `--no-serve` mode, and the embeddable `insular::dev::watch` API
   for frameworks that serve their own app.
 - [Email composition](./email.md) — rendering email-client-safe HTML with
-  `insular-email` and the built-in `email-*` components.
+  `insular-email`, `.html` and static `.tsx` email components/templates, the
+  built-in `email-*` components, and TSX authoring declarations.
 - [Islands](./islands.md) — client-side hydration and the Elm-style island
   runtime.
 - [Components in markdown and MDX](./markdown.md) — using Insular components,

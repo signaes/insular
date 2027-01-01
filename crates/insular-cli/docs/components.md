@@ -324,7 +324,9 @@ The `render` function is lowered to an Insular template at build time. Props and
 state interpolation, conditionals, `.map()` lists, fragments (`<>…</>`),
 imported child components, `<slot>`, and `salt` / `bridge` attributes are
 supported; arbitrary JavaScript in render position is rejected with a
-diagnostic. Fragments render their children as siblings without a wrapper
+diagnostic. Email templates and components use the separate static `defineEmail`
+contract from `@insular/email` and the email-safe subset documented in the email
+guide (`insular docs email`). Fragments render their children as siblings without a wrapper
 element on the server and in the browser. When an islanded component's `render`
 returns multiple roots (a multi-root fragment or leading text and elements),
 the server keeps the roots as siblings and marks their range with

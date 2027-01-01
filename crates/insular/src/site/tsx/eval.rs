@@ -26,7 +26,7 @@ mod tests;
 
 use super::TsxError;
 use super::manifest::{
-    StateSpec, TsxValue, find_descriptor, property_key, property_value, unwrap_expression,
+    StateSpec, TsxValue, find_descriptor_for, property_key, property_value, unwrap_expression,
     variable_initializer,
 };
 
@@ -465,8 +465,17 @@ pub(super) fn evaluate_state_spec_in_program(
     source: &str,
     path: &Path,
 ) -> Result<Option<StateSpec>, TsxError> {
-    let (_export, options) =
-        find_descriptor(program).map_err(|error| wrap_tsx_error(path, source, error))?;
+    evaluate_state_spec_in_program_for(program, source, path, "defineComponent")
+}
+
+pub(super) fn evaluate_state_spec_in_program_for(
+    program: &Program<'_>,
+    source: &str,
+    path: &Path,
+    descriptor: &str,
+) -> Result<Option<StateSpec>, TsxError> {
+    let (_export, options) = find_descriptor_for(program, descriptor)
+        .map_err(|error| wrap_tsx_error(path, source, error))?;
     let Some(state_value) = property_value(options, "state") else {
         return Ok(None);
     };
@@ -598,8 +607,8 @@ fn evaluate_transition_in_program(
     action: &str,
     context: &BTreeMap<String, TsxValue>,
 ) -> Result<TransitionOutcome, TsxError> {
-    let (_export, options) =
-        find_descriptor(program).map_err(|error| wrap_tsx_error(path, source, error))?;
+    let (_export, options) = find_descriptor_for(program, "defineComponent")
+        .map_err(|error| wrap_tsx_error(path, source, error))?;
     let Some(transitions_value) = property_value(options, "transitions") else {
         return Err(eval_at_start(
             path,

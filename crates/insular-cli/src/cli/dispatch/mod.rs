@@ -106,8 +106,11 @@ pub(super) fn run(command: Command, output: Output) -> ExitCode {
             }
         },
         #[cfg(feature = "email")]
-        Command::Email {
-            subcommand: EmailCommand::Render { file, props, out },
-        } => email_cmd::run_render(file.as_path(), props.as_deref(), out.as_deref(), output),
+        Command::Email { subcommand } => match subcommand {
+            EmailCommand::Render { file, props, out } => {
+                email_cmd::run_render(file.as_path(), props.as_deref(), out.as_deref(), output)
+            }
+            EmailCommand::Types { out } => email_cmd::run_types(out.as_deref(), output),
+        },
     }
 }

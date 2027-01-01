@@ -1,8 +1,11 @@
 # insular-email
 
 Email-safe HTML rendering for [insular](https://github.com/signaes/insular)
-components. It composes `.html` templates and strips islands, salt, bridge, and
-`data-insular-*` runtime artifacts to produce HTML suitable for email clients.
+components. It composes `.html` templates or static `.tsx` email components and
+templates, strips islands, salt, bridge, and `data-insular-*` runtime artifacts,
+and produces HTML suitable for email clients. TSX email authoring uses the
+static `defineEmail` contract from `@insular/email` for props, slots,
+conditionals and lists; browser-only features report located diagnostics.
 
 > **Status: alpha / active development.** APIs may change before 1.0.
 

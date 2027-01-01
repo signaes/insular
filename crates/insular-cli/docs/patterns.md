@@ -326,6 +326,9 @@ insular email render emails/welcome.html \
   --out dist/welcome.html
 ```
 
+`emails/welcome.tsx` may use the same markup with `defineEmail` from
+`@insular/email` (see the email guide for the email-safe TSX subset).
+
 **Gotcha:** built-in `email-*` components auto-import. User components still
 need `<link rel="insular-import" href="...">`.
 

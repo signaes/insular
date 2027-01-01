@@ -2,6 +2,7 @@
 
 mod authoring;
 mod client_imports;
+mod email;
 mod eval;
 mod import_scanner;
 mod lower;
@@ -15,6 +16,7 @@ pub use self::authoring::write_authoring_types;
 pub(crate) use self::client_imports::{
     ClientImports, compile_html_client_module, relative_url, rewrite_client_imports,
 };
+pub use self::email::{CompiledEmailTsx, compile_email_tsx};
 pub use self::eval::{TransitionOutcome, evaluate_state_spec, evaluate_transition};
 pub use self::lower::{TsxError, json_import_types, lower_tsx};
 pub use self::manifest::{

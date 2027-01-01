@@ -89,7 +89,9 @@ page will reload automatically.
   in CSS and `DESIGN.md` files to OKLCH, preserving the original hex in a
   comment. Use `--write` to apply changes; without it the command previews.
 - `insular email render <file> [--props <json>] [--out <file>]` — render an
-  email template to email-client-safe HTML. Requires the `email` feature:
+  `.html` or static `.tsx` email template to email-client-safe HTML.
+  `insular email types [--out <file>]` prints ambient TypeScript declarations
+  for `@insular/email` TSX authoring. Requires the `email` feature:
   `cargo install insular-cli --version 0.6.0-alpha.12 --features email`.
 - `insular lsp` — start the Language Server Protocol server over stdio
   (requires the `lsp` feature:
@@ -407,6 +409,10 @@ lifecycle hooks, event declarations, channels (`subscribe`, `publish`,
 imports. `insular check` and the LSP also enforce the Insular TSX contract with
 the Rust semantic pass, so no `tsc` or `npm` is needed for checking. The browser
 resolves the same `@insular/runtime` specifier through the page import map.
+
+Email templates can also be authored in TSX using the static `defineEmail`
+contract from `@insular/email`; see the email guide in
+`crates/insular-cli/docs/email.md` (`insular docs email`).
 
 ### Component config and CSS scoping
 
