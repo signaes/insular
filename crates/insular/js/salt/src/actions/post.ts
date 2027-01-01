@@ -4,7 +4,8 @@
  * @module
  */
 
-import { bridgeRequest, formBody } from "../bridge.ts";
+import { bridgeRequest, formBody, parseBridgeActionArgs } from "../bridge.ts";
+import { logActionError } from "../core.ts";
 
 /**
  * Perform a POST request.
@@ -15,7 +16,14 @@ import { bridgeRequest, formBody } from "../bridge.ts";
  * automatically.
  */
 export function post(event: Event, args: unknown[]): void {
-  const [url, target, swap] = args as [string, unknown?, string?];
+  const parsed = parseBridgeActionArgs(args);
+
+  if (!parsed.ok) {
+    logActionError("post", [parsed.error]);
+    return;
+  }
+
+  const { url, target, swap } = parsed.value;
 
   bridgeRequest({
     method: "POST",

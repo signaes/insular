@@ -93,6 +93,16 @@ Keys:
 | `post` | `post(url, target?, swap?)` | Fetch `url` with `POST` and insert the response HTML into `target`. On a `<form>` trigger, sends `FormData` automatically. |
 | `request` | `request(options)` | Escape hatch: `options` is a JSON object with `method`, `url`, `target`, `swap`, `body`, `headers`. |
 
+Action arguments arrive as JSON parsed from the salt binding attribute, so every
+action validates them before touching the DOM or network. Required string
+arguments (`url`, `className`, `kind`) must be strings; `url`, `className` and
+`kind` must be non-empty. Selector arguments must be a selector string, an array
+of strings, a `scope(...)` target, or omitted where the action defaults to the
+trigger (`hide`, `show`; bridge `target` and `swap` are optional). Non-string
+optional values such as `swap` or `off` are rejected. Invalid bindings log one
+`insular: <action>: ...` error that names the action and each bad argument, and
+the action does nothing (no DOM change, request, or event dispatch).
+
 `selector` may be:
 
 - A string selector (resolved with `document.querySelectorAll`).
@@ -270,6 +280,6 @@ The build scans each rendered page, collects the used actions, modifiers, and sc
 - The generated `salt-<hash>.js` bundles are validated by the Rust build pipeline:
   - `salt_assets::generate_bundle` produces valid JavaScript (parsed with `oxc_parser`).
   - The bundle runs to completion under Deno with a minimal DOM mock.
-  - A size budget is enforced by `js/salt/scripts/check-size.sh` (34 KiB raw, 16 KiB gzipped for the worst-case full bundle including bridge and all scope kinds).
+  - A size budget is enforced by `js/salt/scripts/check-size.sh` (22 KiB raw, 12 KiB gzipped for the worst-case full bundle including bridge and all scope kinds).
 - `insular test` generates `.snapshot.salt.js` for any fixture whose rendered HTML contains salt bindings, catching regressions in the bundle generator.
 - `insular gallery` renders salt-enabled component previews by injecting the tree-shaken salt bundle inline before `</body>`.

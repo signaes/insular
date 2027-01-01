@@ -1,1 +1,1 @@
-import{bridgeRequest,formBody}from"../bridge.js";export function post(n,r){let[i,a,o]=r;bridgeRequest({method:`POST`,url:i,target:a,swap:o,body:formBody(n),event:n})}
+import{bridgeRequest,formBody,parseBridgeActionArgs}from"../bridge.js";import{logActionError}from"../core.js";export function post(i,a){let o=parseBridgeActionArgs(a);if(!o.ok){logActionError(`post`,[o.error]);return}let{url:s,target:c,swap:l}=o.value;bridgeRequest({method:`POST`,url:s,target:c,swap:l,body:formBody(i),event:i})}

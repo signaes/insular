@@ -4,6 +4,13 @@
  * @module
  */
 
+import {
+  logActionError,
+  readNonEmptyStringArg,
+  readOptionalStringArg,
+  readRequiredTargetArg,
+  readStringArg,
+} from "../core.ts";
 import { resolveTargets } from "../targets.ts";
 
 /**
@@ -16,35 +23,18 @@ import { resolveTargets } from "../targets.ts";
  * the attribute when `off` is the empty string); otherwise writes `value`.
  */
 export function setAttr(event: Event, args: unknown[]): void {
-  const [target, name, value, off] = args as [
-    unknown,
-    unknown,
-    unknown,
-    unknown,
-  ];
+  const errors: string[] = [];
+  const target = readRequiredTargetArg(args, 0, "target", errors);
+  const name = readNonEmptyStringArg(args, 1, "name", errors);
+  const value = readStringArg(args, 2, "value", errors);
+  const off = readOptionalStringArg(args, 3, "off", errors);
 
-  if (typeof name !== "string" || name.length === 0) {
-    console.error(
-      `insular: set-attr requires a non-empty attribute name: ${String(name)}`,
-    );
-    return;
-  }
-
-  if (typeof value !== "string") {
-    console.error(
-      `insular: set-attr requires a string attribute value: ${String(value)}`,
-    );
+  if (errors.length > 0 || name === undefined || value === undefined) {
+    logActionError("set-attr", errors);
     return;
   }
 
   const toggling = off !== undefined;
-
-  if (toggling && typeof off !== "string") {
-    console.error(
-      `insular: set-attr requires a string toggle value: ${String(off)}`,
-    );
-    return;
-  }
 
   for (const el of resolveTargets(target, event)) {
     if (!toggling) {

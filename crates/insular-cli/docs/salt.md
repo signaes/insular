@@ -35,6 +35,27 @@ Actions receive selectors and payloads. Selectors can be scoped:
 | `set-url` | `set-url('self', 'href', 'replace')` | Reflect state in the browser URL without navigating (`replace` or `push`). |
 | `send` | `send('.menu', 'open')` | Dispatch `Insular.salt:open` to matched elements. |
 
+### Action argument validation
+
+Arguments in a binding are parsed from the `data-insular-salt-*` JSON, so every
+built-in action validates its arguments before touching the DOM or starting a
+request:
+
+- Required string arguments such as `url`, `className`, and `kind` must be
+  strings; `url`, `className`, and `kind` must be non-empty.
+- Selector arguments must be a selector string, an array of selector strings, a
+  `scope(...)` target, or omitted where the action defaults to the trigger
+  (`hide`, `show`; bridge `target` and `swap` are optional).
+- Optional values such as `swap` and `off` must be strings when present.
+  `set-attr`, `set-url`, `toggle-exclusive`, and `request` apply the same
+  argument checks described below.
+
+An invalid binding logs one `insular: <action>: ...` error naming the action
+and every bad argument, and the action does nothing: no DOM mutation, no
+bridge request, and no event dispatch. Missing required arguments are reported
+the same way instead of reaching DOM or fetch APIs with `undefined` or
+non-string values.
+
 ### Attribute action
 
 `set-attr(target, name, value, off?)` writes an HTML attribute on every

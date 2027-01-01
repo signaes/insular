@@ -1,1 +1,1 @@
-import{bridgeRequest}from"../bridge.js";export function getComponent(t,n){let[r,i,a]=n;bridgeRequest({method:`GET`,url:r,target:i,swap:a,event:t,headers:{"X-Insular-Component":`true`}})}
+import{bridgeRequest,parseBridgeActionArgs}from"../bridge.js";import{logActionError}from"../core.js";export function getComponent(r,i){let a=parseBridgeActionArgs(i);if(!a.ok){logActionError(`get-component`,[a.error]);return}let{url:o,target:s,swap:c}=a.value;bridgeRequest({method:`GET`,url:o,target:s,swap:c,event:r,headers:{"X-Insular-Component":`true`}})}

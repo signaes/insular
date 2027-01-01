@@ -4,6 +4,7 @@
  * @module
  */
 
+import { logActionError, readOptionalTargetArg } from "../core.ts";
 import { resolveTargets } from "../targets.ts";
 
 /**
@@ -12,7 +13,13 @@ import { resolveTargets } from "../targets.ts";
  * Arguments: `[target]`.
  */
 export function hide(event: Event, args: unknown[]): void {
-  const [target] = args as [unknown];
+  const errors: string[] = [];
+  const target = readOptionalTargetArg(args, 0, "target", errors);
+
+  if (errors.length > 0) {
+    logActionError("hide", errors);
+    return;
+  }
 
   for (const el of resolveTargets(target, event)) el.setAttribute("hidden", "");
 }

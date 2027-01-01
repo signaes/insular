@@ -1,6 +1,7 @@
 /** Salt core: bind salt attributes to handlers. @module */
 
 import { matches } from "./filters/keyboard.ts";
+import type { ScopeTarget } from "./scopes.ts";
 
 /** Salt action handler. */
 export type Action = (event: Event, args: unknown[]) => void;
@@ -79,6 +80,122 @@ export function isStringArray(value: unknown): value is string[] {
   return (
     Array.isArray(value) && value.every((item) => typeof item === "string")
   );
+}
+
+export function isScopeTarget(value: unknown): value is ScopeTarget {
+  return (
+    isObject(value) &&
+    isObject(value._salt_scope) &&
+    typeof value._salt_scope.kind === "string"
+  );
+}
+
+function argKind(value: unknown): string {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "array";
+  return typeof value;
+}
+
+export function readStringArg(
+  args: unknown[],
+  index: number,
+  name: string,
+  errors: string[],
+): string | undefined {
+  if (index >= args.length || args[index] === undefined) {
+    errors.push(`missing ${name}`);
+    return undefined;
+  }
+
+  const value = args[index];
+
+  if (typeof value !== "string") {
+    errors.push(`bad ${name}: expected a string, got ${argKind(value)}`);
+    return undefined;
+  }
+
+  return value;
+}
+
+export function readNonEmptyStringArg(
+  args: unknown[],
+  index: number,
+  name: string,
+  errors: string[],
+): string | undefined {
+  const value = readStringArg(args, index, name, errors);
+
+  if (value === undefined) return undefined;
+
+  if (value.length === 0) {
+    errors.push(`bad ${name}: expected a non-empty string`);
+    return undefined;
+  }
+
+  return value;
+}
+
+export function readOptionalStringArg(
+  args: unknown[],
+  index: number,
+  name: string,
+  errors: string[],
+): string | undefined {
+  if (index >= args.length || args[index] === undefined) return undefined;
+
+  return readStringArg(args, index, name, errors);
+}
+
+function readTargetValue(
+  value: unknown,
+  name: string,
+  errors: string[],
+): unknown {
+  if (
+    value === undefined ||
+    typeof value === "string" ||
+    isStringArray(value) ||
+    isScopeTarget(value)
+  ) {
+    return value;
+  }
+
+  errors.push(
+    `bad ${name}: target selector must be a string, an array of strings, or a scope target`,
+  );
+  return undefined;
+}
+
+export function readRequiredTargetArg(
+  args: unknown[],
+  index: number,
+  name: string,
+  errors: string[],
+): unknown {
+  if (index >= args.length) {
+    errors.push(`missing ${name}`);
+    return undefined;
+  }
+
+  return readTargetValue(args[index], name, errors);
+}
+
+export function readOptionalTargetArg(
+  args: unknown[],
+  index: number,
+  name: string,
+  errors: string[],
+): unknown {
+  if (index >= args.length) return undefined;
+
+  return readTargetValue(args[index], name, errors);
+}
+
+export function logActionError(
+  action: string,
+  errors: readonly string[],
+): void {
+  console.error(`insular: ${action}: ${errors.join("; ")}`);
 }
 
 function stringArray(

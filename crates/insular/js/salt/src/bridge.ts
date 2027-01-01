@@ -1,5 +1,12 @@
 /** Salt bridge: HTMX-style requests. @module */
 
+import {
+  type ParseResult,
+  fail,
+  readNonEmptyStringArg,
+  readOptionalStringArg,
+  readOptionalTargetArg,
+} from "./core.ts";
 import { resolveTargets } from "./targets.ts";
 import { withViewTransition } from "./view-transitions.ts";
 
@@ -22,6 +29,29 @@ export interface BridgeOptions {
   headers?: Record<string, string>;
 
   event: Event;
+}
+
+/** Parsed bridge action arguments. */
+export interface BridgeActionArgs {
+  url: string;
+
+  target: unknown;
+
+  swap: string | undefined;
+}
+
+/** Validate bridge action arguments before starting a request. */
+export function parseBridgeActionArgs(
+  args: unknown[],
+): ParseResult<BridgeActionArgs> {
+  const errors: string[] = [];
+  const url = readNonEmptyStringArg(args, 0, "url", errors);
+  const target = readOptionalTargetArg(args, 1, "target", errors);
+  const swap = readOptionalStringArg(args, 2, "swap", errors);
+
+  if (errors.length > 0 || url === undefined) return fail(errors.join("; "));
+
+  return { ok: true, value: { url, target, swap } };
 }
 
 /** Fetch and swap response HTML into targets. Returns whether the request succeeded. */

@@ -1,1 +1,1 @@
-import{resolveTargets}from"../targets.js";export function show(t,n){let[r]=n;for(let n of resolveTargets(r,t))n.removeAttribute(`hidden`)}
+import{logActionError,readOptionalTargetArg}from"../core.js";import{resolveTargets}from"../targets.js";export function show(r,i){let a=[],o=readOptionalTargetArg(i,0,`target`,a);if(a.length>0){logActionError(`show`,a);return}for(let e of resolveTargets(o,r))e.removeAttribute(`hidden`)}
